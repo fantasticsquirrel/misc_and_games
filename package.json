@@ -1,0 +1,15 @@
+{
+  "name": "misc-and-games",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": ["mobile"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "npm run start --workspace mobile",
+    "typecheck": "npm run typecheck --workspace mobile",
+    "test": "node --test tests/*.test.cjs && npm test --workspace mobile",
+    "check:expo": "npm run check:expo --workspace mobile",
+    "export:android": "npm run export:android --workspace mobile",
+    "export:web": "npm run export:web --workspace mobile"
+  }
+}

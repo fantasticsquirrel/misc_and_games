@@ -1,0 +1,113 @@
+import React from 'react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { AppState, BackHandler } from 'react-native';
+import App from './App';
+import { createStore, emptyData } from './storage/store';
+import { gameModules } from './games/registry';
+
+async function press(node: Parameters<typeof fireEvent.press>[0]) {
+  await act(async () => { fireEvent.press(node); });
+}
+
+const saved = { ...emptyData(), progress2048: { board: [2,2,...Array(14).fill(0)], score: 0, continued: false } };
+function setup(data: unknown = saved) {
+  let value = data === null ? null : JSON.stringify(data);
+  const driver = { getItem: async () => value, setItem: jest.fn(async (_key: string, raw: string) => { value = raw; }) };
+  const store = createStore(driver);
+  return {store,driver};
+}
+beforeEach(() => {
+  AppState.currentState = 'active';
+  jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'setImmediate'] });
+});
+afterEach(() => { cleanup(); jest.runOnlyPendingTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });
+
+test('registry contains two uniquely identified real modular games', () => {
+  expect(gameModules.map(g => g.id)).toEqual(['2048','snake']);
+  gameModules.forEach(g => { expect(typeof g.Screen).toBe('function'); expect(typeof g.Preview).toBe('function'); });
+});
+test('hydration gates gameplay and hub opens both games with actual controls', async () => {
+  const {store}=setup(); const view=render(<App store={store}/>);
+  expect(view.queryByRole('button',{name:'Play 2048'})).toBeNull();
+  await press(await view.findByRole('button',{name:'Play 2048'}));
+  expect(view.getByTestId('board-2048')).toBeTruthy();
+  await press(view.getByRole('button',{name:'All games'}));
+  await press(view.getByRole('button',{name:'Play Snake'}));
+  expect(view.getByRole('button',{name:'Start'})).toBeTruthy();
+  await press(view.getByRole('button',{name:'All games'}));
+  expect(view.getByRole('button',{name:'Play 2048'})).toBeTruthy();
+});
+test('2048 moves, scores, persists, and fresh-game confirmation can be cancelled', async () => {
+  jest.spyOn(Math,'random').mockReturnValue(0);
+  const {store}=setup(); const view=render(<App store={store}/>);
+  await press(await view.findByRole('button',{name:'Play 2048'}));
+  await press(view.getByRole('button',{name:'Move left'}));
+  expect(view.getByTestId('tile-0')).toHaveTextContent('4');
+  expect(view.getByTestId('score')).toHaveTextContent('4');
+  await act(async () => { await store.flush(); });
+  expect(store.getSnapshot().data.progress2048?.score).toBe(4);
+  await press(view.getByRole('button',{name:'New game'}));
+  await press(view.getByRole('button',{name:'Keep playing'}));
+  expect(view.getByTestId('score')).toHaveTextContent('4');
+  await press(view.getByRole('button',{name:'New game'}));
+  await press(view.getByRole('button',{name:'Start new game'}));
+  expect(view.getByTestId('score')).toHaveTextContent('0');
+  expect(store.getSnapshot().data.best['2048']).toBe(4);
+});
+test('2048 win continues, and a stuck board offers a fresh start', async () => {
+  const win={...saved,progress2048:{...saved.progress2048,board:[2048,2,...Array(14).fill(0)]}};
+  const view=render(<App store={setup(win).store}/>);
+  await press(await view.findByRole('button',{name:'Play 2048'}));
+  await press(view.getByRole('button',{name:'Keep going'}));
+  expect(view.queryByRole('button',{name:'Keep going'})).toBeNull();
+  view.unmount();
+  const stuck={...saved,progress2048:{...saved.progress2048,board:[2,4,2,4,4,2,4,2,2,4,2,4,4,2,4,2]}};
+  const second=render(<App store={setup(stuck).store}/>);
+  await press(await second.findByRole('button',{name:'Play 2048'}));
+  expect(second.getByText('No moves left')).toBeTruthy();
+  expect(second.getByRole('button',{name:'New game'})).toBeEnabled();
+});
+test('Snake starts, pauses, stays paused in background, resumes, ends and restarts', async () => {
+  const callbacks: Array<(state: string)=>void>=[];
+  jest.spyOn(AppState,'addEventListener').mockImplementation((_event, callback) => { callbacks.push(callback as (state:string)=>void); return {remove:jest.fn()}; });
+  const view=render(<App store={setup().store}/>);
+  await press(await view.findByRole('button',{name:'Play Snake'}));
+  const before=view.getByTestId('snake-board').props.accessibilityLabel;
+  await press(view.getByRole('button',{name:'Start'}));
+  act(()=>jest.advanceTimersByTime(260));
+  expect(view.getByTestId('snake-board').props.accessibilityLabel).not.toBe(before);
+  await press(view.getByRole('button',{name:'Pause'}));
+  const paused=view.getByTestId('snake-board').props.accessibilityLabel;
+  act(()=>jest.advanceTimersByTime(2000));
+  expect(view.getByTestId('snake-board').props.accessibilityLabel).toBe(paused);
+  await press(view.getByRole('button',{name:'Resume'}));
+  act(()=>callbacks.forEach(fn=>fn('background')));
+  act(()=>callbacks.forEach(fn=>fn('active')));
+  expect(view.getByRole('button',{name:'Resume'})).toBeTruthy();
+  act(()=>jest.advanceTimersByTime(2000));
+  expect(view.getByTestId('snake-board').props.accessibilityLabel).toBe(paused);
+  await press(view.getByRole('button',{name:'Resume'}));
+  act(()=>jest.advanceTimersByTime(2000));
+  expect(view.getByRole('button',{name:'Play again'})).toBeTruthy();
+  await press(view.getByRole('button',{name:'Play again'}));
+  expect(view.getByRole('button',{name:'Pause'})).toBeTruthy();
+  view.unmount(); expect(jest.getTimerCount()).toBe(0);
+});
+test('Android hardware Back returns to the library and consumes game navigation', async () => {
+  let back=()=>false;
+  jest.spyOn(BackHandler,'addEventListener').mockImplementation((_event,callback)=>{back=callback as ()=>boolean; return {remove:jest.fn()};});
+  const view=render(<App store={setup().store}/>);
+  await press(await view.findByRole('button',{name:'Play Snake'}));
+  act(()=>{expect(back()).toBe(true);});
+  expect(view.getByRole('button',{name:'Play 2048'})).toBeTruthy();
+  expect(back()).toBe(false);
+});
+test('unavailable storage still allows play and exposes a real retry action', async () => {
+  const driver={getItem:async()=>null,setItem:jest.fn(async()=>{throw Error('full');})};
+  const store=createStore(driver); const view=render(<App store={store}/>);
+  await press(await view.findByRole('button',{name:'Play 2048'}));
+  await waitFor(()=>expect(view.getByText(/Progress not saved/)).toBeTruthy());
+  const count=driver.setItem.mock.calls.length;
+  await press(view.getByRole('button',{name:'Try saving again'}));
+  await waitFor(()=>expect(driver.setItem.mock.calls.length).toBeGreaterThan(count));
+});
