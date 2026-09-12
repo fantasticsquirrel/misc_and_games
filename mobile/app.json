@@ -15,6 +15,7 @@
     "android": {
       "package": "com.fantasticsquirrel.miscandgames",
       "versionCode": 1,
+      "allowBackup": false,
       "permissions": [],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",

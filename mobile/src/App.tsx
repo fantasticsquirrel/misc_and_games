@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import { BackHandler, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { BackHandler, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -16,6 +16,7 @@ export default function App({ store = localStore }: { store?: GameStore }) {
   const columns = width >= 680 && fontScale < 1.5;
   useEffect(() => { void store.hydrate(); }, [store]);
   useEffect(() => {
+    if (Platform.OS === 'web') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (activeId !== null) { setActiveId(null); return true; }
       return false;
@@ -34,7 +35,7 @@ export default function App({ store = localStore }: { store?: GameStore }) {
       {!snapshot.ready ? <Copy accessibilityRole="header" style={styles.title}>Opening your game shelf…</Copy> : <>
         {snapshot.error && <View style={local.warning}><Copy>{snapshot.error}</Copy><Button label="Try saving again" secondary onPress={store.retrySave}/></View>}
         {active ? <>
-          <View style={local.gameHeader}>
+          <View testID="game-header" style={[local.gameHeader, (width < 500 || fontScale >= 1.5) && { flexDirection: 'column', alignItems: 'flex-start' }]}>
             <Button label="All games" secondary onPress={() => setActiveId(null)}/>
             <View style={{ flex: 1 }}><Copy accessibilityRole="header" style={styles.title}>{active.title}</Copy><Copy style={styles.subtitle}>{active.description}</Copy></View>
           </View>

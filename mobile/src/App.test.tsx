@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { AppState, BackHandler } from 'react-native';
+import { AppState, BackHandler, Modal, Platform, StyleSheet } from 'react-native';
 import App from './App';
 import { createStore, emptyData } from './storage/store';
 import { gameModules } from './games/registry';
@@ -110,4 +110,35 @@ test('unavailable storage still allows play and exposes a real retry action', as
   const count=driver.setItem.mock.calls.length;
   await press(view.getByRole('button',{name:'Try saving again'}));
   await waitFor(()=>expect(driver.setItem.mock.calls.length).toBeGreaterThan(count));
+});
+
+test('web preview never invokes the unsupported native BackHandler', async () => {
+  jest.replaceProperty(Platform, 'OS', 'web');
+  const back = jest.spyOn(BackHandler, 'addEventListener');
+  const view = render(<App store={setup().store}/>);
+  await press(await view.findByRole('button', {name:'Play Snake'}));
+  expect(back).not.toHaveBeenCalled();
+});
+test('landscape keeps the full board top-aligned regardless of instruction height', async () => {
+  jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width:1280,height:800,scale:1,fontScale:1});
+  const view = render(<App store={setup().store}/>);
+  await press(await view.findByRole('button', {name:'Play Snake'}));
+  expect(StyleSheet.flatten(view.getByTestId('board-slot').props.style).alignSelf).toBe('flex-start');
+});
+test('narrow high-font layout stacks composed header and controls', async () => {
+  jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width:320,height:640,scale:1,fontScale:2});
+  const view = render(<App store={setup().store}/>);
+  await press(await view.findByRole('button', {name:'Play 2048'}));
+  expect(StyleSheet.flatten(view.getByTestId('game-header').props.style).flexDirection).toBe('column');
+  expect(StyleSheet.flatten(view.getByTestId('game-stage').props.style).flexDirection).toBe('column');
+  expect(view.getByRole('button', {name:'All games'})).toBeEnabled();
+  expect(view.getByRole('button', {name:'Move down'})).toBeEnabled();
+});
+test('native modal Back cancels a restart without leaving the game', async () => {
+  const view = render(<App store={setup().store}/>);
+  await press(await view.findByRole('button', {name:'Play 2048'}));
+  await press(view.getByRole('button', {name:'New game'}));
+  act(() => view.UNSAFE_getByType(Modal).props.onRequestClose());
+  expect(view.queryByRole('button', {name:'Start new game'})).toBeNull();
+  expect(view.getByTestId('board-2048')).toBeTruthy();
 });

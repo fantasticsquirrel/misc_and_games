@@ -12,6 +12,7 @@ coverage/
 *.aab
 *.jks
 *.keystore
+credentials.json
 .env
 .env.*
 !.env.example

@@ -12,7 +12,7 @@ export function Button({ label, onPress, secondary = false, disabled = false }: 
 export function Stats({ score, best, unit = 'SCORE' }: { score: number; best: number; unit?: string }) {
   return <View style={styles.stats}>
     <View style={styles.stat}><Copy style={styles.eyebrow}>{unit}</Copy><Copy testID="score" style={styles.statNumber}>{score}</Copy></View>
-    <View style={styles.stat}><Copy style={styles.eyebrow}>PERSONAL BEST</Copy><Copy testID="best" style={styles.statNumber}>{best}</Copy></View>
+    <View style={styles.stat}><Copy style={styles.eyebrow}>BEST</Copy><Copy testID="best" style={styles.statNumber}>{best}</Copy></View>
   </View>;
 }
 export function DirectionPad({ onMove, disabled = false }: { onMove: (direction: Direction) => void; disabled?: boolean }) {
@@ -41,7 +41,7 @@ export function GameStage({ board, children }: { board: (size: number) => React.
   const wide = width >= 900 && width > height && fontScale < 1.5;
   const size = Math.max(200, Math.min(580, width - (wide ? 430 : 48), wide ? height - 190 : width - 48));
   return <View testID="game-stage" style={[styles.stage, { flexDirection: wide ? 'row' : 'column' }]}>
-    <View style={{ width: size, alignSelf: 'center' }}>{board(size)}</View>
+    <View testID="board-slot" style={{ width: size, alignSelf: wide ? 'flex-start' : 'center' }}>{board(size)}</View>
     <View style={[styles.side, { width: wide ? 300 : '100%', maxWidth: wide ? 300 : 580 }]}>{children}</View>
   </View>;
 }

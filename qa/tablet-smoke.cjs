@@ -1,0 +1,113 @@
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const output = path.resolve(process.env.GAME_HUB_EVIDENCE || 'evidence/tablet');
+const url = process.env.GAME_HUB_URL || 'http://127.0.0.1:8127';
+const sizes = [
+  {name:'landscape',width:1280,height:800},
+  {name:'portrait',width:800,height:1280},
+  {name:'small-tablet',width:1024,height:768},
+  {name:'phone',width:320,height:640},
+];
+const seed = {version:1,best:{'2048':0,snake:0},progress2048:{board:[2,2,...Array(14).fill(0)],score:0,continued:false}};
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+(async () => {
+  fs.mkdirSync(output,{recursive:true});
+  let server, browser;
+  const results=[];
+  try {
+    if (!process.env.GAME_HUB_URL) {
+      server=spawn('python3',['-m','http.server','8127','--bind','127.0.0.1','--directory',path.resolve('mobile/dist-web')],{stdio:'ignore'});
+      let ready=false;
+      for(let i=0;i<50;i++) {
+        if(server.exitCode!==null) throw Error('Preview server exited before readiness');
+        try { if((await fetch(url)).ok){ready=true;break;} } catch {}
+        await pause(100);
+      }
+      assert(ready,'Preview server readiness failed');
+    }
+    browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+    for (const viewport of sizes) {
+      const context=await browser.newContext({viewport:{width:viewport.width,height:viewport.height}});
+      const page=await context.newPage();
+      const errors=[];
+      page.on('pageerror',e=>errors.push(e.message));
+      page.on('console',m=>{if(m.type()==='error') errors.push(m.text());});
+      page.on('response',r=>{if(r.status()>=400) errors.push(`HTTP ${r.status()} ${r.url()}`);});
+      await page.goto(url);
+      await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
+      await page.evaluate(data=>localStorage.setItem('little-game-hub:v1',JSON.stringify(data)),seed);
+      await page.reload();
+      await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
+      await page.screenshot({path:path.join(output,`hub-${viewport.name}.png`),fullPage:viewport.width<500});
+      await page.getByRole('button',{name:'Play 2048',exact:true}).click();
+      await page.getByRole('button',{name:'Move left',exact:true}).click();
+      assert.equal(await page.getByTestId('score').innerText(),'4');
+      assert.equal(await page.getByTestId('tile-0').innerText(),'4');
+      for(let i=0;i<20;i++) await page.getByRole('button',{name:`Move ${['up','left','down','right'][i%4]}`,exact:true}).click();
+      const score=Number(await page.getByTestId('score').innerText());
+      assert(score>=4);
+      await page.getByRole('button',{name:'New game',exact:true}).click();
+      await page.getByRole('button',{name:'Keep playing',exact:true}).click();
+      assert.equal(Number(await page.getByTestId('score').innerText()),score);
+      const board=page.getByTestId('board-2048');
+      await board.scrollIntoViewIfNeeded();
+      const box=await board.boundingBox();
+      assert(box && box.x>=0 && box.x+box.width<=viewport.width+1,'2048 fits width');
+      assert(Math.abs(box.width-box.height)<1,'2048 square board');
+      if(viewport.width>=900) assert(box.y>=0 && box.y+box.height<=viewport.height+1,'landscape 2048 board fits height');
+      await page.screenshot({path:path.join(output,`2048-${viewport.name}.png`)});
+      await page.waitForFunction(expected=>JSON.parse(localStorage.getItem('little-game-hub:v1')).progress2048.score===expected,score);
+      await page.reload();
+      await page.getByRole('button',{name:'Play 2048',exact:true}).click();
+      assert.equal(Number(await page.getByTestId('score').innerText()),score,'2048 survives reload');
+      // Actual pointer gesture through the production PanResponder, not a direct engine call.
+      await page.evaluate(data=>localStorage.setItem('little-game-hub:v1',JSON.stringify(data)),seed);
+      await page.reload();
+      await page.getByRole('button',{name:'Play 2048',exact:true}).click();
+      await board.scrollIntoViewIfNeeded();
+      const dragBox=await board.boundingBox();
+      await page.mouse.move(dragBox.x+dragBox.width*0.2,dragBox.y+dragBox.height*0.5);
+      await page.mouse.down();
+      await page.mouse.move(dragBox.x+dragBox.width*0.8,dragBox.y+dragBox.height*0.5,{steps:8});
+      await page.mouse.up();
+      await page.waitForFunction(()=>document.querySelector('[data-testid="score"]').textContent==='4');
+      await page.getByRole('button',{name:'All games',exact:true}).click();
+      await page.getByRole('button',{name:'Play Snake',exact:true}).click();
+      const snake=page.getByTestId('snake-board');
+      await snake.scrollIntoViewIfNeeded();
+      const snakeBox=await snake.boundingBox();
+      assert(snakeBox && snakeBox.x>=0 && snakeBox.x+snakeBox.width<=viewport.width+1,'Snake fits width');
+      if(viewport.width>=900) assert(snakeBox.y>=0 && snakeBox.y+snakeBox.height<=viewport.height+1,'landscape Snake board fits height');
+      await page.screenshot({path:path.join(output,`snake-${viewport.name}.png`)});
+      const before=await snake.getAttribute('aria-label');
+      await page.getByRole('button',{name:'Start',exact:true}).click();
+      await page.waitForFunction(old=>document.querySelector('[data-testid="snake-board"]').getAttribute('aria-label')!==old,before);
+      await page.getByRole('button',{name:'Pause',exact:true}).click();
+      const paused=await snake.getAttribute('aria-label');
+      await pause(550);
+      assert.equal(await snake.getAttribute('aria-label'),paused,'Snake pause is stable');
+      await page.getByRole('radio',{name:'Quick pace',exact:true}).click();
+      assert.equal(await page.getByRole('radio',{name:'Quick pace',exact:true}).getAttribute('aria-checked'),'true');
+      await page.getByRole('button',{name:'Resume',exact:true}).click();
+      await page.getByRole('button',{name:'Play again',exact:true}).waitFor({timeout:5000});
+      await page.getByRole('button',{name:'Play again',exact:true}).click();
+      await page.getByRole('button',{name:'Pause',exact:true}).click();
+      await page.getByRole('button',{name:'All games',exact:true}).click();
+      await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
+      assert.deepEqual(errors,[],'no browser errors');
+      results.push({viewport,passed:true,score2048:score,board:box,snakeBoard:snakeBox,errors});
+      fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(results,null,2));
+      await context.close();
+    }
+    assert.equal(results.length,sizes.length);
+    console.log(JSON.stringify({passed:results.length,results,evidence:output},null,2));
+  } finally {
+    if(browser) await browser.close();
+    if(server) server.kill('SIGTERM');
+  }
+})().catch(error=>{console.error(error);process.exitCode=1;});
