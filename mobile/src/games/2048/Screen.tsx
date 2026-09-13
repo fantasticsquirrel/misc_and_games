@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Modal, StyleSheet, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Copy, DirectionPad, GameStage, Stats, colors, styles, useSwipe } from '../../components/ui';
 import { createGame, isStuck, move, type Direction, type State2048 } from './engine';
 import type { GameProps } from '../types';
@@ -36,11 +36,13 @@ export default function Game2048({ store, data }: GameProps) {
       <View style={styles.note}><Copy style={{ fontWeight: '800' }}>A little number magic</Copy><Copy>Slide matching tiles together. Two 2s make a 4, two 4s make an 8. Can you reach 2048?</Copy></View>
     </GameStage>
     <Modal visible={confirm} transparent animationType="fade" onRequestClose={() => setConfirm(false)}>
-      <View style={local.scrim}><View accessibilityViewIsModal style={local.dialog}>
+      <View style={local.scrim}><View testID="restart-dialog" accessibilityViewIsModal style={local.dialog}>
+        <ScrollView testID="restart-scroll" style={{ flexGrow: 0 }} contentContainerStyle={local.dialogContent}>
         <Copy accessibilityRole="header" style={styles.title}>A fresh start?</Copy>
         <Copy>Your current board will be replaced. Your personal best stays.</Copy>
         <Button label="Keep playing" onPress={() => setConfirm(false)}/>
         <Button label="Start new game" secondary onPress={() => { commit(createGame()); setConfirm(false); }}/>
+        </ScrollView>
       </View></View>
     </Modal>
   </>;
@@ -51,5 +53,6 @@ const local = StyleSheet.create({
   preview: { width: 178, flexDirection: 'row', flexWrap: 'wrap', gap: 10, transform: [{ rotate: '-3deg' }] },
   previewTile: { width: 82, height: 72, borderRadius: 17, justifyContent: 'center', alignItems: 'center' },
   scrim: { flex: 1, backgroundColor: '#18382dcc', alignItems: 'center', justifyContent: 'center', padding: 24 },
-  dialog: { width: '100%', maxWidth: 420, backgroundColor: colors.paper, borderRadius: 24, padding: 28, gap: 18 },
+  dialog: { width: '100%', maxWidth: 420, maxHeight: '100%', flexShrink: 1, backgroundColor: colors.paper, borderRadius: 24, overflow: 'hidden' },
+  dialogContent: { padding: 28, gap: 18 },
 });

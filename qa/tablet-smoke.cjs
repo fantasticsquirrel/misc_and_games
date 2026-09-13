@@ -53,6 +53,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
       assert(score>=4);
       await page.getByRole('button',{name:'New game',exact:true}).click();
       await page.getByRole('button',{name:'Keep playing',exact:true}).click();
+      await page.getByTestId('restart-dialog').waitFor({state:'hidden'});
       assert.equal(Number(await page.getByTestId('score').innerText()),score);
       const board=page.getByTestId('board-2048');
       await board.scrollIntoViewIfNeeded();
@@ -76,6 +77,30 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
       await page.mouse.move(dragBox.x+dragBox.width*0.8,dragBox.y+dragBox.height*0.5,{steps:8});
       await page.mouse.up();
       await page.waitForFunction(()=>document.querySelector('[data-testid="score"]').textContent==='4');
+      // Simulated large browser text in a short viewport, not Android font-scale proof.
+      if (viewport.name === 'phone') {
+        await page.setViewportSize({width:320,height:320});
+        await page.getByRole('button',{name:'New game',exact:true}).click();
+        await page.getByTestId('restart-dialog').waitFor();
+        await page.getByTestId('restart-dialog').evaluate(dialog => {
+          dialog.querySelectorAll('div').forEach(node => {
+            if(node.childElementCount===0 && node.textContent.trim()) {
+              node.style.fontSize = '32px'; node.style.lineHeight = '44px';
+            }
+          });
+        });
+        for (const name of ['Keep playing','Start new game']) {
+          const action=page.getByRole('button',{name,exact:true});
+          await action.scrollIntoViewIfNeeded();
+          const bounds=await action.boundingBox();
+          assert(bounds && bounds.y>=0 && bounds.y+bounds.height<=320,'large-text modal action fits after scroll');
+        }
+        await page.screenshot({path:path.join(output,'restart-large-text.png')});
+        await page.getByRole('button',{name:'Start new game',exact:true}).click();
+        await page.getByTestId('restart-dialog').waitFor({state:'hidden'});
+        assert.equal(await page.getByTestId('score').innerText(),'0','large-text restart works');
+        await page.setViewportSize({width:viewport.width,height:viewport.height});
+      }
       await page.getByRole('button',{name:'All games',exact:true}).click();
       await page.getByRole('button',{name:'Play Snake',exact:true}).click();
       const snake=page.getByTestId('snake-board');

@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { AppState, BackHandler, Modal, Platform, StyleSheet } from 'react-native';
+import { AppState, BackHandler, Modal, Platform, ScrollView, StyleSheet } from 'react-native';
 import App from './App';
 import { createStore, emptyData } from './storage/store';
 import { gameModules } from './games/registry';
@@ -141,4 +141,22 @@ test('native modal Back cancels a restart without leaving the game', async () =>
   act(() => view.UNSAFE_getByType(Modal).props.onRequestClose());
   expect(view.queryByRole('button', {name:'Start new game'})).toBeNull();
   expect(view.getByTestId('board-2048')).toBeTruthy();
+});
+
+test('large-text restart modal bounds a scroll region containing both real actions', async () => {
+  jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width:320,height:320,scale:1,fontScale:2});
+  const view = render(<App store={setup().store}/>);
+  await press(await view.findByRole('button', {name:'Play 2048'}));
+  await press(view.getByRole('button', {name:'New game'}));
+  const dialog = view.UNSAFE_getByType(Modal).findByProps({accessibilityViewIsModal: true});
+  expect(StyleSheet.flatten(dialog.props.style).maxHeight).toBe('100%');
+  const scroll = dialog.findByType(ScrollView);
+  expect(scroll.props.horizontal).not.toBe(true);
+  for (const name of ['Keep playing', 'Start new game']) {
+    expect(scroll.findAll((node: {props: {accessibilityLabel?: string}}) => node.props.accessibilityLabel === name).length).toBeGreaterThan(0);
+    expect(view.getByRole('button', {name})).toBeEnabled();
+  }
+  await press(view.getByRole('button', {name:'Start new game'}));
+  expect(view.queryByTestId('restart-dialog')).toBeNull();
+  expect(view.getByTestId('score')).toHaveTextContent('0');
 });
