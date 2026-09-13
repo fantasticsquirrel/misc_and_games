@@ -4,7 +4,7 @@
     "slug": "misc-and-games",
     "owner": "cabbageman2",
     "extra": { "eas": { "projectId": "da0a47de-b432-43b9-8f69-5facc501f9ac" } },
-    "version": "0.1.0",
+    "version": "0.1.1",
     "orientation": "default",
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.fantasticsquirrel.miscandgames",
-      "versionCode": 1,
+      "versionCode": 2,
       "allowBackup": false,
       "permissions": [],
       "blockedPermissions": [

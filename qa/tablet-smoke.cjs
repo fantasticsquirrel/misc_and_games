@@ -17,6 +17,16 @@ const sizes = [
 const seed = {version:1,best:{'2048':0,snake:0},progress2048:{board:[2,2,...Array(14).fill(0)],score:0,continued:false}};
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+async function touchUp(page, board) {
+  const cdp = await page.context().newCDPSession(page);
+  const x = board.x + board.width / 2;
+  const start = board.y + board.height * 0.75;
+  await cdp.send('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[{x,y:start}]});
+  for (let i=1; i<=6; i++) await cdp.send('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:[{x,y:start - board.height * 0.5 * i / 6}]});
+  await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+  await cdp.detach();
+}
+
 async function gameFits(page, boardId, viewport) {
   const board = await page.getByTestId(boardId).boundingBox();
   assert(board && board.width > 100 && Math.abs(board.width - board.height) < 1, 'visible square board');
@@ -132,10 +142,13 @@ async function gameFits(page, boardId, viewport) {
       if(viewport.width>=900) assert(snakeBox.y>=0 && snakeBox.y+snakeBox.height<=viewport.height+1,'landscape Snake board fits height');
       await page.screenshot({path:path.join(output,`snake-${viewport.name}.png`)});
       const before=await snake.getAttribute('aria-label');
+      await touchUp(page,snakeBox);
+      assert.deepEqual(await page.evaluate(()=>[window.scrollX,window.scrollY]),[0,0],'vertical touch swipe cannot scroll');
       await page.getByRole('button',{name:'Start',exact:true}).click();
       await page.waitForFunction(old=>document.querySelector('[data-testid="snake-board"]').getAttribute('aria-label')!==old,before);
       await page.getByRole('button',{name:'Pause',exact:true}).click();
       const paused=await snake.getAttribute('aria-label');
+      assert.match(paused,/Head column 10, row [1-9]\./,'vertical touch swipe turns Snake upward');
       await pause(550);
       assert.equal(await snake.getAttribute('aria-label'),paused,'Snake pause is stable');
       await page.getByRole('radio',{name:'Quick pace',exact:true}).click();
