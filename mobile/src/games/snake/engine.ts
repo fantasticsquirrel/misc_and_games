@@ -11,7 +11,7 @@ export function placeFood(body: Cell[], size: number, rng = Math.random): Cell |
   const index = free[Math.min(free.length - 1, Math.floor(rng() * free.length))]!;
   return {x:index % size,y:Math.floor(index / size)};
 }
-export function createSnake(size = 12, rng = Math.random): SnakeState {
+export function createSnake(size = 18, rng = Math.random): SnakeState {
   const x = Math.floor(size / 2), y = Math.floor(size / 2);
   const body = [{x,y},{x:x-1,y},{x:x-2,y}];
   return {size,body,direction:'right',pending:null,food:placeFood(body,size,rng),score:0,status:'playing'};

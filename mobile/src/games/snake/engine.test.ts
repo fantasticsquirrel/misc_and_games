@@ -23,6 +23,12 @@ test('wins a full board and food placement terminates', () => {
   expect(next.status).toBe('won'); expect(next.food).toBeNull(); expect(placeFood(next.body,2,()=>0)).toBeNull();
   expect(tick(next)).toBe(next);
 });
+test('default board has 50 percent more cells on each axis and centered body', () => {
+  const game = createSnake();
+  expect(game.size).toBe(18);
+  expect(game.body[0]).toEqual({x:9,y:9});
+  expect(placeFood([], game.size, () => 0.999)).toEqual({x:17,y:17});
+});
 test('new game has playable body and free food', () => {
   const a=createSnake(12,()=>0); expect(a.body).toHaveLength(3); expect(a.status).toBe('playing'); expect(a.body).not.toContainEqual(a.food);
 });

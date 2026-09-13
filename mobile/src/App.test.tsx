@@ -87,7 +87,7 @@ test('Snake starts, pauses, stays paused in background, resumes, ends and restar
   act(()=>jest.advanceTimersByTime(2000));
   expect(view.getByTestId('snake-board').props.accessibilityLabel).toBe(paused);
   await press(view.getByRole('button',{name:'Resume'}));
-  act(()=>jest.advanceTimersByTime(2000));
+  act(()=>jest.advanceTimersByTime(260 * 18));
   expect(view.getByRole('button',{name:'Play again'})).toBeTruthy();
   await press(view.getByRole('button',{name:'Play again'}));
   expect(view.getByRole('button',{name:'Pause'})).toBeTruthy();
@@ -125,15 +125,25 @@ test('landscape keeps the full board top-aligned regardless of instruction heigh
   await press(await view.findByRole('button', {name:'Play Snake'}));
   expect(StyleSheet.flatten(view.getByTestId('board-slot').props.style).alignSelf).toBe('flex-start');
 });
-test('narrow high-font layout stacks composed header and controls', async () => {
+test('narrow high-font layout keeps All games beside the brand without a gameplay scroll view', async () => {
   jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width:320,height:640,scale:1,fontScale:2});
   const view = render(<App store={setup().store}/>);
   await press(await view.findByRole('button', {name:'Play 2048'}));
-  expect(StyleSheet.flatten(view.getByTestId('game-header').props.style).flexDirection).toBe('column');
+  expect(StyleSheet.flatten(view.getByTestId('game-header').props.style).flexDirection).toBe('row');
+  expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
   expect(StyleSheet.flatten(view.getByTestId('game-stage').props.style).flexDirection).toBe('column');
   expect(view.getByRole('button', {name:'All games'})).toBeEnabled();
   expect(view.getByRole('button', {name:'Move down'})).toBeEnabled();
 });
+test('hub and Snake render only functional copy', async () => {
+  const view = render(<App store={setup().store}/>);
+  await view.findByRole('button', {name:'Play Snake'});
+  expect(view.queryAllByText(/YOUR LITTLE POCKET|Let.s play|Pick a classic|NO ADS|No rush|Progress stays|Little numbers|longer little friend|THINK & CONNECT|MOVE & GROW/i)).toHaveLength(0);
+  await press(view.getByRole('button', {name:'Play Snake'}));
+  expect(view.queryAllByText(/adventure|breather|Ready, set|next apple|Pauses when|Use the arrows/i)).toHaveLength(0);
+  expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
+});
+
 test('native modal Back cancels a restart without leaving the game', async () => {
   const view = render(<App store={setup().store}/>);
   await press(await view.findByRole('button', {name:'Play 2048'}));

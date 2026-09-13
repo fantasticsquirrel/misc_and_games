@@ -11,9 +11,33 @@ const sizes = [
   {name:'portrait',width:800,height:1280},
   {name:'small-tablet',width:1024,height:768},
   {name:'phone',width:320,height:640},
+  {name:'short-tablet',width:960,height:600},
+  {name:'compact-portrait',width:600,height:960},
 ];
 const seed = {version:1,best:{'2048':0,snake:0},progress2048:{board:[2,2,...Array(14).fill(0)],score:0,continued:false}};
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function gameFits(page, boardId, viewport) {
+  const board = await page.getByTestId(boardId).boundingBox();
+  assert(board && board.width > 100 && Math.abs(board.width - board.height) < 1, 'visible square board');
+  const nodes = [page.getByTestId(boardId), ...await page.getByRole('button').all(), ...await page.getByRole('radio').all()];
+  for (const node of nodes) {
+    if (!await node.isVisible()) continue;
+    const b = await node.boundingBox();
+    assert(b && b.x >= -1 && b.y >= -1 && b.x + b.width <= viewport.width + 1 && b.y + b.height <= viewport.height + 1, `${await node.getAttribute('aria-label') || boardId} fits viewport: ${JSON.stringify(b)}`);
+  }
+  const brand = await page.getByRole('heading', {name:'Little Game Hub',exact:true}).boundingBox();
+  const back = await page.getByRole('button', {name:'All games',exact:true}).boundingBox();
+  assert(back.x >= brand.x + brand.width - 1 && back.y < brand.y + brand.height && back.y + back.height > brand.y, 'All games is beside the brand');
+  const scrollables = await page.evaluate(() => [...document.querySelectorAll('*')].filter(el => el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(el).overflowY)).map(el => el.getAttribute('data-testid') || el.tagName));
+  assert.deepEqual(scrollables, [], 'no gameplay scrolling containers');
+  const before = await page.evaluate(() => [window.scrollX,window.scrollY]);
+  await page.mouse.move(board.x + board.width / 2, board.y + board.height / 2);
+  await page.mouse.wheel(0, 500);
+  await pause(80);
+  assert.deepEqual(await page.evaluate(() => [window.scrollX,window.scrollY]), before, 'wheel cannot scroll game');
+  return board;
+}
 
 (async () => {
   fs.mkdirSync(output,{recursive:true});
@@ -56,8 +80,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
       await page.getByTestId('restart-dialog').waitFor({state:'hidden'});
       assert.equal(Number(await page.getByTestId('score').innerText()),score);
       const board=page.getByTestId('board-2048');
-      await board.scrollIntoViewIfNeeded();
-      const box=await board.boundingBox();
+      const box=await gameFits(page,'board-2048',viewport);
       assert(box && box.x>=0 && box.x+box.width<=viewport.width+1,'2048 fits width');
       assert(Math.abs(box.width-box.height)<1,'2048 square board');
       if(viewport.width>=900) assert(box.y>=0 && box.y+box.height<=viewport.height+1,'landscape 2048 board fits height');
@@ -70,7 +93,6 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
       await page.evaluate(data=>localStorage.setItem('little-game-hub:v1',JSON.stringify(data)),seed);
       await page.reload();
       await page.getByRole('button',{name:'Play 2048',exact:true}).click();
-      await board.scrollIntoViewIfNeeded();
       const dragBox=await board.boundingBox();
       await page.mouse.move(dragBox.x+dragBox.width*0.2,dragBox.y+dragBox.height*0.5);
       await page.mouse.down();
@@ -104,8 +126,8 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
       await page.getByRole('button',{name:'All games',exact:true}).click();
       await page.getByRole('button',{name:'Play Snake',exact:true}).click();
       const snake=page.getByTestId('snake-board');
-      await snake.scrollIntoViewIfNeeded();
-      const snakeBox=await snake.boundingBox();
+      const snakeBox=await gameFits(page,'snake-board',viewport);
+      assert.equal(await page.getByTestId('snake-cell').count(),18 * 18,'Snake grid expanded on both axes');
       assert(snakeBox && snakeBox.x>=0 && snakeBox.x+snakeBox.width<=viewport.width+1,'Snake fits width');
       if(viewport.width>=900) assert(snakeBox.y>=0 && snakeBox.y+snakeBox.height<=viewport.height+1,'landscape Snake board fits height');
       await page.screenshot({path:path.join(output,`snake-${viewport.name}.png`)});
