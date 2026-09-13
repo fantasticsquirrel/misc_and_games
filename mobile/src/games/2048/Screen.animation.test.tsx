@@ -1,7 +1,8 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render } from '@testing-library/react-native';
-import { AccessibilityInfo, Animated, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Animated, StyleSheet, View } from 'react-native';
 import Game2048 from './Screen';
+import Board2048 from './Board';
 import { DirectionPad } from '../../components/ui';
 import { createStore, emptyData } from '../../storage/store';
 
@@ -33,10 +34,19 @@ async function setup(board = [2,2,...Array(14).fill(0)]) {
   await act(async () => {});
   return {view, store, driver};
 }
+test.each([0,10])('zero or tiny layout measurement %s never creates negative tile geometry', async size => {
+  const view = render(<Board2048 board={Array(16).fill(0)} size={size} transition={null} onComplete={()=>{}}/>);
+  await act(async () => {});
+  const tiles = view.UNSAFE_getAllByType(View).map(node => StyleSheet.flatten(node.props.style)).filter(style => style?.position === 'absolute');
+  expect(tiles).toHaveLength(16);
+  for (const tile of tiles) expect(tile.width).toBeGreaterThanOrEqual(0);
+});
+
 test('slides original values with native transforms; merge and spawn appear only on completion', async () => {
   const {view, store} = await setup();
   fireEvent.press(view.getByRole('button', {name:'Move left'}));
   expect(view.getByTestId('board-2048').props.accessibilityState.busy).toBe(true);
+  expect(view.getByTestId('board-2048').props['aria-busy']).toBe(true);
   expect(view.getByTestId('tile-0')).toHaveTextContent('2');
   expect(view.getByTestId('tile-1')).toHaveTextContent('2');
   expect(view.getByTestId('score')).toHaveTextContent('0');

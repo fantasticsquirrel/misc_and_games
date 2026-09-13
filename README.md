@@ -6,7 +6,7 @@ Built with native React Native views through Expo SDK 56 — not a WebView. Both
 
 ## Play
 
-- **2048:** swipe or tap the arrows to merge equal tiles. Your board and best score are saved. Reach 2048 and keep going, or confirm a fresh start without losing your best.
+- **2048:** swipe or tap the arrows to merge equal tiles. Tiles slide to their destinations before merges and new tiles appear. Reduced-motion settings skip the animation. Your board and best score are saved as soon as a move is accepted. Reach 2048 and keep going, or confirm a fresh start without losing your best.
 - **Snake:** an 18×18 grid (previously 12×12). Choose Easy, Normal or Quick, then Start. Swipe or use the direction pad to find apples. Pause any time; leaving the app pauses automatically and never auto-resumes. Returning to the library ends the current Snake run; your best stays.
 - Everything runs on the tablet. A save failure shows a warning and a retry button without preventing play.
 
@@ -38,7 +38,7 @@ npx playwright install chromium
 npm run test:tablet
 ```
 
-The tablet smoke runner starts its own local preview server. If one is already running, use `GAME_HUB_URL=http://127.0.0.1:8127 npm run test:tablet`. It exercises both games, persistence, actual pointer swipes, restart controls and Snake pause/replay at 1280×800, 800×1280, 1024×768, 320×640, 960×600 and 600×960. It asserts no gameplay scroll containers, all boards/actions within the viewport, same-row header navigation and a real vertical touch swipe on Snake. Screenshots and incremental results go to ignored `evidence/tablet/`. The 2048 browser test begins from an explicitly seeded two-tile local save, then makes real UI moves.
+The tablet smoke runner starts its own local preview server. If one is already running, use `GAME_HUB_URL=http://127.0.0.1:8127 npm run test:tablet`. It exercises both games, persistence, actual pointer swipes, restart controls and Snake pause/replay at 1280×800, 800×1280, 1024×768, 320×640, 960×600 and 600×960. It asserts no gameplay scroll containers, all boards/actions within the viewport, same-row header navigation, intermediate 2048 tile positions, and a real vertical touch swipe on Snake. Screenshots and incremental results go to ignored `evidence/tablet/`. The 2048 browser test begins from an explicitly seeded two-tile local save, then makes real UI moves.
 
 - [Adding a game](docs/adding-a-game.md)
 - [Android build and verification](docs/android-build.md)

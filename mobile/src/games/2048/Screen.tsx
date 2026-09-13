@@ -45,8 +45,7 @@ export default function Game2048({ store, data }: GameProps) {
   }
   const swipe = useSwipe(onMove, !transition && !confirm && !won && !stuck);
   return <>
-    <GameStage board={size => <Board2048 board={state.board} size={size} transition={transition} onComplete={finishMove} {...swipe}/>}>
-      <Copy accessibilityRole="header" style={{fontSize: 22, fontWeight: '800'}}>2048</Copy>
+    <GameStage title="2048" board={size => <Board2048 board={state.board} size={size} transition={transition} onComplete={finishMove} {...swipe}/>}>
       <Stats score={state.score} best={data.best['2048'] ?? 0}/>
       {won ? <View style={styles.note}><Copy accessibilityRole="header" style={{ fontWeight: '800', fontSize: 22 }}>You made 2048!</Copy><Button label="Keep going" onPress={() => commit({ ...current.current, continued: true })}/></View> : stuck ? <View style={styles.note}><Copy accessibilityRole="header" style={{ fontWeight: '800', fontSize: 22 }}>No moves left</Copy></View> : <DirectionPad onMove={onMove} disabled={!!transition || confirm}/>}
       <Button label="New game" secondary onPress={() => setConfirm(true)}/>
@@ -54,7 +53,7 @@ export default function Game2048({ store, data }: GameProps) {
     <Modal visible={confirm} transparent animationType="fade" onRequestClose={() => setConfirm(false)}>
       <View style={local.scrim}><View testID="restart-dialog" accessibilityViewIsModal style={local.dialog}>
         <ScrollView testID="restart-scroll" style={{ flexGrow: 0 }} contentContainerStyle={local.dialogContent}>
-        <Copy accessibilityRole="header" style={styles.title}>A fresh start?</Copy>
+        <Copy accessibilityRole="header" style={styles.title}>Reset board?</Copy>
         <Copy>Your current board will be replaced. Your personal best stays.</Copy>
         <Button label="Keep playing" onPress={() => setConfirm(false)}/>
         <Button label="Start new game" secondary onPress={() => { commit(createGame()); setConfirm(false); }}/>

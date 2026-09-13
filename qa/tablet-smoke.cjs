@@ -17,6 +17,33 @@ const sizes = [
 const seed = {version:1,best:{'2048':0,snake:0},progress2048:{board:[2,2,...Array(14).fill(0)],score:0,continued:false}};
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+async function move2048(page, direction) {
+  await page.getByRole('button',{name:`Move ${direction}`,exact:true}).click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="board-2048"]').getAttribute('aria-busy') === 'false');
+}
+async function recordSlide(page) {
+  await page.evaluate(() => {
+    window.__slideFrames = [];
+    window.__slideRecording = true;
+    const until = performance.now() + 1500;
+    function frame() {
+      const tile = document.querySelector('[data-testid="moving-tile-1-to-0"]');
+      if (tile) window.__slideFrames.push({t:performance.now(),x:tile.getBoundingClientRect().x,value:tile.textContent});
+      if (performance.now() < until && (tile || !window.__slideFrames.length)) requestAnimationFrame(frame);
+      else window.__slideRecording = false;
+    }
+    requestAnimationFrame(frame);
+  });
+  await move2048(page,'left');
+  await page.waitForFunction(()=>!window.__slideRecording);
+  const frames = await page.evaluate(()=>window.__slideFrames);
+  const positions = [...new Set(frames.map(f=>Math.round(f.x * 10) / 10))];
+  assert(positions.length >= 3, `visible intermediate sliding positions, got ${JSON.stringify(frames)}`);
+  assert(positions[0] > positions.at(-1), 'tile moves left instead of merely fading');
+  assert(frames.every(f=>f.value === '2'), 'original values slide before merging');
+  return frames;
+}
+
 async function touchUp(page, board) {
   const cdp = await page.context().newCDPSession(page);
   const x = board.x + board.width / 2;
@@ -77,12 +104,13 @@ async function gameFits(page, boardId, viewport) {
       await page.evaluate(data=>localStorage.setItem('little-game-hub:v1',JSON.stringify(data)),seed);
       await page.reload();
       await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
+      assert.doesNotMatch(await page.locator('body').innerText(),/pocket of play|let.s play|pick a classic|no ads|little numbers|longer little friend|progress stays/i);
       await page.screenshot({path:path.join(output,`hub-${viewport.name}.png`),fullPage:viewport.width<500});
       await page.getByRole('button',{name:'Play 2048',exact:true}).click();
-      await page.getByRole('button',{name:'Move left',exact:true}).click();
+      const slideFrames=await recordSlide(page);
       assert.equal(await page.getByTestId('score').innerText(),'4');
       assert.equal(await page.getByTestId('tile-0').innerText(),'4');
-      for(let i=0;i<20;i++) await page.getByRole('button',{name:`Move ${['up','left','down','right'][i%4]}`,exact:true}).click();
+      for(let i=0;i<20;i++) await move2048(page,['up','left','down','right'][i%4]);
       const score=Number(await page.getByTestId('score').innerText());
       assert(score>=4);
       await page.getByRole('button',{name:'New game',exact:true}).click();
@@ -160,7 +188,7 @@ async function gameFits(page, boardId, viewport) {
       await page.getByRole('button',{name:'All games',exact:true}).click();
       await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
       assert.deepEqual(errors,[],'no browser errors');
-      results.push({viewport,passed:true,score2048:score,board:box,snakeBoard:snakeBox,errors});
+      results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,errors});
       fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(results,null,2));
       await context.close();
     }

@@ -42,7 +42,7 @@ test('2048 moves, scores, persists, and fresh-game confirmation can be cancelled
   const {store}=setup(); const view=render(<App store={store}/>);
   await press(await view.findByRole('button',{name:'Play 2048'}));
   await press(view.getByRole('button',{name:'Move left'}));
-  expect(view.getByTestId('tile-0')).toHaveTextContent('4');
+  await waitFor(() => expect(view.getByTestId('tile-0')).toHaveTextContent('4'));
   expect(view.getByTestId('score')).toHaveTextContent('4');
   await act(async () => { await store.flush(); });
   expect(store.getSnapshot().data.progress2048?.score).toBe(4);
@@ -142,6 +142,14 @@ test('hub and Snake render only functional copy', async () => {
   await press(view.getByRole('button', {name:'Play Snake'}));
   expect(view.queryAllByText(/adventure|breather|Ready, set|next apple|Pauses when|Use the arrows/i)).toHaveLength(0);
   expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
+});
+
+test('2048 keeps functional copy and a direct reset question', async () => {
+  const view = render(<App store={setup().store}/>);
+  await press(await view.findByRole('button', {name:'Play 2048'}));
+  expect(view.queryAllByText(/number magic|Nice thinking|fresh possibility|Swipe the board/i)).toHaveLength(0);
+  await press(view.getByRole('button', {name:'New game'}));
+  expect(view.getByRole('header', {name:'Reset board?'})).toBeTruthy();
 });
 
 test('native modal Back cancels a restart without leaving the game', async () => {

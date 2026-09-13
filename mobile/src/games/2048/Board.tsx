@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, View, type ViewProps } from 'react-native';
-import { Copy, colors } from '../../components/ui';
+import { Copy, colors, swipeSurface } from '../../components/ui';
 import type { TileMovement } from './engine';
 
 export const SLIDE_DURATION_MS = 180;
@@ -25,8 +25,8 @@ function useReducedMotion() {
   return reduced;
 }
 
-function MovingTiles({ transition, pitch, tileSize, size, reduced, onComplete }: {
-  transition: BoardTransition; pitch: number; tileSize: number; size: number; reduced: boolean; onComplete: (id: number) => void;
+function MovingTiles({ transition, pitch, tileSize, size, inset, reduced, onComplete }: {
+  transition: BoardTransition; pitch: number; tileSize: number; size: number; inset: number; reduced: boolean; onComplete: (id: number) => void;
 }) {
   const progress = useRef(new Animated.Value(0)).current;
   const complete = useRef(onComplete); complete.current = onComplete;
@@ -45,7 +45,7 @@ function MovingTiles({ transition, pitch, tileSize, size, reduced, onComplete }:
   return <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
     {transition.movements.map(({from, to, value}) => <Animated.View key={from} testID={`moving-tile-${from}-to-${to}`} style={[
       local.tile,
-      {left: 10 + (from % 4) * pitch, top: 10 + Math.floor(from / 4) * pitch, width: tileSize, height: tileSize,
+      {left: inset + (from % 4) * pitch, top: inset + Math.floor(from / 4) * pitch, width: tileSize, height: tileSize,
         backgroundColor: palette[value] ?? '#254f49', transform: [
           {translateX: progress.interpolate({inputRange: [0,1], outputRange: [0, (to % 4 - from % 4) * pitch]})},
           {translateY: progress.interpolate({inputRange: [0,1], outputRange: [0, (Math.floor(to / 4) - Math.floor(from / 4)) * pitch]})},
@@ -62,17 +62,18 @@ export default function Board2048({ board, size, transition, onComplete, ...hand
   board: number[]; size: number; transition: BoardTransition | null; onComplete: (id: number) => void;
 } & ViewProps) {
   const reduced = useReducedMotion();
-  const gap = (size - 20) * 0.02;
-  const tileSize = (size - 20 - gap * 3) / 4;
+  const inset = Math.min(10, size / 20);
+  const gap = (size - inset * 2) * 0.02;
+  const tileSize = (size - inset * 2 - gap * 3) / 4;
   const pitch = tileSize + gap;
-  return <View {...handlers} testID="board-2048" accessibilityState={{busy: !!transition}} style={[local.board, {width: size, height: size}]}>
+  return <View {...handlers} testID="board-2048" accessibilityState={{busy: !!transition}} aria-busy={!!transition} style={[local.board, swipeSurface, {width: size, height: size}]}>
     {board.map((value, i) => <View key={i} style={[local.tile, {
-      left: 10 + (i % 4) * pitch, top: 10 + Math.floor(i / 4) * pitch, width: tileSize, height: tileSize,
+      left: inset + (i % 4) * pitch, top: inset + Math.floor(i / 4) * pitch, width: tileSize, height: tileSize,
       backgroundColor: palette[transition ? 0 : value] ?? '#254f49',
     }]}>
       <Copy testID={`tile-${i}`} accessibilityLabel={`Row ${Math.floor(i / 4) + 1}, column ${i % 4 + 1}: ${value || 'empty'}`} maxFontSizeMultiplier={1.25} style={[numberStyle(size, value), transition && {color: 'transparent'}]}>{value || ''}</Copy>
     </View>)}
-    {transition && <MovingTiles key={transition.id} transition={transition} pitch={pitch} tileSize={tileSize} size={size} reduced={reduced} onComplete={onComplete}/>}
+    {transition && <MovingTiles key={transition.id} transition={transition} pitch={pitch} tileSize={tileSize} size={size} inset={inset} reduced={reduced} onComplete={onComplete}/>}
   </View>;
 }
 const local = StyleSheet.create({
