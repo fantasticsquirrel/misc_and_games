@@ -2,10 +2,34 @@ import { createGame, move, slide, spawn, isStuck, type State2048 } from './engin
 const grid = (...rows: number[][]) => rows.flat();
 const state = (board: number[]): State2048 => ({ board, score: 0, continued: false });
 const empty = () => Array<number>(16).fill(0);
+
+test.each(['left','right','up','down'] as const)('movement plan tracks both original merge sources %s', direction => {
+  const b = empty(); b[0] = 2; b[1] = 2; b[4] = 2; b[5] = 2;
+  const destinations = { left: [0,0,4,4], right: [3,3,7,7], up: [0,1,0,1], down: [12,13,12,13] }[direction];
+  expect(slide(b, direction).movements.sort((a,b) => a.from-b.from)).toEqual(
+    [0,1,4,5].map((from, i) => ({ from, to: destinations[i], value: 2 }))
+  );
+});
+test('four matching tiles produce two merges, never a chained merge', () => {
+  const b = [2,2,2,2,...Array(12).fill(0)];
+  expect(slide(b,'left').movements).toEqual([
+    {from:0,to:0,value:2}, {from:1,to:0,value:2}, {from:2,to:1,value:2}, {from:3,to:1,value:2},
+  ]);
+});
+test.each(['left','right','up','down'] as const)('every source survives exactly once in %s movement plans', direction => {
+  for (let seed = 0; seed < 40; seed++) {
+    const board = Array.from({length:16}, (_, i) => [0,2,4,8,2][(seed * 7 + i * i + i * seed) % 5]!);
+    const result = slide(board, direction);
+    expect(result.movements.map(m => m.from).sort((a,b)=>a-b)).toEqual(board.flatMap((v,i)=>v ? [i] : []));
+    const reconstructed = empty();
+    result.movements.forEach(m => { expect(m.value).toBe(board[m.from]); reconstructed[m.to]! += m.value; });
+    expect(reconstructed).toEqual(result.board);
+  }
+});
 test('compresses and merges each tile only once; input is immutable', () => {
   const b = grid([2,2,2,2],[2,2,4,0],[0,0,0,0],[0,0,0,0]);
   const before = [...b];
-  expect(slide(b,'left')).toEqual({board:grid([4,4,0,0],[4,4,0,0],[0,0,0,0],[0,0,0,0]), gained:12, moved:true});
+  expect(slide(b,'left')).toMatchObject({board:grid([4,4,0,0],[4,4,0,0],[0,0,0,0],[0,0,0,0]), gained:12, moved:true});
   expect(b).toEqual(before);
 });
 test.each(['left','right','up','down'] as const)('merges in the %s direction', direction => {
