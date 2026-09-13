@@ -38,7 +38,7 @@ npx playwright install chromium
 npm run test:tablet
 ```
 
-The tablet smoke runner starts its own local preview server. If one is already running, use `GAME_HUB_URL=http://127.0.0.1:8127 npm run test:tablet`. It exercises both games, persistence, actual pointer swipes, restart controls and Snake pause/replay at 1280×800, 800×1280, 1024×768, 320×640, 960×600 and 600×960. It asserts no gameplay scroll containers, all boards/actions within the viewport, same-row header navigation, intermediate 2048 tile positions, and a real vertical touch swipe on Snake. Screenshots and incremental results go to ignored `evidence/tablet/`. The 2048 browser test begins from an explicitly seeded two-tile local save, then makes real UI moves.
+The tablet smoke runner starts its own local preview server. If one is already running, use `GAME_HUB_URL=http://127.0.0.1:8127 npm run test:tablet`. It exercises both games, persistence, actual pointer swipes, restart controls and Snake pause/replay at 1280×800, 800×1280, 1024×768, 320×640, 960×600, 600×960, 640×320 and 640×272 (short landscape with inset allowance). It asserts no gameplay scroll containers, all boards/actions within the viewport, same-row header navigation, intermediate 2048 tile positions, and a real vertical touch swipe on Snake. Screenshots and incremental results go to ignored `evidence/tablet/`. The 2048 browser test begins from an explicitly seeded two-tile local save, then makes real UI moves.
 
 - [Adding a game](docs/adding-a-game.md)
 - [Android build and verification](docs/android-build.md)

@@ -45,10 +45,11 @@ export default function Game2048({ store, data }: GameProps) {
   }
   const swipe = useSwipe(onMove, !transition && !confirm && !won && !stuck);
   return <>
-    <GameStage title="2048" board={size => <Board2048 board={state.board} size={size} transition={transition} onComplete={finishMove} {...swipe}/>}>
-      <Stats score={state.score} best={data.best['2048'] ?? 0}/>
-      {won ? <View style={styles.note}><Copy accessibilityRole="header" style={{ fontWeight: '800', fontSize: 22 }}>You made 2048!</Copy><Button label="Keep going" onPress={() => commit({ ...current.current, continued: true })}/></View> : stuck ? <View style={styles.note}><Copy accessibilityRole="header" style={{ fontWeight: '800', fontSize: 22 }}>No moves left</Copy></View> : <DirectionPad onMove={onMove} disabled={!!transition || confirm}/>}
+    <GameStage title="2048" stats={<Stats score={state.score} best={data.best['2048'] ?? 0}/>} board={size => <Board2048 board={state.board} size={size} transition={transition} onComplete={finishMove} {...swipe}/>}>
+      {compact => <>
+      {won ? <View style={[styles.note, compact && {flexDirection: 'row', alignItems: 'center'}]}><Copy accessibilityRole="header" maxFontSizeMultiplier={1.3} style={{ fontWeight: '800', fontSize: 22, flexShrink: 1 }}>You made 2048!</Copy><Button label="Keep going" onPress={() => commit({ ...current.current, continued: true })}/></View> : stuck ? <View style={styles.note}><Copy accessibilityRole="header" style={{ fontWeight: '800', fontSize: 22 }}>No moves left</Copy></View> : <DirectionPad onMove={onMove} disabled={!!transition || confirm}/>}
       <Button label="New game" secondary onPress={() => setConfirm(true)}/>
+      </>}
     </GameStage>
     <Modal visible={confirm} transparent animationType="fade" onRequestClose={() => setConfirm(false)}>
       <View style={local.scrim}><View testID="restart-dialog" accessibilityViewIsModal style={local.dialog}>

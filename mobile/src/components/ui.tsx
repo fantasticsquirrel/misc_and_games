@@ -11,8 +11,8 @@ export function Button({ label, onPress, secondary = false, disabled = false }: 
 }
 export function Stats({ score, best, unit = 'SCORE' }: { score: number; best: number; unit?: string }) {
   return <View style={styles.stats}>
-    <View style={styles.stat}><Copy style={styles.eyebrow}>{unit}</Copy><Copy testID="score" style={styles.statNumber}>{score}</Copy></View>
-    <View style={styles.stat}><Copy style={styles.eyebrow}>BEST</Copy><Copy testID="best" style={styles.statNumber}>{best}</Copy></View>
+    <View style={styles.stat}><Copy maxFontSizeMultiplier={1.3} style={[styles.eyebrow, {lineHeight:16}]}>{unit}</Copy><Copy testID="score" maxFontSizeMultiplier={1.3} style={styles.statNumber}>{score}</Copy></View>
+    <View style={styles.stat}><Copy maxFontSizeMultiplier={1.3} style={[styles.eyebrow, {lineHeight:16}]}>BEST</Copy><Copy testID="best" maxFontSizeMultiplier={1.3} style={styles.statNumber}>{best}</Copy></View>
   </View>;
 }
 export function DirectionPad({ onMove, disabled = false }: { onMove: (direction: Direction) => void; disabled?: boolean }) {
@@ -36,20 +36,24 @@ export function useSwipe(onMove: (direction: Direction) => void, enabled = true)
 }
 export const swipeSurface: ViewStyle & {touchAction?: 'none'} = Platform.OS === 'web' ? { touchAction: 'none' as const } : {};
 
-export function GameStage({ board, children, title }: { board: (size: number) => React.ReactNode; children: React.ReactNode; title?: string }) {
+export function GameStage({ board, children, title, stats }: { board: (size: number) => React.ReactNode; children: React.ReactNode | ((compact: boolean) => React.ReactNode); title?: string; stats?: React.ReactNode }) {
   const window = useWindowDimensions();
   // Window fallback is used only before native onLayout; safe-area/header/error
   // heights are accounted for by the actual allocated stage measurement.
   const [space, setSpace] = useState({width: window.width - 24, height: window.height - 84});
   const [controlsHeight, setControlsHeight] = useState(240);
   const wide = space.width >= 600 && space.width > space.height;
-  const sideWidth = 260;
+  const compact = wide && space.height < 360;
+  const sideWidth = compact ? Math.min(400, space.width * 0.6) : 260;
   const size = Math.max(0, Math.min(580, space.width - (wide ? sideWidth + 12 : 0), space.height - (wide ? 0 : controlsHeight + 12)));
   return <View testID="game-stage" onLayout={({nativeEvent:{layout}}) => setSpace({width: layout.width, height: layout.height})} style={[styles.stage, { flexDirection: wide ? 'row' : 'column' }]}>
     <View testID="board-slot" style={{ width: size, height: size, alignSelf: wide ? 'flex-start' : 'center' }}>{board(size)}</View>
     <View testID="game-controls" onLayout={({nativeEvent:{layout}}) => setControlsHeight(layout.height)} style={[styles.side, { width: wide ? sideWidth : '100%', maxWidth: wide ? sideWidth : 580 }]}>
-      {title && <Copy accessibilityRole="header" maxFontSizeMultiplier={1.3} style={{ fontSize: 24, lineHeight: 30, fontWeight: '800' }}>{title}</Copy>}
-      {children}
+      <View style={{flexDirection: compact ? 'row' : 'column', alignItems: compact ? 'center' : 'stretch', gap: 8}}>
+        {title && <Copy accessibilityRole="header" maxFontSizeMultiplier={1.3} style={{ fontSize: 24, lineHeight: 30, fontWeight: '800' }}>{title}</Copy>}
+        {stats && <View style={compact && {flex: 1}}>{stats}</View>}
+      </View>
+      {typeof children === 'function' ? children(compact) : children}
     </View>
   </View>;
 }
@@ -69,7 +73,7 @@ export const styles = StyleSheet.create({
   buttonText: { color: colors.white, fontWeight: '800', textAlign: 'center', fontSize: 16 },
   stats: { flexDirection: 'row', gap: 12 },
   stat: { flex: 1, backgroundColor: colors.white, borderRadius: 16, padding: 8, borderWidth: 1, borderColor: colors.line },
-  statNumber: { fontSize: 24, lineHeight: 30, fontWeight: '800' },
+  statNumber: { fontSize: 22, lineHeight: 24, fontWeight: '800' },
   pad: { flexDirection: 'row', justifyContent: 'center', gap: 6 },
   padRow: { flexDirection: 'row', gap: 6 },
   arrow: { width: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 15, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line },

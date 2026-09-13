@@ -13,6 +13,8 @@ const sizes = [
   {name:'phone',width:320,height:640},
   {name:'short-tablet',width:960,height:600},
   {name:'compact-portrait',width:600,height:960},
+  {name:'phone-landscape',width:640,height:320},
+  {name:'short-with-insets',width:640,height:272},
 ];
 const seed = {version:1,best:{'2048':0,snake:0},progress2048:{board:[2,2,...Array(14).fill(0)],score:0,continued:false}};
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -183,10 +185,18 @@ async function gameFits(page, boardId, viewport) {
       assert.equal(await page.getByRole('radio',{name:'Quick pace',exact:true}).getAttribute('aria-checked'),'true');
       await page.getByRole('button',{name:'Resume',exact:true}).click();
       await page.getByRole('button',{name:'Play again',exact:true}).waitFor({timeout:5000});
+      await gameFits(page,'snake-board',viewport);
       await page.getByRole('button',{name:'Play again',exact:true}).click();
       await page.getByRole('button',{name:'Pause',exact:true}).click();
       await page.getByRole('button',{name:'All games',exact:true}).click();
       await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
+      for (const cells of [[2048,2,...Array(14).fill(0)], [2,4,2,4,4,2,4,2,2,4,2,4,4,2,4,2]]) {
+        await page.evaluate(data=>localStorage.setItem('little-game-hub:v1',JSON.stringify(data)),{...seed,progress2048:{...seed.progress2048,board:cells}});
+        await page.reload();
+        await page.getByRole('button',{name:'Play 2048',exact:true}).click();
+        await gameFits(page,'board-2048',viewport);
+        await page.getByRole('button',{name:'All games',exact:true}).click();
+      }
       assert.deepEqual(errors,[],'no browser errors');
       results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,errors});
       fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(results,null,2));
