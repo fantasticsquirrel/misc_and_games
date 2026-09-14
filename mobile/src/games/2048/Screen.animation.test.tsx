@@ -2,7 +2,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render } from '@testing-library/react-native';
 import { AccessibilityInfo, Animated, StyleSheet, View } from 'react-native';
 import Game2048 from './Screen';
-import Board2048 from './Board';
+import Board2048, { palette } from './Board';
 import { DirectionPad } from '../../components/ui';
 import { createStore, emptyData } from '../../storage/store';
 
@@ -34,6 +34,18 @@ async function setup(board = [2,2,...Array(14).fill(0)]) {
   await act(async () => {});
   return {view, store, driver};
 }
+function expectBlankStaticCells(view: ReturnType<typeof render>, board: number[]) {
+  const cells = view.getAllByTestId(/^tile-\d+$/);
+  expect(cells).toHaveLength(16);
+  cells.forEach((cell, index) => {
+    // No mounted number nodes: transparent native text can leave a painted ghost.
+    expect(cell.children).toEqual([]);
+    expect(cell.props.accessible).toBe(true);
+    expect(cell.props.accessibilityLabel).toBe(`Row ${Math.floor(index / 4) + 1}, column ${index % 4 + 1}: ${board[index] || 'empty'}`);
+    expect(StyleSheet.flatten(cell.props.style).backgroundColor).toBe(palette[0]);
+  });
+}
+
 test.each([0,10])('zero or tiny layout measurement %s never creates negative tile geometry', async size => {
   const view = render(<Board2048 board={Array(16).fill(0)} size={size} transition={null} onComplete={()=>{}}/>);
   await act(async () => {});
@@ -47,14 +59,20 @@ test('slides original values with native transforms; merge and spawn appear only
   fireEvent.press(view.getByRole('button', {name:'Move left'}));
   expect(view.getByTestId('board-2048').props.accessibilityState.busy).toBe(true);
   expect(view.getByTestId('board-2048').props['aria-busy']).toBe(true);
-  expect(view.getByTestId('tile-0')).toHaveTextContent('2');
-  expect(view.getByTestId('tile-1')).toHaveTextContent('2');
+  expectBlankStaticCells(view, [2,2,...Array(14).fill(0)]);
+  expect(view.getByTestId('tile-0')).toBeEmptyElement();
+  expect(view.getByTestId('tile-0').props.accessibilityLabel).toBe('Row 1, column 1: 2');
+  expect(view.getByTestId('tile-1')).toBeEmptyElement();
+  expect(view.getByTestId('tile-1').props.accessibilityLabel).toBe('Row 1, column 2: 2');
+  expect(view.getByTestId('moving-tile-0-to-0', {includeHiddenElements:true})).toHaveTextContent('2');
   expect(view.getByTestId('score')).toHaveTextContent('0');
   const moving = view.getByTestId('moving-tile-1-to-0', {includeHiddenElements:true});
   expect(moving).toHaveTextContent('2');
   expect(animations).toHaveLength(1);
   expect(animations[0]!.config).toMatchObject({toValue:1, duration:180, useNativeDriver:true});
   act(() => animations[0]!.value.setValue(0.5));
+  expectBlankStaticCells(view, [2,2,...Array(14).fill(0)]);
+  expect(view.getAllByTestId(/^moving-tile-/, {includeHiddenElements:true})).toHaveLength(2);
   const transform = StyleSheet.flatten(moving.props.style).transform;
   const x = transform[0].translateX;
   expect(typeof x === 'number' ? x : x.__getValue()).toBeLessThan(0);
@@ -67,6 +85,42 @@ test('slides original values with native transforms; merge and spawn appear only
   expect(view.queryByTestId('moving-tile-1-to-0', {includeHiddenElements:true})).toBeNull();
   expect(view.getByTestId('board-2048').props.accessibilityState.busy).toBe(false);
 });
+test.each([
+  {direction:'left', stationary:0, from:2, to:1, axis:'translateX'},
+  {direction:'right', stationary:3, from:1, to:2, axis:'translateX'},
+  {direction:'up', stationary:0, from:8, to:4, axis:'translateY'},
+  {direction:'down', stationary:12, from:4, to:8, axis:'translateY'},
+])('nonmerging $direction slide has only overlay numbers, including the stationary tile', async ({direction, stationary, from, to, axis}) => {
+  const board = Array(16).fill(0); board[stationary] = 2; board[from] = 4;
+  const {view,store} = await setup(board);
+  fireEvent.press(view.getByRole('button', {name:`Move ${direction}`}));
+  expectBlankStaticCells(view, board);
+  expect(animations).toHaveLength(1);
+  const moving = view.getByTestId(`moving-tile-${from}-to-${to}`, {includeHiddenElements:true});
+  const still = view.getByTestId(`moving-tile-${stationary}-to-${stationary}`, {includeHiddenElements:true});
+  expect(moving).toHaveTextContent('4'); expect(still).toHaveTextContent('2');
+  act(() => animations[0]!.value.setValue(0.5));
+  expectBlankStaticCells(view, board);
+  expect(view.getAllByTestId(/^moving-tile-/, {includeHiddenElements:true})).toHaveLength(2);
+  const translation = StyleSheet.flatten(moving.props.style).transform.find((entry: Record<string, unknown>) => axis in entry)[axis];
+  expect(typeof translation === 'number' ? translation : translation.__getValue()).not.toBe(0);
+  for (const entry of StyleSheet.flatten(still.props.style).transform) {
+    const value = Object.values(entry)[0] as number | Animated.AnimatedInterpolation<number>;
+    expect(typeof value === 'number' ? value : (value as any).__getValue()).toBe(0);
+  }
+  const accepted = store.getSnapshot().data.progress2048!;
+  expect(accepted.score).toBe(0);
+  expect(accepted.board.filter(Boolean)).toHaveLength(3);
+  act(() => animations[0]!.finish({finished:true}));
+  accepted.board.forEach((value, index) => {
+    expect(view.getByTestId(`tile-${index}`)).toHaveTextContent(value ? String(value) : '');
+    expect(view.getByTestId(`tile-${index}`).props.accessibilityLabel).toBe(`Row ${Math.floor(index / 4) + 1}, column ${index % 4 + 1}: ${value || 'empty'}`);
+  });
+  expect(view.queryAllByTestId(/^moving-tile-/, {includeHiddenElements:true})).toHaveLength(0);
+  act(() => animations[0]!.finish({finished:true}));
+  expect(store.getSnapshot().data.progress2048).toEqual(accepted);
+});
+
 test('explicit guard disables controls and blocks same-frame duplicate moves until completion', async () => {
   const {view,store} = await setup();
   // Exercise the callback twice before React can publish disabled controls.

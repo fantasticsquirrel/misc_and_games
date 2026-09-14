@@ -67,11 +67,12 @@ export default function Board2048({ board, size, transition, onComplete, ...hand
   const tileSize = (size - inset * 2 - gap * 3) / 4;
   const pitch = tileSize + gap;
   return <View {...handlers} testID="board-2048" accessibilityState={{busy: !!transition}} aria-busy={!!transition} style={[local.board, swipeSurface, {width: size, height: size}]}>
-    {board.map((value, i) => <View key={i} style={[local.tile, {
+    {board.map((value, i) => <View key={i} testID={`tile-${i}`} accessible accessibilityLabel={`Row ${Math.floor(i / 4) + 1}, column ${i % 4 + 1}: ${value || 'empty'}`} style={[local.tile, {
       left: inset + (i % 4) * pitch, top: inset + Math.floor(i / 4) * pitch, width: tileSize, height: tileSize,
       backgroundColor: palette[transition ? 0 : value] ?? '#254f49',
     }]}>
-      <Copy testID={`tile-${i}`} accessibilityLabel={`Row ${Math.floor(i / 4) + 1}, column ${i % 4 + 1}: ${value || 'empty'}`} maxFontSizeMultiplier={1.25} style={[numberStyle(size, value), transition && {color: 'transparent'}]}>{value || ''}</Copy>
+      {/* Unmount static numbers while the overlay owns all tile painting. */}
+      {!transition && <Copy maxFontSizeMultiplier={1.25} style={numberStyle(size, value)}>{value || ''}</Copy>}
     </View>)}
     {transition && <MovingTiles key={transition.id} transition={transition} pitch={pitch} tileSize={tileSize} size={size} inset={inset} reduced={reduced} onComplete={onComplete}/>}
   </View>;
