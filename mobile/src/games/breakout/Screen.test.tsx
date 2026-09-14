@@ -29,6 +29,20 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();jest.restoreAllMocks();});
 
+test('launch guide appears only while attached and moves with paddle',async()=>{
+ const {view}=await setup();const before=StyleSheet.flatten(view.getByTestId('launch-guide-0').props.style).left;fireEvent.press(view.getByRole('button',{name:'Move left'}));expect(StyleSheet.flatten(view.getByTestId('launch-guide-0').props.style).left).toBeLessThan(before);fireEvent.press(view.getByRole('button',{name:'Launch'}));expect(view.queryByTestId('launch-guide-0')).toBeNull();
+});
+test('Arcade selection resets only after confirmation and displays real special bricks',async()=>{
+ const {view}=await setup();fireEvent.press(view.getByRole('button',{name:'Launch'}));frame();fireEvent.press(view.getByRole('button',{name:'Modes'}));expect(callbacks.size).toBe(0);fireEvent.press(view.getByRole('radio',{name:'Arcade'}));fireEvent.press(view.getByRole('button',{name:'Cancel'}));expect(view.getByRole('button',{name:'Resume'})).toBeEnabled();
+ fireEvent.press(view.getByRole('button',{name:'Modes'}));fireEvent.press(view.getByRole('radio',{name:'Arcade'}));fireEvent.press(view.getByRole('button',{name:'Start new game'}));expect(view.getByTestId('breakout-mode')).toHaveTextContent('Arcade');expect(view.getAllByTestId('armored-brick').length).toBeGreaterThan(0);expect(view.getAllByTestId('blast-brick').length).toBeGreaterThan(0);expect(view.getByRole('button',{name:'Launch'})).toBeEnabled();expect(view.getByTestId('score')).toHaveTextContent('0');
+});
+
+test('Arcade chain score and combo reach the native HUD and only its score key',async()=>{
+ const base=initial('arcade');const brick=base.bricks[0]!;
+ const state={...base,bricks:[{...brick,id:1,x:100,y:100,kind:'blast' as const,hp:1,power:null},{...brick,id:2,x:157,y:100,kind:'normal' as const,hp:1,power:null},{...brick,id:3,x:300,y:34,kind:'normal' as const,hp:1,power:null}],balls:[{id:1,x:125,y:130,vx:0,vy:-180}],status:'playing' as const};
+ const {view,store}=await setup(state);const save=jest.spyOn(store,'recordBest');frames(5);expect(view.getByTestId('score')).toHaveTextContent('30');expect(view.getByTestId('breakout-combo')).toHaveTextContent('×2');expect(save).toHaveBeenCalledWith('breakout:arcade',30);expect(save).not.toHaveBeenCalledWith('breakout',expect.anything());
+});
+
 test('real board has five distinct special bricks and compact functional controls without scrolling',async()=>{
   const {view}=await setup();
   expect(view.getByTestId('breakout-board')).toBeTruthy();

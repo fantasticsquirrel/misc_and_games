@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, View } from 'react-native';
 import { Button, Copy, DirectionPad, Food, GameStage, Stats, colors, useSwipe, swipeSurface } from '../../components/ui';
-import { createSnake, tick, turn, type Direction } from './engine';
+import type { Direction } from './engine';
+import { createSession, tickSession, turnSession, snakeScoreKey, getTickMs, type SnakeMode, type SnakePower } from './modes';
+import { GameModes, ModeButton } from '../../components/GameModes';
 import type { GameProps } from '../types';
 
 const paces = [{ name: 'Easy', ms: 260 }, { name: 'Normal', ms: 180 }, { name: 'Quick', ms: 120 }];
@@ -16,65 +18,91 @@ export function PreviewSnake() {
     <View style={{ position: 'absolute', right: 8, top: 0 }}><Food size={42}/></View>
   </View>;
 }
-export default function SnakeScreen({ store, data }: GameProps) {
-  const [state, setState] = useState(() => createSnake());
-  const current = useRef(state);
-  const [running, setRunning] = useState(false);
-  const runningRef = useRef(false);
-  const [started, setStarted] = useState(false);
-  const [pace, setPace] = useState(260);
-  function pause() { runningRef.current = false; setRunning(false); }
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', status => { if (status !== 'active') pause(); });
-    return () => { runningRef.current = false; subscription.remove(); };
-  }, []);
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => {
-      if (!runningRef.current) return;
-      const next = tick(current.current);
-      current.current = next; setState(next);
-      store.recordBest('snake', next.score);
-      if (next.status !== 'playing') pause();
-    }, pace);
-    return () => clearInterval(timer);
-  }, [running, pace, store]);
-  function onMove(direction: Direction) {
-    const next = turn(current.current, direction);
-    current.current = next; setState(next);
-  }
-  const ended = state.status !== 'playing';
-  const swipe = useSwipe(onMove, !ended);
-  function start() {
-    if (AppState.currentState && AppState.currentState !== 'active') return;
-    if (ended) { const fresh = createSnake(); current.current = fresh; setState(fresh); }
-    setStarted(true); runningRef.current = true; setRunning(true);
-  }
-  const mainAction = ended ? 'Play again' : running ? 'Pause' : started ? 'Resume' : 'Start';
-  const head = state.body[0]!;
-  return <GameStage title="Snake" stats={<Stats score={state.score} best={data.best.snake ?? 0} unit="APPLES"/>} board={size => {
-    const cell = Math.max(0, size - 6) / state.size;
-    return <View testID="snake-board" accessible accessibilityLabel={`Snake board. Head column ${head.x + 1}, row ${head.y + 1}. Length ${state.body.length}. ${state.food ? `Apple column ${state.food.x + 1}, row ${state.food.y + 1}.` : 'Board complete.'}`} style={[local.board, swipeSurface, { width: size, height: size }]} {...swipe}>
-      {Array.from({ length: state.size * state.size }, (_, i) => <View testID="snake-cell" key={i} style={{ position: 'absolute', left: (i % state.size) * cell, top: Math.floor(i / state.size) * cell, width: cell, height: cell, backgroundColor: (i + Math.floor(i / state.size)) % 2 ? '#e8f0e3' : '#edf3e8' }}/>) }
-      {state.food && <View style={{ position: 'absolute', left: state.food.x * cell, top: state.food.y * cell }}><Food size={cell}/></View>}
-      {state.body.map((c, i) => <View key={`${c.x},${c.y}`} style={{ position: 'absolute', left: c.x * cell + 1, top: c.y * cell + 1, width: cell - 2, height: cell - 2, borderRadius: cell * (i === 0 ? 0.32 : 0.23), backgroundColor: i === 0 ? colors.teal : '#72a88a', justifyContent: 'center', alignItems: 'center', transform: i === 0 ? [{ rotate: ({ up: '0deg', right: '90deg', down: '180deg', left: '-90deg' } as const)[state.direction] }] : [] }}>{i === 0 && <SnakeEyes size={cell - 2}/>}</View>)}
-      {ended && <View pointerEvents="none" style={local.result}><Copy accessibilityRole="header" style={{fontWeight: '800'}}>{state.status === 'won' ? 'Board complete' : 'Game over'}</Copy></View>}
-    </View>;
-  }}>
-    {compact => <>
-    <View testID="snake-actions" style={{flexDirection: compact ? 'row' : 'column', gap: 8}}>
-    <Button label={mainAction} onPress={running ? pause : start}/>
-    <View accessibilityRole="radiogroup" accessibilityLabel="Snake pace" style={[local.paces, {flex: 1}]}>
-      {paces.map(p => <Pressable key={p.name} accessibilityRole="radio" accessibilityLabel={`${p.name} pace`} aria-checked={pace === p.ms} accessibilityState={{ checked: pace === p.ms, disabled: running }} disabled={running} onPress={() => setPace(p.ms)} style={[local.pace, { backgroundColor: pace === p.ms ? colors.mint : colors.white }]}><Copy style={{ fontSize: 14, fontWeight: '700', textAlign: 'center' }}>{pace === p.ms ? '●' : '○'} {p.name}</Copy></Pressable>)}
-    </View>
-    </View>
-    <DirectionPad onMove={onMove} disabled={ended}/>
-    </>}
-  </GameStage>;
+const modes=[
+ {id:'classic',label:'Classic',detail:'The original 18×18 board. Apples grow your snake; walls and your own body end the run.'},
+ {id:'power',label:'Power Run',detail:'Collect rotating power-ups while growing your snake.'},
+ {id:'survival',label:'Survival',detail:'Power-ups and temporary obstacles. Outlined ! tiles warn before becoming solid × blocks.'},
+ {id:'rival',label:'Rival',detail:'Race the purple AI snake to 10 points. It moves every second turn. Avoid both snakes; if the rival crashes, you win.'},
+] as const;
+const powers={
+ slow:{symbol:'S',name:'Slow',color:'#c9bfe0',detail:'Slows movement for 20 turns.'},
+ shield:{symbol:'◇',name:'Shield',color:'#ead59d',detail:'Blocks one crash. Turn away before your next move.'},
+ double:{symbol:'×2',name:'Double score',color:'#ecc19d',detail:'Apples score double for 20 turns.'},
+ trim:{symbol:'−',name:'Trim',color:'#aed4c0',detail:'Shortens your tail, keeping at least 3 segments.'},
+} as const;
+export default function SnakeScreen({store,data}:GameProps) {
+ const [state,setState]=useState(()=>createSession());
+ const current=useRef(state),runningRef=useRef(false),alive=useRef(true),generation=useRef(0);
+ const foreground=useRef(!AppState.currentState || AppState.currentState==='active');
+ const [running,setRunning]=useState(false),[started,setStarted]=useState(false),[pace,setPace]=useState(260);
+ const [options,setOptions]=useState(false),[draftPace,setDraftPace]=useState(pace);
+ function pause(){runningRef.current=false;generation.current++;setRunning(false);}
+ useEffect(()=>{
+  alive.current=true;
+  const subscription=AppState.addEventListener('change',status=>{foreground.current=status==='active';if(!foreground.current)pause();});
+  return ()=>{alive.current=false;runningRef.current=false;generation.current++;subscription.remove();};
+ },[]);
+ const delay=getTickMs(state,pace);
+ useEffect(()=>{
+  if(!running)return;
+  const owner=++generation.current;
+  const timer=setInterval(()=>{
+   if(!alive.current || !foreground.current || !runningRef.current || generation.current!==owner)return;
+   const previous=current.current,next=tickSession(previous);
+   current.current=next;setState(next);
+   if(next.score>previous.score)store.recordBest(snakeScoreKey(next.mode),next.score);
+   if(next.status!=='playing')pause();
+  },delay);
+  return ()=>{generation.current++;clearInterval(timer);};
+ },[running,delay,store]);
+ function onMove(direction:Direction){if(!foreground.current || !alive.current || options)return;const next=turnSession(current.current,direction);current.current=next;setState(next);}
+ const ended=state.status!=='playing';
+ const swipe=useSwipe(onMove,!ended && !options);
+ function start(){
+  if(!foreground.current || options)return;
+  if(current.current.status!=='playing'){const fresh=createSession(current.current.mode);current.current=fresh;setState(fresh);}
+  setStarted(true);runningRef.current=true;setRunning(true);
+ }
+ function openOptions(){pause();setDraftPace(pace);setOptions(true);}
+ function newMode(mode:SnakeMode){pause();const fresh=createSession(mode);current.current=fresh;setState(fresh);setPace(draftPace);setStarted(false);setOptions(false);}
+ const mainAction=ended?'Play again':running?'Pause':started?'Resume':'Start';
+ const head=state.body[0]!;
+ const result=/draw/i.test(state.outcome??'')?'Draw':state.mode==='rival'?(state.status==='won'?'You win':'Rival wins'):state.status==='won'?'Board complete':'Game over';
+ const modeLabel=modes.find(m=>m.id===state.mode)!.label;
+ return <>
+ <GameStage title="Snake" stats={<Stats score={state.score} best={Math.max(state.score,data.best[snakeScoreKey(state.mode)]??0)} unit={state.mode==='classic'?'APPLES':state.mode==='rival'?'YOU / 10':'POINTS'}/>} board={size=>{
+  const cell=Math.max(0,size-6)/state.size;
+  return <View testID="snake-board" accessible accessibilityLabel={`Snake board. Head column ${head.x+1}, row ${head.y+1}. Length ${state.body.length}. ${state.food?`Apple column ${state.food.x+1}, row ${state.food.y+1}.`:'Board complete.'} ${modeLabel}. ${state.rival?`Rival head column ${state.rival.body[0]!.x+1}, row ${state.rival.body[0]!.y+1}. Rival score ${state.rival.score}.`:''} ${state.obstacles.map(o=>`${o.activeAt>state.ticks?'Warning':'Obstacle'} column ${o.x+1}, row ${o.y+1}.`).join(' ')}`} style={[local.board,swipeSurface,{width:size,height:size}]} {...swipe}>
+   {Array.from({length:state.size*state.size},(_,i)=><View testID="snake-cell" key={i} style={{position:'absolute',left:(i%state.size)*cell,top:Math.floor(i/state.size)*cell,width:cell,height:cell,backgroundColor:(i+Math.floor(i/state.size))%2?'#e8f0e3':'#edf3e8'}}/>)}
+   {state.obstacles.map(o=>{const warning=o.activeAt>state.ticks;return <View key={`${o.x},${o.y}`} testID={`snake-${warning?'warning':'obstacle'}-${o.x}-${o.y}`} pointerEvents="none" style={{position:'absolute',left:o.x*cell+1,top:o.y*cell+1,width:Math.max(0,cell-2),height:Math.max(0,cell-2),borderWidth:warning?2:0,borderStyle:warning?'dashed':'solid',borderColor:'#9a651f',borderRadius:cell*.15,backgroundColor:warning?'#f6e0b5':'#52626a',alignItems:'center',justifyContent:'center'}}><Copy selectable={false} allowFontScaling={false} style={{fontSize:Math.max(8,cell*.65),lineHeight:Math.max(9,cell*.8),fontWeight:'900',color:warning?colors.ink:colors.white}}>{warning?'!':'×'}</Copy></View>;})}
+   {state.food && <View testID="snake-food" pointerEvents="none" style={{position:'absolute',left:state.food.x*cell,top:state.food.y*cell}}><Food size={cell}/></View>}
+   {state.pickup && <View testID="snake-pickup" pointerEvents="none" accessibilityLabel={`${powers[state.pickup.type].name} pickup`} style={{position:'absolute',left:state.pickup.x*cell+1,top:state.pickup.y*cell+1,width:Math.max(0,cell-2),height:Math.max(0,cell-2),borderRadius:cell*.25,backgroundColor:powers[state.pickup.type].color,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:colors.ink}}><Copy selectable={false} allowFontScaling={false} style={{fontSize:Math.max(8,cell*.5),lineHeight:Math.max(9,cell*.7),fontWeight:'900'}}>{powers[state.pickup.type].symbol}</Copy></View>}
+   {state.rival?.body.map((c,i)=><View key={`${c.x},${c.y}`} testID={`snake-rival-${i}`} pointerEvents="none" style={{position:'absolute',left:c.x*cell+1,top:c.y*cell+1,width:Math.max(0,cell-2),height:Math.max(0,cell-2),borderRadius:cell*.28,backgroundColor:i===0?'#654982':'#a391bc',borderWidth:i===0?0:1,borderColor:'#f2eaff',alignItems:'center',justifyContent:'center'}}>{i===0?<SnakeEyes size={Math.max(0,cell-2)}/>:<View style={{width:cell*.18,height:cell*.18,borderRadius:2,backgroundColor:'#f2eaff'}}/>}</View>)}
+   {state.body.map((c,i)=><View key={`${c.x},${c.y}`} testID={`snake-body-${i}`} pointerEvents="none" style={{position:'absolute',left:c.x*cell+1,top:c.y*cell+1,width:Math.max(0,cell-2),height:Math.max(0,cell-2),borderRadius:cell*(i===0?.32:.23),backgroundColor:i===0?colors.teal:'#72a88a',justifyContent:'center',alignItems:'center',transform:i===0?[{rotate:({up:'0deg',right:'90deg',down:'180deg',left:'-90deg'} as const)[state.direction]}]:[]}}>{i===0 && <SnakeEyes size={Math.max(0,cell-2)}/>}</View>)}
+   {ended && <View pointerEvents="none" style={local.result}><Copy accessibilityRole="header" maxFontSizeMultiplier={1.2} style={{fontWeight:'800'}}>{result}</Copy></View>}
+  </View>;
+ }}>
+  <View testID="snake-actions" style={{flexDirection:'row',gap:8}}><View style={{flex:1}}><Button label={mainAction} onPress={running?pause:start}/></View><View style={{flex:1}}><ModeButton label={modeLabel} testID="snake-mode" onPress={openOptions}/></View></View>
+  <View style={{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'center',justifyContent:'center'}}>
+   <DirectionPad onMove={onMove} disabled={ended || options}/>
+   {(state.rival || state.effects.slow || state.effects.shield || state.effects.double) ? <View testID="snake-hud" style={{width:130,maxHeight:48,alignItems:'center',justifyContent:'center'}}>
+    {state.rival && <Copy testID="rival-score" maxFontSizeMultiplier={1.1} style={{fontSize:12,lineHeight:18,fontWeight:'800'}}>Rival {state.rival.score}/10</Copy>}
+    <View style={{flexDirection:'row',gap:3}}>{(['slow','shield','double'] as const).filter(type=>!!state.effects[type]).map(type=><View key={type} testID={`snake-effect-${type}`} accessibilityLabel={`${powers[type].name} ${type==='shield'?'ready':`${state.effects[type]} turns`}`} style={{backgroundColor:powers[type].color,borderRadius:8,paddingHorizontal:5}}><Copy allowFontScaling={false} style={{fontSize:12,lineHeight:22,fontWeight:'800'}}>{powers[type].symbol}{type==='shield'?'':state.effects[type]}</Copy></View>)}</View>
+   </View> : null}
+  </View>
+ </GameStage>
+ {options && <GameModes title="Snake modes" modes={modes} value={state.mode} onClose={()=>setOptions(false)} onStart={newMode}>
+  <Copy accessibilityRole="header" style={{fontWeight:'800'}}>Pace</Copy><View accessibilityRole="radiogroup" accessibilityLabel="Snake pace" style={local.paces}>
+   {paces.map(p=><Pressable key={p.name} accessibilityRole="radio" accessibilityLabel={`${p.name} pace`} aria-checked={draftPace===p.ms} accessibilityState={{checked:draftPace===p.ms}} onPress={()=>setDraftPace(p.ms)} style={[local.pace,{backgroundColor:draftPace===p.ms?colors.mint:colors.white}]}><Copy style={{fontSize:14,fontWeight:'700'}}>{draftPace===p.ms?'●':'○'} {p.name}</Copy></Pressable>)}
+  </View>
+  <Copy accessibilityRole="header" style={{fontWeight:'800'}}>Power-ups</Copy>
+  {(Object.keys(powers) as SnakePower[]).map(type=><View key={type} style={{flexDirection:'row',gap:10,alignItems:'center'}}><View style={{width:32,height:32,borderRadius:8,backgroundColor:powers[type].color,alignItems:'center',justifyContent:'center'}}><Copy style={{fontWeight:'800'}}>{powers[type].symbol}</Copy></View><View style={{flex:1}}><Copy style={{fontWeight:'800'}}>{powers[type].name}</Copy><Copy>{powers[type].detail}</Copy></View></View>)}
+ </GameModes>}
+ </>;
 }
-const local = StyleSheet.create({
-  board: { borderRadius: 24, overflow: 'hidden', borderWidth: 3, borderColor: '#ccdbcb' },
-  result: { position: 'absolute', top: '40%', alignSelf: 'center', backgroundColor: colors.white, borderRadius: 12, padding: 12 },
-  paces: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-  pace: { flex: 1, minWidth: 78, minHeight: 48, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.line },
+const local=StyleSheet.create({
+ board:{borderRadius:24,overflow:'hidden',borderWidth:3,borderColor:'#ccdbcb'},
+ result:{position:'absolute',top:'40%',alignSelf:'center',backgroundColor:colors.white,borderRadius:12,padding:12},
+ paces:{flexDirection:'row',gap:6,flexWrap:'wrap'},
+ pace:{flex:1,minWidth:78,minHeight:48,borderRadius:12,paddingVertical:12,paddingHorizontal:6,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:colors.line},
 });

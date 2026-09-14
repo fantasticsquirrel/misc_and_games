@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const breakoutSmoke = require('./breakout-smoke.cjs');
+const modesSmoke = require('./modes-smoke.cjs');
 
 const output = path.resolve(process.env.GAME_HUB_EVIDENCE || 'evidence/tablet');
 const url = process.env.GAME_HUB_URL || 'http://127.0.0.1:8127';
@@ -182,9 +183,11 @@ async function gameFits(page, boardId, viewport) {
       assert.match(paused,/Head column 10, row [1-9]\./,'vertical touch swipe turns Snake upward');
       await pause(550);
       assert.equal(await snake.getAttribute('aria-label'),paused,'Snake pause is stable');
+      await page.getByRole('button',{name:'Modes',exact:true}).click();
       await page.getByRole('radio',{name:'Quick pace',exact:true}).click();
       assert.equal(await page.getByRole('radio',{name:'Quick pace',exact:true}).getAttribute('aria-checked'),'true');
-      await page.getByRole('button',{name:'Resume',exact:true}).click();
+      await page.getByRole('button',{name:'Start new game',exact:true}).click();
+      await page.getByRole('button',{name:'Start',exact:true}).click();
       await page.getByRole('button',{name:'Play again',exact:true}).waitFor({timeout:5000});
       await gameFits(page,'snake-board',viewport);
       await page.getByRole('button',{name:'Play again',exact:true}).click();
@@ -199,8 +202,9 @@ async function gameFits(page, boardId, viewport) {
         await page.getByRole('button',{name:'All games',exact:true}).click();
       }
       const breakout=await breakoutSmoke(page,viewport,output,gameFits);
+      const modes=await modesSmoke(page,viewport,output,gameFits);
       assert.deepEqual(errors,[],'no browser errors');
-      results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,breakout,errors});
+      results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,breakout,modes,errors});
       fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(results,null,2));
       await context.close();
     }
