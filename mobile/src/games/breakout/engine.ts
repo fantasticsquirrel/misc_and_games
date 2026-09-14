@@ -6,14 +6,20 @@ export const PICKUP_RADIUS = 7;
 export const FIXED_STEP_MS = 8;
 export const MAX_FRAME_MS = 64;
 export const MAX_BALLS = 3;
+export type BreakoutMode = 'classic' | 'arcade';
+export function breakoutScoreKey(mode: BreakoutMode): string { return mode === 'arcade' ? 'breakout:arcade' : 'breakout'; }
 export const POWER_UP_TYPES = ['wide', 'multiball', 'slow', 'fireball', 'shield'] as const;
 export type PowerUpType = typeof POWER_UP_TYPES[number];
 export const EFFECT_DURATION_MS = { wide: 12000, slow: 10000, fireball: 8000 } as const;
 export interface Ball { id: number; x: number; y: number; vx: number; vy: number }
-export interface Brick { id: number; x: number; y: number; width: number; height: number; power: PowerUpType | null }
+export interface Brick {
+  id: number; x: number; y: number; width: number; height: number; power: PowerUpType | null;
+  kind?: 'normal' | 'armored' | 'blast'; hp?: number;
+}
 export interface Pickup { id: number; x: number; y: number; type: PowerUpType }
 export interface Effects { wideMs: number; slowMs: number; fireballMs: number; shield: boolean }
 export interface BreakoutState {
+  readonly mode: BreakoutMode; readonly combo: number;
   readonly status: 'ready' | 'playing' | 'paused' | 'levelCleared' | 'lost';
   readonly level: number; readonly score: number; readonly lives: number;
   readonly paddle: Readonly<{ x: number; y: number; width: number }>;
@@ -23,7 +29,33 @@ export interface BreakoutState {
 const cleanEffects = (): Effects => ({ wideMs: 0, slowMs: 0, fireballMs: 0, shield: false });
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 const speedFor = (level: number) => Math.min(260, 180 + (level - 1) * 12);
-function levelBricks(level: number): Brick[] {
+const GRID_X = 57; const GRID_Y = 25;
+// Fortress, twin towers, diamond, zigzag, gateway, and checkerboard.
+// Masks retain the Classic grid bounds; powers are assigned after empty cells
+// are removed, so every layout receives exactly one of each original pickup.
+const ARCADE_LAYOUTS = [
+  ['ANNNNA', 'NNBBNN', 'NANNAN', 'NNNNNN'],
+  ['AN..NA', 'NN..NN', 'BN..NB', 'NN..NN'],
+  ['..AA..', '.NBBN.', 'NNNNNN', '.NNNN.'],
+  ['ANNN..', '.NBNN.', '..NNNA', '.NNBN.'],
+  ['ABBBBA', 'N....N', 'AN..NA', 'NNNNNN'],
+  ['AN.N.N', 'N.N.NA', 'BN.N.N', 'N.N.NB'],
+] as const;
+function levelBricks(level: number, mode: BreakoutMode): Brick[] {
+  if (mode === 'arcade') {
+    const layout = ARCADE_LAYOUTS[(level - 1) % ARCADE_LAYOUTS.length]!;
+    const bricks: Brick[] = [];
+    layout.forEach((line, row) => [...line].forEach((tile, column) => {
+      if (tile === '.') return;
+      const kind = tile === 'A' ? 'armored' : tile === 'B' ? 'blast' : 'normal';
+      bricks.push({ id: level * 1000 + row * 6 + column, x: 12 + column * GRID_X, y: 34 + row * GRID_Y,
+        width: 51, height: 18, kind, hp: kind === 'armored' ? 2 : 1, power: null });
+    }));
+    POWER_UP_TYPES.forEach((power, index) => {
+      bricks[(Math.floor(index * bricks.length / POWER_UP_TYPES.length) + level - 1) % bricks.length]!.power = power;
+    });
+    return bricks;
+  }
   return Array.from({ length: 24 }, (_, index) => {
     const column = index % 6; const row = Math.floor(index / 6);
     const special = (column + level - 1) % 6;
@@ -31,10 +63,14 @@ function levelBricks(level: number): Brick[] {
       power: row === 3 && special < POWER_UP_TYPES.length ? POWER_UP_TYPES[special]! : null };
   });
 }
-function attachedBall(x: number, id: number): Ball { return { id, x, y: 326 - BALL_RADIUS - 1, vx: 0, vy: 0 }; }
-export function createBreakout(): BreakoutState {
-  return { status: 'ready', level: 1, score: 0, lives: 3, paddle: { x: 180, y: 326, width: PADDLE_WIDTH },
-    balls: [attachedBall(180, 1)], bricks: levelBricks(1), pickups: [], effects: cleanEffects(), remainderMs: 0, nextId: 2 };
+function attachedBall(x: number, id: number, level: number): Ball {
+  const speed = speedFor(level);
+  // Ready physics is frozen; velocity is available for an accurate launch guide.
+  return { id, x, y: 326 - BALL_RADIUS - 1, vx: speed * 0.35, vy: -speed * Math.sqrt(1 - 0.35 ** 2) };
+}
+export function createBreakout(mode: BreakoutMode = 'classic'): BreakoutState {
+  return { mode, combo: 0, status: 'ready', level: 1, score: 0, lives: 3, paddle: { x: 180, y: 326, width: PADDLE_WIDTH },
+    balls: [attachedBall(180, 1, 1)], bricks: levelBricks(1, mode), pickups: [], effects: cleanEffects(), remainderMs: 0, nextId: 2 };
 }
 export function launch(state: BreakoutState): BreakoutState {
   if (state.status !== 'ready') return state;
@@ -53,8 +89,8 @@ export function setPaused(state: BreakoutState, paused: boolean): BreakoutState 
 }
 export function nextLevel(state: BreakoutState): BreakoutState {
   if (state.status !== 'levelCleared') return state;
-  return { ...createBreakout(), level: state.level + 1, score: state.score, lives: state.lives,
-    bricks: levelBricks(state.level + 1), balls: [attachedBall(180, state.nextId)], nextId: state.nextId + 1 };
+  return { ...createBreakout(state.mode), level: state.level + 1, score: state.score, lives: state.lives,
+    bricks: levelBricks(state.level + 1, state.mode), balls: [attachedBall(180, state.nextId, state.level + 1)], nextId: state.nextId + 1 };
 }
 function copy(state: BreakoutState) {
   return { ...state, paddle: { ...state.paddle }, effects: { ...state.effects },
@@ -62,6 +98,35 @@ function copy(state: BreakoutState) {
 }
 type World = ReturnType<typeof copy>;
 type Hit = { t: number; nx: number; ny: number; kind: 'wall' | 'paddle' | 'brick' | 'shield'; brick?: Brick };
+
+function damageBrick(world: World, target: Brick) {
+  if (world.mode === 'arcade' && target.kind === 'armored' && (target.hp ?? 2) > 1 && world.effects.fireballMs <= 0) {
+    world.bricks = world.bricks.map(b => b.id === target.id ? { ...b, hp: (b.hp ?? 2) - 1 } : b);
+    return;
+  }
+  const limit = world.bricks.length;
+  const queue = [target]; const scheduled = new Set([target.id]);
+  // Breadth-first chain in brick-array order. Each brick is queued at most once;
+  // removal precedes scoring/drops, so other balls cannot destroy it again.
+  for (let index = 0; index < queue.length && index < limit; index++) {
+    const brick = queue[index]!;
+    world.bricks = world.bricks.filter(b => b.id !== brick.id);
+    if (world.mode === 'arcade') world.combo = Math.min(5, world.combo + 1);
+    // First Arcade kill is x1, then x2 through x5. Classic stays flat at 10.
+    world.score += 10 * (world.mode === 'arcade' ? world.combo : 1);
+    if (brick.power) world.pickups.push({ id: world.nextId++, type: brick.power, x: brick.x + brick.width / 2, y: brick.y + brick.height / 2 });
+    if (world.mode !== 'arcade' || brick.kind !== 'blast') continue;
+    for (const neighbor of world.bricks) {
+      const dx = Math.abs(neighbor.x + neighbor.width / 2 - brick.x - brick.width / 2);
+      const dy = Math.abs(neighbor.y + neighbor.height / 2 - brick.y - brick.height / 2);
+      // One whole grid step on each axis, including diagonal centers. Blast
+      // destroys armor outright; only direct normal-ball contacts consume hp.
+      if (dx <= GRID_X && dy <= GRID_Y && !scheduled.has(neighbor.id)) {
+        scheduled.add(neighbor.id); queue.push(neighbor);
+      }
+    }
+  }
+}
 
 // Swept point against a radius-expanded brick. Earliest face wins; ties are
 // deterministic in brick order. Substeps plus separation prevent repeated hits.
@@ -100,9 +165,7 @@ function moveBall(world: World, ball: Ball, seconds: number) {
     ball.x += dx * hit.t; ball.y += dy * hit.t;
     remaining *= 1 - hit.t;
     if (hit.brick) {
-      world.bricks = world.bricks.filter(b => b.id !== hit.brick!.id);
-      world.score += 10;
-      if (hit.brick.power) world.pickups.push({ id: world.nextId++, type: hit.brick.power, x: hit.brick.x + hit.brick.width / 2, y: hit.brick.y + hit.brick.height / 2 });
+      damageBrick(world, hit.brick);
       if (world.effects.fireballMs > 0) {
         ball.x += Math.sign(dx) * 0.001; ball.y += Math.sign(dy) * 0.001;
         continue;
@@ -110,6 +173,7 @@ function moveBall(world: World, ball: Ball, seconds: number) {
     }
     if (hit.kind === 'shield') world.effects.shield = false;
     if (hit.kind === 'paddle') {
+      world.combo = 0;
       const offset = clamp((ball.x - world.paddle.x) / (world.paddle.width / 2), -1, 1);
       const angle = offset * Math.PI / 3; const speed = speedFor(world.level);
       ball.vx = speed * Math.sin(angle); ball.vy = -speed * Math.cos(angle);
@@ -141,7 +205,7 @@ function applyPickup(world: World, type: PowerUpType) {
   fitPaddle(world);
 }
 function clearTransient(world: World) {
-  world.effects = cleanEffects(); world.pickups = []; world.remainderMs = 0; fitPaddle(world);
+  world.effects = cleanEffects(); world.pickups = []; world.remainderMs = 0; world.combo = 0; fitPaddle(world);
 }
 function step(world: World) {
   for (const key of ['wideMs', 'slowMs', 'fireballMs'] as const) world.effects[key] = Math.max(0, world.effects[key] - FIXED_STEP_MS);
@@ -154,7 +218,7 @@ function step(world: World) {
   if (world.balls.length === 0) {
     world.lives--; world.status = world.lives > 0 ? 'ready' : 'lost';
     clearTransient(world);
-    if (world.lives > 0) world.balls = [attachedBall(world.paddle.x, world.nextId++)];
+    if (world.lives > 0) world.balls = [attachedBall(world.paddle.x, world.nextId++, world.level)];
     return;
   }
   world.pickups = world.pickups.filter(pickup => {
