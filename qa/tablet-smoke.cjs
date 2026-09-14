@@ -5,6 +5,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const breakoutSmoke = require('./breakout-smoke.cjs');
 const modesSmoke = require('./modes-smoke.cjs');
+const kaleidriftSmoke = require('./kaleidrift-smoke.cjs');
 
 const output = path.resolve(process.env.GAME_HUB_EVIDENCE || 'evidence/tablet');
 const url = process.env.GAME_HUB_URL || 'http://127.0.0.1:8127';
@@ -218,9 +219,12 @@ async function gameFits(page, boardId, viewport) {
         await page.getByRole('button',{name:'All games',exact:true}).click();
       }
       const breakout=await breakoutSmoke(page,viewport,output,gameFits);
+      const kaleidrift = ['small-tablet', 'phone', 'phone-landscape', 'short-with-insets'].includes(viewport.name)
+        ? await kaleidriftSmoke(page, viewport, output)
+        : null;
       const modes=await modesSmoke(page,viewport,output,gameFits);
       assert.deepEqual(errors,[],'no browser errors');
-      results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,breakout,modes,errors});
+      results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,breakout,modes,kaleidrift,errors});
       fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(results,null,2));
       await context.close();
     }

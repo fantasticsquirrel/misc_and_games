@@ -1,9 +1,10 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { AppState, BackHandler, Modal, Platform, ScrollView, StyleSheet } from 'react-native';
+import { AppState, BackHandler, Modal, Platform, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import App from './App';
 import { createStore, emptyData } from './storage/store';
 import { gameModules } from './games/registry';
+import type { GameModule } from './games/types';
 
 async function press(node: Parameters<typeof fireEvent.press>[0]) {
   await act(async () => { fireEvent.press(node); });
@@ -22,8 +23,8 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); jest.runOnlyPendingTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });
 
-test('registry contains three uniquely identified real modular games', () => {
-  expect(gameModules.map(g => g.id)).toEqual(['2048','snake','breakout']);
+test('registry contains four uniquely identified real modular games', () => {
+  expect(gameModules.map(g => g.id)).toEqual(['2048','snake','breakout','kaleidrift']);
   gameModules.forEach(g => { expect(typeof g.Screen).toBe('function'); expect(typeof g.Preview).toBe('function'); });
 });
 test('hydration gates gameplay and hub opens both games with actual controls', async () => {
@@ -47,6 +48,18 @@ test('legacy save opens Breakout without losing 2048 progress or Snake best', as
   await press(view.getByRole('button',{name:'All games'}));
   expect(store.getSnapshot().data.progress2048).toEqual(saved.progress2048);
   expect(store.getSnapshot().data.best.snake).toBe(12);
+});
+
+test('Kaleidrift enters the immersive shell and its explicit Exit returns to the hub', async () => {
+  const view = render(<App store={setup().store}/>);
+  await press(await view.findByRole('button',{name:'Play Kaleidrift'}));
+  expect(view.getByTestId('kaleidrift-glassfield')).toBeTruthy();
+  expect(view.queryByTestId('game-header')).toBeNull();
+  expect(view.getByRole('button',{name:'Pause Kaleidrift'})).toBeEnabled();
+  await press(view.getByRole('button',{name:'Pause Kaleidrift'}));
+  await press(view.getByRole('button',{name:'Exit to library'}));
+  await press(view.getByRole('button',{name:'Exit to library'}));
+  expect(view.getByRole('button',{name:'Play Kaleidrift'})).toBeTruthy();
 });
 
 test('2048 moves, scores, persists, and fresh-game confirmation can be cancelled', async () => {
@@ -113,6 +126,34 @@ test('Android hardware Back returns to the library and consumes game navigation'
   act(()=>{expect(back()).toBe(true);});
   expect(view.getByRole('button',{name:'Play 2048'})).toBeTruthy();
   expect(back()).toBe(false);
+});
+test('a generic immersive module owns a dark headerless shell and receives Back/exit callbacks', async () => {
+  let back = () => false;
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, callback) => { back = callback as () => boolean; return {remove:jest.fn()}; });
+  const immersive = {
+    id: 'test-immersive', title: 'Test immersive', accent: '#111111', immersive: true,
+    Preview: () => null,
+    Screen: ({onExit, systemBackSignal}: {onExit?: () => void; systemBackSignal?: number}) => <>
+      <Pressable accessibilityRole="button" accessibilityLabel="Exit test immersive" onPress={onExit}><Text>Exit test immersive</Text></Pressable>
+      <Text testID="immersive-back-signal">{systemBackSignal ?? -1}</Text>
+    </>,
+  } as unknown as GameModule;
+  (gameModules as GameModule[]).push(immersive);
+  try {
+    const view=render(<App store={setup().store}/>);
+    await press(await view.findByRole('button',{name:'Play Test immersive'}));
+    expect(view.queryByTestId('game-header')).toBeNull();
+    expect(view.queryByRole('button',{name:'All games'})).toBeNull();
+    const pageStyle=StyleSheet.flatten(view.getByTestId('app-page').props.style);
+    expect(pageStyle).toMatchObject({padding:0,width:'100%'});
+    expect(pageStyle.maxWidth).toBeUndefined();
+    expect(StyleSheet.flatten(view.getByTestId('app-safe').props.style).backgroundColor).toBe('#07101e');
+    expect(view.getByTestId('immersive-back-signal')).toHaveTextContent('0');
+    act(()=>expect(back()).toBe(true));
+    expect(view.getByTestId('immersive-back-signal')).toHaveTextContent('1');
+    await press(view.getByRole('button',{name:'Exit test immersive'}));
+    expect(view.getByRole('button',{name:'Play 2048'})).toBeTruthy();
+  } finally { (gameModules as GameModule[]).pop(); }
 });
 test('unavailable storage still allows play and exposes a real retry action', async () => {
   const driver={getItem:async()=>null,setItem:jest.fn(async()=>{throw Error('full');})};
