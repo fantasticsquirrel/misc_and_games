@@ -17,7 +17,8 @@ module.exports = async function breakoutSmoke(page, viewport, output, gameFits) 
   const ball = page.locator('[data-testid^="breakout-ball-"]').first();
   const box = await gameFits(page,'breakout-board',viewport);
   assert((await page.locator('[data-testid^="breakout-brick-"]').count()) >= 5,'real brick field');
-  for(const type of ['wide','multiball','slow','fireball','shield']) assert.equal(await page.getByTestId(`special-brick-${type}`).count(),1,`${type} special brick visible`);
+  assert.equal(await page.locator('[data-testid^="special-brick-"]').count(),0,'intact bricks conceal power identity');
+  assert((await page.locator('[data-testid^="breakout-brick-"]').allTextContents()).every(t=>t===''),'Classic intact bricks have no power glyphs');
   const original = await paddle.boundingBox();
   await page.getByRole('button',{name:'Move left',exact:true}).click();
   assert((await paddle.boundingBox()).x < original.x,'left button moves paddle');

@@ -43,10 +43,18 @@ test('Arcade chain score and combo reach the native HUD and only its score key',
  const {view,store}=await setup(state);const save=jest.spyOn(store,'recordBest');frames(5);expect(view.getByTestId('score')).toHaveTextContent('30');expect(view.getByTestId('breakout-combo')).toHaveTextContent('×2');expect(save).toHaveBeenCalledWith('breakout:arcade',30);expect(save).not.toHaveBeenCalledWith('breakout',expect.anything());
 });
 
+test.each(engine.POWER_UP_TYPES)('%s is visually concealed until the brick breaks into a visible pickup',async type=>{
+ const base=initial();const b={...base.bricks[0]!,id:1,x:100,y:100,power:type};const spare={...b,id:2,x:300,power:null};
+ const {view}=await setup({...base,status:'playing',bricks:[b,spare],balls:[{id:1,x:125,y:130,vx:0,vy:-180}]});
+ expect(view.queryAllByTestId(/^special-brick-/)).toHaveLength(0);expect(view.getByTestId('breakout-brick-1')).toHaveTextContent('');expect(StyleSheet.flatten(view.getByTestId('breakout-brick-1').props.style).backgroundColor).toBe(StyleSheet.flatten(view.getByTestId('breakout-brick-2').props.style).backgroundColor);
+ frames(5);expect(view.queryByTestId('breakout-brick-1')).toBeNull();expect(view.getAllByTestId(/^breakout-pickup-/)).toHaveLength(1);expect(view.getByLabelText(/pickup$/)).toBeTruthy();
+});
+
 test('real board has five distinct special bricks and compact functional controls without scrolling',async()=>{
   const {view}=await setup();
   expect(view.getByTestId('breakout-board')).toBeTruthy();
-  for(const type of engine.POWER_UP_TYPES) expect(view.getAllByTestId(`special-brick-${type}`)).toHaveLength(1);
+  expect(view.queryAllByTestId(/^special-brick-/)).toHaveLength(0);
+  expect(view.getAllByTestId(/^breakout-brick-/)).toHaveLength(24);
   for(const name of ['Launch','Power-ups','Move left','Move right']) expect(view.getByRole('button',{name})).toBeEnabled();
   expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
   expect(render(<PreviewBreakout/>).toJSON()).toBeTruthy();

@@ -32,7 +32,7 @@ async function recordSlide(page) {
     const until = performance.now() + 1500;
     function frame() {
       const tile = document.querySelector('[data-testid="moving-tile-1-to-0"]');
-      if (tile) window.__slideFrames.push({t:performance.now(),x:tile.getBoundingClientRect().x,value:tile.textContent});
+      if (tile) window.__slideFrames.push({t:performance.now(),x:tile.getBoundingClientRect().x,value:tile.textContent,staticValues:[...document.querySelectorAll('[data-testid^="tile-"]')].map(n=>n.textContent)});
       if (performance.now() < until && (tile || !window.__slideFrames.length)) requestAnimationFrame(frame);
       else window.__slideRecording = false;
     }
@@ -45,6 +45,7 @@ async function recordSlide(page) {
   assert(positions.length >= 3, `visible intermediate sliding positions, got ${JSON.stringify(frames)}`);
   assert(positions[0] > positions.at(-1), 'tile moves left instead of merely fading');
   assert(frames.every(f=>f.value === '2'), 'original values slide before merging');
+  assert(frames.every(f=>f.staticValues.length===16 && f.staticValues.every(v=>v==='')),'stationary grid contains no duplicate number content during sliding');
   return frames;
 }
 
@@ -58,7 +59,16 @@ async function touchUp(page, board) {
   await cdp.detach();
 }
 
+async function assertPad(page){
+ const arms={};for(const d of ['up','left','right','down']){const loc=page.getByRole('button',{name:`Move ${d}`,exact:true});if(await loc.count())arms[d]=await loc.boundingBox();}
+ if(!arms.left)return;
+ for(const b of Object.values(arms))assert(b.width>=47.5 && b.height>=47.5,'D-pad keeps48px targets');
+ const center=b=>({x:b.x+b.width/2,y:b.y+b.height/2});const l=center(arms.left),r=center(arms.right);assert(Math.abs(l.y-r.y)<1 && r.x-l.x>arms.left.width*1.5,'opposite D-pad arms with center gap');
+ if(arms.up){const u=center(arms.up),d=center(arms.down);assert(Math.abs(u.x-d.x)<1 && u.y<l.y && d.y>l.y && l.x<u.x && r.x>u.x,'four directions form a spatial cross');}
+}
+
 async function gameFits(page, boardId, viewport) {
+  await assertPad(page);
   const board = await page.getByTestId(boardId).boundingBox();
   assert(board && board.width > 100 && Math.abs(board.width - board.height) < 1, 'visible square board');
   const nodes = [page.getByTestId(boardId), ...await page.getByRole('button').all(), ...await page.getByRole('radio').all()];

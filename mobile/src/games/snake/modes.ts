@@ -14,7 +14,7 @@ export interface Session extends SnakeState {
 
 export const POWER_TICKS = 20;
 export const PICKUP_CADENCE = 12;
-export const PICKUP_TTL = 10;
+export const PICKUP_TTL = 30;
 export const OBSTACLE_CADENCE = 8;
 export const OBSTACLE_WARNING = 4;
 export const OBSTACLE_TTL = 36;

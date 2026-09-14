@@ -70,7 +70,7 @@ export default function SnakeScreen({store,data}:GameProps) {
  const result=/draw/i.test(state.outcome??'')?'Draw':state.mode==='rival'?(state.status==='won'?'You win':'Rival wins'):state.status==='won'?'Board complete':'Game over';
  const modeLabel=modes.find(m=>m.id===state.mode)!.label;
  return <>
- <GameStage title="Snake" stats={<Stats score={state.score} best={Math.max(state.score,data.best[snakeScoreKey(state.mode)]??0)} unit={state.mode==='classic'?'APPLES':state.mode==='rival'?'YOU / 10':'POINTS'}/>} board={size=>{
+ <GameStage title="Snake" stats={compact=><Stats compact={compact} score={state.score} best={Math.max(state.score,data.best[snakeScoreKey(state.mode)]??0)} unit={state.mode==='classic'?'APPLES':state.mode==='rival'?'YOU / 10':'POINTS'}/>} navigation={<DirectionPad onMove={onMove} disabled={ended || options}/>} board={size=>{
   const cell=Math.max(0,size-6)/state.size;
   return <View testID="snake-board" accessible accessibilityLabel={`Snake board. Head column ${head.x+1}, row ${head.y+1}. Length ${state.body.length}. ${state.food?`Apple column ${state.food.x+1}, row ${state.food.y+1}.`:'Board complete.'} ${modeLabel}. ${state.rival?`Rival head column ${state.rival.body[0]!.x+1}, row ${state.rival.body[0]!.y+1}. Rival score ${state.rival.score}.`:''} ${state.obstacles.map(o=>`${o.activeAt>state.ticks?'Warning':'Obstacle'} column ${o.x+1}, row ${o.y+1}.`).join(' ')}`} style={[local.board,swipeSurface,{width:size,height:size}]} {...swipe}>
    {Array.from({length:state.size*state.size},(_,i)=><View testID="snake-cell" key={i} style={{position:'absolute',left:(i%state.size)*cell,top:Math.floor(i/state.size)*cell,width:cell,height:cell,backgroundColor:(i+Math.floor(i/state.size))%2?'#e8f0e3':'#edf3e8'}}/>)}
@@ -84,7 +84,6 @@ export default function SnakeScreen({store,data}:GameProps) {
  }}>
   <View testID="snake-actions" style={{flexDirection:'row',gap:8}}><View style={{flex:1}}><Button label={mainAction} onPress={running?pause:start}/></View><View style={{flex:1}}><ModeButton label={modeLabel} testID="snake-mode" onPress={openOptions}/></View></View>
   <View style={{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'center',justifyContent:'center'}}>
-   <DirectionPad onMove={onMove} disabled={ended || options}/>
    {(state.rival || state.effects.slow || state.effects.shield || state.effects.double) ? <View testID="snake-hud" style={{width:130,maxHeight:48,alignItems:'center',justifyContent:'center'}}>
     {state.rival && <Copy testID="rival-score" maxFontSizeMultiplier={1.1} style={{fontSize:12,lineHeight:18,fontWeight:'800'}}>Rival {state.rival.score}/10</Copy>}
     <View style={{flexDirection:'row',gap:3}}>{(['slow','shield','double'] as const).filter(type=>!!state.effects[type]).map(type=><View key={type} testID={`snake-effect-${type}`} accessibilityLabel={`${powers[type].name} ${type==='shield'?'ready':`${state.effects[type]} turns`}`} style={{backgroundColor:powers[type].color,borderRadius:8,paddingHorizontal:5}}><Copy allowFontScaling={false} style={{fontSize:12,lineHeight:22,fontWeight:'800'}}>{powers[type].symbol}{type==='shield'?'':state.effects[type]}</Copy></View>)}</View>

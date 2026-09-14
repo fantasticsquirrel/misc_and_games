@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Modal, PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Copy, GameStage, Stats, colors, styles, swipeSurface } from '../../components/ui';
+import { AppState, Modal, PanResponder, ScrollView, StyleSheet, View } from 'react-native';
+import { Button, Copy, DirectionPad, GameStage, Stats, colors, swipeSurface } from '../../components/ui';
 import type { GameProps } from '../types';
 import { GameModes, ModeButton } from '../../components/GameModes';
 import { breakoutScoreKey, type BreakoutMode } from './engine';
@@ -15,11 +15,9 @@ const powers: Record<PowerUpType, { symbol: string; name: string; color: string;
   shield: { symbol: '◇', name: 'Safety shield', color: '#f0dfa1', detail: 'Saves one ball at the bottom.' },
 };
 const BrickView = memo(function BrickView({ brick, scale }: { brick: Brick; scale: number }) {
-  const power = brick.power ? powers[brick.power] : null;
   const special=brick.kind==='armored' ? {id:'armored-brick',symbol:String(brick.hp??2),color:'#aeb6d4'} : brick.kind==='blast' ? {id:'blast-brick',symbol:'✹',color:'#edbba5'} : null;
-  return <View testID={`breakout-brick-${brick.id}`} pointerEvents="none" style={{ position: 'absolute', left: brick.x * scale, top: brick.y * scale, width: brick.width * scale, height: brick.height * scale, flexDirection:'row', borderRadius: 4 * scale, backgroundColor: special?.color ?? power?.color ?? ['#93b8c3', '#b5cfd2', '#d5e2db'][Math.floor(brick.y / 25) % 3] }}>
+  return <View testID={`breakout-brick-${brick.id}`} pointerEvents="none" style={{ position: 'absolute', left: brick.x * scale, top: brick.y * scale, width: brick.width * scale, height: brick.height * scale, flexDirection:'row', borderRadius: 4 * scale, backgroundColor: special?.color ?? ['#93b8c3', '#b5cfd2', '#d5e2db'][Math.floor(brick.y / 25) % 3] }}>
     {special && <View testID={special.id} accessibilityLabel={brick.kind==='armored' ? `Armored brick: ${brick.hp??2} hits left` : 'Explosive brick'} style={local.center}><Copy selectable={false} allowFontScaling={false} style={{fontWeight:'900',fontSize:Math.max(8,12*scale),lineHeight:brick.height*scale,includeFontPadding:false}}>{special.symbol}</Copy></View>}
-    {power && <View testID={`special-brick-${brick.power}`} accessibilityLabel={`${power.name} brick`} style={local.center}><Copy selectable={false} allowFontScaling={false} style={{ fontSize: Math.max(8, 12 * scale), lineHeight: brick.height*scale, includeFontPadding:false, fontWeight: '900' }}>{power.symbol}</Copy></View>}
   </View>;
 });
 export function PreviewBreakout() {
@@ -102,9 +100,8 @@ export default function BreakoutScreen({ store, data }: GameProps) {
   const moving=state.status==='ready'||state.status==='playing';
   const active=activePowers(state);
   const status=state.status==='lost' ? 'Game over' : state.status==='levelCleared' ? 'Level cleared' : state.status==='paused' ? 'Paused' : null;
-  const direction=(delta:number,label:string,symbol:string)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled:!moving}} disabled={!moving} onPress={()=>{if(foreground.current) publish(movePaddle(current.current,current.current.paddle.x+delta));}} style={[styles.arrow,!moving && {opacity:0.4}]}><Copy selectable={false} allowFontScaling={false} style={styles.arrowText}>{symbol}</Copy></Pressable>;
   return <>
-    <GameStage title="Breakout" stats={<Stats score={state.score} best={Math.max(data.best[breakoutScoreKey(state.mode)] ?? 0,state.score)}/>} board={size=>{
+    <GameStage title="Breakout" stats={compact=><Stats compact={compact} score={state.score} best={Math.max(data.best[breakoutScoreKey(state.mode)] ?? 0,state.score)}/>} navigation={<DirectionPad horizontalOnly disabled={!moving} onMove={direction=>{if(foreground.current) publish(movePaddle(current.current,current.current.paddle.x+(direction==='left'?-24:24)));}}/>} board={size=>{
       const scale=size/BOARD_SIZE;
       return <View testID="breakout-board" accessible accessibilityLabel={`Breakout board. Level ${state.level}. Lives ${state.lives}. ${state.bricks.length} bricks. ${state.balls.length} balls. ${state.status}. ${active.map(p=>p.label).join('. ')}`} onLayout={event=>{boardWidth.current=event.nativeEvent.layout.width;dragStart.current=null;}} style={[local.board,swipeSurface,{width:size,height:size}]} {...responder}>
         {state.status==='ready' && state.balls.slice(0,1).flatMap(ball=>Array.from({length:6},(_,i)=>{const t=(i+1)*0.06;return <View key={i} testID={`launch-guide-${i}`} pointerEvents="none" style={{position:'absolute',left:(ball.x+ball.vx*t-1.5)*scale,top:(ball.y+ball.vy*t-1.5)*scale,width:3*scale,height:3*scale,borderRadius:3,backgroundColor:'#698f86'}}/>;}))}
@@ -122,9 +119,9 @@ export default function BreakoutScreen({ store, data }: GameProps) {
     }}>
       {compact=><>
         <View style={local.actionRow}><View style={{flex:1}}><Button label={action} onPress={mainAction}/></View><View style={{flex:1}}><Button label="Power-ups" secondary onPress={()=>{publish(setPaused(current.current,true));dragStart.current=null;setLegend(true);}}/></View></View>
-        <View style={[local.infoRow,{flexDirection:compact ? 'row' : 'column'}]}>
+        <View style={[local.infoRow,{flexDirection:'row'}]}>
           <Copy testID="breakout-status" maxFontSizeMultiplier={1.2} style={{fontSize:14,lineHeight:20,fontWeight:'700',flexShrink:1}}>Level {state.level} · Lives {state.lives}</Copy>
-          <View style={{flexDirection:'row',gap:6}}>{direction(-24,'Move left','←')}{direction(24,'Move right','→')}<ModeButton label={modes.find(m=>m.id===state.mode)?.label ?? 'Classic'} testID="breakout-mode" onPress={()=>{publish(setPaused(current.current,true));dragStart.current=null;setOptions(true);}}/></View>
+          <View><ModeButton label={modes.find(m=>m.id===state.mode)?.label ?? 'Classic'} testID="breakout-mode" onPress={()=>{publish(setPaused(current.current,true));dragStart.current=null;setOptions(true);}}/></View>
         </View>
       </>}
     </GameStage>

@@ -90,7 +90,7 @@ describe('power pickups', () => {
   });
   test.each([[11,'shield'],[23,'double'],[35,'trim'],[47,'slow']] as const)('cadence rotates at %i', (ticks,type) => {
     const next = tickSession(s({ticks}), () => 1); expect(next.pickup?.type).toBe(type); expectFree(next);
-    expect(next.pickup!.expiresAt).toBe(next.ticks+10);
+    expect(next.pickup!.expiresAt).toBe(next.ticks+30);
     expect(next.obstacles).toEqual([]); expect(next.rival).toBeNull();
   });
   test('food allocation excludes pickups and hazards', () => {

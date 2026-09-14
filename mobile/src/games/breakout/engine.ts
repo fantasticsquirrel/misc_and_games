@@ -41,7 +41,17 @@ const ARCADE_LAYOUTS = [
   ['ABBBBA', 'N....N', 'AN..NA', 'NNNNNN'],
   ['AN.N.N', 'N.N.NA', 'BN.N.N', 'N.N.NB'],
 ] as const;
-function levelBricks(level: number, mode: BreakoutMode): Brick[] {
+function distributePowers(bricks:Brick[], rng:()=>number):Brick[] {
+  const slots=bricks.map((_,i)=>i);
+  // Fisher-Yates: independent positions across the whole field, never duplicates.
+  for(let i=slots.length-1;i>0;i--){
+    const value=rng();const fraction=Math.max(0,Math.min(1-Number.EPSILON,Number.isFinite(value)?value:0));
+    const j=Math.floor(fraction*(i+1));[slots[i],slots[j]]=[slots[j]!,slots[i]!];
+  }
+  POWER_UP_TYPES.forEach((power,i)=>{bricks[slots[i]!]!.power=power;});
+  return bricks;
+}
+function levelBricks(level: number, mode: BreakoutMode, rng:()=>number): Brick[] {
   if (mode === 'arcade') {
     const layout = ARCADE_LAYOUTS[(level - 1) % ARCADE_LAYOUTS.length]!;
     const bricks: Brick[] = [];
@@ -51,26 +61,24 @@ function levelBricks(level: number, mode: BreakoutMode): Brick[] {
       bricks.push({ id: level * 1000 + row * 6 + column, x: 12 + column * GRID_X, y: 34 + row * GRID_Y,
         width: 51, height: 18, kind, hp: kind === 'armored' ? 2 : 1, power: null });
     }));
-    POWER_UP_TYPES.forEach((power, index) => {
-      bricks[(Math.floor(index * bricks.length / POWER_UP_TYPES.length) + level - 1) % bricks.length]!.power = power;
-    });
-    return bricks;
+    return distributePowers(bricks,rng);
   }
-  return Array.from({ length: 24 }, (_, index) => {
+  return distributePowers(Array.from({ length: 24 }, (_, index) => {
     const column = index % 6; const row = Math.floor(index / 6);
-    const special = (column + level - 1) % 6;
-    return { id: level * 1000 + index, x: 12 + column * 57, y: 34 + row * 25, width: 51, height: 18,
-      power: row === 3 && special < POWER_UP_TYPES.length ? POWER_UP_TYPES[special]! : null };
-  });
+    return { id: level * 1000 + index, x: 12 + column * 57, y: 34 + row * 25, width: 51, height: 18, power:null };
+  }),rng);
 }
 function attachedBall(x: number, id: number, level: number): Ball {
   const speed = speedFor(level);
   // Ready physics is frozen; velocity is available for an accurate launch guide.
   return { id, x, y: 326 - BALL_RADIUS - 1, vx: speed * 0.35, vy: -speed * Math.sqrt(1 - 0.35 ** 2) };
 }
-export function createBreakout(mode: BreakoutMode = 'classic'): BreakoutState {
-  return { mode, combo: 0, status: 'ready', level: 1, score: 0, lives: 3, paddle: { x: 180, y: 326, width: PADDLE_WIDTH },
-    balls: [attachedBall(180, 1, 1)], bricks: levelBricks(1, mode), pickups: [], effects: cleanEffects(), remainderMs: 0, nextId: 2 };
+export function createBreakout(mode: BreakoutMode = 'classic', rng:()=>number = Math.random): BreakoutState {
+  return startLevel(mode,1,rng);
+}
+function startLevel(mode:BreakoutMode, level:number, rng:()=>number):BreakoutState {
+  return { mode, combo:0, status:'ready', level, score:0, lives:3, paddle:{x:180,y:326,width:PADDLE_WIDTH},
+    balls:[attachedBall(180,1,level)],bricks:levelBricks(level,mode,rng),pickups:[],effects:cleanEffects(),remainderMs:0,nextId:2 };
 }
 export function launch(state: BreakoutState): BreakoutState {
   if (state.status !== 'ready') return state;
@@ -87,10 +95,10 @@ export function setPaused(state: BreakoutState, paused: boolean): BreakoutState 
   if (!paused && state.status === 'paused') return { ...state, status: 'playing' };
   return state;
 }
-export function nextLevel(state: BreakoutState): BreakoutState {
+export function nextLevel(state: BreakoutState, rng:()=>number = Math.random): BreakoutState {
   if (state.status !== 'levelCleared') return state;
-  return { ...createBreakout(state.mode), level: state.level + 1, score: state.score, lives: state.lives,
-    bricks: levelBricks(state.level + 1, state.mode), balls: [attachedBall(180, state.nextId, state.level + 1)], nextId: state.nextId + 1 };
+  return { ...startLevel(state.mode,state.level+1,rng), score:state.score,lives:state.lives,
+    balls:[attachedBall(180,state.nextId,state.level+1)],nextId:state.nextId+1 };
 }
 function copy(state: BreakoutState) {
   return { ...state, paddle: { ...state.paddle }, effects: { ...state.effects },

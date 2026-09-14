@@ -58,10 +58,7 @@ module.exports=async function modesSmoke(page,viewport,output,gameFits){
   if(mode==='Arcade'){
    assert((await page.getByTestId('armored-brick').count())>0);
    assert((await page.getByTestId('blast-brick').count())>0);
- const glyphs=await page.locator('[data-testid^="breakout-brick-"]').evaluateAll(bricks=>bricks.flatMap(brick=>{
-  const glyphs=[...brick.querySelectorAll('[dir="auto"]')].map(n=>n.getBoundingClientRect());
-  return glyphs.length===2?[{overlap:Math.min(glyphs[0].right,glyphs[1].right)-Math.max(glyphs[0].left,glyphs[1].left)>1 && Math.min(glyphs[0].bottom,glyphs[1].bottom)-Math.max(glyphs[0].top,glyphs[1].top)>1}]:[];
- }));assert.ok(glyphs.length>0,'dual glyph bricks exercised');assert.ok(glyphs.every(x=>!x.overlap),'power and armor/blast glyphs must not overlap');
+   assert.equal(await page.locator('[data-testid^="special-brick-"]').count(),0,'Arcade intact bricks conceal powers');
    assert.equal(await page.getByTestId('breakout-combo').innerText(),'×1');
   }
   const ball=page.locator('[data-testid^="breakout-ball-"]').first(),before=await ball.boundingBox();

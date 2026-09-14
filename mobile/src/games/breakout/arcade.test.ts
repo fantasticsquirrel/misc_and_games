@@ -25,7 +25,7 @@ function freeze<T>(value: T): T {
 
 test('Classic remains the default and score namespaces are isolated', () => {
   expect(createBreakout().mode).toBe('classic');
-  expect(createBreakout('classic')).toEqual(createBreakout());
+  expect(createBreakout('classic',()=>0.5)).toEqual(createBreakout(undefined,()=>0.5));
   expect(createBreakout('arcade')).toMatchObject({ mode: 'arcade', combo: 0 });
   expect(typeof engine.breakoutScoreKey).toBe('function');
   expect(engine.breakoutScoreKey('classic')).toBe('breakout');

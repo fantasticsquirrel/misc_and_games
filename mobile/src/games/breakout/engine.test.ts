@@ -26,7 +26,7 @@ function freeze<T>(value: T): T {
 }
 
 test('ready run is deterministic, bounded and contains all five special bricks on every level', () => {
-  expect(createBreakout()).toEqual(createBreakout());
+  expect(createBreakout('classic',()=>0.5)).toEqual(createBreakout('classic',()=>0.5));
   let state = createBreakout();
   for (let i = 0; i < 12; i++) {
     expect(state.status).toBe('ready'); expect(state.lives).toBe(3);

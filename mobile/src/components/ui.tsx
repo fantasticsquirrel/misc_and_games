@@ -9,16 +9,20 @@ export function Button({ label, onPress, secondary = false, disabled = false }: 
     <Copy maxFontSizeMultiplier={1.3} style={[styles.buttonText, secondary && { color: colors.ink }]}>{label}</Copy>
   </Pressable>;
 }
-export function Stats({ score, best, unit = 'SCORE' }: { score: number; best: number; unit?: string }) {
-  return <View style={styles.stats}>
-    <View style={styles.stat}><Copy maxFontSizeMultiplier={1.3} style={[styles.eyebrow, {lineHeight:16}]}>{unit}</Copy><Copy testID="score" maxFontSizeMultiplier={1.3} style={styles.statNumber}>{score}</Copy></View>
-    <View style={styles.stat}><Copy maxFontSizeMultiplier={1.3} style={[styles.eyebrow, {lineHeight:16}]}>BEST</Copy><Copy testID="best" maxFontSizeMultiplier={1.3} style={styles.statNumber}>{best}</Copy></View>
+export function Stats({ score, best, unit = 'SCORE', compact=false }: { score: number; best: number; unit?: string; compact?: boolean }) {
+  const scale=compact?1.1:1.3;
+  return <View style={[styles.stats,compact && {gap:6}]}>
+    {[{label:unit,id:'score',value:score},{label:'BEST',id:'best',value:best}].map(stat=><View key={stat.id} style={[styles.stat,compact && {padding:4,borderRadius:12}]}><Copy maxFontSizeMultiplier={scale} style={[styles.eyebrow,{lineHeight:compact?12:16},compact && {fontSize:10}]}>{stat.label}</Copy><Copy testID={stat.id} maxFontSizeMultiplier={scale} style={[styles.statNumber,compact && {fontSize:18,lineHeight:20}]}>{stat.value}</Copy></View>)}
   </View>;
 }
-export function DirectionPad({ onMove, disabled = false }: { onMove: (direction: Direction) => void; disabled?: boolean }) {
-  const arrow = (direction: Direction, symbol: string) => <Pressable accessibilityRole="button" accessibilityLabel={`Move ${direction}`} accessibilityState={{ disabled }} disabled={disabled} onPress={() => onMove(direction)} style={({ pressed }) => [styles.arrow, pressed && { backgroundColor: colors.mint }, disabled && { opacity: 0.4 }]}><Copy style={styles.arrowText}>{symbol}</Copy></Pressable>;
-  return <View style={styles.pad}>
-    {arrow('left', '←')}{arrow('up', '↑')}{arrow('down', '↓')}{arrow('right', '→')}
+export function DirectionPad({ onMove, disabled = false, horizontalOnly=false }: { onMove: (direction: Direction) => void; disabled?: boolean; horizontalOnly?: boolean }) {
+  const middle=horizontalOnly?0:54;
+  const arrow = (direction: Direction, symbol: string, left:number, top:number) => <Pressable accessibilityRole="button" accessibilityLabel={`Move ${direction}`} accessibilityState={{ disabled }} disabled={disabled} onPress={() => onMove(direction)} style={({ pressed }) => [styles.arrow,{position:'absolute',left,top,height:48}, pressed && { backgroundColor: colors.mint }, disabled && { opacity: 0.4 }]}><Copy allowFontScaling={false} style={styles.arrowText}>{symbol}</Copy></Pressable>;
+  return <View testID="direction-pad" style={{width:156,height:horizontalOnly?48:156,alignSelf:'center'}}>
+    {!horizontalOnly && arrow('up','↑',54,0)}
+    {arrow('left','←',0,middle)}{arrow('right','→',108,middle)}
+    {!horizontalOnly && arrow('down','↓',54,108)}
+    <View pointerEvents="none" accessible={false} style={{position:'absolute',left:54,top:middle,width:48,height:48,alignItems:'center',justifyContent:'center'}}><View style={styles.dot}/></View>
   </View>;
 }
 export function useSwipe(onMove: (direction: Direction) => void, enabled = true) {
@@ -36,24 +40,27 @@ export function useSwipe(onMove: (direction: Direction) => void, enabled = true)
 }
 export const swipeSurface: ViewStyle & {touchAction?: 'none'} = Platform.OS === 'web' ? { touchAction: 'none' as const } : {};
 
-export function GameStage({ board, children, title, stats }: { board: (size: number) => React.ReactNode; children: React.ReactNode | ((compact: boolean) => React.ReactNode); title?: string; stats?: React.ReactNode }) {
+export function GameStage({ board, children, title, stats, navigation }: { board: (size: number) => React.ReactNode; children: React.ReactNode | ((compact: boolean) => React.ReactNode); title?: string; stats?: React.ReactNode | ((compact:boolean)=>React.ReactNode); navigation?: React.ReactNode }) {
   const window = useWindowDimensions();
-  // Window fallback is used only before native onLayout; safe-area/header/error
-  // heights are accounted for by the actual allocated stage measurement.
+  // Native allocation includes safe areas/header; controls are measured, not scaled.
   const [space, setSpace] = useState({width: window.width - 24, height: window.height - 84});
-  const [controlsHeight, setControlsHeight] = useState(240);
+  const [controlsHeight, setControlsHeight] = useState(320);
   const wide = space.width >= 600 && space.width > space.height;
   const compact = wide && space.height < 360;
   const sideWidth = compact ? Math.min(400, space.width * 0.6) : 260;
+  const beside=compact && !!navigation;
   const size = Math.max(0, Math.min(580, space.width - (wide ? sideWidth + 12 : 0), space.height - (wide ? 0 : controlsHeight + 12)));
   return <View testID="game-stage" onLayout={({nativeEvent:{layout}}) => setSpace({width: layout.width, height: layout.height})} style={[styles.stage, { flexDirection: wide ? 'row' : 'column' }]}>
     <View testID="board-slot" style={{ width: size, height: size, alignSelf: wide ? 'flex-start' : 'center' }}>{board(size)}</View>
-    <View testID="game-controls" onLayout={({nativeEvent:{layout}}) => setControlsHeight(layout.height)} style={[styles.side, { width: wide ? sideWidth : '100%', maxWidth: wide ? sideWidth : 580 }]}>
-      <View style={{flexDirection: compact ? 'row' : 'column', alignItems: compact ? 'center' : 'stretch', gap: 8}}>
-        {title && <Copy accessibilityRole="header" maxFontSizeMultiplier={1.3} style={{ fontSize: 24, lineHeight: 30, fontWeight: '800' }}>{title}</Copy>}
-        {stats && <View style={compact && {flex: 1}}>{stats}</View>}
+    <View testID="game-controls" onLayout={({nativeEvent:{layout}}) => setControlsHeight(layout.height)} style={[styles.side, { width: wide ? sideWidth : '100%', maxWidth: wide ? sideWidth : 580,flexDirection:beside?'row':'column',alignItems:beside?'center':'stretch',gap:beside?12:8 }]}>
+      <View testID="game-control-main" style={{gap:compact?6:8,...(beside?{flex:1,minWidth:0}:{})}}>
+        <View style={{flexDirection: compact && !navigation ? 'row' : 'column', alignItems: compact && !navigation ? 'center' : 'stretch', gap: compact?6:8}}>
+          {title && <Copy accessibilityRole="header" maxFontSizeMultiplier={compact?1.15:1.3} style={{ fontSize:compact?20:24,lineHeight:compact?24:30,fontWeight:'800' }}>{title}</Copy>}
+          {stats && <View style={compact && !navigation ? {flex:1}:undefined}>{typeof stats==='function'?stats(compact):stats}</View>}
+        </View>
+        {typeof children === 'function' ? children(compact) : children}
       </View>
-      {typeof children === 'function' ? children(compact) : children}
+      {navigation}
     </View>
   </View>;
 }
