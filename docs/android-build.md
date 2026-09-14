@@ -4,7 +4,7 @@
 
 - Package: `com.fantasticsquirrel.miscandgames`
 - Display name: Little Game Hub
-- Current version: `0.1.1`, Android versionCode `2` (initial test APK was `0.1.0` / `1`)
+- Current version: `0.1.2`, Android versionCode `3` (initial test APK was `0.1.0` / `1`)
 - Expo: `@cabbageman2/misc-and-games`
 - Project ID: `da0a47de-b432-43b9-8f69-5facc501f9ac`
 - Dashboard: https://expo.dev/accounts/cabbageman2/projects/misc-and-games
@@ -47,4 +47,4 @@ adb install -r little-game-hub.apk
 adb shell monkey -p com.fantasticsquirrel.miscandgames 1
 ```
 
-Exercise both orientations, offline launch, 2048 merge/save/relaunch/reset, Snake food/pause/background/restart, hardware Back, and large text/TalkBack. Record crashes/logcat and native screenshots. No connected device was available during initial development; browser screenshots and unit tests do **not** establish installed-device behavior.
+Exercise both orientations, offline launch, 2048 merge/save/relaunch/reset, Snake food/pause/background/restart, Breakout drag/launch/catch each power-up/pause/background/level-clear/loss, hardware Back, and large text/TalkBack. Record crashes/logcat and native screenshots. No connected device was available during initial development; browser screenshots and unit tests do **not** establish installed-device behavior.

@@ -8,8 +8,8 @@ test('native identity, offline permissions, orientation and real icon', () => {
   assert.ok(fs.existsSync(path.join(root,'mobile/app.json')), 'native app config is required');
   const {expo:a} = read('mobile/app.json');
   assert.equal(a.name,'Little Game Hub'); assert.equal(a.slug,'misc-and-games');
-  assert.equal(a.version,'0.1.1'); assert.equal(a.orientation,'default');
-  assert.equal(a.android.package,'com.fantasticsquirrel.miscandgames'); assert.equal(a.android.versionCode,2);
+  assert.equal(a.version,'0.1.2'); assert.equal(a.orientation,'default');
+  assert.equal(a.android.package,'com.fantasticsquirrel.miscandgames'); assert.equal(a.android.versionCode,3);
   assert.deepEqual(a.android.permissions,[]); assert.ok(a.android.blockedPermissions.includes('android.permission.RECORD_AUDIO'));
   assert.equal(a.owner,'cabbageman2');
   assert.equal(a.extra?.eas?.projectId,'da0a47de-b432-43b9-8f69-5facc501f9ac');

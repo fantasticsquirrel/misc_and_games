@@ -22,8 +22,8 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); jest.runOnlyPendingTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });
 
-test('registry contains two uniquely identified real modular games', () => {
-  expect(gameModules.map(g => g.id)).toEqual(['2048','snake']);
+test('registry contains three uniquely identified real modular games', () => {
+  expect(gameModules.map(g => g.id)).toEqual(['2048','snake','breakout']);
   gameModules.forEach(g => { expect(typeof g.Screen).toBe('function'); expect(typeof g.Preview).toBe('function'); });
 });
 test('hydration gates gameplay and hub opens both games with actual controls', async () => {
@@ -37,6 +37,18 @@ test('hydration gates gameplay and hub opens both games with actual controls', a
   await press(view.getByRole('button',{name:'All games'}));
   expect(view.getByRole('button',{name:'Play 2048'})).toBeTruthy();
 });
+test('legacy save opens Breakout without losing 2048 progress or Snake best', async () => {
+  const legacy={...saved,best:{'2048':40,snake:12}};
+  const {store}=setup(legacy); const view=render(<App store={store}/>);
+  await press(await view.findByRole('button',{name:'Play Breakout'}));
+  expect(view.getByTestId('breakout-board')).toBeTruthy();
+  expect(view.getByTestId('best')).toHaveTextContent('0');
+  expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
+  await press(view.getByRole('button',{name:'All games'}));
+  expect(store.getSnapshot().data.progress2048).toEqual(saved.progress2048);
+  expect(store.getSnapshot().data.best.snake).toBe(12);
+});
+
 test('2048 moves, scores, persists, and fresh-game confirmation can be cancelled', async () => {
   jest.spyOn(Math,'random').mockReturnValue(0);
   const {store}=setup(); const view=render(<App store={store}/>);

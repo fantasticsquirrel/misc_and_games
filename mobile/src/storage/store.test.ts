@@ -25,6 +25,16 @@ test('serializes snapshots, retains maxima and finishes with newest data', async
   expect(JSON.parse(writes[writes.length-1]!)).toEqual({...saved,best:{'2048':4,snake:5}});
   expect(driver.setItem).toHaveBeenCalledWith(STORAGE_KEY,expect.any(String));
 });
+test('a newly registered game best round trips without migrating or discarding legacy progress', async () => {
+  let raw=JSON.stringify(saved);
+  const driver={getItem:async()=>raw,setItem:async(_key:string,value:string)=>{raw=value;}};
+  const store=createStore(driver); await store.hydrate();
+  expect(store.getSnapshot().data.best.breakout ?? 0).toBe(0);
+  store.recordBest('breakout',120); store.recordBest('breakout',80); await store.flush();
+  const reloaded=createStore(driver); await reloaded.hydrate();
+  expect(reloaded.getSnapshot().data).toEqual({...saved,best:{...saved.best,breakout:120}});
+});
+
 test('storage failures keep play available and expose truthful unsaved status', async () => {
   const store=createStore({getItem:async()=>{throw Error('unavailable')},setItem:async()=>{throw Error('full')}});
   await store.hydrate(); expect(store.getSnapshot().ready).toBe(true); expect(store.getSnapshot().error).toBeTruthy();

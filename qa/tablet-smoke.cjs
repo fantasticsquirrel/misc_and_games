@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const breakoutSmoke = require('./breakout-smoke.cjs');
 
 const output = path.resolve(process.env.GAME_HUB_EVIDENCE || 'evidence/tablet');
 const url = process.env.GAME_HUB_URL || 'http://127.0.0.1:8127';
@@ -197,8 +198,9 @@ async function gameFits(page, boardId, viewport) {
         await gameFits(page,'board-2048',viewport);
         await page.getByRole('button',{name:'All games',exact:true}).click();
       }
+      const breakout=await breakoutSmoke(page,viewport,output,gameFits);
       assert.deepEqual(errors,[],'no browser errors');
-      results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,errors});
+      results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,breakout,errors});
       fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(results,null,2));
       await context.close();
     }
