@@ -60,7 +60,13 @@ async function touchUp(page, board) {
 }
 
 async function assertPad(page){
- const arms={};for(const d of ['up','left','right','down']){const loc=page.getByRole('button',{name:`Move ${d}`,exact:true});if(await loc.count())arms[d]=await loc.boundingBox();}
+ // All rectangles belong to one layout snapshot, not different awaited frames.
+ const arms=await page.evaluate(()=>{
+  const result={};for(const d of ['up','left','right','down']){
+   const node=document.querySelector(`[role="button"][aria-label="Move ${d}"]`);
+   if(node){const {x,y,width,height}=node.getBoundingClientRect();result[d]={x,y,width,height};}
+  }return result;
+ });
  if(!arms.left)return;
  for(const b of Object.values(arms))assert(b.width>=47.5 && b.height>=47.5,'D-pad keeps48px targets');
  const center=b=>({x:b.x+b.width/2,y:b.y+b.height/2});const l=center(arms.left),r=center(arms.right);assert(Math.abs(l.y-r.y)<1 && r.x-l.x>arms.left.width*1.5,'opposite D-pad arms with center gap');
