@@ -50,16 +50,16 @@ test('legacy save opens Breakout without losing 2048 progress or Snake best', as
   expect(store.getSnapshot().data.best.snake).toBe(12);
 });
 
-test('Kaleidrift enters the immersive shell and its explicit Exit returns to the hub', async () => {
+test('Polygon Panic enters the immersive shell and its explicit Exit returns to the hub', async () => {
   const view = render(<App store={setup().store}/>);
-  await press(await view.findByRole('button',{name:'Play Kaleidrift'}));
-  expect(view.getByTestId('kaleidrift-glassfield')).toBeTruthy();
+  await press(await view.findByRole('button',{name:'Play Polygon Panic'}));
+  expect(view.getByTestId('polygon-panic-glassfield')).toBeTruthy();
   expect(view.queryByTestId('game-header')).toBeNull();
-  expect(view.getByRole('button',{name:'Pause Kaleidrift'})).toBeEnabled();
-  await press(view.getByRole('button',{name:'Pause Kaleidrift'}));
+  expect(view.getByRole('button',{name:'Pause Polygon Panic'})).toBeEnabled();
+  await press(view.getByRole('button',{name:'Pause Polygon Panic'}));
   await press(view.getByRole('button',{name:'Exit to library'}));
   await press(view.getByRole('button',{name:'Exit to library'}));
-  expect(view.getByRole('button',{name:'Play Kaleidrift'})).toBeTruthy();
+  expect(view.getByRole('button',{name:'Play Polygon Panic'})).toBeTruthy();
 });
 
 test('2048 moves, scores, persists, and fresh-game confirmation can be cancelled', async () => {

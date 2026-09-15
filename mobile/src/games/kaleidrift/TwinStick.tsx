@@ -122,15 +122,15 @@ export default function TwinStick({ layout, controlOpacity = 'standard', disable
     const active = !!anchorsRef.current[control];
     const label = control === 'move' ? 'Move' : 'Aim / pulse';
     const onLeft = control === leftControl;
-    return <View key={control} testID={`kaleidrift-${control}-stick`} pointerEvents="none" accessible accessibilityLabel={`${label} — drag to ${control === 'move' ? 'move' : 'aim and pulse'}. ${direction(vector)}.`} style={[local.stick, onLeft ? local.leftStick : local.rightStick, controlOpacity === 'high-contrast' && local.highContrastStick]}>
+    return <View key={control} testID={`polygon-panic-${control}-stick`} pointerEvents="none" accessible accessibilityLabel={`${label} — drag to ${control === 'move' ? 'move' : 'aim and pulse'}. ${direction(vector)}.`} style={[local.stick, onLeft ? local.leftStick : local.rightStick, controlOpacity === 'high-contrast' && local.highContrastStick]}>
       <View accessible={false} style={local.well}/>
-      {active && <View testID={`kaleidrift-${control}-ring`} accessible={false} style={[local.ring, { left: 50 + vector.x * 48, top: 50 + vector.y * 48 }]}/>}
+      {active && <View testID={`polygon-panic-${control}-ring`} accessible={false} style={[local.ring, { left: 50 + vector.x * 48, top: 50 + vector.y * 48 }]}/>}
       <Text accessible={false} selectable={false} style={local.label}>{label}</Text>
-      <Text testID={`kaleidrift-${control}-state`} accessible={false} selectable={false} style={local.state}>{direction(vector)}</Text>
+      <Text testID={`polygon-panic-${control}-state`} accessible={false} selectable={false} style={local.state}>{direction(vector)}</Text>
     </View>;
   };
-  return <View testID="kaleidrift-control-layer" pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-    <View testID="kaleidrift-touch-surface" accessible={false} pointerEvents={disabled ? 'none' : 'auto'} style={[StyleSheet.absoluteFill, swipeSurface]} onLayout={event => {
+  return <View testID="polygon-panic-control-layer" pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+    <View testID="polygon-panic-touch-surface" accessible={false} pointerEvents={disabled ? 'none' : 'auto'} style={[StyleSheet.absoluteFill, swipeSurface]} onLayout={event => {
       const next = event.nativeEvent.layout;
       boundsRef.current = { width: Math.max(1, next.width), height: Math.max(1, next.height) };
       clearAll();

@@ -24,7 +24,7 @@ function setup(layout: 'move-left' | 'aim-left' = 'move-left') {
   touchTime = 0;
   const onInput = jest.fn();
   const view = render(<TwinStick layout={layout} onInput={onInput}/>);
-  const surface = view.getByTestId('kaleidrift-touch-surface');
+  const surface = view.getByTestId('polygon-panic-touch-surface');
   fireEvent(surface, 'layout', {nativeEvent:{layout:{width:300,height:300,x:0,y:0}}});
   onInput.mockClear();
   return {view,surface,onInput};
@@ -82,6 +82,6 @@ test('left-handed layout swaps physical wells and labelled logical controls', ()
   fireEvent(surface, 'responderMove', gesture([moved],[moved]));
   expect(latest(onInput).move).toEqual({x:0,y:0});
   expect(latest(onInput).aim.x).toBeCloseTo(1);
-  expect(view.getByTestId('kaleidrift-move-stick').props.accessibilityLabel).toMatch(/^Move/);
-  expect(view.getByTestId('kaleidrift-aim-stick').props.accessibilityLabel).toMatch(/^Aim \/ pulse/);
+  expect(view.getByTestId('polygon-panic-move-stick').props.accessibilityLabel).toMatch(/^Move/);
+  expect(view.getByTestId('polygon-panic-aim-stick').props.accessibilityLabel).toMatch(/^Aim \/ pulse/);
 });
