@@ -3,10 +3,21 @@ import { AccessibilityInfo, AppState, findNodeHandle, Modal, Platform, Pressable
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { GameProps } from '../types';
 import type { KaleidriftSettings } from '../../storage/store';
-import { advance, BOARD_SIZE, createKaleidrift, pauseRun, restartRun, resumeRun, startRun, type KaleidriftState } from './engine';
+import { advance, BOARD_SIZE, createKaleidrift, pauseRun, restartRun, resumeRun, startRun, type EnemyKind, type KaleidriftState, type PowerUpKind } from './engine';
 import TwinStick from './TwinStick';
 
 const zero = () => ({ x: 0, y: 0 });
+const isGameplayForeground = (appState: string | null | undefined) => appState !== 'background' && appState !== 'inactive';
+const powerUpMeta: Record<PowerUpKind, {label: string; symbol: string; color: string}> = {
+  trident: {label:'Trident',symbol:'≋',color:'#6bf0ff'}, rapid:{label:'Rapid fire',symbol:'»',color:'#ffd86b'},
+  seeker: {label:'Seeker',symbol:'◉',color:'#a6ff93'}, rocket:{label:'Rocket',symbol:'✦',color:'#ff9b78'},
+  spinLaser: {label:'Spin laser',symbol:'✺',color:'#ff70dc'}, piercer:{label:'Piercer',symbol:'↠',color:'#c1a4ff'},
+  nova: {label:'Nova',symbol:'✹',color:'#fff5a6'}, arc:{label:'Arc chain',symbol:'ϟ',color:'#91b8ff'},
+  orbital: {label:'Orbitals',symbol:'◌',color:'#8ffff0'}, scatter:{label:'Scatter',symbol:'✣',color:'#ffb3d9'},
+};
+const enemyColor: Record<EnemyKind, string> = {
+  glint:'#7e8df5', prism:'#ff9bb9', splinter:'#ffd388', hex:'#72e7d2', dart:'#ffac70', orbit:'#b6a2ff', bastion:'#ec759d',
+};
 
 function GameButton({ label, visualLabel, onPress, secondary = false, disabled = false, nativeRef }: { label: string; visualLabel?: string; onPress: () => void; secondary?: boolean; disabled?: boolean; nativeRef?: React.Ref<View> }) {
   return <Pressable ref={nativeRef} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={({pressed}) => [local.button, secondary && local.secondaryButton, disabled && local.disabledButton, pressed && !disabled && local.pressedButton]}>
@@ -20,7 +31,7 @@ function Choice({label, selected, onPress}: {label:string; selected:boolean; onP
   </Pressable>;
 }
 
-export function PreviewKaleidrift() {
+export function PreviewPolygonPanic() {
   return <View accessible={false} style={local.preview}>
     <View style={[local.previewShape, {left:92,top:63,backgroundColor:'#d9fbff',transform:[{rotate:'45deg'}]}]}/>
     <View style={[local.previewShape, {left:34,top:30,backgroundColor:'#7e8df5',transform:[{rotate:'15deg'}]}]}/>
@@ -29,7 +40,7 @@ export function PreviewKaleidrift() {
   </View>;
 }
 
-export default function KaleidriftScreen({ store, data, onExit, systemBackSignal }: GameProps) {
+export default function PolygonPanicScreen({ store, data, onExit, systemBackSignal }: GameProps) {
   const [state, setState] = useState(() => createKaleidrift());
   const [settings, setSettings] = useState<KaleidriftSettings>(() => data.kaleidrift);
   const current = useRef(state); current.current = state;
@@ -43,7 +54,7 @@ export default function KaleidriftScreen({ store, data, onExit, systemBackSignal
   const priorPauseVisible = useRef(false);
   const [stage, setStage] = useState({width:BOARD_SIZE,height:BOARD_SIZE});
   useEffect(() => { setSettings(data.kaleidrift); }, [data.kaleidrift]);
-  const foreground = useRef(AppState.currentState === 'active');
+  const foreground = useRef(isGameplayForeground(AppState.currentState));
   const [, setForegroundRevision] = useState(0);
   const loopGeneration = useRef(0);
   const rng = useRef(() => Math.random());
@@ -100,7 +111,7 @@ export default function KaleidriftScreen({ store, data, onExit, systemBackSignal
   }, [pauseVisible]);
   useEffect(() => {
     const subscriptions = [AppState.addEventListener('change', next => {
-      const active = next === 'active';
+      const active = isGameplayForeground(next);
       setForeground(active);
       if (!active) openPauseRef.current();
     })];
@@ -162,25 +173,46 @@ export default function KaleidriftScreen({ store, data, onExit, systemBackSignal
   const side = Math.min(stage.width, stage.height);
   const scale = side / BOARD_SIZE;
   const offset = {left:(stage.width-side)/2,top:(stage.height-side)/2};
-  return <View testID="kaleidrift-screen" style={local.screen}>
-    <View testID="kaleidrift-glassfield" accessible accessibilityLabel={`Kaleidrift glassfield. ${state.phase}. Score ${state.score}. Tide ${state.tide}. Flux ${state.flux}.`} pointerEvents="none" onLayout={event => setStage({width:event.nativeEvent.layout.width,height:event.nativeEvent.layout.height})} style={local.glassfield}>
-      <View pointerEvents="none" style={[local.board,{width:side,height:side,left:offset.left,top:offset.top}]}>
+  const activeWeaponMeta = state.activeWeapon ? powerUpMeta[state.activeWeapon.kind] : null;
+  const weaponSeconds = state.activeWeapon ? Math.ceil(state.activeWeapon.remainingMs / 1000) : 0;
+  const weaponSummary = activeWeaponMeta ? `Weapon ${activeWeaponMeta.label}, ${weaponSeconds} seconds remaining.` : 'Standard pulse active.';
+  return <View testID="polygon-panic-screen" style={local.screen}>
+    <View testID="polygon-panic-glassfield" accessible accessibilityLabel={`Polygon Panic glassfield. ${state.phase}. Score ${state.score}. Tide ${state.tide}. Flux ${state.flux}. ${weaponSummary}`} pointerEvents="none" onLayout={event => setStage({width:event.nativeEvent.layout.width,height:event.nativeEvent.layout.height})} style={local.glassfield}>
+      <View testID="polygon-panic-board" pointerEvents="none" style={[local.board,{width:side,height:side,left:offset.left,top:offset.top}]}>
         {Array.from({length:8},(_,index)=><View key={`v${index}`} style={[local.gridLine,{left:(index+1)*side/9,top:0,width:1,height:side}]}/>)}
         {Array.from({length:8},(_,index)=><View key={`h${index}`} style={[local.gridLine,{left:0,top:(index+1)*side/9,width:side,height:1}]}/>)}
+        {state.pickups.map(pickup => {
+          const meta = powerUpMeta[pickup.kind];
+          const radius = pickup.radius * scale;
+          return <View key={pickup.id} testID={`polygon-panic-pickup-${pickup.id}`} style={[local.pickup,{left:pickup.x*scale-radius,top:pickup.y*scale-radius,width:radius*2,height:radius*2,borderColor:meta.color}]}><Text accessible={false} style={[local.pickupSymbol,{color:meta.color}]}>{meta.symbol}</Text></View>;
+        })}
+        {state.explosions.map(explosion => <View key={explosion.id} testID={`polygon-panic-explosion-${explosion.id}`} style={[local.explosion,{left:explosion.x*scale-explosion.radius*scale,top:explosion.y*scale-explosion.radius*scale,width:explosion.radius*2*scale,height:explosion.radius*2*scale}]}/>)}
         {state.enemies.map(enemy => {
           const radius = enemy.radius * scale;
-          if (enemy.kind === 'glint') return <View key={enemy.id} testID={`kaleidrift-enemy-${enemy.id}`} style={[local.glint, {left:enemy.x*scale-radius,top:enemy.y*scale-radius,borderLeftWidth:radius,borderRightWidth:radius,borderBottomWidth:radius*1.7}]}/>;
-          return <View key={enemy.id} testID={`kaleidrift-enemy-${enemy.id}`} style={[enemy.kind === 'prism' ? local.prism : local.splinter,{left:enemy.x*scale-radius,top:enemy.y*scale-radius,width:radius*2,height:radius*2,backgroundColor:enemy.kind==='prism'?'#ff9bb9':'#ffd388'}]}/>;
+          if (enemy.kind === 'glint') return <View key={enemy.id} testID={`polygon-panic-enemy-${enemy.id}`} style={[local.glint, {left:enemy.x*scale-radius,top:enemy.y*scale-radius,borderLeftWidth:radius,borderRightWidth:radius,borderBottomWidth:radius*1.7,borderBottomColor:enemyColor.glint}]}/>;
+          const shape = enemy.kind === 'prism' ? local.prism : enemy.kind === 'splinter' ? local.splinter : enemy.kind === 'hex' ? local.hex : enemy.kind === 'dart' ? local.dart : enemy.kind === 'orbit' ? local.orbit : local.bastion;
+          return <View key={enemy.id} testID={`polygon-panic-enemy-${enemy.id}`} style={[shape,{left:enemy.x*scale-radius,top:enemy.y*scale-radius,width:radius*2,height:radius*2,backgroundColor:enemy.kind==='orbit'?'transparent':enemyColor[enemy.kind],borderColor:enemy.kind==='orbit'?enemyColor.orbit:undefined}]}/>;
+        })}
+        {state.arcs.map(arc => {
+          const width = Math.hypot(arc.toX - arc.fromX, arc.toY - arc.fromY) * scale;
+          const heading = Math.atan2(arc.toY - arc.fromY, arc.toX - arc.fromX) * 180 / Math.PI;
+          return <View key={arc.id} testID={`polygon-panic-arc-${arc.id}`} style={[local.arc,{left:arc.fromX*scale,top:arc.fromY*scale,width,transform:[{rotate:`${heading}deg`}]}]}/>;
         })}
         {state.shots.map(shot => {
+          const heading = (shot.angle ?? Math.atan2(shot.vy, shot.vx)) * 180 / Math.PI;
+          if (shot.kind === 'laser') return <View key={shot.id} testID={`polygon-panic-shot-${shot.id}`} style={[local.laser,{left:shot.x*scale,top:shot.y*scale-Math.max(1,2*scale),width:(shot.laserLength ?? 110)*scale,height:Math.max(3,4*scale),transform:[{rotate:`${heading}deg`}]}]}/>;
           const tailLength = Math.max(8, 16 * scale);
-          const heading = Math.atan2(shot.vy, shot.vx) * 180 / Math.PI;
           return <React.Fragment key={shot.id}>
-            {settings.effects === 'full' && <View testID={`kaleidrift-shot-tail-${shot.id}`} style={[local.shotTail, {left:shot.x*scale-tailLength/2,top:shot.y*scale-Math.max(1,scale),width:tailLength,height:Math.max(2,2*scale),transform:[{rotate:`${heading}deg`}]}]}/>}
-            <View testID={`kaleidrift-shot-${shot.id}`} style={[local.shot,{left:shot.x*scale-shot.radius*scale,top:shot.y*scale-shot.radius*scale,width:shot.radius*2*scale,height:shot.radius*2*scale}]}/>
+            {settings.effects === 'full' && <View testID={`polygon-panic-shot-tail-${shot.id}`} style={[local.shotTail, {left:shot.x*scale-tailLength/2,top:shot.y*scale-Math.max(1,scale),width:tailLength,height:Math.max(2,2*scale),transform:[{rotate:`${heading}deg`}]}]}/>}
+            <View testID={`polygon-panic-shot-${shot.id}`} style={[local.shot,{left:shot.x*scale-shot.radius*scale,top:shot.y*scale-shot.radius*scale,width:shot.radius*2*scale,height:shot.radius*2*scale,backgroundColor:shot.kind==='rocket'?'#ffb36d':'#f9f4c4'}]}/>
           </React.Fragment>;
         })}
-        <View testID="kaleidrift-player" style={[local.player,{left:state.player.x*scale-state.player.radius*scale,top:state.player.y*scale-state.player.radius*scale,width:state.player.radius*2*scale,height:state.player.radius*2*scale}]}/>
+        {state.activeWeapon?.kind === 'orbital' && [0,1,2].map(index => {
+          const angle = state.weaponPhaseMs / 240 + index * Math.PI * 2 / 3;
+          const radius = 8 * scale;
+          return <View key={index} testID={`polygon-panic-orbital-${index}`} style={[local.orbital,{left:(state.player.x + Math.cos(angle)*42)*scale-radius,top:(state.player.y + Math.sin(angle)*42)*scale-radius,width:radius*2,height:radius*2}]}/>;
+        })}
+        <View testID="polygon-panic-player" style={[local.player,{left:state.player.x*scale-state.player.radius*scale,top:state.player.y*scale-state.player.radius*scale,width:state.player.radius*2*scale,height:state.player.radius*2*scale}]}/>
       </View>
     </View>
     <TwinStick layout={settings.stickLayout} controlOpacity={settings.controlOpacity} resetSignal={inputResetSignal} disabled={pauseVisible || state.phase !== 'playing'} onInput={input => { inputRef.current = input; }}/>
@@ -188,18 +220,19 @@ export default function KaleidriftScreen({ store, data, onExit, systemBackSignal
       <View pointerEvents="none" style={local.hud}>
         <View style={local.hudStat}><Text style={local.hudLabel}>SCORE</Text><Text testID="score" style={local.hudValue}>{state.score}</Text></View>
         <View style={local.hudStat}><Text style={local.hudLabel}>BEST</Text><Text testID="best" style={local.hudValue}>{best}</Text></View>
-        <View style={local.hudStat}><Text style={local.hudLabel}>TIDE</Text><Text testID="kaleidrift-tide" style={local.hudValue}>{state.tide}</Text></View>
-        <View style={local.hudStat}><Text style={local.hudLabel}>FLUX</Text><Text testID="kaleidrift-flux" style={local.hudValue}>×{state.flux}</Text></View>
+        <View style={local.hudStat}><Text style={local.hudLabel}>TIDE</Text><Text testID="polygon-panic-tide" style={local.hudValue}>{state.tide}</Text></View>
+        <View style={local.hudStat}><Text style={local.hudLabel}>FLUX</Text><Text testID="polygon-panic-flux" style={local.hudValue}>×{state.flux}</Text></View>
+        <View testID="polygon-panic-weapon" style={[local.hudStat,local.weaponStat]}><Text style={local.hudLabel}>WEAPON</Text><Text style={local.weaponValue}>{activeWeaponMeta ? `${activeWeaponMeta.label.toUpperCase()} · ${weaponSeconds}s` : 'PULSE'}</Text></View>
       </View>
-      <View style={local.pauseWrap}><GameButton label="Pause Kaleidrift" visualLabel="Pause" nativeRef={pauseControl} secondary onPress={openPause}/></View>
-      {state.phase === 'intro' && !pauseVisible && <View pointerEvents="box-none" style={local.centerOverlay}><View style={local.introCard}><Text accessibilityRole="header" style={local.overlayTitle}>Kaleidrift</Text><Text style={local.overlayCopy}>Drift through the Glassfield. Move, aim, and pulse.</Text><GameButton label="Start run" onPress={() => { clearInput(); publish(startRun(current.current)); }}/></View></View>}
+      <View style={local.pauseWrap}><GameButton label="Pause Polygon Panic" visualLabel="Pause" nativeRef={pauseControl} secondary onPress={openPause}/></View>
+      {state.phase === 'intro' && !pauseVisible && <View pointerEvents="box-none" style={local.centerOverlay}><View style={local.introCard}><Text accessibilityRole="header" style={local.overlayTitle}>Polygon Panic</Text><Text style={local.overlayCopy}>Survive the Glassfield. Move, aim, collect weapon drops, and pulse.</Text><GameButton label="Start run" onPress={() => { clearInput(); publish(startRun(current.current)); }}/></View></View>}
       {state.phase === 'gameOver' && !pauseVisible && <View pointerEvents="box-none" style={local.centerOverlay}><View style={local.introCard}><Text accessibilityRole="header" style={local.overlayTitle}>Game over</Text><Text style={local.overlayCopy}>Final score: {state.score}</Text><GameButton label="Play again" onPress={() => { clearInput(); publish(startRun(restartRun(current.current))); }}/></View></View>}
     </View>
     {pauseVisible && <Modal transparent animationType="none" visible onShow={focusModalHeading} onDismiss={restorePauseControlFocus} onRequestClose={requestClose}>
-      <SafeAreaView testID="kaleidrift-modal-safe" style={local.modalSafe}><View style={local.scrim}><View testID="kaleidrift-pause-dialog" accessibilityViewIsModal style={local.dialog}>
+      <SafeAreaView testID="polygon-panic-modal-safe" style={local.modalSafe}><View style={local.scrim}><View testID="polygon-panic-pause-dialog" accessibilityViewIsModal style={local.dialog}>
         {pauseView === 'root' && <ScrollView contentContainerStyle={local.dialogScroll} showsVerticalScrollIndicator>
           <Text ref={modalHeading} accessibilityRole="header" style={local.dialogTitle}>Paused</Text>
-          <Text style={local.dialogCopy}>The Glassfield is frozen.</Text>
+          <Text style={local.dialogCopy}>The Polygon field is frozen.</Text>
           <GameButton label="Resume" disabled={!foreground.current} onPress={resume}/>
           <GameButton label="Restart run" secondary onPress={() => setPauseView('restart')}/>
           <GameButton label="Settings" secondary onPress={() => setPauseView('settings')}/>
@@ -208,7 +241,7 @@ export default function KaleidriftScreen({ store, data, onExit, systemBackSignal
         </ScrollView>}
         {pauseView === 'settings' && <ScrollView contentContainerStyle={local.dialogScroll} showsVerticalScrollIndicator>
           <Text accessibilityRole="header" style={local.dialogTitle}>Settings</Text>
-          <Text style={local.dialogCopy}>Choose where the sticks sit and how Kaleidrift appears.</Text>
+          <Text style={local.dialogCopy}>Choose where the sticks sit and how Polygon Panic appears.</Text>
           <View accessibilityLabel="Stick layout" style={local.choiceGroup}>
             <Text style={local.choiceTitle}>Stick layout</Text>
             <Choice label="Move stick on left" selected={settings.stickLayout==='move-left'} onPress={() => saveSettings({stickLayout:'move-left'})}/>
@@ -228,7 +261,7 @@ export default function KaleidriftScreen({ store, data, onExit, systemBackSignal
         </ScrollView>}
         {pauseView === 'help' && <ScrollView contentContainerStyle={local.dialogScroll} showsVerticalScrollIndicator>
           <Text accessibilityRole="header" style={local.dialogTitle}>How to play</Text>
-          <Text style={local.dialogCopy}>Move: use the left stick to drift. Aim / pulse: use the right stick to direct your continuous pulse. Clear each Tide, keep Flux alive with defeats, and avoid every shape.</Text>
+          <Text style={local.dialogCopy}>Move with the left stick. Aim / pulse with the right stick. Collect bright drops for 10 temporary weapons: Trident, Rapid fire, Seeker, Rocket, Spinning lasers, Piercer, Nova, Arc, Orbital, and Scatter. Each lasts 5–10 seconds and replaces your pulse mod. Clear each Tide, keep Flux alive with defeats, and avoid every shape.</Text>
           <Text style={local.dialogCopy}>Pause is always in the top-right corner. You can swap the physical sticks and reduce effects in Settings.</Text>
           <GameButton label="Done" onPress={() => setPauseView('root')}/>
         </ScrollView>}
@@ -258,12 +291,24 @@ const local = StyleSheet.create({
   glint: { position:'absolute', width:0, height:0, borderLeftColor:'transparent', borderRightColor:'transparent', borderBottomColor:'#7e8df5' },
   prism: { position:'absolute', borderRadius:3, borderWidth:1, borderColor:'rgba(255,255,255,0.45)' },
   splinter: { position:'absolute', borderRadius:1, borderWidth:1, borderColor:'rgba(255,255,255,0.55)', transform:[{rotate:'45deg'}] },
+  hex: { position:'absolute', borderRadius:100, borderWidth:3, borderColor:'rgba(255,255,255,0.62)', transform:[{rotate:'30deg'}] },
+  dart: { position:'absolute', borderRadius:2, borderWidth:2, borderColor:'rgba(255,255,255,0.65)', transform:[{rotate:'45deg'}] },
+  orbit: { position:'absolute', borderRadius:100, borderWidth:3, borderColor:'rgba(242,251,255,0.76)', backgroundColor:'rgba(0,0,0,0)' },
+  bastion: { position:'absolute', borderRadius:5, borderWidth:3, borderColor:'rgba(255,255,255,0.68)' },
+  pickup: { position:'absolute', borderRadius:100, borderWidth:2, backgroundColor:'rgba(7,16,30,0.76)', alignItems:'center', justifyContent:'center', shadowColor:'#ffffff', shadowOpacity:0.36, shadowRadius:5, elevation:4 },
+  pickupSymbol: { fontSize:14, lineHeight:17, fontWeight:'900' },
+  explosion: { position:'absolute', borderRadius:100, borderWidth:2, borderColor:'rgba(255,178,91,0.86)', backgroundColor:'rgba(255,120,76,0.20)' },
+  arc: { position:'absolute', height:2, transformOrigin:'left center', backgroundColor:'#aaf4ff', shadowColor:'#aaf4ff', shadowOpacity:0.9, shadowRadius:4 },
+  laser: { position:'absolute', borderRadius:100, transformOrigin:'left center', backgroundColor:'#ff8bf5', shadowColor:'#ff8bf5', shadowOpacity:0.85, shadowRadius:5 },
+  orbital: { position:'absolute', borderRadius:100, backgroundColor:'#b7ffce', borderWidth:1, borderColor:'#ffffff', shadowColor:'#b7ffce', shadowOpacity:0.85, shadowRadius:5 },
   shot: { position:'absolute', borderRadius:100, backgroundColor:'#f9f4c4' },
   shotTail: { position:'absolute', borderRadius:100, backgroundColor:'rgba(249,244,196,0.34)' },
   hud: { position:'absolute', left:12, right:78, top:10, flexDirection:'row', flexWrap:'wrap', gap:6 },
   hudStat: { minWidth:54, paddingHorizontal:7, paddingVertical:4, borderRadius:8, backgroundColor:'rgba(5,13,31,0.64)', borderWidth:1, borderColor:'rgba(217,251,255,0.25)' },
+  weaponStat: { minWidth:100, flexGrow:1 },
   hudLabel: { color:'#a9d2e6', fontSize:9, lineHeight:12, fontWeight:'900', letterSpacing:0.8 },
   hudValue: { color:'#f5fbff', fontSize:16, lineHeight:19, fontWeight:'900' },
+  weaponValue: { color:'#f5fbff', fontSize:12, lineHeight:16, fontWeight:'900' },
   pauseWrap: { position:'absolute', top:8, right:8, width:56 },
   button: { minHeight:48, borderRadius:13, paddingHorizontal:12, paddingVertical:8, alignItems:'center', justifyContent:'center', backgroundColor:'#4e9ec5' },
   secondaryButton: { backgroundColor:'#edfaff', borderWidth:1, borderColor:'#9bd9f0' },
