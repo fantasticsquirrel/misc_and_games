@@ -1,0 +1,76 @@
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { BackHandler, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { Button, Copy, colors, styles } from './components/ui';
+import { gameModules } from './games/registry';
+import { createStore, type GameStore } from './storage/store';
+
+const localStore = createStore(AsyncStorage);
+export default function App({ store = localStore }: { store?: GameStore }) {
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [systemBackSignal, setSystemBackSignal] = useState(0);
+  const active = gameModules.find(game => game.id === activeId);
+  const immersive = active?.immersive === true;
+  const { width, fontScale } = useWindowDimensions();
+  const columns = width >= 680 && fontScale < 1.5;
+  useEffect(() => { void store.hydrate(); }, [store]);
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (activeId !== null) {
+        if (immersive) setSystemBackSignal(signal => signal + 1);
+        else setActiveId(null);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [activeId, immersive]);
+  function openGame(id: string) { setSystemBackSignal(0); setActiveId(id); }
+  function exitGame() { setActiveId(null); }
+  return <SafeAreaProvider><SafeAreaView testID="app-safe" style={[local.safe, immersive && local.immersiveSafe]}>
+    <StatusBar style={immersive ? "light" : "dark"}/>
+    <View testID="app-page" style={[local.page, immersive && local.immersivePage]}>
+      {!immersive && <View testID="game-header" style={local.brand}>
+        {width >= 500 && <View accessible={false} style={local.mark}>{[colors.teal,'#ddb271','#97bda6','#d6e4e9'].map(c => <View key={c} style={{ width: 13, height: 13, borderRadius: 4, backgroundColor: c }}/>)}</View>}
+        <Copy accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2} style={local.brandName}>Little Game Hub</Copy>
+        {active && <Button label="All games" secondary onPress={() => setActiveId(null)}/>}
+      </View>}
+      {!snapshot.ready ? <Copy>Loading…</Copy> : <>
+        {snapshot.error && <View style={local.warning}><Copy style={{ flexShrink: 1 }}>{snapshot.error}</Copy><Button label="Try saving again" secondary onPress={store.retrySave}/></View>}
+        {active ? <active.Screen key={active.id} store={store} data={snapshot.data} onExit={exitGame} systemBackSignal={systemBackSignal}/> :
+          <ScrollView testID="library-scroll" contentContainerStyle={local.libraryScroll}>
+            <View style={[local.library, { flexDirection: columns ? 'row' : 'column' }]}>
+              {gameModules.map(game => <View key={game.id} testID={`game-card-${game.id}`} style={[local.card, columns && { flex: 1 }]}>
+                <View style={[local.art, { backgroundColor: game.accent }]}><game.Preview/></View>
+                <View style={local.cardBody}>
+                  <Copy accessibilityRole="header" style={styles.title}>{game.title}</Copy>
+                  <View style={local.bestRow}><Copy style={styles.subtitle}>Best</Copy><Copy style={{ fontWeight: '800', fontSize: 21 }}>{snapshot.data.best[game.id] ?? 0}</Copy></View>
+                  <Button label={`Play ${game.title}`} onPress={() => openGame(game.id)}/>
+                </View>
+              </View>)}
+            </View>
+          </ScrollView>}
+      </>}
+    </View>
+  </SafeAreaView></SafeAreaProvider>;
+}
+const local = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.paper },
+  immersiveSafe: { backgroundColor: '#07101e' },
+  page: { flex: 1, minHeight: 0, padding: 12, width: '100%', maxWidth: 1168, alignSelf: 'center', gap: 12 },
+  immersivePage: { padding: 0, maxWidth: undefined, alignSelf: 'stretch', gap: 0, backgroundColor: '#07101e' },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
+  brandName: { flex: 1, fontWeight: '800', fontSize: 16 },
+  mark: { width: 30, height: 30, flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  libraryScroll: { paddingBottom: 12 },
+  library: { gap: 20 },
+  card: { borderWidth: 1, borderColor: colors.line, borderRadius: 24, overflow: 'hidden', backgroundColor: colors.white },
+  art: { height: 190, alignItems: 'center', justifyContent: 'center' },
+  cardBody: { padding: 20, gap: 12 },
+  bestRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  warning: { backgroundColor: '#f9e4cb', borderRadius: 12, padding: 8, gap: 8, flexDirection: 'row', alignItems: 'center' },
+});

@@ -1,0 +1,13 @@
+# Privacy and dependency notes
+
+The standalone Android app requires no account or internet service. It has no advertising, analytics, purchases, remote game code, cloud synchronization, multiplayer, or user-generated content. Original artwork is bundled locally. Expo OTA updates are disabled.
+
+AsyncStorage stores a versioned 2048 board, its score/continuation state, and game best scores. Snake runs are not resumed after returning to the game library or restarting the app. A rejected or malformed save falls back to a fresh in-memory state with a visible warning. Writes are serialized; hydration completes before gameplay mounts. Clear Android app storage or uninstall to remove local progress. Android automatic backup is disabled in app configuration; operating-system/device-management behavior remains outside the app’s control.
+
+The web export is a development preview served over HTTP locally. It stores equivalent test/game data in that browser’s localStorage. It is not packaged as an offline PWA.
+
+## Initial dependency audit
+
+The SDK 56 lockfile reports 10 moderate dependency entries and no high/critical entries. These trace to one advisory, [GHSA-w5hq-g745-h8pq](https://github.com/advisories/GHSA-w5hq-g745-h8pq), for `uuid` buffer bounds in v3/v5/v6 APIs. `npm explain uuid` places `uuid@7.0.3` under `xcode@3.0.1` in Expo’s native-project tooling. The game engines and screens do not import it. This is a tooling-chain exposure, not ten independently identified game runtime vulnerabilities.
+
+Do not use `npm audit fix --force`: the suggested fix in this audit was a downgrade to Expo 46 and would break the verified SDK alignment. Track an SDK-supported upstream fix and re-run the complete native/browser gates after changing the lockfile. This note is not a clean-audit claim.
