@@ -16,7 +16,7 @@ export const defaultKaleidriftSettings: Readonly<KaleidriftSettings> = {
   controlOpacity: 'standard',
 };
 export interface Data {
-  version: 3;
+  version: 4;
   best: Record<string, number>;
   progress2048: State2048 | null;
   kaleidrift: KaleidriftSettings;
@@ -26,7 +26,7 @@ export interface Snapshot { ready: boolean; saving: boolean; data: Data; error: 
 interface Driver { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> }
 
 export const emptyData = (): Data => ({
-  version: 3,
+  version: 4,
   best: { '2048': 0, snake: 0 },
   progress2048: null,
   kaleidrift: { ...defaultKaleidriftSettings },
@@ -60,16 +60,16 @@ function decodeBase(data: Record<string, unknown>): Pick<Data, 'best' | 'progres
   };
 }
 
-/** Reads legacy v1/v2 or current v3 objects from the original key and returns cloned v3 data. */
+/** Upgrade v1–v3 to v4 once, retiring only Campaign progress at the original key. */
 export function decode(raw: string | null): Data {
   if (raw === null) return emptyData();
   const data: unknown = JSON.parse(raw);
   if (!record(data)) throw Error('Invalid save');
   const base = decodeBase(data);
-  if (data.version === 1) return { version: 3, ...base, kaleidrift: cloneSettings(), kaleidriftCampaign: createCampaignProgress() };
-  if (data.version === 2 && validSettings(data.kaleidrift)) return { version: 3, ...base, kaleidrift: cloneSettings(data.kaleidrift), kaleidriftCampaign: createCampaignProgress() };
-  if (data.version === 3 && validSettings(data.kaleidrift) && isCampaignProgress(data.kaleidriftCampaign)) {
-    return { version: 3, ...base, kaleidrift: cloneSettings(data.kaleidrift), kaleidriftCampaign: cloneCampaignProgress(data.kaleidriftCampaign) };
+  if (data.version === 1) return { version: 4, ...base, kaleidrift: cloneSettings(), kaleidriftCampaign: createCampaignProgress() };
+  if ((data.version === 2 || data.version === 3) && validSettings(data.kaleidrift)) return { version: 4, ...base, kaleidrift: cloneSettings(data.kaleidrift), kaleidriftCampaign: createCampaignProgress() };
+  if (data.version === 4 && validSettings(data.kaleidrift) && isCampaignProgress(data.kaleidriftCampaign)) {
+    return { version: 4, ...base, kaleidrift: cloneSettings(data.kaleidrift), kaleidriftCampaign: cloneCampaignProgress(data.kaleidriftCampaign) };
   }
   throw Error('Invalid save');
 }
@@ -99,7 +99,13 @@ export function createStore(driver: Driver) {
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     hydrate() {
       if (!hydration) hydration = (async () => {
-        try { publish({ data: decode(await driver.getItem(STORAGE_KEY)), ready: true }); }
+        try {
+          const raw = await driver.getItem(STORAGE_KEY);
+          const data = decode(raw);
+          // Queue the migration before notifying ready subscribers, so their newer writes win.
+          if (raw !== null && JSON.parse(raw).version !== data.version) persist(data);
+          publish({ data: snapshot.saving ? snapshot.data : data, ready: true });
+        }
         catch { publish({ ready: true, error: 'Previous progress could not be loaded. You can start fresh.' }); }
       })();
       return hydration;

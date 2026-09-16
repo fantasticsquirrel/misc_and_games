@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -22,6 +22,7 @@ export default function CampaignArmory({
   progress,
   onPurchase,
   onEquip,
+  onReset,
   onClose,
   onShow,
   onDismiss,
@@ -30,15 +31,27 @@ export default function CampaignArmory({
   visible: boolean;
   progress: CampaignProgress;
   onPurchase: (id: string) => void;
-  onEquip: (attack: CampaignAttack) => void;
+  onEquip?: (attack: CampaignAttack) => void;
+  onReset: () => void;
   onClose: () => void;
   onShow: () => void;
   onDismiss: () => void;
   headingRef: React.Ref<Text>;
 }) {
-  return <Modal transparent animationType="none" visible={visible} onShow={onShow} onDismiss={onDismiss} onRequestClose={onClose}>
+  const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
+  useEffect(() => { if (!visible) setResetStep(0); }, [visible]);
+  const cancelReset = () => setResetStep(0);
+  return <Modal transparent animationType="none" visible={visible} onShow={onShow} onDismiss={onDismiss} onRequestClose={() => resetStep ? cancelReset() : onClose()}>
     {visible && <SafeAreaView style={styles.safe}><View style={styles.scrim}><View testID="polygon-panic-campaign-armory" accessibilityViewIsModal style={styles.dialog}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator>
+        {resetStep > 0 ? <>
+          <Text ref={headingRef} accessibilityRole="header" style={styles.title}>{resetStep === 1 ? 'Reset campaign?' : 'Permanently erase campaign?'}</Text>
+          <Text style={styles.copy}>Campaign credits, weapons, upgrades and unlocked levels will be erased. Arcade scores, settings and other games are kept.</Text>
+          <ArmoryButton label="Cancel reset" secondary onPress={cancelReset}/>
+          {resetStep === 1
+            ? <ArmoryButton label="Continue to final confirmation" onPress={() => setResetStep(2)}/>
+            : <ArmoryButton label="Erase campaign and start at level 1" onPress={() => { setResetStep(0); onReset(); }}/>}
+        </> : <>
         <Text ref={headingRef} accessibilityRole="header" style={styles.title}>Campaign armory</Text>
         <Text style={styles.copy}>Clear all 100 escalating levels. Enemies leave credits; spend them on permanent attacks and output upgrades.</Text>
         <View style={styles.credit}><Text style={styles.creditLabel}>CREDITS</Text><Text style={styles.creditValue}>Credits: {progress.credits}</Text></View>
@@ -52,10 +65,12 @@ export default function CampaignArmory({
             <Text style={styles.nodeTitle}>{node.label} · Rank {rank} / {node.costs.length}</Text>
             <Text style={styles.nodeCopy}>{node.detail}</Text>
             {!complete && <ArmoryButton label={`Buy ${node.label} — ${nextCost} credits`} disabled={!canPurchaseTech(progress, node.id)} onPress={() => onPurchase(node.id)}/>}
-            {ownedAttack && node.unlocksAttack != null && <ArmoryButton label={`Equip ${displayCampaignAttack(node.unlocksAttack)}`} secondary onPress={() => onEquip(node.unlocksAttack!)}/>}
+            {ownedAttack && node.unlocksAttack != null && onEquip && <ArmoryButton label={`Equip ${displayCampaignAttack(node.unlocksAttack)}`} secondary onPress={() => onEquip(node.unlocksAttack!)}/>}
           </View>;
         })}
         <ArmoryButton label="Close campaign armory" secondary onPress={onClose}/>
+        <ArmoryButton label="Reset campaign progress" secondary onPress={() => setResetStep(1)}/>
+        </>}
       </ScrollView>
     </View></View></SafeAreaView>}
   </Modal>;

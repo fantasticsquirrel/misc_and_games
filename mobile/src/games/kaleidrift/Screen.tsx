@@ -3,7 +3,7 @@ import { AccessibilityInfo, AppState, findNodeHandle, Modal, Platform, Pressable
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { GameProps } from '../types';
 import type { KaleidriftSettings } from '../../storage/store';
-import { canPurchaseTech, displayCampaignAttack, equipCampaignAttack, purchaseTech, type CampaignProgress } from './campaign';
+import { createCampaignProgress, canPurchaseTech, displayCampaignAttack, equipCampaignAttack, purchaseTech, type CampaignProgress } from './campaign';
 import { advance, BOARD_SIZE, BOARD_WIDTH, createKaleidrift, pauseRun, restartRun, resumeRun, startCampaignLevel, startRun, type EnemyKind, type KaleidriftState, type PowerUpKind } from './engine';
 import CampaignArmory from './CampaignArmory';
 import TwinStick from './TwinStick';
@@ -244,6 +244,18 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     setPauseView('root');
     setPauseVisible(false);
   }
+  function resetCampaign() {
+    clearInput();
+    loopGeneration.current += 1;
+    // Retire the old run before saving so it cannot re-bank credits or unlocked levels.
+    const fresh = createKaleidrift();
+    current.current = fresh;
+    setState(fresh);
+    persistCampaign(createCampaignProgress());
+    closeArmory();
+    setPauseView('root');
+    setPauseVisible(false);
+  }
   function exitToLibrary() {
     clearInput();
     loopGeneration.current += 1;
@@ -383,7 +395,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         <GameButton label="Open campaign armory" nativeRef={armoryControl} secondary onPress={openArmory}/>
       </View></View>}
     </View>
-    <CampaignArmory visible={armoryVisible} progress={campaign} onPurchase={buyCampaignTech} onEquip={equipCampaign} onShow={focusArmoryHeading} onDismiss={dismissArmory} headingRef={armoryHeading} onClose={closeArmory}/>
+    <CampaignArmory visible={armoryVisible} progress={campaign} onPurchase={buyCampaignTech} onEquip={equipCampaign} onReset={resetCampaign} onShow={focusArmoryHeading} onDismiss={dismissArmory} headingRef={armoryHeading} onClose={closeArmory}/>
     {pauseVisible && <Modal transparent animationType="none" visible onShow={focusModalHeading} onDismiss={restorePauseControlFocus} onRequestClose={requestClose}>
       <SafeAreaView testID="polygon-panic-modal-safe" style={local.modalSafe}><View style={local.scrim}><View testID="polygon-panic-pause-dialog" accessibilityViewIsModal style={local.dialog}>
         {pauseView === 'root' && <ScrollView contentContainerStyle={local.dialogScroll} showsVerticalScrollIndicator>

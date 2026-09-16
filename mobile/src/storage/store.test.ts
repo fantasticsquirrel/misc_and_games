@@ -2,10 +2,33 @@ import { createStore, decode, defaultKaleidriftSettings, emptyData, STORAGE_KEY 
 const saved = {version:1,best:{'2048':24,snake:3},progress2048:{board:[2,2,...Array(14).fill(0)],score:4,continued:false}};
 const campaignDefault = { credits: 0, highestUnlocked: 1, unlockedAttacks: ['pulse'] as const, equippedAttack: 'pulse' as const, techRanks: {} };
 const campaign = { credits: 75, highestUnlocked: 8, unlockedAttacks: ['pulse'] as const, equippedAttack: 'pulse' as const, techRanks: {} };
-const migrated = {version:3 as const,best:{...saved.best},progress2048:saved.progress2048,kaleidrift:defaultKaleidriftSettings,kaleidriftCampaign:campaignDefault};
+const migrated = {version:4 as const,best:{...saved.best},progress2048:saved.progress2048,kaleidrift:defaultKaleidriftSettings,kaleidriftCampaign:campaignDefault};
 const legacyV2 = {version:2 as const,best:{...saved.best},progress2048:saved.progress2048,kaleidrift:defaultKaleidriftSettings};
 
-test('valid current-key v1 and v2 progress migrate to v3 campaign defaults without data loss', () => {
+test('v3 campaign is reset exactly once on upgrade and persisted while unrelated saves survive', async () => {
+  const legacy = {...migrated,version:3,best:{...saved.best,kaleidrift:8400,breakout:200},kaleidrift:{stickLayout:'aim-left',effects:'reduced',controlOpacity:'high-contrast'},kaleidriftCampaign:{credits:999,highestUnlocked:100,unlockedAttacks:['pulse','rocket'],equippedAttack:'rocket',techRanks:{'rocket-unlock':1,'rocket-output':2}}};
+  let raw=JSON.stringify(legacy);
+  const driver={getItem:async()=>raw,setItem:jest.fn(async (_key:string,value:string)=>{raw=value;})};
+  const store=createStore(driver); await store.hydrate(); await store.flush();
+  expect(store.getSnapshot().data).toEqual({...legacy,version:4,kaleidriftCampaign:campaignDefault});
+  expect(JSON.parse(raw)).toEqual(store.getSnapshot().data);
+  expect(driver.setItem).toHaveBeenCalledTimes(1);
+  store.saveKaleidriftCampaign(campaign); await store.flush();
+  const reloaded=createStore(driver); await reloaded.hydrate(); await reloaded.flush();
+  expect(reloaded.getSnapshot().data.kaleidriftCampaign).toEqual(campaign);
+  expect(driver.setItem).toHaveBeenCalledTimes(2);
+});
+test('a retired malformed campaign cannot wipe unrelated v3 saves during the forced reset', () => {
+  expect(decode(JSON.stringify({...migrated,version:3,kaleidriftCampaign:{retired:'schema'}}))).toEqual(migrated);
+});
+test('failed migration write keeps reset in memory and reports unsaved state without losing other games', async () => {
+  const store=createStore({getItem:async()=>JSON.stringify({...migrated,version:3,kaleidriftCampaign:campaign}),setItem:async()=>{throw Error('full');}});
+  await store.hydrate(); await store.flush();
+  expect(store.getSnapshot().data).toEqual(migrated);
+  expect(store.getSnapshot().error).toMatch(/not saved/i);
+});
+
+test('valid current-key v1 and v2 progress migrate to v4 campaign defaults without data loss', () => {
   expect(STORAGE_KEY).toBe('little-game-hub:v1');
   expect(decode(JSON.stringify(saved))).toEqual(migrated);
   expect(decode(JSON.stringify(legacyV2))).toEqual(migrated);
@@ -22,9 +45,9 @@ test.each([
   JSON.stringify({...migrated,kaleidriftCampaign:{...campaign,unlockedAttacks:['pulse','rocket'],equippedAttack:'rocket',techRanks:{}}}),
   JSON.stringify({...migrated,kaleidriftCampaign:{...campaign,unlockedAttacks:['pulse','rocket'],equippedAttack:'rocket',techRanks:{'rocket-output':1}}}),
 ])('rejects corrupt or unsupported save %s', raw => { expect(() => decode(raw)).toThrow(); });
-test('v3 settings and campaign progress validate, round trip, and preserve a migrated current-key save', async () => {
+test('v4 settings and campaign progress validate, round trip, and preserve a migrated current-key save', async () => {
   const settings={stickLayout:'aim-left' as const,effects:'reduced' as const,controlOpacity:'high-contrast' as const};
-  const progress={credits:120,highestUnlocked:7,unlockedAttacks:['pulse','trident'] as const,equippedAttack:'trident' as const,techRanks:{'trident-unlock':1,'trident-output':1}};
+  const progress={...campaign,credits:120,highestUnlocked:7};
   const valid={...migrated,kaleidrift:settings,kaleidriftCampaign:progress};
   expect(decode(JSON.stringify(valid))).toEqual(valid);
   for (const kaleidrift of [
@@ -44,7 +67,7 @@ test('does not write before hydration; preserves existing saved progress', async
   const driver={getItem:jest.fn(()=>new Promise<string>(r=>resolve=r)),setItem:jest.fn(async()=>{})};
   const store=createStore(driver); store.saveProgress(saved.progress2048); store.saveKaleidriftSettings(defaultKaleidriftSettings); store.saveKaleidriftCampaign(campaign); expect(driver.setItem).not.toHaveBeenCalled();
   const hydration=store.hydrate(); resolve(JSON.stringify(saved)); await hydration;
-  expect(store.getSnapshot()).toMatchObject({ready:true,data:migrated,error:null}); expect(driver.setItem).not.toHaveBeenCalled();
+  expect(store.getSnapshot()).toMatchObject({ready:true,data:migrated,error:null}); await store.flush(); expect(driver.setItem).toHaveBeenCalledTimes(1);
 });
 test('serializes snapshots, retains maxima and finishes with newest data', async () => {
   let release!: ()=>void; const writes:string[]=[];

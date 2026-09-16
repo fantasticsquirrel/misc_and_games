@@ -429,6 +429,30 @@ test('campaign armory spends enemy credits on a tech tree and supports equipping
   expect(view.getByTestId('polygon-panic-tide')).toHaveTextContent('12');
 });
 
+test('confirmed Campaign reset returns to fresh intro, persists and rejects stale simulation callbacks', async () => {
+  const data={...emptyData(),best:{'2048':24,snake:3,kaleidrift:8400},kaleidriftCampaign:{...emptyData().kaleidriftCampaign,credits:400,highestUnlocked:20}};
+  let raw=JSON.stringify(data);
+  const driver={getItem:async()=>raw,setItem:async(_key:string,value:string)=>{raw=value;}};
+  const store=createStore(driver); await store.hydrate();
+  const view=render(<PolygonPanicScreen store={store} data={store.getSnapshot().data}/>);
+  fireEvent.press(view.getByRole('button',{name:'Start Campaign level 20'}));
+  const stale=[...callbacks.values()][0]!;
+  // A failed level exposes Armory without restarting a simulation.
+  jest.spyOn(engine,'advance').mockImplementationOnce(state=>({...state,phase:'gameOver'}));
+  frame(0); frame(16);
+  fireEvent.press(view.getByRole('button',{name:'Open campaign armory'}));
+  fireEvent.press(view.getByRole('button',{name:'Reset campaign progress'}));
+  fireEvent.press(view.getByRole('button',{name:'Continue to final confirmation'}));
+  fireEvent.press(view.getByRole('button',{name:'Erase campaign and start at level 1'}));
+  act(()=>stale(9999));
+  await act(async()=>{await store.flush();});
+  expect(view.getByRole('button',{name:'Start Campaign level 1'})).toBeTruthy();
+  expect(callbacks.size).toBe(0);
+  const reloaded=createStore(driver); await reloaded.hydrate();
+  expect(reloaded.getSnapshot().data.kaleidriftCampaign).toEqual(emptyData().kaleidriftCampaign);
+  expect(reloaded.getSnapshot().data.best).toEqual(data.best);
+});
+
 test('Campaign Armory exposes its upgradeable defensive shield path', async () => {
   const campaignData = {
     ...emptyData(),
