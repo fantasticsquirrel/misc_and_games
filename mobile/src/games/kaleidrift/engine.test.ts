@@ -1,8 +1,9 @@
 import * as engine from './engine';
 import {
-  advance, BOARD_SIZE, FIXED_STEP_MS, MAX_ENEMIES, MAX_FRAME_MS, MAX_SHOTS, PLAYER_RADIUS,
-  PLAYER_SPEED, SHOT_INTERVAL_MS, SHOT_RADIUS, SPAWN_INTERVAL_MS, createKaleidrift, pauseRun, restartRun, resumeRun, startRun,
+  advance, BOARD_SIZE, BOARD_WIDTH, FIXED_STEP_MS, MAX_ACTIVE_WEAPONS, MAX_ENEMIES, MAX_FRAME_MS, MAX_SHOTS, PLAYER_RADIUS,
+  PLAYER_SPEED, POWER_UP_DROP_CHANCE, SHOT_INTERVAL_MS, SHOT_RADIUS, SPAWN_INTERVAL_MS, createKaleidrift, pauseRun, restartRun, resumeRun, startCampaignLevel, startRun,
 } from './engine';
+import { createCampaignProgress, equipCampaignAttack, purchaseTech } from './campaign';
 
 function sequenceRng(values: number[]) {
   let index = 0;
@@ -12,14 +13,17 @@ function sequenceRng(values: number[]) {
 type WeaponSnapshot = {
   pickups: readonly { id: number; kind: string; x: number; y: number; radius: number; durationMs: number; remainingMs: number }[];
   activeWeapon: { kind: string; durationMs: number; remainingMs: number } | null;
+  activeWeapons: readonly { kind: string; durationMs: number; remainingMs: number }[];
 };
 const weaponSnapshot = (state: unknown) => state as WeaponSnapshot & ReturnType<typeof createKaleidrift>;
 
 test('scales Polygon Panic into a 50% larger logical arena with ten timed weapon families', () => {
   const api = engine as typeof engine & { POWER_UP_KINDS?: readonly string[]; ENEMY_KINDS?: readonly string[] };
   expect(BOARD_SIZE).toBe(540);
+  expect(BOARD_WIDTH).toBe(783);
   expect(PLAYER_RADIUS / BOARD_SIZE).toBeLessThan(8 / 360);
   expect(PLAYER_SPEED).toBe(225);
+  expect(POWER_UP_DROP_CHANCE).toBe(0.5);
   expect(api.POWER_UP_KINDS).toEqual(['trident','rapid','seeker','rocket','spinLaser','piercer','nova','arc','orbital','scatter']);
   expect(api.ENEMY_KINDS).toEqual(expect.arrayContaining(['glint','prism','splinter','hex','dart','orbit','bastion']));
 });
@@ -40,7 +44,7 @@ test('destroyed enemies can drop a bounded timed weapon pickup that activates an
   expect(collected.pickups).toHaveLength(0);
   expect(collected.activeWeapon).toMatchObject({kind:'trident',durationMs:5000,remainingMs:5000});
   const expired = weaponSnapshot(advance({
-    ...collected, activeWeapon:{...collected.activeWeapon!,remainingMs:FIXED_STEP_MS}, enemies:[], shots:[], spawnRemaining:0, spawnRemainderMs:0,
+    ...collected, activeWeapon:{...collected.activeWeapon!,remainingMs:FIXED_STEP_MS}, activeWeapons:[{...collected.activeWeapon!,remainingMs:FIXED_STEP_MS}], enemies:[], shots:[], spawnRemaining:0, spawnRemainderMs:0,
   } as unknown as Parameters<typeof advance>[0], {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9])));
   expect(expired.activeWeapon).toBeNull();
 });
@@ -49,7 +53,7 @@ function armed(kind: engine.PowerUpKind, enemies: readonly engine.Enemy[] = []) 
   const started = startRun(createKaleidrift());
   return {
     ...started, enemies: [...enemies], spawnRemaining:0, spawnRemainderMs:0,
-    activeWeapon:{kind,durationMs:10000,remainingMs:10000},
+    activeWeapon:{kind,durationMs:10000,remainingMs:10000}, activeWeapons:[{kind,durationMs:10000,remainingMs:10000}],
   };
 }
 function steps(state: engine.KaleidriftState, count: number, input: engine.Input, rng = sequenceRng([0.9])) {
@@ -60,27 +64,27 @@ function steps(state: engine.KaleidriftState, count: number, input: engine.Input
 
 test('each timed weapon family has a distinct deterministic combat effect', () => {
   const firing = {move:{x:0,y:0},aim:{x:1,y:0}};
-  expect(steps(armed('trident'), 15, firing).shots).toHaveLength(3);
+  expect(steps(armed('trident'), 15, firing).shots).toHaveLength(4);
   expect(steps(armed('rapid'), 8, firing).shots).toHaveLength(1);
-  expect(steps(armed('seeker'), 15, firing).shots[0]).toMatchObject({kind:'seeker'});
-  const rocket = steps(armed('rocket', [{id:1,kind:'glint',x:295,y:270,radius:11,hp:1,speed:0,score:100}]), 28, firing, sequenceRng([0.9]));
+  expect(steps(armed('seeker'), 15, firing).shots.find(shot => shot.kind === 'seeker')).toMatchObject({kind:'seeker'});
+  const rocket = steps(armed('rocket', [{id:1,kind:'glint',x:BOARD_WIDTH / 2 + 28,y:270,radius:11,hp:2,speed:0,score:100}]), 28, firing, sequenceRng([0.9]));
   expect(rocket.explosions).toHaveLength(1);
   expect(rocket.enemies).toHaveLength(0);
   const lasers = steps(armed('spinLaser'), 13, firing).shots.filter(shot => shot.kind === 'laser');
   expect(lasers).toHaveLength(2);
   expect(lasers[0]?.angle).not.toBe(lasers[1]?.angle);
-  expect(steps(armed('piercer'), 15, firing).shots[0]).toMatchObject({kind:'piercer',pierces:3});
-  expect(steps(armed('nova'), 50, firing).shots).toHaveLength(8);
+  expect(steps(armed('piercer'), 15, firing).shots.find(shot => shot.kind === 'piercer')).toMatchObject({kind:'piercer',pierces:3});
+  expect(steps(armed('nova'), 50, firing).shots).toHaveLength(11);
   const arced = steps(armed('arc', [
-    {id:1,kind:'glint',x:330,y:270,radius:11,hp:2,speed:0,score:100},
-    {id:2,kind:'glint',x:360,y:270,radius:11,hp:2,speed:0,score:100},
-    {id:3,kind:'glint',x:390,y:270,radius:11,hp:2,speed:0,score:100},
+    {id:1,kind:'glint',x:BOARD_WIDTH / 2 + 30,y:330,radius:11,hp:2,speed:0,score:100},
+    {id:2,kind:'glint',x:BOARD_WIDTH / 2 + 60,y:330,radius:11,hp:2,speed:0,score:100},
+    {id:3,kind:'glint',x:BOARD_WIDTH / 2 + 90,y:330,radius:11,hp:2,speed:0,score:100},
   ]), 33, firing);
   expect(arced.arcs).toHaveLength(3);
   expect(arced.enemies.map(enemy => enemy.hp)).toEqual([1,1,1]);
-  const orbital = steps(armed('orbital', [{id:1,kind:'glint',x:305,y:294,radius:11,hp:1,speed:0,score:100}]), 18, {move:{x:0,y:0},aim:{x:0,y:0}});
+  const orbital = steps(armed('orbital', [{id:1,kind:'glint',x:BOARD_WIDTH / 2 + 40,y:294,radius:11,hp:1,speed:0,score:100}]), 18, {move:{x:0,y:0},aim:{x:0,y:0}});
   expect(orbital.enemies).toHaveLength(0);
-  expect(steps(armed('scatter'), 15, firing).shots).toHaveLength(5);
+  expect(steps(armed('scatter'), 15, firing).shots).toHaveLength(6);
 });
 
 test('high tides can deterministically spawn every geometric enemy family', () => {
@@ -95,7 +99,7 @@ test('high tides can deterministically spawn every geometric enemy family', () =
 test('creates an immutable intro state with bounded empty entities', () => {
   const state = createKaleidrift(sequenceRng([0.1, 0.2]));
   expect(state).toMatchObject({ phase: 'intro', score: 0, tide: 1, tideTarget: 7, flux: 1 });
-  expect(state.player).toEqual({ x: BOARD_SIZE / 2, y: BOARD_SIZE / 2, radius: PLAYER_RADIUS });
+  expect(state.player).toEqual({ x: BOARD_WIDTH / 2, y: BOARD_SIZE / 2, radius: PLAYER_RADIUS });
   expect(state.enemies).toEqual([]);
   expect(state.shots).toEqual([]);
   expect(state.enemies.length).toBeLessThanOrEqual(MAX_ENEMIES);
@@ -108,7 +112,7 @@ test('fixed steps normalize movement, clamp late frames, and freeze fractional t
   const initial = startRun(createKaleidrift(rng));
   const input = { move: { x: 3, y: 4 }, aim: { x: 0, y: 0 } };
   const moved = advance(initial, input, 64, rng);
-  expect(moved.player.x).toBeCloseTo(BOARD_SIZE / 2 + PLAYER_SPEED * 0.064 * 3 / 5, 6);
+  expect(moved.player.x).toBeCloseTo(BOARD_WIDTH / 2 + PLAYER_SPEED * 0.064 * 3 / 5, 6);
   expect(moved.player.y).toBeCloseTo(BOARD_SIZE / 2 + PLAYER_SPEED * 0.064 * 4 / 5, 6);
   expect(advance(initial, input, 5000, sequenceRng([0.1, 0.2, 0.3]))).toEqual(advance(initial, input, MAX_FRAME_MS, sequenceRng([0.1, 0.2, 0.3])));
   const fraction = advance(initial, input, FIXED_STEP_MS - 3, rng);
@@ -140,7 +144,7 @@ test('aim fires at a fixed cadence, removes spent pulses, caps shots, and scores
   };
   const afterFirstCapFrame = advance(full, aim, MAX_FRAME_MS, rng);
   expect(advance(afterFirstCapFrame, aim, MAX_FRAME_MS, rng).shots).toHaveLength(MAX_SHOTS);
-  const spent = advance({...initial, shots:[{id:99,x:BOARD_SIZE - 1,y:180,vx:1000,vy:0,radius:SHOT_RADIUS}]}, aim, FIXED_STEP_MS, rng);
+  const spent = advance({...initial, shots:[{id:99,x:BOARD_WIDTH - 1,y:180,vx:1000,vy:0,radius:SHOT_RADIUS}]}, aim, FIXED_STEP_MS, rng);
   expect(spent.shots.find(shot => shot.id === 99)).toBeUndefined();
   const target = {id:5,kind:'glint' as const,x:200,y:180,radius:8,hp:1,speed:0,score:100};
   const hit = advance({...initial,spawnRemaining:0,spawnRemainderMs:0,enemies:[target],shots:[{id:6,x:180,y:180,vx:2500,vy:0,radius:SHOT_RADIUS}]}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, rng);
@@ -174,7 +178,59 @@ test('tides spawn bounded original enemies, split prisms, expire Flux, and end o
   expect(expired.flux).toBe(1);
   const cleared = advance({...started,enemies:[],shots:[],spawnRemaining:0,spawnRemainderMs:0}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, rng);
   expect(cleared).toMatchObject({tide:2,tideTarget:9,spawnRemaining:9});
-  const doomed = advance({...started,spawnRemaining:1,enemies:[{id:9,kind:'glint' as const,x:BOARD_SIZE / 2,y:BOARD_SIZE / 2,radius:7,hp:1,speed:0,score:100}]}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, rng);
+  const doomed = advance({...started,spawnRemaining:1,enemies:[{id:9,kind:'glint' as const,x:BOARD_WIDTH / 2,y:BOARD_SIZE / 2,radius:7,hp:1,speed:0,score:100}]}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, rng);
   expect(doomed.phase).toBe('gameOver');
   expect(restartRun(doomed)).toMatchObject({phase:'intro',score:0,tide:1,flux:1});
+});
+
+test('separate timed weapon drops stack, refresh by kind, fire together, and expire independently', () => {
+  const started = startRun(createKaleidrift());
+  const atPlayer = { x: started.player.x, y: started.player.y };
+  const collected = weaponSnapshot(advance({
+    ...started, spawnRemaining:0, spawnRemainderMs:0,
+    pickups:[
+      {id:1,kind:'trident' as const,...atPlayer,radius:12,durationMs:5000,remainingMs:10000},
+      {id:2,kind:'seeker' as const,...atPlayer,radius:12,durationMs:9000,remainingMs:10000},
+    ],
+  }, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9])));
+  expect(collected.activeWeapons.map(weapon => weapon.kind)).toEqual(['trident','seeker']);
+  expect(collected.activeWeapons.length).toBeLessThanOrEqual(MAX_ACTIVE_WEAPONS);
+  expect(collected.activeWeapon).toMatchObject({kind:'seeker'});
+
+  const refreshed = weaponSnapshot(advance({
+    ...collected, pickups:[{id:3,kind:'trident' as const,...atPlayer,radius:12,durationMs:7000,remainingMs:10000}],
+  } as Parameters<typeof advance>[0], {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9])));
+  expect(refreshed.activeWeapons.filter(weapon => weapon.kind === 'trident')).toHaveLength(1);
+  expect(refreshed.activeWeapons.find(weapon => weapon.kind === 'trident')).toMatchObject({remainingMs:7000});
+
+  const firing = steps({...refreshed, activeWeapons:[
+    {kind:'trident' as const,durationMs:5000,remainingMs:5000},
+    {kind:'seeker' as const,durationMs:5000,remainingMs:5000},
+    {kind:'rapid' as const,durationMs:5000,remainingMs:5000},
+  ]} as engine.KaleidriftState, 15, {move:{x:0,y:0},aim:{x:1,y:0}});
+  expect(firing.shots.filter(shot => shot.kind === 'seeker')).toHaveLength(2);
+  expect(firing.shots.filter(shot => shot.kind === 'pulse')).toHaveLength(8);
+
+  const expired = weaponSnapshot(advance({...refreshed, activeWeapons:[
+    {kind:'trident' as const,durationMs:5000,remainingMs:FIXED_STEP_MS},
+    {kind:'seeker' as const,durationMs:9000,remainingMs:FIXED_STEP_MS * 2},
+  ]} as Parameters<typeof advance>[0], {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9])));
+  expect(expired.activeWeapons.map(weapon => weapon.kind)).toEqual(['seeker']);
+});
+
+test('Campaign levels scale through 100, collect enemy-dropped credits, equip attacks, and stop at completion', () => {
+  const purchased = equipCampaignAttack(purchaseTech({...createCampaignProgress(),credits:120}, 'trident-unlock'), 'trident');
+  const run = startCampaignLevel(1, purchased);
+  expect(run).toMatchObject({phase:'playing',mode:'campaign',campaignLevel:1,primaryAttack:'trident',campaignCredits:90,tideTarget:6});
+  const target = {id:1,kind:'glint' as const,x:run.player.x + 30,y:run.player.y,radius:8,hp:1,speed:0,score:100};
+  const dropped = advance({...run,spawnRemaining:1,spawnRemainderMs:0,enemies:[target],shots:[{id:2,x:run.player.x + 10,y:run.player.y,vx:2000,vy:0,radius:SHOT_RADIUS}],nextId:3}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9,0,0.9]));
+  expect(dropped.creditDrops).toHaveLength(1);
+  const credit = dropped.creditDrops[0]!;
+  const banked = advance({...dropped,player:{...dropped.player,x:credit.x,y:credit.y},enemies:[],shots:[],spawnRemaining:1}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9]));
+  expect(banked.campaignCredits).toBe(91);
+  const levelComplete = advance({...run,enemies:[],shots:[],spawnRemaining:0,spawnRemainderMs:0}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9]));
+  expect(levelComplete.phase).toBe('levelComplete');
+  const final = startCampaignLevel(100, createCampaignProgress());
+  expect(final.tideTarget).toBe(119);
+  expect(advance({...final,enemies:[],shots:[],spawnRemaining:0,spawnRemainderMs:0}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9])).phase).toBe('campaignComplete');
 });

@@ -1,5 +1,9 @@
+import { CAMPAIGN_LEVEL_COUNT, campaignLevelSpec, type CampaignAttack, type CampaignProgress } from './campaign';
+
 export const WORLD_SCALE = 1.5;
 export const BOARD_SIZE = 360 * WORLD_SCALE;
+export const BOARD_HEIGHT = BOARD_SIZE;
+export const BOARD_WIDTH = Math.round(BOARD_SIZE * 1.45);
 export const PLAYER_RADIUS = 11;
 export const PLAYER_SPEED = 150 * WORLD_SCALE;
 export const FIXED_STEP_MS = 8;
@@ -11,18 +15,24 @@ export const SHOT_SPEED = 420 * WORLD_SCALE;
 export const SHOT_INTERVAL_MS = 120;
 export const SPAWN_INTERVAL_MS = 320;
 export const FLUX_WINDOW_MS = 2500;
-export const MAX_PICKUPS = 5;
+export const MAX_PICKUPS = 8;
+export const MAX_ACTIVE_WEAPONS = 10;
 export const PICKUP_RADIUS = 12;
 export const PICKUP_LIFETIME_MS = 10000;
 export const POWER_UP_DURATION_MIN_MS = 5000;
 export const POWER_UP_DURATION_MAX_MS = 10000;
-export const POWER_UP_DROP_CHANCE = 0.35;
+export const POWER_UP_DROP_CHANCE = 0.5;
+export const MAX_CREDIT_DROPS = 12;
+export const CREDIT_DROP_RADIUS = 10;
+export const CREDIT_DROP_LIFETIME_MS = 10000;
 
 export const POWER_UP_KINDS = ['trident', 'rapid', 'seeker', 'rocket', 'spinLaser', 'piercer', 'nova', 'arc', 'orbital', 'scatter'] as const;
 export type PowerUpKind = typeof POWER_UP_KINDS[number];
 export const ENEMY_KINDS = ['glint', 'prism', 'splinter', 'hex', 'dart', 'orbit', 'bastion'] as const;
 export type EnemyKind = typeof ENEMY_KINDS[number];
 type ShotKind = 'pulse' | 'seeker' | 'rocket' | 'piercer' | 'laser';
+export type GameMode = 'arcade' | 'campaign';
+export type GamePhase = 'intro' | 'playing' | 'paused' | 'gameOver' | 'levelComplete' | 'campaignComplete';
 
 export interface Vec { x: number; y: number }
 export interface Player { x: number; y: number; radius: number }
@@ -33,12 +43,19 @@ export interface Shot {
   lifeMs?: number; laserLength?: number; angle?: number; hitIds?: readonly number[];
 }
 export interface PowerUp { id: number; kind: PowerUpKind; x: number; y: number; radius: number; durationMs: number; remainingMs: number }
-export interface ActiveWeapon { kind: PowerUpKind; durationMs: number; remainingMs: number }
+export interface ActiveWeapon { kind: PowerUpKind; durationMs: number; remainingMs: number; fireRemainderMs?: number }
+export interface CreditDrop { id: number; x: number; y: number; radius: number; value: number; remainingMs: number }
 export interface Arc { id: number; fromX: number; fromY: number; toX: number; toY: number; remainingMs: number }
 export interface Explosion { id: number; x: number; y: number; radius: number; remainingMs: number }
 export interface Input { move: Vec; aim: Vec }
+
 export interface KaleidriftState {
-  readonly phase: 'intro' | 'playing' | 'paused' | 'gameOver';
+  readonly phase: GamePhase;
+  readonly mode: GameMode;
+  readonly campaignLevel: number;
+  readonly campaignCredits: number;
+  readonly primaryAttack: CampaignAttack;
+  readonly attackRanks: Readonly<Record<string, number>>;
   readonly score: number;
   readonly tide: number;
   readonly tideTarget: number;
@@ -48,7 +65,10 @@ export interface KaleidriftState {
   readonly enemies: readonly Enemy[];
   readonly shots: readonly Shot[];
   readonly pickups: readonly PowerUp[];
+  readonly creditDrops: readonly CreditDrop[];
+  /** Compatibility headline: the most recently collected currently active temporary weapon. */
   readonly activeWeapon: ActiveWeapon | null;
+  readonly activeWeapons: readonly ActiveWeapon[];
   readonly weaponPhaseMs: number;
   readonly effectRemainderMs: number;
   readonly arcs: readonly Arc[];
@@ -60,9 +80,18 @@ export interface KaleidriftState {
   readonly nextId: number;
 }
 
+export interface CreateKaleidriftOptions {
+  mode?: GameMode;
+  campaignLevel?: number;
+  campaignCredits?: number;
+  primaryAttack?: CampaignAttack;
+  attackRanks?: Readonly<Record<string, number>>;
+}
+
 type World = {
-  phase: KaleidriftState['phase']; score: number; tide: number; tideTarget: number; flux: number; fluxRemainingMs: number;
-  player: Player; enemies: Enemy[]; shots: Shot[]; pickups: PowerUp[]; activeWeapon: ActiveWeapon | null;
+  phase: GamePhase; mode: GameMode; campaignLevel: number; campaignCredits: number; primaryAttack: CampaignAttack; attackRanks: Record<string, number>;
+  score: number; tide: number; tideTarget: number; flux: number; fluxRemainingMs: number;
+  player: Player; enemies: Enemy[]; shots: Shot[]; pickups: PowerUp[]; creditDrops: CreditDrop[]; activeWeapon: ActiveWeapon | null; activeWeapons: ActiveWeapon[];
   weaponPhaseMs: number; effectRemainderMs: number; arcs: Arc[]; explosions: Explosion[];
   remainderMs: number; fireRemainderMs: number; spawnRemaining: number; spawnRemainderMs: number; nextId: number;
 };
@@ -71,6 +100,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 const zero = (): Vec => ({ x: 0, y: 0 });
 const tideTargetFor = (tide: number) => Math.min(27, 5 + tide * 2);
 const magnitude = (value: Vec) => Math.hypot(value.x, value.y);
+const safeCredits = (value: number | undefined) => Number.isSafeInteger(value) && value! >= 0 ? value! : 0;
 function normalized(value: Vec): Vec {
   if (!Number.isFinite(value.x) || !Number.isFinite(value.y)) return zero();
   const length = magnitude(value);
@@ -84,17 +114,28 @@ function randomUnit(rng: () => number) {
   return Number.isFinite(value) ? clamp(value, 0, 1 - Number.EPSILON) : 0.5;
 }
 function copy(state: KaleidriftState): World {
+  const stateWithLegacy = state as KaleidriftState & { activeWeapons?: readonly ActiveWeapon[]; creditDrops?: readonly CreditDrop[] };
+  const activeWeapons = stateWithLegacy.activeWeapons?.map(weapon => ({ ...weapon }))
+    ?? (state.activeWeapon ? [{ ...state.activeWeapon }] : []);
   return {
     ...state,
+    mode: state.mode ?? 'arcade',
+    campaignLevel: state.campaignLevel ?? 0,
+    campaignCredits: safeCredits(state.campaignCredits),
+    primaryAttack: state.primaryAttack ?? 'pulse',
+    attackRanks: { ...(state.attackRanks ?? {}) },
     player: { ...state.player },
     enemies: state.enemies.map(enemy => ({ ...enemy })),
     shots: state.shots.map(shot => ({ ...shot, hitIds: shot.hitIds ? [...shot.hitIds] : undefined })),
     pickups: state.pickups.map(pickup => ({ ...pickup })),
-    activeWeapon: state.activeWeapon ? { ...state.activeWeapon } : null,
+    creditDrops: stateWithLegacy.creditDrops?.map(drop => ({ ...drop })) ?? [],
+    activeWeapons,
+    activeWeapon: activeWeapons.at(-1) ?? null,
     arcs: state.arcs.map(arc => ({ ...arc })),
     explosions: state.explosions.map(explosion => ({ ...explosion })),
   };
 }
+function syncActiveWeapon(world: World) { world.activeWeapon = world.activeWeapons.at(-1) ?? null; }
 function enemySpec(kind: EnemyKind): Omit<Enemy, 'id' | 'x' | 'y'> {
   if (kind === 'prism') return { kind, radius: 18, hp: 2, speed: 48, score: 250 };
   if (kind === 'splinter') return { kind, radius: 7.5, hp: 1, speed: 117, score: 50 };
@@ -110,14 +151,18 @@ function kindsForTide(tide: number): readonly EnemyKind[] {
   if (tide === 3) return ['glint', 'prism', 'splinter', 'hex', 'dart', 'orbit'];
   return ENEMY_KINDS;
 }
+function campaignSpec(world: World) { return world.mode === 'campaign' ? campaignLevelSpec(world.campaignLevel) : null; }
 function spawnEnemy(world: World, rng: () => number) {
   const kinds = kindsForTide(world.tide);
   const kind = kinds[Math.floor(randomUnit(rng) * kinds.length)]!;
-  const spec = enemySpec(kind);
+  const base = enemySpec(kind);
+  const campaign = campaignSpec(world);
+  const spec = campaign ? { ...base, hp: base.hp + campaign.enemyHpBonus, speed: base.speed * campaign.enemySpeedMultiplier } : base;
   const side = Math.floor(randomUnit(rng) * 4);
-  const along = spec.radius + randomUnit(rng) * (BOARD_SIZE - spec.radius * 2);
+  const horizontal = spec.radius + randomUnit(rng) * (BOARD_WIDTH - spec.radius * 2);
+  const vertical = spec.radius + randomUnit(rng) * (BOARD_HEIGHT - spec.radius * 2);
   const edge = spec.radius;
-  const point = side === 0 ? { x: along, y: edge } : side === 1 ? { x: BOARD_SIZE - edge, y: along } : side === 2 ? { x: along, y: BOARD_SIZE - edge } : { x: edge, y: along };
+  const point = side === 0 ? { x: horizontal, y: edge } : side === 1 ? { x: BOARD_WIDTH - edge, y: vertical } : side === 2 ? { x: horizontal, y: BOARD_HEIGHT - edge } : { x: edge, y: vertical };
   world.enemies.push({ id: world.nextId++, ...spec, ...point });
   world.spawnRemaining--;
 }
@@ -132,8 +177,8 @@ function moveEnemies(world: World) {
         : toward;
     return {
       ...enemy,
-      x: clamp(enemy.x + direction.x * enemy.speed * FIXED_STEP_MS / 1000, enemy.radius, BOARD_SIZE - enemy.radius),
-      y: clamp(enemy.y + direction.y * enemy.speed * FIXED_STEP_MS / 1000, enemy.radius, BOARD_SIZE - enemy.radius),
+      x: clamp(enemy.x + direction.x * enemy.speed * FIXED_STEP_MS / 1000, enemy.radius, BOARD_WIDTH - enemy.radius),
+      y: clamp(enemy.y + direction.y * enemy.speed * FIXED_STEP_MS / 1000, enemy.radius, BOARD_HEIGHT - enemy.radius),
     };
   });
 }
@@ -146,14 +191,20 @@ function maybeDropPowerUp(world: World, target: Enemy, rng: () => number) {
   const durationMs = weaponDuration(rng);
   world.pickups.push({ id: world.nextId++, kind, x: target.x, y: target.y, radius: PICKUP_RADIUS, durationMs, remainingMs: PICKUP_LIFETIME_MS });
 }
+function maybeDropCredits(world: World, target: Enemy, rng: () => number) {
+  const campaign = campaignSpec(world);
+  if (!campaign || world.creditDrops.length >= MAX_CREDIT_DROPS || randomUnit(rng) >= campaign.currencyDropChance) return;
+  const value = campaign.currencyValue + (randomUnit(rng) < 0.12 ? 1 : 0);
+  world.creditDrops.push({ id: world.nextId++, x: target.x, y: target.y, radius:CREDIT_DROP_RADIUS, value, remainingMs:CREDIT_DROP_LIFETIME_MS });
+}
 function addPrismSplinters(world: World, target: Enemy) {
   if (world.enemies.length + 2 > MAX_ENEMIES) return;
   for (const offset of [-1, 1]) {
     const spec = enemySpec('splinter');
     world.enemies.push({
       id: world.nextId++, ...spec,
-      x: clamp(target.x + offset * target.radius * 0.72, spec.radius, BOARD_SIZE - spec.radius),
-      y: clamp(target.y - offset * target.radius * 0.44, spec.radius, BOARD_SIZE - spec.radius),
+      x: clamp(target.x + offset * target.radius * 0.72, spec.radius, BOARD_WIDTH - spec.radius),
+      y: clamp(target.y - offset * target.radius * 0.44, spec.radius, BOARD_HEIGHT - spec.radius),
     });
   }
 }
@@ -163,6 +214,7 @@ function awardDestroyedEnemy(world: World, target: Enemy, rng: () => number) {
   world.fluxRemainingMs = FLUX_WINDOW_MS;
   if (target.kind === 'prism') addPrismSplinters(world, target);
   maybeDropPowerUp(world, target, rng);
+  maybeDropCredits(world, target, rng);
 }
 function damageEnemyAt(world: World, index: number, damage: number, rng: () => number) {
   const target = world.enemies[index];
@@ -228,7 +280,7 @@ function moveShotsAndDamage(world: World, rng: () => number) {
     }
     shot.x += shot.vx * FIXED_STEP_MS / 1000;
     shot.y += shot.vy * FIXED_STEP_MS / 1000;
-    if (shot.x < -shot.radius || shot.x > BOARD_SIZE + shot.radius || shot.y < -shot.radius || shot.y > BOARD_SIZE + shot.radius) continue;
+    if (shot.x < -shot.radius || shot.x > BOARD_WIDTH + shot.radius || shot.y < -shot.radius || shot.y > BOARD_HEIGHT + shot.radius) continue;
     const targetIndex = world.enemies.findIndex(enemy => !shot.hitIds!.includes(enemy.id) && overlaps(shot, enemy));
     if (targetIndex < 0) { survivors.push(shot); continue; }
     if (shot.kind === 'rocket') {
@@ -257,61 +309,59 @@ function addShot(world: World, angle: number, options: Partial<Shot> = {}) {
     lifeMs: options.lifeMs, laserLength: options.laserLength, hitIds: options.hitIds,
   });
 }
-function fireArc(world: World, rng: () => number) {
+function fireArc(world: World, rng: () => number, damage = 1, links = 3) {
   const targets = [...world.enemies]
     .sort((left, right) => Math.hypot(left.x - world.player.x, left.y - world.player.y) - Math.hypot(right.x - world.player.x, right.y - world.player.y))
-    .slice(0, 3);
+    .slice(0, links);
   let origin = { x: world.player.x, y: world.player.y };
   for (const target of targets) {
     const index = world.enemies.findIndex(enemy => enemy.id === target.id);
     if (index < 0) continue;
     if (world.arcs.length < 16) world.arcs.push({ id: world.nextId++, fromX: origin.x, fromY: origin.y, toX: target.x, toY: target.y, remainingMs: 150 });
-    damageEnemyAt(world, index, 1, rng);
+    damageEnemyAt(world, index, damage, rng);
     origin = { x: target.x, y: target.y };
   }
 }
-function fireWeapon(world: World, aim: Vec, rng: () => number) {
-  const weapon = world.activeWeapon?.kind;
+function fireWeapon(world: World, weapon: PowerUpKind | CampaignAttack, aim: Vec, rng: () => number, rank = 0) {
   const angle = Math.atan2(aim.y, aim.x);
   if (weapon === 'trident') {
-    for (const offset of [-0.24, 0, 0.24]) addShot(world, angle + offset);
+    for (const offset of [-0.24, 0, 0.24]) addShot(world, angle + offset, {damage:1 + rank});
   } else if (weapon === 'seeker') {
-    addShot(world, angle, { kind: 'seeker' });
+    addShot(world, angle, { kind: 'seeker', damage:1 + rank });
   } else if (weapon === 'rocket') {
-    addShot(world, angle, { kind: 'rocket', radius: SHOT_RADIUS * 1.7, damage: 2, explosionRadius: 72, vx: Math.cos(angle) * SHOT_SPEED * 0.72, vy: Math.sin(angle) * SHOT_SPEED * 0.72 });
+    addShot(world, angle, { kind: 'rocket', radius: SHOT_RADIUS * 1.7, damage:2 + rank, explosionRadius:72 + rank * 14, vx: Math.cos(angle) * SHOT_SPEED * 0.72, vy: Math.sin(angle) * SHOT_SPEED * 0.72 });
   } else if (weapon === 'spinLaser') {
     const spin = world.weaponPhaseMs / 210;
     addShot(world, spin, { kind: 'laser', radius: 8, damage: 2, lifeMs: 130, laserLength: 150 });
     addShot(world, spin + Math.PI, { kind: 'laser', radius: 8, damage: 2, lifeMs: 130, laserLength: 150 });
   } else if (weapon === 'piercer') {
-    addShot(world, angle, { kind: 'piercer', damage: 1, pierces: 3 });
+    addShot(world, angle, { kind: 'piercer', damage: 1 + rank, pierces: 3 + rank });
   } else if (weapon === 'nova') {
     for (let index = 0; index < 8; index++) addShot(world, index * Math.PI / 4);
   } else if (weapon === 'arc') {
-    fireArc(world, rng);
+    fireArc(world, rng, 1 + rank, 3 + rank);
   } else if (weapon === 'scatter') {
     for (const offset of [-0.52, -0.26, 0, 0.26, 0.52]) addShot(world, angle + offset);
-  } else {
-    addShot(world, angle);
+  } else if (weapon !== 'rapid' && weapon !== 'orbital') {
+    addShot(world, angle, {damage:1 + rank});
   }
 }
-function weaponInterval(kind: PowerUpKind | undefined) {
-  if (kind === 'rapid') return 60;
-  if (kind === 'rocket') return 220;
-  if (kind === 'nova') return 400;
-  if (kind === 'arc') return 260;
-  if (kind === 'spinLaser') return 100;
-  return SHOT_INTERVAL_MS;
+function weaponInterval(kind: PowerUpKind | CampaignAttack, rapid: boolean) {
+  const base = kind === 'rocket' ? 220 : kind === 'nova' ? 400 : kind === 'arc' ? 260 : kind === 'spinLaser' ? 100 : SHOT_INTERVAL_MS;
+  return rapid ? Math.max(40, Math.round(base / 2)) : base;
 }
 function tickTransientState(world: World) {
   world.weaponPhaseMs += FIXED_STEP_MS;
-  if (world.activeWeapon) {
-    const remainingMs = Math.max(0, world.activeWeapon.remainingMs - FIXED_STEP_MS);
-    world.activeWeapon = remainingMs > 0 ? { ...world.activeWeapon, remainingMs } : null;
-  }
+  world.activeWeapons = world.activeWeapons
+    .map(weapon => ({ ...weapon, remainingMs: Math.max(0, weapon.remainingMs - FIXED_STEP_MS) }))
+    .filter(weapon => weapon.remainingMs > 0);
+  syncActiveWeapon(world);
   world.pickups = world.pickups
     .map(pickup => ({ ...pickup, remainingMs: Math.max(0, pickup.remainingMs - FIXED_STEP_MS) }))
     .filter(pickup => pickup.remainingMs > 0);
+  world.creditDrops = world.creditDrops
+    .map(drop => ({ ...drop, remainingMs: Math.max(0, drop.remainingMs - FIXED_STEP_MS) }))
+    .filter(drop => drop.remainingMs > 0);
   world.arcs = world.arcs
     .map(arc => ({ ...arc, remainingMs: arc.remainingMs - FIXED_STEP_MS }))
     .filter(arc => arc.remainingMs > 0);
@@ -319,16 +369,35 @@ function tickTransientState(world: World) {
     .map(explosion => ({ ...explosion, remainingMs: explosion.remainingMs - FIXED_STEP_MS }))
     .filter(explosion => explosion.remainingMs > 0);
 }
-function collectPickup(world: World) {
-  const index = world.pickups.findIndex(pickup => overlaps(world.player, pickup));
-  if (index < 0) return;
-  const pickup = world.pickups[index]!;
-  world.pickups.splice(index, 1);
-  world.activeWeapon = { kind: pickup.kind, durationMs: pickup.durationMs, remainingMs: pickup.durationMs };
-  world.effectRemainderMs = 0;
+function collectPickups(world: World) {
+  let index = world.pickups.findIndex(pickup => overlaps(world.player, pickup));
+  while (index >= 0) {
+    const pickup = world.pickups[index]!;
+    world.pickups.splice(index, 1);
+    const existingIndex = world.activeWeapons.findIndex(weapon => weapon.kind === pickup.kind);
+    if (existingIndex >= 0) {
+      world.activeWeapons[existingIndex] = { kind:pickup.kind, durationMs:pickup.durationMs, remainingMs:pickup.durationMs, fireRemainderMs:0 };
+    } else if (world.activeWeapons.length < MAX_ACTIVE_WEAPONS) {
+      world.activeWeapons.push({ kind:pickup.kind, durationMs:pickup.durationMs, remainingMs:pickup.durationMs, fireRemainderMs:0 });
+    }
+    index = world.pickups.findIndex(candidate => overlaps(world.player, candidate));
+  }
+  syncActiveWeapon(world);
 }
+function collectCredits(world: World) {
+  let index = world.creditDrops.findIndex(drop => overlaps(world.player, drop));
+  while (index >= 0) {
+    const drop = world.creditDrops[index]!;
+    world.creditDrops.splice(index, 1);
+    world.campaignCredits += drop.value;
+    index = world.creditDrops.findIndex(candidate => overlaps(world.player, candidate));
+  }
+}
+function attackRank(world: World, attack: CampaignAttack) { return world.mode === 'campaign' ? world.attackRanks[`${attack}-output`] ?? 0 : 0; }
 function applyOrbitals(world: World, rng: () => number) {
-  if (world.activeWeapon?.kind !== 'orbital') { world.effectRemainderMs = 0; return; }
+  const primaryRank = world.primaryAttack === 'orbital' ? attackRank(world, 'orbital') : -1;
+  const hasTemporaryOrbital = world.activeWeapons.some(weapon => weapon.kind === 'orbital');
+  if (primaryRank < 0 && !hasTemporaryOrbital) { world.effectRemainderMs = 0; return; }
   world.effectRemainderMs += FIXED_STEP_MS;
   if (world.effectRemainderMs < 140) return;
   world.effectRemainderMs -= 140;
@@ -337,8 +406,35 @@ function applyOrbitals(world: World, rng: () => number) {
     const angle = baseAngle + index * Math.PI * 2 / 3;
     const point = { x: world.player.x + Math.cos(angle) * 42, y: world.player.y + Math.sin(angle) * 42, radius: 8 };
     const enemyIndex = world.enemies.findIndex(enemy => overlaps(point, enemy));
-    if (enemyIndex >= 0) damageEnemyAt(world, enemyIndex, 1, rng);
+    if (enemyIndex >= 0) damageEnemyAt(world, enemyIndex, 1 + Math.max(0, primaryRank), rng);
   }
+}
+function fireActiveWeapons(world: World, aim: Vec, rng: () => number) {
+  if (!aim.x && !aim.y) {
+    world.fireRemainderMs = 0;
+    world.activeWeapons = world.activeWeapons.map(weapon => ({ ...weapon, fireRemainderMs:0 }));
+    return;
+  }
+  const rapid = world.activeWeapons.some(weapon => weapon.kind === 'rapid');
+  if (world.primaryAttack !== 'orbital') {
+    const interval = weaponInterval(world.primaryAttack, rapid);
+    world.fireRemainderMs += FIXED_STEP_MS;
+    while (world.fireRemainderMs >= interval) {
+      world.fireRemainderMs -= interval;
+      fireWeapon(world, world.primaryAttack, aim, rng, attackRank(world, world.primaryAttack));
+    }
+  }
+  world.activeWeapons = world.activeWeapons.map(weapon => {
+    if (weapon.kind === 'rapid' || weapon.kind === 'orbital') return weapon;
+    const interval = weaponInterval(weapon.kind, rapid);
+    let remainder = weapon.fireRemainderMs ?? 0;
+    remainder += FIXED_STEP_MS;
+    while (remainder >= interval) {
+      remainder -= interval;
+      fireWeapon(world, weapon.kind, aim, rng);
+    }
+    return { ...weapon, fireRemainderMs:remainder };
+  });
 }
 function startNextTide(world: World) {
   world.tide++;
@@ -346,59 +442,79 @@ function startNextTide(world: World) {
   world.spawnRemaining = world.tideTarget;
   world.spawnRemainderMs = 0;
 }
+function finishClearedWave(world: World) {
+  if (world.mode !== 'campaign') { startNextTide(world); return; }
+  world.phase = world.campaignLevel >= CAMPAIGN_LEVEL_COUNT ? 'campaignComplete' : 'levelComplete';
+}
 function fixedStep(world: World, move: Vec, aim: Vec, rng: () => number) {
   world.player = {
     ...world.player,
-    x: clamp(world.player.x + move.x * PLAYER_SPEED * FIXED_STEP_MS / 1000, world.player.radius, BOARD_SIZE - world.player.radius),
-    y: clamp(world.player.y + move.y * PLAYER_SPEED * FIXED_STEP_MS / 1000, world.player.radius, BOARD_SIZE - world.player.radius),
+    x: clamp(world.player.x + move.x * PLAYER_SPEED * FIXED_STEP_MS / 1000, world.player.radius, BOARD_WIDTH - world.player.radius),
+    y: clamp(world.player.y + move.y * PLAYER_SPEED * FIXED_STEP_MS / 1000, world.player.radius, BOARD_HEIGHT - world.player.radius),
   };
   tickTransientState(world);
-  collectPickup(world);
+  collectPickups(world);
+  collectCredits(world);
   applyOrbitals(world, rng);
   if (world.fluxRemainingMs > 0) {
     world.fluxRemainingMs = Math.max(0, world.fluxRemainingMs - FIXED_STEP_MS);
     if (world.fluxRemainingMs === 0) world.flux = 1;
   }
-  if (!aim.x && !aim.y) world.fireRemainderMs = 0;
-  else {
-    const interval = weaponInterval(world.activeWeapon?.kind);
-    world.fireRemainderMs += FIXED_STEP_MS;
-    while (world.fireRemainderMs >= interval) {
-      world.fireRemainderMs -= interval;
-      fireWeapon(world, aim, rng);
-    }
-  }
+  fireActiveWeapons(world, aim, rng);
+  const campaign = campaignSpec(world);
+  const spawnInterval = campaign?.spawnIntervalMs ?? SPAWN_INTERVAL_MS;
   if (world.spawnRemaining > 0 && world.enemies.length < MAX_ENEMIES) {
     world.spawnRemainderMs += FIXED_STEP_MS;
-    while (world.spawnRemaining > 0 && world.enemies.length < MAX_ENEMIES && world.spawnRemainderMs >= SPAWN_INTERVAL_MS) {
-      world.spawnRemainderMs -= SPAWN_INTERVAL_MS;
+    while (world.spawnRemaining > 0 && world.enemies.length < MAX_ENEMIES && world.spawnRemainderMs >= spawnInterval) {
+      world.spawnRemainderMs -= spawnInterval;
       spawnEnemy(world, rng);
     }
-  } else if (world.spawnRemaining > 0) world.spawnRemainderMs = Math.min(SPAWN_INTERVAL_MS, world.spawnRemainderMs + FIXED_STEP_MS);
+  } else if (world.spawnRemaining > 0) world.spawnRemainderMs = Math.min(spawnInterval, world.spawnRemainderMs + FIXED_STEP_MS);
   moveShotsAndDamage(world, rng);
   moveEnemies(world);
   if (world.enemies.some(enemy => overlaps(enemy, world.player))) { world.phase = 'gameOver'; return; }
-  if (world.spawnRemaining === 0 && world.enemies.length === 0) startNextTide(world);
+  if (world.spawnRemaining === 0 && world.enemies.length === 0) finishClearedWave(world);
 }
 
-export function createKaleidrift(_rng?: () => number): KaleidriftState {
+export function createKaleidrift(options: CreateKaleidriftOptions | (() => number) = {}): KaleidriftState {
+  const config = typeof options === 'function' ? {} : options;
+  const mode = config.mode ?? 'arcade';
+  const campaignLevel = mode === 'campaign' ? config.campaignLevel ?? 1 : 0;
+  const campaign = mode === 'campaign' ? campaignLevelSpec(campaignLevel) : null;
+  const primaryAttack = config.primaryAttack ?? 'pulse';
   return {
-    phase: 'intro', score: 0, tide: 1, tideTarget: tideTargetFor(1), flux: 1, fluxRemainingMs: 0,
-    player: { x: BOARD_SIZE / 2, y: BOARD_SIZE / 2, radius: PLAYER_RADIUS },
-    enemies: [], shots: [], pickups: [], activeWeapon: null, weaponPhaseMs: 0, effectRemainderMs: 0, arcs: [], explosions: [],
+    phase: 'intro', mode, campaignLevel, campaignCredits:safeCredits(config.campaignCredits), primaryAttack, attackRanks:{ ...(config.attackRanks ?? {}) },
+    score: 0, tide: campaign?.level ?? 1, tideTarget: campaign?.enemyCount ?? tideTargetFor(1), flux: 1, fluxRemainingMs: 0,
+    player: { x: BOARD_WIDTH / 2, y: BOARD_HEIGHT / 2, radius: PLAYER_RADIUS },
+    enemies: [], shots: [], pickups: [], creditDrops:[], activeWeapon: null, activeWeapons:[], weaponPhaseMs: 0, effectRemainderMs: 0, arcs: [], explosions: [],
     remainderMs: 0, fireRemainderMs: 0, spawnRemaining: 0, spawnRemainderMs: 0, nextId: 1,
   };
 }
+function freshFor(state: KaleidriftState) {
+  return createKaleidrift({
+    mode:state.mode, campaignLevel:state.campaignLevel || 1, campaignCredits:state.campaignCredits,
+    primaryAttack:state.primaryAttack, attackRanks:state.attackRanks,
+  });
+}
+function begin(fresh: KaleidriftState) {
+  return { ...fresh, phase:'playing' as const, spawnRemaining:fresh.tideTarget, spawnRemainderMs:campaignLevelSpecOrDefault(fresh) };
+}
+function campaignLevelSpecOrDefault(state: KaleidriftState) { return state.mode === 'campaign' ? campaignLevelSpec(state.campaignLevel).spawnIntervalMs : SPAWN_INTERVAL_MS; }
+export function startCampaignLevel(level: number, progress: CampaignProgress): KaleidriftState {
+  const fresh = createKaleidrift({ mode:'campaign', campaignLevel:level, campaignCredits:progress.credits, primaryAttack:progress.equippedAttack, attackRanks:progress.techRanks });
+  return begin(fresh);
+}
 export function startRun(state: KaleidriftState): KaleidriftState {
   if (state.phase !== 'intro' && state.phase !== 'gameOver') return state;
-  const fresh = createKaleidrift();
-  return { ...fresh, phase: 'playing', spawnRemaining: fresh.tideTarget, spawnRemainderMs: SPAWN_INTERVAL_MS };
+  return begin(freshFor(state));
 }
-export function restartRun(_state: KaleidriftState): KaleidriftState { return createKaleidrift(); }
-export function pauseRun(state: KaleidriftState): KaleidriftState {
-  return state.phase === 'playing' ? { ...state, phase: 'paused' } : state;
-}
+export function restartRun(state: KaleidriftState): KaleidriftState { return freshFor(state); }
+export function pauseRun(state: KaleidriftState): KaleidriftState { return state.phase === 'playing' ? { ...state, phase: 'paused' } : state; }
 export function resumeRun(state: KaleidriftState): KaleidriftState { return state.phase === 'paused' ? { ...state, phase: 'playing' } : state; }
+export function nextCampaignLevel(state: KaleidriftState, progress: CampaignProgress): KaleidriftState {
+  if (state.mode !== 'campaign' || state.phase !== 'levelComplete' || state.campaignLevel >= CAMPAIGN_LEVEL_COUNT) return state;
+  return startCampaignLevel(state.campaignLevel + 1, { ...progress, credits:Math.max(progress.credits, state.campaignCredits) });
+}
 /** Advances only active play in fixed 8 ms slices; all spawn and power-up randomness is caller-injected. */
 export function advance(state: KaleidriftState, input: Readonly<Input>, elapsedMs: number, rng: () => number): KaleidriftState {
   if (state.phase !== 'playing' || !Number.isFinite(elapsedMs) || elapsedMs <= 0) return state;

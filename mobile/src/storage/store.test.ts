@@ -1,7 +1,8 @@
 import { createStore, decode, defaultKaleidriftSettings, emptyData, STORAGE_KEY } from './store';
 const saved = {version:1,best:{'2048':24,snake:3},progress2048:{board:[2,2,...Array(14).fill(0)],score:4,continued:false}};
-const campaign = {credits:0,highestUnlocked:1,unlockedAttacks:['pulse'],equippedAttack:'pulse',techRanks:{}};
-const migrated = {version:3 as const,best:{...saved.best},progress2048:saved.progress2048,kaleidrift:defaultKaleidriftSettings,kaleidriftCampaign:campaign};
+const campaignDefault = { credits: 0, highestUnlocked: 1, unlockedAttacks: ['pulse'] as const, equippedAttack: 'pulse' as const, techRanks: {} };
+const campaign = { credits: 75, highestUnlocked: 8, unlockedAttacks: ['pulse'] as const, equippedAttack: 'pulse' as const, techRanks: {} };
+const migrated = {version:3 as const,best:{...saved.best},progress2048:saved.progress2048,kaleidrift:defaultKaleidriftSettings,kaleidriftCampaign:campaignDefault};
 const legacyV2 = {version:2 as const,best:{...saved.best},progress2048:saved.progress2048,kaleidrift:defaultKaleidriftSettings};
 
 test('valid current-key v1 and v2 progress migrate to v3 campaign defaults without data loss', () => {
