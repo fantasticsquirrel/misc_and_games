@@ -1,4 +1,5 @@
 import type { State2048 } from '../games/2048/engine';
+import { cloneCampaignProgress, createCampaignProgress, isCampaignProgress, type CampaignProgress } from '../games/kaleidrift/campaign';
 
 export const STORAGE_KEY = 'little-game-hub:v1';
 export type StickLayout = 'move-left' | 'aim-left';
@@ -15,19 +16,21 @@ export const defaultKaleidriftSettings: Readonly<KaleidriftSettings> = {
   controlOpacity: 'standard',
 };
 export interface Data {
-  version: 2;
+  version: 3;
   best: Record<string, number>;
   progress2048: State2048 | null;
   kaleidrift: KaleidriftSettings;
+  kaleidriftCampaign: CampaignProgress;
 }
 export interface Snapshot { ready: boolean; saving: boolean; data: Data; error: string | null }
 interface Driver { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> }
 
 export const emptyData = (): Data => ({
-  version: 2,
+  version: 3,
   best: { '2048': 0, snake: 0 },
   progress2048: null,
   kaleidrift: { ...defaultKaleidriftSettings },
+  kaleidriftCampaign: createCampaignProgress(),
 });
 const score = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -57,14 +60,17 @@ function decodeBase(data: Record<string, unknown>): Pick<Data, 'best' | 'progres
   };
 }
 
-/** Reads legacy v1 or current v2 objects from the original key and returns cloned v2 data. */
+/** Reads legacy v1/v2 or current v3 objects from the original key and returns cloned v3 data. */
 export function decode(raw: string | null): Data {
   if (raw === null) return emptyData();
   const data: unknown = JSON.parse(raw);
   if (!record(data)) throw Error('Invalid save');
   const base = decodeBase(data);
-  if (data.version === 1) return { version: 2, ...base, kaleidrift: cloneSettings() };
-  if (data.version === 2 && validSettings(data.kaleidrift)) return { version: 2, ...base, kaleidrift: cloneSettings(data.kaleidrift) };
+  if (data.version === 1) return { version: 3, ...base, kaleidrift: cloneSettings(), kaleidriftCampaign: createCampaignProgress() };
+  if (data.version === 2 && validSettings(data.kaleidrift)) return { version: 3, ...base, kaleidrift: cloneSettings(data.kaleidrift), kaleidriftCampaign: createCampaignProgress() };
+  if (data.version === 3 && validSettings(data.kaleidrift) && isCampaignProgress(data.kaleidriftCampaign)) {
+    return { version: 3, ...base, kaleidrift: cloneSettings(data.kaleidrift), kaleidriftCampaign: cloneCampaignProgress(data.kaleidriftCampaign) };
+  }
   throw Error('Invalid save');
 }
 
@@ -109,6 +115,10 @@ export function createStore(driver: Driver) {
     saveKaleidriftSettings(settings: KaleidriftSettings) {
       if (!snapshot.ready || !validSettings(settings)) return;
       persist({ ...snapshot.data, kaleidrift: cloneSettings(settings) });
+    },
+    saveKaleidriftCampaign(progress: CampaignProgress) {
+      if (!snapshot.ready || !isCampaignProgress(progress)) return;
+      persist({ ...snapshot.data, kaleidriftCampaign: cloneCampaignProgress(progress) });
     },
     retrySave() { if (snapshot.ready) persist(snapshot.data); },
     flush: () => queue,
