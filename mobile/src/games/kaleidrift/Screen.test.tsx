@@ -67,7 +67,7 @@ test('renders an original full-screen Glassfield with persistent dual sticks and
   expect(modal).toBeTruthy();
 });
 
-test('Polygon Panic renders timed pickups, weapon effects, and a full-height wide landscape world beside a compact HUD grid', async () => {
+test('Polygon Panic renders timed pickups, weapon effects, and a centered landscape world that clears its HUD grid', async () => {
   const initial = engine.createKaleidrift();
   const armed = {
     ...initial,
@@ -94,11 +94,14 @@ test('Polygon Panic renders timed pickups, weapon effects, and a full-height wid
   const board = StyleSheet.flatten(view.getByTestId('polygon-panic-board').props.style);
   expect(board.width).toBeGreaterThan(board.height);
   expect(board.width / board.height).toBeCloseTo(engine.BOARD_WIDTH / engine.BOARD_SIZE, 3);
-  expect(board.top).toBeLessThanOrEqual(8);
-  expect(board.height).toBeGreaterThanOrEqual(780);
-  expect(board.width).toBeGreaterThanOrEqual(1130);
-  expect(board.left).toBeGreaterThanOrEqual(128);
+  expect(board.top).toBeGreaterThan(8);
+  expect(board.height).toBeLessThan(780);
+  expect(board.width).toBeLessThan(1130);
+  expect(board.left + board.width / 2).toBeCloseTo(640, 3);
   const hud = StyleSheet.flatten(view.getByTestId('polygon-panic-hud').props.style);
+  const pause = StyleSheet.flatten(view.getByRole('button',{name:'Pause Polygon Panic'}).props.style);
+  expect(board.left).toBeGreaterThanOrEqual(hud.left + hud.width + 8);
+  expect(board.left + board.width).toBeLessThanOrEqual(1280 - pause.minWidth - 8);
   expect(hud).toMatchObject({left:8,flexWrap:'wrap'});
   expect(hud.right).toBeUndefined();
   expect(hud.width).toBeLessThanOrEqual(128);
@@ -106,6 +109,20 @@ test('Polygon Panic renders timed pickups, weapon effects, and a full-height wid
   expect(StyleSheet.flatten(view.getByTestId('polygon-panic-aim-stick').props.style).bottom).toBeGreaterThanOrEqual(48);
   expect(StyleSheet.flatten(view.getByRole('button',{name:'Pause Polygon Panic'}).props.style).minWidth).toBeGreaterThanOrEqual(96);
   expect(StyleSheet.flatten(view.getByTestId('polygon-panic-player').props.style).width).toBeLessThan(2 * 16 * board.height / engine.BOARD_SIZE);
+});
+
+test('renders a ready Shield ring and status HUD without treating it as a weapon', async () => {
+  const initial = engine.createKaleidrift();
+  jest.spyOn(engine, 'createKaleidrift').mockReturnValueOnce({
+    ...initial,
+    phase:'playing',
+    shield:{charges:1,maxCharges:1,durationRemainingMs:8000,regenerationRemainingMs:0,regenerationIntervalMs:0},
+  });
+  const {view} = await setup();
+  expect(view.getByTestId('polygon-panic-shield')).toBeTruthy();
+  expect(view.getByTestId('polygon-panic-shield-hud')).toBeTruthy();
+  expect(view.getByText('1/1 · 8s')).toBeTruthy();
+  expect(view.getByText('PULSE')).toBeTruthy();
 });
 
 test('a run advances only in the foreground and background pause requires an explicit later resume', async () => {
@@ -156,6 +173,17 @@ test('an Android blur pauses gameplay without trapping Resume when focus deliver
   expect(callbacks.size).toBe(1);
 });
 
+test('Android Modal-induced blur leaves the Campaign Armory open instead of replacing it with Pause', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const {view} = await setup();
+  fireEvent.press(view.getByRole('button',{name:'Open campaign armory'}));
+  expect(view.getByRole('header',{name:'Campaign armory'})).toBeTruthy();
+  const blur = appStateListeners.find(listener => listener.event === 'blur')!;
+  act(() => blur.callback('blur'));
+  expect(view.getByRole('header',{name:'Campaign armory'})).toBeTruthy();
+  expect(view.queryByRole('header',{name:'Paused'})).toBeNull();
+});
+
 test('web subscribes only to the supported AppState change lifecycle event', async () => {
   jest.replaceProperty(Platform, 'OS', 'web');
   const {view} = await setup();
@@ -182,7 +210,7 @@ test('pause owns Settings, How to play, confirmation, and Exit flows without imp
   expect(view.getByRole('header',{name:'How to play'})).toBeTruthy();
   expect(view.getByText(/Move with the left stick/i)).toBeTruthy();
   expect(view.getByText(/spinning lasers/i)).toBeTruthy();
-  expect(view.getByText(/10 temporary weapons/i)).toBeTruthy();
+  expect(view.getByText(/10 temporary weapons and a shield/i)).toBeTruthy();
   fireEvent.press(view.getByRole('button',{name:'Done'}));
   const modal = visibleModal(view);
   act(() => modal.props.onRequestClose());
@@ -285,14 +313,15 @@ test('Campaign Armory is mounted hidden before opening so its initial native pre
   expect(view.getByRole('header',{name:'Campaign armory'})).toBeTruthy();
 });
 
-test('short landscape gives each left-grid HUD label enough width to remain readable', async () => {
+test('short landscape keeps a readable HUD and vertically centers the width-limited board', async () => {
   const {view} = await setup();
   fireEvent(view.getByTestId('polygon-panic-glassfield'), 'layout', { nativeEvent: { layout: { width: 640, height: 320 } } });
   const hud = StyleSheet.flatten(view.getByTestId('polygon-panic-hud').props.style);
   const board = StyleSheet.flatten(view.getByTestId('polygon-panic-board').props.style);
   expect(hud.width).toBeGreaterThanOrEqual(112);
-  expect(board.top).toBeLessThanOrEqual(8);
-  expect(board.height).toBeGreaterThanOrEqual(304);
+  expect(board.top).toBeGreaterThan(8);
+  expect(board.height).toBeLessThan(304);
+  expect(board.top + board.height / 2).toBeCloseTo(160, 3);
 });
 
 test('Campaign HUD wraps at narrow high font scale and moves the board below its measured height', async () => {
@@ -400,17 +429,36 @@ test('campaign armory spends enemy credits on a tech tree and supports equipping
   expect(view.getByTestId('polygon-panic-tide')).toHaveTextContent('12');
 });
 
-test('landscape Glassfield reserves a compact left HUD lane while the board uses the full vertical arena', async () => {
+test('Campaign Armory exposes its upgradeable defensive shield path', async () => {
+  const campaignData = {
+    ...emptyData(),
+    kaleidriftCampaign: {...emptyData().kaleidriftCampaign, credits:1_000},
+  };
+  const {view, store} = await setup({data:campaignData});
+  fireEvent.press(view.getByRole('button',{name:'Open campaign armory'}));
+  expect(view.getByText('Aegis shield · Rank 0 / 1')).toBeTruthy();
+  fireEvent.press(view.getByRole('button',{name:'Buy Aegis shield — 55 credits'}));
+  expect(view.getByText('Aegis shield · Rank 1 / 1')).toBeTruthy();
+  expect(view.getByRole('button',{name:'Buy Aegis capacity — 100 credits'})).toBeEnabled();
+  await act(async () => { await store.flush(); });
+  expect(store.getSnapshot().data.kaleidriftCampaign.techRanks).toMatchObject({'shield-core':1});
+});
+
+test('landscape Glassfield centers the largest board that clears the HUD and Pause controls', async () => {
   const {view} = await setup();
   fireEvent(view.getByTestId('polygon-panic-glassfield'), 'layout', {nativeEvent:{layout:{width:1280,height:800}}});
   fireEvent(view.getByTestId('polygon-panic-touch-surface'), 'layout', {nativeEvent:{layout:{width:1280,height:800}}});
   const board = StyleSheet.flatten(view.getByTestId('polygon-panic-board').props.style);
   const hud = StyleSheet.flatten(view.getByTestId('polygon-panic-hud').props.style);
+  const pause = StyleSheet.flatten(view.getByRole('button',{name:'Pause Polygon Panic'}).props.style);
   const left = StyleSheet.flatten(view.getByTestId('polygon-panic-move-stick').props.style);
   const right = StyleSheet.flatten(view.getByTestId('polygon-panic-aim-stick').props.style);
-  expect(board.top).toBeLessThanOrEqual(8);
-  expect(board.height).toBeGreaterThanOrEqual(780);
-  expect(board.left).toBeGreaterThanOrEqual(hud.left + hud.width);
+  expect(board.left + board.width / 2).toBeCloseTo(640, 3);
+  expect(board.left).toBeGreaterThanOrEqual(hud.left + hud.width + 8);
+  expect(board.left + board.width).toBeLessThanOrEqual(1280 - pause.minWidth - 8);
+  expect(board.top).toBeGreaterThan(8);
+  expect(board.height).toBeLessThan(780);
+  expect(hud).toMatchObject({left:8,flexWrap:'wrap'});
   expect(left.bottom).toBeGreaterThanOrEqual(48);
   expect(right.bottom).toBeGreaterThanOrEqual(48);
 });

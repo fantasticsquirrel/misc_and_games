@@ -1,6 +1,10 @@
 export const CAMPAIGN_LEVEL_COUNT = 100;
 export const CAMPAIGN_CREDIT_CAP = 1_000_000;
 export const CAMPAIGN_CURRENCY_BONUS_CHANCE = 0.12;
+export const CAMPAIGN_SHIELD_CORE_ID = 'shield-core';
+export const CAMPAIGN_SHIELD_CAPACITY_ID = 'shield-capacity';
+export const CAMPAIGN_SHIELD_REGENERATION_ID = 'shield-regeneration';
+export const CAMPAIGN_SHIELD_REGENERATION_MS = [12000, 9000, 6500, 4500] as const;
 export const CAMPAIGN_ATTACKS = ['pulse', 'trident', 'seeker', 'rocket', 'piercer', 'arc', 'orbital'] as const;
 export type CampaignAttack = typeof CAMPAIGN_ATTACKS[number];
 
@@ -27,7 +31,7 @@ export interface CampaignTechNode {
   id: string;
   label: string;
   detail: string;
-  attack: CampaignAttack;
+  attack?: CampaignAttack;
   costs: readonly number[];
   unlocksAttack?: CampaignAttack;
   requires?: TechRequirement;
@@ -35,6 +39,9 @@ export interface CampaignTechNode {
 
 export const CAMPAIGN_TECH_TREE: readonly CampaignTechNode[] = [
   { id:'pulse-output', label:'Pulse output', detail:'Each rank adds one permanent Pulse damage.', attack:'pulse', costs:[20,45,90] },
+  { id:CAMPAIGN_SHIELD_CORE_ID, label:'Aegis shield', detail:'Unlock a regenerative Aegis shield that blocks one hit.', costs:[55] },
+  { id:CAMPAIGN_SHIELD_CAPACITY_ID, label:'Aegis capacity', detail:'Each rank adds one shield hit, up to three protection charges.', costs:[100,220], requires:{id:CAMPAIGN_SHIELD_CORE_ID,rank:1} },
+  { id:CAMPAIGN_SHIELD_REGENERATION_ID, label:'Aegis regeneration', detail:'Each rank shortens recharge from 12 seconds to 9, 6.5, then 4.5 seconds.', costs:[75,150,270], requires:{id:CAMPAIGN_SHIELD_CORE_ID,rank:1} },
   { id:'trident-unlock', label:'Trident array', detail:'Unlock Trident as a permanent equipped attack.', attack:'trident', costs:[30], unlocksAttack:'trident' },
   { id:'trident-output', label:'Trident output', detail:'Each rank adds one Trident damage.', attack:'trident', costs:[65,130], requires:{id:'trident-unlock',rank:1} },
   { id:'seeker-unlock', label:'Seeker core', detail:'Unlock Seeker as a permanent equipped attack.', attack:'seeker', costs:[100], unlocksAttack:'seeker' },
@@ -92,6 +99,21 @@ export const createCampaignProgress = (): CampaignProgress => ({
 
 export function techRank(progress: CampaignProgress, id: string) {
   return progress.techRanks[id] ?? 0;
+}
+
+export interface CampaignShieldSpec {
+  maxCharges: number;
+  regenerationIntervalMs: number;
+}
+
+export function campaignShieldSpec(progress: CampaignProgress): CampaignShieldSpec | null {
+  if (techRank(progress, CAMPAIGN_SHIELD_CORE_ID) < 1) return null;
+  const capacityRank = techRank(progress, CAMPAIGN_SHIELD_CAPACITY_ID);
+  const regenerationRank = Math.min(techRank(progress, CAMPAIGN_SHIELD_REGENERATION_ID), CAMPAIGN_SHIELD_REGENERATION_MS.length - 1);
+  return {
+    maxCharges: 1 + capacityRank,
+    regenerationIntervalMs: CAMPAIGN_SHIELD_REGENERATION_MS[regenerationRank]!,
+  };
 }
 
 export function nextTechCost(progress: CampaignProgress, id: string) {

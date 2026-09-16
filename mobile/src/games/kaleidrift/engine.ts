@@ -1,4 +1,4 @@
-import { CAMPAIGN_CREDIT_CAP, CAMPAIGN_CURRENCY_BONUS_CHANCE, CAMPAIGN_LEVEL_COUNT, campaignLevelSpec, type CampaignAttack, type CampaignProgress } from './campaign';
+import { CAMPAIGN_CREDIT_CAP, CAMPAIGN_CURRENCY_BONUS_CHANCE, CAMPAIGN_LEVEL_COUNT, campaignLevelSpec, campaignShieldSpec, type CampaignAttack, type CampaignProgress } from './campaign';
 
 export const WORLD_SCALE = 1.5;
 export const BOARD_SIZE = 360 * WORLD_SCALE;
@@ -13,6 +13,12 @@ export const MAX_SHOTS = 96;
 export const SHOT_RADIUS = 4.5;
 export const SHOT_SPEED = 420 * WORLD_SCALE;
 export const SHOT_INTERVAL_MS = 120;
+/** Seekers only acquire targets within 20% of the smaller visible board axis. */
+export const SEEKER_TARGET_RADIUS = Math.min(BOARD_WIDTH, BOARD_HEIGHT) * 0.2;
+/** A lower deterministic turn limit avoids instant, map-wide homing. */
+export const SEEKER_MAX_TURN_RADIANS_PER_STEP = Math.PI * 0.85 * FIXED_STEP_MS / 1000;
+/** Arc links must stay local to the player or the preceding bounce. */
+export const ARC_BOUNCE_RADIUS = Math.min(BOARD_WIDTH, BOARD_HEIGHT) * 0.22;
 export const SPAWN_INTERVAL_MS = 320;
 export const FLUX_WINDOW_MS = 2500;
 export const MAX_PICKUPS = 8;
@@ -27,7 +33,7 @@ export const MAX_CREDIT_DROPS = 12;
 export const CREDIT_DROP_RADIUS = 10;
 export const CREDIT_DROP_LIFETIME_MS = 10000;
 
-export const POWER_UP_KINDS = ['trident', 'rapid', 'seeker', 'rocket', 'spinLaser', 'piercer', 'nova', 'arc', 'orbital', 'scatter'] as const;
+export const POWER_UP_KINDS = ['trident', 'rapid', 'seeker', 'rocket', 'spinLaser', 'piercer', 'nova', 'arc', 'orbital', 'scatter', 'shield'] as const;
 export type PowerUpKind = typeof POWER_UP_KINDS[number];
 export const ENEMY_KINDS = ['glint', 'prism', 'splinter', 'hex', 'dart', 'orbit', 'bastion'] as const;
 export type EnemyKind = typeof ENEMY_KINDS[number];
@@ -45,6 +51,15 @@ export interface Shot {
 }
 export interface PowerUp { id: number; kind: PowerUpKind; x: number; y: number; radius: number; durationMs: number; remainingMs: number }
 export interface ActiveWeapon { kind: PowerUpKind; durationMs: number; remainingMs: number; fireRemainderMs?: number }
+/** A one-hit Arcade pickup or a permanent regenerative Campaign defense. */
+export interface ShieldState {
+  charges: number;
+  maxCharges: number;
+  /** Arcade protection expires; Campaign protection remains and regenerates. */
+  durationRemainingMs: number | null;
+  regenerationRemainingMs: number;
+  regenerationIntervalMs: number;
+}
 export interface CreditDrop { id: number; x: number; y: number; radius: number; value: number; remainingMs: number }
 export interface Arc { id: number; fromX: number; fromY: number; toX: number; toY: number; remainingMs: number }
 export interface Explosion { id: number; x: number; y: number; radius: number; remainingMs: number }
@@ -70,6 +85,7 @@ export interface KaleidriftState {
   /** Compatibility headline: the most recently collected currently active temporary weapon. */
   readonly activeWeapon: ActiveWeapon | null;
   readonly activeWeapons: readonly ActiveWeapon[];
+  readonly shield: ShieldState | null;
   readonly weaponPhaseMs: number;
   readonly effectRemainderMs: number;
   readonly arcs: readonly Arc[];
@@ -87,12 +103,14 @@ export interface CreateKaleidriftOptions {
   campaignCredits?: number;
   primaryAttack?: CampaignAttack;
   attackRanks?: Readonly<Record<string, number>>;
+  shieldMaxCharges?: number;
+  shieldRegenerationIntervalMs?: number;
 }
 
 type World = {
   phase: GamePhase; mode: GameMode; campaignLevel: number; campaignCredits: number; primaryAttack: CampaignAttack; attackRanks: Record<string, number>;
   score: number; tide: number; tideTarget: number; flux: number; fluxRemainingMs: number;
-  player: Player; enemies: Enemy[]; shots: Shot[]; pickups: PowerUp[]; creditDrops: CreditDrop[]; activeWeapon: ActiveWeapon | null; activeWeapons: ActiveWeapon[];
+  player: Player; enemies: Enemy[]; shots: Shot[]; pickups: PowerUp[]; creditDrops: CreditDrop[]; activeWeapon: ActiveWeapon | null; activeWeapons: ActiveWeapon[]; shield: ShieldState | null;
   weaponPhaseMs: number; effectRemainderMs: number; arcs: Arc[]; explosions: Explosion[];
   remainderMs: number; fireRemainderMs: number; spawnRemaining: number; spawnRemainderMs: number; nextId: number;
 };
@@ -115,7 +133,7 @@ function randomUnit(rng: () => number) {
   return Number.isFinite(value) ? clamp(value, 0, 1 - Number.EPSILON) : 0.5;
 }
 function copy(state: KaleidriftState): World {
-  const stateWithLegacy = state as KaleidriftState & { activeWeapons?: readonly ActiveWeapon[]; creditDrops?: readonly CreditDrop[] };
+  const stateWithLegacy = state as KaleidriftState & { activeWeapons?: readonly ActiveWeapon[]; creditDrops?: readonly CreditDrop[]; shield?: ShieldState | null };
   const activeWeapons = stateWithLegacy.activeWeapons?.map(weapon => ({ ...weapon }))
     ?? (state.activeWeapon ? [{ ...state.activeWeapon }] : []);
   return {
@@ -132,6 +150,7 @@ function copy(state: KaleidriftState): World {
     creditDrops: stateWithLegacy.creditDrops?.map(drop => ({ ...drop })) ?? [],
     activeWeapons,
     activeWeapon: activeWeapons.at(-1) ?? null,
+    shield: stateWithLegacy.shield ? { ...stateWithLegacy.shield } : null,
     arcs: state.arcs.map(arc => ({ ...arc })),
     explosions: state.explosions.map(explosion => ({ ...explosion })),
   };
@@ -230,14 +249,23 @@ function damageEnemyAt(world: World, index: number, damage: number, rng: () => n
   awardDestroyedEnemy(world, target, rng);
   return true;
 }
-function nearestEnemy(enemies: readonly Enemy[], x: number, y: number) {
+function nearestEnemyWithinRadius(enemies: readonly Enemy[], x: number, y: number, radius: number) {
   let closest: Enemy | undefined;
-  let closestDistance = Infinity;
+  let closestDistance = radius;
   for (const enemy of enemies) {
     const distance = Math.hypot(enemy.x - x, enemy.y - y);
-    if (distance < closestDistance) { closest = enemy; closestDistance = distance; }
+    if (distance <= closestDistance) { closest = enemy; closestDistance = distance; }
   }
   return closest;
+}
+function steerSeeker(shot: Shot, target: Enemy) {
+  const speed = Math.max(SHOT_SPEED, magnitude({ x: shot.vx, y: shot.vy }));
+  const currentAngle = Math.atan2(shot.vy, shot.vx);
+  const targetAngle = Math.atan2(target.y - shot.y, target.x - shot.x);
+  const delta = Math.atan2(Math.sin(targetAngle - currentAngle), Math.cos(targetAngle - currentAngle));
+  const angle = currentAngle + clamp(delta, -SEEKER_MAX_TURN_RADIANS_PER_STEP, SEEKER_MAX_TURN_RADIANS_PER_STEP);
+  shot.vx = Math.cos(angle) * speed;
+  shot.vy = Math.sin(angle) * speed;
 }
 function laserHits(shot: Shot, enemy: Enemy) {
   const angle = shot.angle ?? Math.atan2(shot.vy, shot.vx);
@@ -273,13 +301,8 @@ function moveShotsAndDamage(world: World, rng: () => number) {
       continue;
     }
     if (shot.kind === 'seeker') {
-      const target = nearestEnemy(world.enemies, shot.x, shot.y);
-      if (target) {
-        const direction = normalized({ x: target.x - shot.x, y: target.y - shot.y });
-        const speed = Math.max(SHOT_SPEED, magnitude({ x: shot.vx, y: shot.vy }));
-        shot.vx = direction.x * speed;
-        shot.vy = direction.y * speed;
-      }
+      const target = nearestEnemyWithinRadius(world.enemies, shot.x, shot.y, SEEKER_TARGET_RADIUS);
+      if (target) steerSeeker(shot, target);
     }
     shot.x += shot.vx * FIXED_STEP_MS / 1000;
     shot.y += shot.vy * FIXED_STEP_MS / 1000;
@@ -313,13 +336,14 @@ function addShot(world: World, angle: number, options: Partial<Shot> = {}) {
   });
 }
 function fireArc(world: World, rng: () => number, damage = 1, links = 3) {
-  const targets = [...world.enemies]
-    .sort((left, right) => Math.hypot(left.x - world.player.x, left.y - world.player.y) - Math.hypot(right.x - world.player.x, right.y - world.player.y))
-    .slice(0, links);
+  const hitIds = new Set<number>();
   let origin = { x: world.player.x, y: world.player.y };
-  for (const target of targets) {
+  for (let link = 0; link < links; link++) {
+    const target = nearestEnemyWithinRadius(world.enemies.filter(enemy => !hitIds.has(enemy.id)), origin.x, origin.y, ARC_BOUNCE_RADIUS);
+    if (!target) break;
     const index = world.enemies.findIndex(enemy => enemy.id === target.id);
-    if (index < 0) continue;
+    if (index < 0) break;
+    hitIds.add(target.id);
     if (world.arcs.length < 16) world.arcs.push({ id: world.nextId++, fromX: origin.x, fromY: origin.y, toX: target.x, toY: target.y, remainingMs: 150 });
     damageEnemyAt(world, index, damage, rng);
     origin = { x: target.x, y: target.y };
@@ -345,7 +369,7 @@ function fireWeapon(world: World, weapon: PowerUpKind | CampaignAttack, aim: Vec
     fireArc(world, rng, 1 + rank, 3 + rank);
   } else if (weapon === 'scatter') {
     for (const offset of [-0.52, -0.26, 0, 0.26, 0.52]) addShot(world, angle + offset);
-  } else if (weapon !== 'rapid' && weapon !== 'orbital') {
+  } else if (weapon !== 'rapid' && weapon !== 'orbital' && weapon !== 'shield') {
     addShot(world, angle, {damage:1 + rank});
   }
 }
@@ -353,8 +377,30 @@ function weaponInterval(kind: PowerUpKind | CampaignAttack, rapid: boolean) {
   const base = kind === 'rocket' ? 220 : kind === 'nova' ? 400 : kind === 'arc' ? 260 : kind === 'spinLaser' ? 100 : SHOT_INTERVAL_MS;
   return rapid ? Math.max(40, Math.round(base / 2)) : base;
 }
+function tickShield(world: World) {
+  const shield = world.shield;
+  if (!shield) return;
+  if (shield.durationRemainingMs != null) {
+    const durationRemainingMs = Math.max(0, shield.durationRemainingMs - FIXED_STEP_MS);
+    world.shield = durationRemainingMs > 0 && shield.charges > 0 ? { ...shield, durationRemainingMs } : null;
+    return;
+  }
+  if (shield.charges >= shield.maxCharges) return;
+  const regenerationRemainingMs = Math.max(0, shield.regenerationRemainingMs - FIXED_STEP_MS);
+  if (regenerationRemainingMs > 0) {
+    world.shield = { ...shield, regenerationRemainingMs };
+    return;
+  }
+  const charges = Math.min(shield.maxCharges, shield.charges + 1);
+  world.shield = {
+    ...shield,
+    charges,
+    regenerationRemainingMs: charges < shield.maxCharges ? shield.regenerationIntervalMs : 0,
+  };
+}
 function tickTransientState(world: World) {
   world.weaponPhaseMs += FIXED_STEP_MS;
+  tickShield(world);
   if (world.mode === 'campaign') {
     // Campaign weapon behavior is exclusively the permanent Armory-equipped primary attack.
     world.activeWeapons = [];
@@ -384,11 +430,15 @@ function collectPickups(world: World) {
   while (index >= 0) {
     const pickup = world.pickups[index]!;
     world.pickups.splice(index, 1);
-    const existingIndex = world.activeWeapons.findIndex(weapon => weapon.kind === pickup.kind);
-    if (existingIndex >= 0) {
-      world.activeWeapons[existingIndex] = { kind:pickup.kind, durationMs:pickup.durationMs, remainingMs:pickup.durationMs, fireRemainderMs:0 };
-    } else if (world.activeWeapons.length < MAX_ACTIVE_WEAPONS) {
-      world.activeWeapons.push({ kind:pickup.kind, durationMs:pickup.durationMs, remainingMs:pickup.durationMs, fireRemainderMs:0 });
+    if (pickup.kind === 'shield') {
+      world.shield = { charges:1, maxCharges:1, durationRemainingMs:pickup.durationMs, regenerationRemainingMs:0, regenerationIntervalMs:0 };
+    } else {
+      const existingIndex = world.activeWeapons.findIndex(weapon => weapon.kind === pickup.kind);
+      if (existingIndex >= 0) {
+        world.activeWeapons[existingIndex] = { kind:pickup.kind, durationMs:pickup.durationMs, remainingMs:pickup.durationMs, fireRemainderMs:0 };
+      } else if (world.activeWeapons.length < MAX_ACTIVE_WEAPONS) {
+        world.activeWeapons.push({ kind:pickup.kind, durationMs:pickup.durationMs, remainingMs:pickup.durationMs, fireRemainderMs:0 });
+      }
     }
     index = world.pickups.findIndex(candidate => overlaps(world.player, candidate));
   }
@@ -456,6 +506,19 @@ function finishClearedWave(world: World) {
   if (world.mode !== 'campaign') { startNextTide(world); return; }
   world.phase = world.campaignLevel >= CAMPAIGN_LEVEL_COUNT ? 'campaignComplete' : 'levelComplete';
 }
+function absorbPlayerContact(world: World) {
+  const shield = world.shield;
+  if (!shield || shield.charges <= 0) return false;
+  const collidingIds = new Set(world.enemies.filter(enemy => overlaps(enemy, world.player)).map(enemy => enemy.id));
+  if (collidingIds.size === 0) return false;
+  world.enemies = world.enemies.filter(enemy => !collidingIds.has(enemy.id));
+  if (world.explosions.length < 12) world.explosions.push({ id:world.nextId++, x:world.player.x, y:world.player.y, radius:42, remainingMs:180 });
+  const charges = shield.charges - 1;
+  world.shield = shield.durationRemainingMs != null
+    ? null
+    : { ...shield, charges, regenerationRemainingMs: charges < shield.maxCharges ? shield.regenerationIntervalMs : 0 };
+  return true;
+}
 function fixedStep(world: World, move: Vec, aim: Vec, rng: () => number) {
   world.player = {
     ...world.player,
@@ -482,7 +545,7 @@ function fixedStep(world: World, move: Vec, aim: Vec, rng: () => number) {
   } else if (world.spawnRemaining > 0) world.spawnRemainderMs = Math.min(spawnInterval, world.spawnRemainderMs + FIXED_STEP_MS);
   moveShotsAndDamage(world, rng);
   moveEnemies(world);
-  if (world.enemies.some(enemy => overlaps(enemy, world.player))) { world.phase = 'gameOver'; return; }
+  if (world.enemies.some(enemy => overlaps(enemy, world.player)) && !absorbPlayerContact(world)) { world.phase = 'gameOver'; return; }
   if (world.spawnRemaining === 0 && world.enemies.length === 0 && (world.mode !== 'campaign' || world.creditDrops.length === 0)) finishClearedWave(world);
 }
 
@@ -492,18 +555,27 @@ export function createKaleidrift(options: CreateKaleidriftOptions | (() => numbe
   const campaignLevel = mode === 'campaign' ? config.campaignLevel ?? 1 : 0;
   const campaign = mode === 'campaign' ? campaignLevelSpec(campaignLevel) : null;
   const primaryAttack = config.primaryAttack ?? 'pulse';
+  const shieldMaxCharges = Number.isInteger(config.shieldMaxCharges) ? clamp(config.shieldMaxCharges!, 1, 3) : 0;
+  const shieldRegenerationIntervalMs = Number.isFinite(config.shieldRegenerationIntervalMs) && config.shieldRegenerationIntervalMs! >= FIXED_STEP_MS
+    ? Math.floor(config.shieldRegenerationIntervalMs!)
+    : 0;
+  const shield = shieldMaxCharges > 0 && shieldRegenerationIntervalMs > 0
+    ? { charges:shieldMaxCharges, maxCharges:shieldMaxCharges, durationRemainingMs:null, regenerationRemainingMs:0, regenerationIntervalMs:shieldRegenerationIntervalMs }
+    : null;
   return {
     phase: 'intro', mode, campaignLevel, campaignCredits:safeCredits(config.campaignCredits), primaryAttack, attackRanks:{ ...(config.attackRanks ?? {}) },
     score: 0, tide: campaign?.level ?? 1, tideTarget: campaign?.enemyCount ?? tideTargetFor(1), flux: 1, fluxRemainingMs: 0,
     player: { x: BOARD_WIDTH / 2, y: BOARD_HEIGHT / 2, radius: PLAYER_RADIUS },
-    enemies: [], shots: [], pickups: [], creditDrops:[], activeWeapon: null, activeWeapons:[], weaponPhaseMs: 0, effectRemainderMs: 0, arcs: [], explosions: [],
+    enemies: [], shots: [], pickups: [], creditDrops:[], activeWeapon: null, activeWeapons:[], shield, weaponPhaseMs: 0, effectRemainderMs: 0, arcs: [], explosions: [],
     remainderMs: 0, fireRemainderMs: 0, spawnRemaining: 0, spawnRemainderMs: 0, nextId: 1,
   };
 }
 function freshFor(state: KaleidriftState) {
+  const campaignShield = state.mode === 'campaign' ? state.shield : null;
   return createKaleidrift({
     mode:state.mode, campaignLevel:state.campaignLevel || 1, campaignCredits:state.campaignCredits,
     primaryAttack:state.primaryAttack, attackRanks:state.attackRanks,
+    shieldMaxCharges:campaignShield?.maxCharges, shieldRegenerationIntervalMs:campaignShield?.regenerationIntervalMs,
   });
 }
 function begin(fresh: KaleidriftState) {
@@ -511,7 +583,11 @@ function begin(fresh: KaleidriftState) {
 }
 function campaignLevelSpecOrDefault(state: KaleidriftState) { return state.mode === 'campaign' ? campaignLevelSpec(state.campaignLevel).spawnIntervalMs : SPAWN_INTERVAL_MS; }
 export function startCampaignLevel(level: number, progress: CampaignProgress): KaleidriftState {
-  const fresh = createKaleidrift({ mode:'campaign', campaignLevel:level, campaignCredits:progress.credits, primaryAttack:progress.equippedAttack, attackRanks:progress.techRanks });
+  const shield = campaignShieldSpec(progress);
+  const fresh = createKaleidrift({
+    mode:'campaign', campaignLevel:level, campaignCredits:progress.credits, primaryAttack:progress.equippedAttack, attackRanks:progress.techRanks,
+    shieldMaxCharges:shield?.maxCharges, shieldRegenerationIntervalMs:shield?.regenerationIntervalMs,
+  });
   return begin(fresh);
 }
 export function startRun(state: KaleidriftState): KaleidriftState {

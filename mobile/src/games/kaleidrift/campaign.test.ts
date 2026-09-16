@@ -27,15 +27,16 @@ test('defines 100 increasingly demanding deterministic campaign levels with atta
   expect(() => campaignLevelSpec(0)).toThrow(/level/i);
   expect(() => campaignLevelSpec(101)).toThrow(/level/i);
 
-  expect(estimateExpectedCreditsThrough(80)).toBeGreaterThanOrEqual(totalCampaignTechCost());
-  expect(estimateExpectedCreditsThrough(100)).toBeGreaterThan(totalCampaignTechCost() * 1.75);
+  expect(estimateExpectedCreditsThrough(85)).toBeGreaterThanOrEqual(totalCampaignTechCost());
+  expect(estimateExpectedCreditsThrough(100)).toBeGreaterThan(totalCampaignTechCost() * 1.6);
 });
 
 test('makes a dependency-ordered attack tree purchasable only with enemy credits and equips unlocked attacks', () => {
   const fresh = createCampaignProgress();
   expect(fresh).toEqual({ credits: 0, highestUnlocked: 1, unlockedAttacks: ['pulse'], equippedAttack: 'pulse', techRanks: {} });
   expect(CAMPAIGN_TECH_TREE.map(node => node.id)).toEqual([
-    'pulse-output', 'trident-unlock', 'trident-output', 'seeker-unlock', 'seeker-output',
+    'pulse-output', 'shield-core', 'shield-capacity', 'shield-regeneration',
+    'trident-unlock', 'trident-output', 'seeker-unlock', 'seeker-output',
     'rocket-unlock', 'rocket-output', 'piercer-unlock', 'piercer-output', 'arc-unlock', 'arc-output', 'orbital-unlock', 'orbital-output',
   ]);
   expect(canPurchaseTech(fresh, 'trident-unlock')).toBe(false);
@@ -48,6 +49,24 @@ test('makes a dependency-ordered attack tree purchasable only with enemy credits
   const equipped = equipCampaignAttack(unlocked, 'trident');
   expect(equipped.equippedAttack).toBe('trident');
   expect(equipCampaignAttack(fresh, 'rocket')).toBe(fresh);
+});
+
+test('Campaign Armory offers a one-hit shield with capacity and progressively faster regeneration upgrades', () => {
+  const fresh = createCampaignProgress();
+  const core = CAMPAIGN_TECH_TREE.find(node => node.id === 'shield-core');
+  const capacity = CAMPAIGN_TECH_TREE.find(node => node.id === 'shield-capacity');
+  const regeneration = CAMPAIGN_TECH_TREE.find(node => node.id === 'shield-regeneration');
+  expect(core).toMatchObject({label:'Aegis shield',costs:[55]});
+  expect(core?.detail).toMatch(/one hit/i);
+  expect(capacity).toMatchObject({costs:[100,220],requires:{id:'shield-core',rank:1}});
+  expect(regeneration).toMatchObject({costs:[75,150,270],requires:{id:'shield-core',rank:1}});
+  expect(purchaseTech({...fresh,credits:1_000}, 'shield-capacity')).toMatchObject({techRanks:{}});
+
+  const coreUnlocked = purchaseTech({...fresh,credits:1_000}, 'shield-core');
+  const wider = purchaseTech(coreUnlocked, 'shield-capacity');
+  const faster = purchaseTech(wider, 'shield-regeneration');
+  expect(faster.techRanks).toMatchObject({'shield-core':1,'shield-capacity':1,'shield-regeneration':1});
+  expect(canPurchaseTech(faster, 'shield-capacity')).toBe(true);
 });
 
 test('uses one explicit campaign credit cap for purchase state and persistence validation', () => {
