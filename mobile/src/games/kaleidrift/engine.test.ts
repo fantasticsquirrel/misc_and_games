@@ -162,12 +162,16 @@ test('Shield is defensive only when a malformed active-weapon state reaches the 
   expect(advanced.shots).toEqual([]);
 });
 
-test('high tides can deterministically spawn every geometric enemy family', () => {
-  engine.ENEMY_KINDS.forEach((kind, index) => {
+test('high tides can deterministically spawn every weighted geometric enemy family', () => {
+  const weights = engine.enemySpawnWeights('arcade', 12);
+  const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
+  let offset = 0;
+  engine.ENEMY_KINDS.forEach(kind => {
     const started = startRun(createKaleidrift());
-    const spawned = advance({...started,tide:4,spawnRemaining:1,spawnRemainderMs:SPAWN_INTERVAL_MS}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS,
-      sequenceRng([(index + 0.1) / engine.ENEMY_KINDS.length, 0.1, 0.5]));
+    const spawned = advance({...started,tide:12,spawnRemaining:1,spawnRemainderMs:SPAWN_INTERVAL_MS}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS,
+      sequenceRng([(offset + weights[kind] / 2) / total, 0.1, 0.5]));
     expect(spawned.enemies[0]).toMatchObject({kind});
+    offset += weights[kind];
   });
 });
 
