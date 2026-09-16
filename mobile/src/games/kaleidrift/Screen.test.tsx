@@ -401,7 +401,7 @@ test('a game-over state exposes the final score and Play again begins a fresh ru
   expect(view.queryByRole('header',{name:'Game over'})).toBeNull();
 });
 
-test('campaign armory spends enemy credits on a tech tree and supports equipping unlocked attacks', async () => {
+test('campaign armory upgrades stacked weapons without replacing Pulse', async () => {
   const campaignData = {
     ...emptyData(),
     kaleidriftCampaign: {
@@ -418,15 +418,27 @@ test('campaign armory spends enemy credits on a tech tree and supports equipping
   fireEvent.press(view.getByRole('button',{name:'Open campaign armory'}));
   expect(view.getByRole('header',{name:'Campaign armory'})).toBeTruthy();
   expect(view.getByText('Credits: 90')).toBeTruthy();
-  fireEvent.press(view.getByRole('button',{name:'Buy Trident output — 65 credits'}));
-  expect(view.getByText('Trident output · Rank 1 / 2')).toBeTruthy();
-  fireEvent.press(view.getByRole('button',{name:'Equip Trident'}));
-  expect(view.getByText('Equipped: Trident')).toBeTruthy();
+  fireEvent.press(view.getByRole('button',{name:'Buy Trident projectile count — 44 credits'}));
+  expect(view.getByText('Trident projectile count · Rank 1 / 5')).toBeTruthy();
+  expect(view.queryByRole('button',{name:'Equip Trident'})).toBeNull();
+  expect(view.getByText('Active together: Pulse + Trident')).toBeTruthy();
+  expect(view.getAllByText('4 projectiles · every 480 ms').length).toBeGreaterThan(0);
   await act(async () => { await store.flush(); });
-  expect(store.getSnapshot().data.kaleidriftCampaign).toMatchObject({credits:25,equippedAttack:'trident',techRanks:{'trident-unlock':1,'trident-output':1}});
+  expect(store.getSnapshot().data.kaleidriftCampaign).toMatchObject({credits:46,equippedAttack:'pulse',techRanks:{'trident-unlock':1,'trident-count':1}});
   fireEvent.press(view.getByRole('button',{name:'Close campaign armory'}));
   fireEvent.press(view.getByRole('button',{name:'Start Campaign level 12'}));
   expect(view.getByTestId('polygon-panic-tide')).toHaveTextContent('12');
+});
+
+test('clearing level 999 persists level 1000 rather than the retired 100-level cap', async () => {
+  const data={...emptyData(),kaleidriftCampaign:{...emptyData().kaleidriftCampaign,highestUnlocked:999}};
+  const {view,store}=await setup({data});
+  fireEvent.press(view.getByRole('button',{name:'Start Campaign level 999'}));
+  jest.spyOn(engine,'advance').mockImplementationOnce(state=>({...state,phase:'levelComplete'}));
+  frame(0); frame(16);
+  await act(async()=>{await store.flush();});
+  expect(store.getSnapshot().data.kaleidriftCampaign.highestUnlocked).toBe(1000);
+  expect(view.getByRole('button',{name:'Start Campaign level 1000'})).toBeTruthy();
 });
 
 test('confirmed Campaign reset returns to fresh intro, persists and rejects stale simulation callbacks', async () => {

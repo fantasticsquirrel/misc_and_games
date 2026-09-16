@@ -10,6 +10,16 @@ function setup() {
   const view=render(<CampaignArmory {...props}/>);
   return {view,onReset,onClose,props};
 }
+test('Armory describes 1,000 levels, automatic stacking and all weapon speed/count paths', () => {
+  const {view}=setup();
+  expect(view.getByText(/1,000 escalating levels/)).toBeTruthy();
+  expect(view.getByText('Active together: Pulse')).toBeTruthy();
+  for (const label of ['Pulse','Trident','Rapid','Seeker','Rocket','Spin Laser','Piercer','Nova','Arc chain','Orbitals','Scatter']) {
+    expect(view.getByText(`${label} fire rate · Rank 0 / 10`)).toBeTruthy();
+  }
+  expect(view.getByText('Pulse projectile count · Rank 0 / 5')).toBeTruthy();
+  expect(view.getAllByText('1 projectile · every 120 ms').length).toBeGreaterThan(0);
+});
 test('Campaign reset requires two distinct confirmations and explains Campaign-only loss', () => {
   const {view,onReset}=setup();
   fireEvent.press(view.getByRole('button',{name:'Reset campaign progress'}));

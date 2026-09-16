@@ -3,11 +3,12 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   CAMPAIGN_TECH_TREE,
+  campaignWeaponSpec,
   canPurchaseTech,
   displayCampaignAttack,
   nextTechCost,
   techRank,
-  type CampaignAttack,
+
   type CampaignProgress,
 } from './campaign';
 
@@ -21,7 +22,7 @@ export default function CampaignArmory({
   visible,
   progress,
   onPurchase,
-  onEquip,
+
   onReset,
   onClose,
   onShow,
@@ -31,7 +32,7 @@ export default function CampaignArmory({
   visible: boolean;
   progress: CampaignProgress;
   onPurchase: (id: string) => void;
-  onEquip?: (attack: CampaignAttack) => void;
+
   onReset: () => void;
   onClose: () => void;
   onShow: () => void;
@@ -53,19 +54,21 @@ export default function CampaignArmory({
             : <ArmoryButton label="Erase campaign and start at level 1" onPress={() => { setResetStep(0); onReset(); }}/>}
         </> : <>
         <Text ref={headingRef} accessibilityRole="header" style={styles.title}>Campaign armory</Text>
-        <Text style={styles.copy}>Clear all 100 escalating levels. Enemies leave credits; spend them on permanent attacks and output upgrades.</Text>
+        <Text style={styles.copy}>Clear 1,000 escalating levels. Every unlocked weapon fires alongside Pulse. Upgrade count and fire rate separately; add-ons begin at one quarter of Arcade speed, match it at speed rank 6, and exceed it afterward.</Text>
         <View style={styles.credit}><Text style={styles.creditLabel}>CREDITS</Text><Text style={styles.creditValue}>Credits: {progress.credits}</Text></View>
-        <Text style={styles.equipped}>Equipped: {displayCampaignAttack(progress.equippedAttack)}</Text>
+        <Text style={styles.equipped}>Active together: {progress.unlockedAttacks.map(displayCampaignAttack).join(' + ')}</Text>
         {CAMPAIGN_TECH_TREE.map(node => {
           const rank = techRank(progress, node.id);
           const nextCost = nextTechCost(progress, node.id);
           const complete = nextCost == null;
-          const ownedAttack = node.unlocksAttack != null && progress.unlockedAttacks.includes(node.unlocksAttack);
+          const spec = node.attack ? campaignWeaponSpec(progress, node.attack) : null;
+          const unit = node.attack === 'arc' ? 'link' : node.attack === 'orbital' ? 'satellite' : 'projectile';
           return <View key={node.id} style={styles.node}>
             <Text style={styles.nodeTitle}>{node.label} · Rank {rank} / {node.costs.length}</Text>
             <Text style={styles.nodeCopy}>{node.detail}</Text>
+            {spec && <Text style={styles.nodeCopy}>{spec.projectileCount} {unit}{spec.projectileCount === 1 ? '' : 's'} · every {spec.intervalMs} ms</Text>}
             {!complete && <ArmoryButton label={`Buy ${node.label} — ${nextCost} credits`} disabled={!canPurchaseTech(progress, node.id)} onPress={() => onPurchase(node.id)}/>}
-            {ownedAttack && node.unlocksAttack != null && onEquip && <ArmoryButton label={`Equip ${displayCampaignAttack(node.unlocksAttack)}`} secondary onPress={() => onEquip(node.unlocksAttack!)}/>}
+
           </View>;
         })}
         <ArmoryButton label="Close campaign armory" secondary onPress={onClose}/>

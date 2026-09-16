@@ -3,7 +3,7 @@ import { AccessibilityInfo, AppState, findNodeHandle, Modal, Platform, Pressable
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { GameProps } from '../types';
 import type { KaleidriftSettings } from '../../storage/store';
-import { createCampaignProgress, canPurchaseTech, displayCampaignAttack, equipCampaignAttack, purchaseTech, type CampaignProgress } from './campaign';
+import { CAMPAIGN_LEVEL_COUNT, createCampaignProgress, displayCampaignAttack, purchaseTech, type CampaignProgress } from './campaign';
 import { advance, BOARD_SIZE, BOARD_WIDTH, createKaleidrift, pauseRun, restartRun, resumeRun, startCampaignLevel, startRun, type EnemyKind, type KaleidriftState, type PowerUpKind } from './engine';
 import CampaignArmory from './CampaignArmory';
 import TwinStick from './TwinStick';
@@ -122,7 +122,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     if (next.score > previousScore) store.recordBest('kaleidrift', next.score);
     if (next.mode === 'campaign') {
       const unlocked = next.phase === 'levelComplete' || next.phase === 'campaignComplete'
-        ? Math.max(campaignRef.current.highestUnlocked, Math.min(100, next.campaignLevel + 1))
+        ? Math.max(campaignRef.current.highestUnlocked, Math.min(CAMPAIGN_LEVEL_COUNT, next.campaignLevel + 1))
         : campaignRef.current.highestUnlocked;
       if (next.campaignCredits !== campaignRef.current.credits || unlocked !== campaignRef.current.highestUnlocked) {
         persistCampaign({...campaignRef.current, credits:next.campaignCredits, highestUnlocked:unlocked});
@@ -233,10 +233,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     const next = purchaseTech(campaignRef.current, id);
     if (next !== campaignRef.current) persistCampaign(next);
   }
-  function equipCampaign(attack: CampaignProgress['equippedAttack']) {
-    const next = equipCampaignAttack(campaignRef.current, attack);
-    if (next !== campaignRef.current) persistCampaign(next);
-  }
+
   function restart() {
     clearInput();
     loopGeneration.current += 1;
@@ -369,7 +366,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
       <View style={local.pauseWrap}><GameButton label="Pause Polygon Panic" visualLabel="Pause" nativeRef={pauseControl} secondary onPress={openPause}/></View>
       {state.phase === 'intro' && !pauseVisible && <View pointerEvents="box-none" style={[local.centerOverlay,{left:offset.left,top:offset.top,width:boardWidth,height:boardHeight}]}><View style={[local.introCard,compactOverlay && local.compactIntroCard]}>
         <Text accessibilityRole="header" style={[local.overlayTitle,compactOverlay && local.compactOverlayTitle]}>Polygon Panic</Text>
-        <Text numberOfLines={compactOverlay ? 1 : undefined} style={[local.overlayCopy,compactOverlay && local.compactOverlayCopy]}>Survive Arcade tides, or clear a 100-level campaign and invest enemy credits in permanent attacks.</Text>
+        <Text numberOfLines={compactOverlay ? 1 : undefined} style={[local.overlayCopy,compactOverlay && local.compactOverlayCopy]}>Survive Arcade tides, or clear a 1,000-level campaign with a growing arsenal.</Text>
         <View style={local.introActions}>
           <GameButton label="Start Arcade" visualLabel={compactOverlay ? 'Arcade' : undefined} onPress={startArcade}/>
           <GameButton label={`Start Campaign level ${campaign.highestUnlocked}`} visualLabel={compactOverlay ? `Campaign ${campaign.highestUnlocked}` : undefined} secondary onPress={() => startCampaign()}/>
@@ -390,12 +387,12 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
       </View></View>}
       {state.phase === 'campaignComplete' && !pauseVisible && <View pointerEvents="box-none" style={[local.centerOverlay,{left:offset.left,top:offset.top,width:boardWidth,height:boardHeight}]}><View style={local.introCard}>
         <Text accessibilityRole="header" style={local.overlayTitle}>Campaign complete</Text>
-        <Text style={local.overlayCopy}>All 100 levels cleared. Credits: {state.campaignCredits}</Text>
+        <Text style={local.overlayCopy}>All 1,000 levels cleared. Credits: {state.campaignCredits}</Text>
         <GameButton label="Replay Campaign level 1" onPress={() => startCampaign(1)}/>
         <GameButton label="Open campaign armory" nativeRef={armoryControl} secondary onPress={openArmory}/>
       </View></View>}
     </View>
-    <CampaignArmory visible={armoryVisible} progress={campaign} onPurchase={buyCampaignTech} onEquip={equipCampaign} onReset={resetCampaign} onShow={focusArmoryHeading} onDismiss={dismissArmory} headingRef={armoryHeading} onClose={closeArmory}/>
+    <CampaignArmory visible={armoryVisible} progress={campaign} onPurchase={buyCampaignTech} onReset={resetCampaign} onShow={focusArmoryHeading} onDismiss={dismissArmory} headingRef={armoryHeading} onClose={closeArmory}/>
     {pauseVisible && <Modal transparent animationType="none" visible onShow={focusModalHeading} onDismiss={restorePauseControlFocus} onRequestClose={requestClose}>
       <SafeAreaView testID="polygon-panic-modal-safe" style={local.modalSafe}><View style={local.scrim}><View testID="polygon-panic-pause-dialog" accessibilityViewIsModal style={local.dialog}>
         {pauseView === 'root' && <ScrollView contentContainerStyle={local.dialogScroll} showsVerticalScrollIndicator>
@@ -429,7 +426,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         {pauseView === 'help' && <ScrollView contentContainerStyle={local.dialogScroll} showsVerticalScrollIndicator>
           <Text accessibilityRole="header" style={local.dialogTitle}>How to play</Text>
           <Text style={local.dialogCopy}>Move with the left stick. Aim / pulse with the right stick. Arcade enemies can leave bright drops for 10 temporary weapons and a shield: Trident, Rapid fire, Seeker, Rocket, Spinning lasers, Piercer, Nova, Arc, Orbital, and Scatter. Weapons last 5–10 seconds, stack with your pulse and other active drops, and have their own expiry timers. The Shield blocks one collision before it expires.</Text>
-          <Text style={local.dialogCopy}>Campaign has 100 escalating levels. Enemies leave credits for permanent attack unlocks and output upgrades in the Campaign armory; temporary weapons do not drop during Campaign play. Aegis Shield upgrades begin with one hit, add capacity, and progressively shorten regeneration.</Text>
+          <Text style={local.dialogCopy}>Campaign has 1,000 escalating levels. Unlock all ten Arcade weapon families alongside your main Pulse; each has five count upgrades and ten fire-rate upgrades. Add-ons start slow, match Arcade cadence at speed rank 6, and fire faster afterward. Temporary weapons do not drop during Campaign play. Aegis Shield upgrades begin with one hit, add capacity, and progressively shorten regeneration. Reset Campaign progress in the Armory only after two confirmations.</Text>
           <Text style={local.dialogCopy}>Pause is always in the top-right corner. You can swap the physical sticks and reduce effects in Settings.</Text>
           <GameButton label="Done" onPress={() => setPauseView('root')}/>
         </ScrollView>}
