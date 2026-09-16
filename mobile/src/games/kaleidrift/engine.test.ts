@@ -23,7 +23,7 @@ test('scales Polygon Panic into a 50% larger logical arena with ten timed weapon
   expect(BOARD_WIDTH).toBe(783);
   expect(PLAYER_RADIUS / BOARD_SIZE).toBeLessThan(8 / 360);
   expect(PLAYER_SPEED).toBe(225);
-  expect(POWER_UP_DROP_CHANCE).toBe(0.5);
+  expect(POWER_UP_DROP_CHANCE).toBe(0.125);
   expect(api.POWER_UP_KINDS).toEqual(['trident','rapid','seeker','rocket','spinLaser','piercer','nova','arc','orbital','scatter']);
   expect(api.ENEMY_KINDS).toEqual(expect.arrayContaining(['glint','prism','splinter','hex','dart','orbit','bastion']));
 });
@@ -47,6 +47,17 @@ test('destroyed enemies can drop a bounded timed weapon pickup that activates an
     ...collected, activeWeapon:{...collected.activeWeapon!,remainingMs:FIXED_STEP_MS}, activeWeapons:[{...collected.activeWeapon!,remainingMs:FIXED_STEP_MS}], enemies:[], shots:[], spawnRemaining:0, spawnRemainderMs:0,
   } as unknown as Parameters<typeof advance>[0], {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9])));
   expect(expired.activeWeapon).toBeNull();
+});
+
+test('Arcade weapon drops use one quarter of the former rate at the exact chance boundary', () => {
+  const started = startRun(createKaleidrift());
+  const target = {id:1,kind:'glint' as const,x:330,y:270,radius:11,hp:1,speed:0,score:100};
+  const destroyWith = (dropRoll: number) => advance({
+    ...started, spawnRemaining:0, spawnRemainderMs:0, enemies:[target],
+    shots:[{id:2,x:310,y:270,vx:3000,vy:0,radius:SHOT_RADIUS}], nextId:3,
+  }, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([dropRoll,0,0]));
+  expect(destroyWith(0.124).pickups).toHaveLength(1);
+  expect(destroyWith(0.125).pickups).toHaveLength(0);
 });
 
 function armed(kind: engine.PowerUpKind, enemies: readonly engine.Enemy[] = []) {
@@ -233,6 +244,30 @@ test('Campaign levels scale through 100, collect enemy-dropped credits, equip at
   const final = startCampaignLevel(100, createCampaignProgress());
   expect(final.tideTarget).toBe(119);
   expect(advance({...final,enemies:[],shots:[],spawnRemaining:0,spawnRemainderMs:0}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9])).phase).toBe('campaignComplete');
+});
+
+test('Campaign uses only the equipped Armory attack and never leaves temporary weapon pickups or effects in a run', () => {
+  const equipped = equipCampaignAttack(purchaseTech({...createCampaignProgress(),credits:120}, 'trident-unlock'), 'trident');
+  const run = startCampaignLevel(1, equipped);
+  const target = {id:1,kind:'glint' as const,x:run.player.x + 30,y:run.player.y,radius:8,hp:1,speed:0,score:100};
+  const afterKill = advance({
+    ...run, spawnRemaining:1, spawnRemainderMs:0, enemies:[target],
+    shots:[{id:2,x:run.player.x + 10,y:run.player.y,vx:2000,vy:0,radius:SHOT_RADIUS}], nextId:3,
+  }, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0,0,0,0]));
+  expect(afterKill.primaryAttack).toBe('trident');
+  expect(afterKill.pickups).toEqual([]);
+  expect(afterKill.activeWeapons).toEqual([]);
+
+  const contaminated = advance({
+    ...run, spawnRemaining:1,
+    pickups:[{id:7,kind:'rocket' as const,x:run.player.x,y:run.player.y,radius:12,durationMs:5000,remainingMs:10000}],
+    activeWeapon:{kind:'trident' as const,durationMs:5000,remainingMs:5000},
+    activeWeapons:[{kind:'trident' as const,durationMs:5000,remainingMs:5000}],
+  }, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9]));
+  expect(contaminated.pickups).toEqual([]);
+  expect(contaminated.activeWeapons).toEqual([]);
+  expect(contaminated.activeWeapon).toBeNull();
+  expect(contaminated.primaryAttack).toBe('trident');
 });
 
 test('Campaign waits for the last enemy credit before marking a level complete', () => {

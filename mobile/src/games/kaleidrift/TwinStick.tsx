@@ -15,6 +15,7 @@ export interface TwinStickProps {
   disabled?: boolean;
   resetSignal?: number;
   compact?: boolean;
+  elevated?: boolean;
   onInput(input: { move: Vec; aim: Vec }): void;
 }
 
@@ -31,7 +32,7 @@ const direction = (vector: Vec) => {
   return [vertical, horizontal].filter(Boolean).join(' ') || 'Active';
 };
 
-export default function TwinStick({ layout, controlOpacity = 'standard', disabled = false, resetSignal = 0, compact = false, onInput }: TwinStickProps) {
+export default function TwinStick({ layout, controlOpacity = 'standard', disabled = false, resetSignal = 0, compact = false, elevated = false, onInput }: TwinStickProps) {
   const callbackRef = useRef(onInput); callbackRef.current = onInput;
   const layoutRef = useRef(layout); layoutRef.current = layout;
   const disabledRef = useRef(disabled); disabledRef.current = disabled;
@@ -125,7 +126,7 @@ export default function TwinStick({ layout, controlOpacity = 'standard', disable
     const active = !!anchorsRef.current[control];
     const label = control === 'move' ? 'Move' : 'Aim / pulse';
     const onLeft = control === leftControl;
-    return <View key={control} testID={`polygon-panic-${control}-stick`} pointerEvents="none" accessible accessibilityLabel={`${label} — drag to ${control === 'move' ? 'move' : 'aim and pulse'}. ${direction(vector)}.`} style={[local.stick, compact && local.compactStick, onLeft ? local.leftStick : local.rightStick, controlOpacity === 'high-contrast' && local.highContrastStick]}>
+    return <View key={control} testID={`polygon-panic-${control}-stick`} pointerEvents="none" accessible accessibilityLabel={`${label} — drag to ${control === 'move' ? 'move' : 'aim and pulse'}. ${direction(vector)}.`} style={[local.stick, compact && local.compactStick, elevated && local.elevatedStick, compact && elevated && local.compactElevatedStick, onLeft ? local.leftStick : local.rightStick, controlOpacity === 'high-contrast' && local.highContrastStick]}>
       <View accessible={false} style={[local.well, compact && local.compactWell]}/>
       {active && <View testID={`polygon-panic-${control}-ring`} accessible={false} style={[local.ring, compact && local.compactRing, { left: ringBase + vector.x * ringDeflection, top: ringBase + vector.y * ringDeflection }]}/>}
       <Text accessible={false} selectable={false} style={[local.label, compact && local.compactLabel]}>{label}</Text>
@@ -146,6 +147,8 @@ export default function TwinStick({ layout, controlOpacity = 'standard', disable
 const local = StyleSheet.create({
   stick: { position: 'absolute', bottom: 16, width: 136, height: 136, alignItems: 'center', justifyContent: 'center', borderRadius: 68, backgroundColor: 'rgba(145, 219, 255, 0.18)', borderWidth: 1, borderColor: 'rgba(217, 245, 255, 0.5)' },
   compactStick: { bottom: 12, width: 80, height: 80, borderRadius: 40 },
+  elevatedStick: { bottom: 52 },
+  compactElevatedStick: { bottom: 40 },
   highContrastStick: { backgroundColor: 'rgba(145, 219, 255, 0.36)', borderColor: '#e7fbff', borderWidth: 2 },
   leftStick: { left: 16 },
   rightStick: { right: 16 },

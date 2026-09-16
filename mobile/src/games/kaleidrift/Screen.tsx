@@ -3,7 +3,7 @@ import { AccessibilityInfo, AppState, findNodeHandle, Modal, Platform, Pressable
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { GameProps } from '../types';
 import type { KaleidriftSettings } from '../../storage/store';
-import { canPurchaseTech, equipCampaignAttack, purchaseTech, type CampaignProgress } from './campaign';
+import { canPurchaseTech, displayCampaignAttack, equipCampaignAttack, purchaseTech, type CampaignProgress } from './campaign';
 import { advance, BOARD_SIZE, BOARD_WIDTH, createKaleidrift, pauseRun, restartRun, resumeRun, startCampaignLevel, startRun, type EnemyKind, type KaleidriftState, type PowerUpKind } from './engine';
 import CampaignArmory from './CampaignArmory';
 import TwinStick from './TwinStick';
@@ -48,7 +48,6 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   const [campaign, setCampaign] = useState<CampaignProgress>(() => data.kaleidriftCampaign);
   const campaignRef = useRef(campaign); campaignRef.current = campaign;
   const [armoryVisible, setArmoryVisible] = useState(false);
-  const [armoryMounted, setArmoryMounted] = useState(false);
   const current = useRef(state); current.current = state;
   const inputRef = useRef({move:zero(),aim:zero()});
   const [inputResetSignal, setInputResetSignal] = useState(0);
@@ -156,10 +155,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   useEffect(() => {
     const didClose = priorArmoryVisible.current && !armoryVisible;
     priorArmoryVisible.current = armoryVisible;
-    if (didClose && Platform.OS !== 'ios') {
-      restoreArmoryControlFocus();
-      setArmoryMounted(false);
-    }
+    if (didClose && Platform.OS !== 'ios') restoreArmoryControlFocus();
   }, [armoryVisible]);
   useEffect(() => {
     const subscriptions = [AppState.addEventListener('change', next => {
@@ -169,10 +165,11 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     })];
     if (Platform.OS === 'android') {
       subscriptions.push(AppState.addEventListener('blur', () => {
-        setForeground(false);
+        // Android blur (for example, the notification shade) is an interruption, not an inactive app state.
+        // Pause explicitly but leave Resume usable if the following focus event is delayed or omitted.
         openPauseRef.current();
       }));
-      subscriptions.push(AppState.addEventListener('focus', () => setForeground(true)));
+      subscriptions.push(AppState.addEventListener('focus', () => setForeground(isGameplayForeground(AppState.currentState))));
     }
     return () => { subscriptions.forEach(subscription => subscription.remove()); };
   }, []);
@@ -194,7 +191,8 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     };
   }, [pauseVisible, state.phase]);
   function resume() {
-    if (!foreground.current) return;
+    if (!isGameplayForeground(AppState.currentState)) return;
+    if (!foreground.current) setForeground(true);
     clearInput();
     restorePauseFocus.current = true;
     setPauseVisible(false);
@@ -207,7 +205,6 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   }
   function openArmory() {
     restoreArmoryFocus.current = false;
-    setArmoryMounted(true);
     setArmoryVisible(true);
   }
   function closeArmory(restoreFocus = true) {
@@ -216,7 +213,6 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   }
   function dismissArmory() {
     restoreArmoryControlFocus();
-    setArmoryMounted(false);
   }
   function startArcade() {
     clearInput();
@@ -258,24 +254,27 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   const compactHud = stage.width < 520 || (isCampaign && fontScale > 1.15);
   const campaignHudReflow = isCampaign && (stage.width < 620 || fontScale > 1.15);
   const reservedHudHeight = Math.max(hudHeight, campaignHudReflow ? (fontScale > 1.15 ? 104 : 64) : 0);
-  const boardTop = Math.max(landscape ? 62 : 78, reservedHudHeight + 16);
-  const boardBottom = landscape ? 10 : 164;
-  const controlClearance = landscape ? (stage.width < 1150 ? 100 : 160) : 8;
-  const usableWidth = Math.max(1, stage.width - controlClearance * 2);
+  const landscapeHudLane = landscape ? (stage.width < 760 ? 120 : stage.width < 1150 ? 112 : 128) : 0;
+  const boardTop = landscape ? 8 : Math.max(78, reservedHudHeight + 16);
+  const boardBottom = landscape ? 8 : 164;
+  const usableWidth = Math.max(1, stage.width - (landscape ? landscapeHudLane + 8 : 16));
   const usableHeight = Math.max(1, stage.height - boardTop - boardBottom);
   const scale = Math.min(usableWidth / BOARD_WIDTH, usableHeight / BOARD_SIZE);
   const boardWidth = Math.max(1, BOARD_WIDTH * scale);
   const boardHeight = Math.max(1, BOARD_SIZE * scale);
-  const offset = {left:(stage.width-boardWidth)/2,top:boardTop+(usableHeight-boardHeight)/2};
+  const offset = {
+    left: landscape ? landscapeHudLane + (usableWidth - boardWidth) / 2 : (stage.width - boardWidth) / 2,
+    top: boardTop + (usableHeight - boardHeight) / 2,
+  };
   const activeWeapons = state.activeWeapons.length > 0 ? state.activeWeapons : state.activeWeapon ? [state.activeWeapon] : [];
   const headlineWeapon = activeWeapons[activeWeapons.length - 1] ?? null;
   const activeWeaponMeta = headlineWeapon ? powerUpMeta[headlineWeapon.kind] : null;
   const weaponSeconds = headlineWeapon ? Math.ceil(headlineWeapon.remainingMs / 1000) : 0;
-  const weaponSummary = activeWeapons.length === 0 ? 'Standard pulse active.' : activeWeapons.length === 1
+  const weaponSummary = isCampaign ? `Armory weapon ${displayCampaignAttack(state.primaryAttack)} equipped.` : activeWeapons.length === 0 ? 'Standard pulse active.' : activeWeapons.length === 1
     ? `Weapon ${activeWeaponMeta!.label}, ${weaponSeconds} seconds remaining.`
     : `Active weapons: ${activeWeapons.map(weapon => `${powerUpMeta[weapon.kind].label} ${Math.ceil(weapon.remainingMs / 1000)} seconds`).join(', ')}.`;
-  const weaponValue = activeWeaponMeta ? `${activeWeaponMeta.label.toUpperCase()}${activeWeapons.length > 1 ? ` + ${activeWeapons.length - 1}` : ''} · ${weaponSeconds}s` : 'PULSE';
-  const showWeaponHud = stage.width >= 520 && !(isCampaign && (fontScale > 1.15 || stage.width < 680));
+  const weaponValue = isCampaign ? displayCampaignAttack(state.primaryAttack).toUpperCase() : activeWeaponMeta ? `${activeWeaponMeta.label.toUpperCase()}${activeWeapons.length > 1 ? ` + ${activeWeapons.length - 1}` : ''} · ${weaponSeconds}s` : 'PULSE';
+  const showWeaponHud = (landscape || stage.width >= 520) && !(isCampaign && !landscape && (fontScale > 1.15 || stage.width < 680));
   const compactCampaignLabels = isCampaign && (campaignHudReflow || compactHud);
   const compactOverlay = boardHeight < 300;
   return <View testID="polygon-panic-screen" style={local.screen}>
@@ -321,18 +320,18 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         <View testID="polygon-panic-player" style={[local.player,{left:state.player.x*scale-state.player.radius*scale,top:state.player.y*scale-state.player.radius*scale,width:state.player.radius*2*scale,height:state.player.radius*2*scale}]}/>
       </View>
     </View>
-    <TwinStick layout={settings.stickLayout} controlOpacity={settings.controlOpacity} resetSignal={inputResetSignal} compact={landscape && stage.width < 1150} disabled={pauseVisible || state.phase !== 'playing'} onInput={input => { inputRef.current = input; }}/>
+    <TwinStick layout={settings.stickLayout} controlOpacity={settings.controlOpacity} resetSignal={inputResetSignal} compact={landscape && stage.width < 1150} elevated={landscape} disabled={pauseVisible || state.phase !== 'playing'} onInput={input => { inputRef.current = input; }}/>
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
       <View testID="polygon-panic-hud" pointerEvents="none" onLayout={event => {
         const height = Math.ceil(event.nativeEvent.layout.height);
         setHudHeight(currentHeight => currentHeight === height ? currentHeight : height);
-      }} style={[local.hud,compactHud && local.compactHud,campaignHudReflow && local.campaignHud]}>
-        <View style={[local.hudStat,campaignHudReflow && local.campaignHudStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>SCORE</Text><Text testID="score" maxFontSizeMultiplier={1.25} style={local.hudValue}>{state.score}</Text></View>
-        {!compactHud && <View style={local.hudStat}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>BEST</Text><Text testID="best" maxFontSizeMultiplier={1.25} style={local.hudValue}>{best}</Text></View>}
-        <View style={[local.hudStat,campaignHudReflow && local.campaignHudStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>{isCampaign ? (compactCampaignLabels ? 'LVL' : 'LEVEL') : 'TIDE'}</Text><Text testID="polygon-panic-tide" maxFontSizeMultiplier={1.25} style={local.hudValue}>{isCampaign ? state.campaignLevel : state.tide}</Text></View>
-        {!compactHud && <View style={local.hudStat}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>FLUX</Text><Text testID="polygon-panic-flux" maxFontSizeMultiplier={1.25} style={local.hudValue}>×{state.flux}</Text></View>}
-        {isCampaign && <View testID="polygon-panic-credits" style={[local.hudStat,campaignHudReflow && local.campaignCreditStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>{compactCampaignLabels ? 'CR' : 'CREDITS'}</Text><Text maxFontSizeMultiplier={1.25} style={local.hudValue}>{state.campaignCredits}</Text></View>}
-        {showWeaponHud && <View testID="polygon-panic-weapon" style={[local.hudStat,local.weaponStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>WEAPONS</Text><Text numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.25} style={local.weaponValue}>{weaponValue}</Text></View>}
+      }} style={[local.hud,compactHud && local.compactHud,campaignHudReflow && local.campaignHud,landscape && local.landscapeHud,landscape && {width:landscapeHudLane - 8}]}>
+        <View style={[local.hudStat,campaignHudReflow && local.campaignHudStat,landscape && local.landscapeHudStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>SCORE</Text><Text testID="score" maxFontSizeMultiplier={1.25} style={local.hudValue}>{state.score}</Text></View>
+        {!compactHud && <View style={[local.hudStat,landscape && local.landscapeHudStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>BEST</Text><Text testID="best" maxFontSizeMultiplier={1.25} style={local.hudValue}>{best}</Text></View>}
+        <View style={[local.hudStat,campaignHudReflow && local.campaignHudStat,landscape && local.landscapeHudStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>{isCampaign ? (compactCampaignLabels ? 'LVL' : 'LEVEL') : 'TIDE'}</Text><Text testID="polygon-panic-tide" maxFontSizeMultiplier={1.25} style={local.hudValue}>{isCampaign ? state.campaignLevel : state.tide}</Text></View>
+        {!compactHud && <View style={[local.hudStat,landscape && local.landscapeHudStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>FLUX</Text><Text testID="polygon-panic-flux" maxFontSizeMultiplier={1.25} style={local.hudValue}>×{state.flux}</Text></View>}
+        {isCampaign && <View testID="polygon-panic-credits" style={[local.hudStat,campaignHudReflow && local.campaignCreditStat,landscape && local.landscapeWideStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>{compactCampaignLabels ? 'CR' : 'CREDITS'}</Text><Text maxFontSizeMultiplier={1.25} style={local.hudValue}>{state.campaignCredits}</Text></View>}
+        {showWeaponHud && <View testID="polygon-panic-weapon" style={[local.hudStat,local.weaponStat,landscape && local.landscapeWideStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>WEAPONS</Text><Text numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.25} style={local.weaponValue}>{weaponValue}</Text></View>}
       </View>
       <View style={local.pauseWrap}><GameButton label="Pause Polygon Panic" visualLabel="Pause" nativeRef={pauseControl} secondary onPress={openPause}/></View>
       {state.phase === 'intro' && !pauseVisible && <View pointerEvents="box-none" style={[local.centerOverlay,{left:offset.left,top:offset.top,width:boardWidth,height:boardHeight}]}><View style={[local.introCard,compactOverlay && local.compactIntroCard]}>
@@ -363,13 +362,12 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         <GameButton label="Open campaign armory" nativeRef={armoryControl} secondary onPress={openArmory}/>
       </View></View>}
     </View>
-    {armoryMounted && <CampaignArmory visible={armoryVisible} progress={campaign} onPurchase={buyCampaignTech} onEquip={equipCampaign} onShow={focusArmoryHeading} onDismiss={dismissArmory} headingRef={armoryHeading} onClose={closeArmory}/>}
+    <CampaignArmory visible={armoryVisible} progress={campaign} onPurchase={buyCampaignTech} onEquip={equipCampaign} onShow={focusArmoryHeading} onDismiss={dismissArmory} headingRef={armoryHeading} onClose={closeArmory}/>
     {pauseVisible && <Modal transparent animationType="none" visible onShow={focusModalHeading} onDismiss={restorePauseControlFocus} onRequestClose={requestClose}>
       <SafeAreaView testID="polygon-panic-modal-safe" style={local.modalSafe}><View style={local.scrim}><View testID="polygon-panic-pause-dialog" accessibilityViewIsModal style={local.dialog}>
         {pauseView === 'root' && <ScrollView contentContainerStyle={local.dialogScroll} showsVerticalScrollIndicator>
           <Text ref={modalHeading} accessibilityRole="header" style={local.dialogTitle}>Paused</Text>
-          <Text style={local.dialogCopy}>The Polygon field is frozen.</Text>
-          <GameButton label="Resume" disabled={!foreground.current} onPress={resume}/>
+          <GameButton label="Resume" disabled={!isGameplayForeground(AppState.currentState)} onPress={resume}/>
           <GameButton label="Restart run" secondary onPress={() => setPauseView('restart')}/>
           <GameButton label="Settings" secondary onPress={() => setPauseView('settings')}/>
           <GameButton label="How to play" secondary onPress={() => setPauseView('help')}/>
@@ -397,8 +395,8 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         </ScrollView>}
         {pauseView === 'help' && <ScrollView contentContainerStyle={local.dialogScroll} showsVerticalScrollIndicator>
           <Text accessibilityRole="header" style={local.dialogTitle}>How to play</Text>
-          <Text style={local.dialogCopy}>Move with the left stick. Aim / pulse with the right stick. Collect bright drops for 10 temporary weapons: Trident, Rapid fire, Seeker, Rocket, Spinning lasers, Piercer, Nova, Arc, Orbital, and Scatter. Each lasts 5–10 seconds, stacks with your pulse and the other active drops, and has its own expiry timer. Clear each Tide, keep Flux alive with defeats, and avoid every shape.</Text>
-          <Text style={local.dialogCopy}>Campaign has 100 escalating levels. Enemies can leave credits for permanent attack unlocks and upgrades in the Campaign armory.</Text>
+          <Text style={local.dialogCopy}>Move with the left stick. Aim / pulse with the right stick. Arcade enemies can leave bright drops for 10 temporary weapons: Trident, Rapid fire, Seeker, Rocket, Spinning lasers, Piercer, Nova, Arc, Orbital, and Scatter. Each lasts 5–10 seconds, stacks with your pulse and the other active drops, and has its own expiry timer. Clear each Tide, keep Flux alive with defeats, and avoid every shape.</Text>
+          <Text style={local.dialogCopy}>Campaign has 100 escalating levels. Enemies leave credits for permanent attack unlocks and output upgrades in the Campaign armory; temporary weapons do not drop during Campaign play.</Text>
           <Text style={local.dialogCopy}>Pause is always in the top-right corner. You can swap the physical sticks and reduce effects in Settings.</Text>
           <GameButton label="Done" onPress={() => setPauseView('root')}/>
         </ScrollView>}
@@ -445,9 +443,12 @@ const local = StyleSheet.create({
   hud: { position:'absolute', left:8, right:116, top:8, flexDirection:'row', flexWrap:'nowrap', gap:4 },
   compactHud: { right:112 },
   campaignHud: { flexWrap:'wrap', alignContent:'flex-start' },
+  landscapeHud: { right:undefined, flexWrap:'wrap', alignContent:'flex-start' },
   hudStat: { minWidth:50, paddingHorizontal:5, paddingVertical:4, borderRadius:8, backgroundColor:'rgba(5,13,31,0.72)', borderWidth:1, borderColor:'rgba(217,251,255,0.25)' },
   campaignHudStat: { minWidth:0, flexBasis:76, flexGrow:1, flexShrink:1 },
+  landscapeHudStat: { minWidth:0, flexBasis:'48%', flexGrow:0, flexShrink:1, paddingHorizontal:4, paddingVertical:3 },
   campaignCreditStat: { width:'100%', minWidth:0, flexGrow:0, flexShrink:0 },
+  landscapeWideStat: { width:'100%', minWidth:0, flexBasis:'100%', flexGrow:0, flexShrink:0 },
   weaponStat: { minWidth:0, flex:1, flexShrink:1 },
   hudLabel: { color:'#a9d2e6', fontSize:9, lineHeight:12, fontWeight:'900', letterSpacing:0.8 },
   hudValue: { color:'#f5fbff', fontSize:16, lineHeight:19, fontWeight:'900' },

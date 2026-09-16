@@ -20,12 +20,19 @@ async function assertLandscapeLayout(page, viewport) {
   for (const [box, label] of [[board, 'Polygon Panic board'], [hud, 'Polygon Panic HUD'], [pause, 'Polygon Panic Pause'], [move, 'Polygon Panic Move stick'], [aim, 'Polygon Panic Aim stick']]) assertInViewport(box, viewport, label);
   if (viewport.width > viewport.height) {
     assert(Math.abs(board.width / board.height - 783 / 540) < 0.02, `wide Glassfield keeps the 1.45 landscape ratio: ${JSON.stringify(board)}`);
-    assert(board.y >= hud.y + hud.height - 1, 'HUD occupies a clear strip above the board');
-    const positioned = [[board, 'board'], [hud, 'HUD'], [pause, 'Pause'], [move, 'Move stick'], [aim, 'Aim stick']];
-    for (let index = 0; index < positioned.length; index += 1) {
-      for (let other = index + 1; other < positioned.length; other += 1) {
-        assert(!overlaps(positioned[index][0], positioned[other][0]), `${positioned[index][1]} does not overlap ${positioned[other][1]}`);
-      }
+    assert(hud.x + hud.width <= board.x + 1, `compact HUD grid stays in the left lane: ${JSON.stringify({hud, board})}`);
+    assert(hud.height >= 60, `HUD uses a compact multi-row grid in landscape: ${JSON.stringify(hud)}`);
+    const usableBoardWidth = viewport.width - (hud.x + hud.width) - 8;
+    const heightLimitedBoardWidth = (viewport.height - 16) * 783 / 540;
+    assert(board.width >= Math.min(usableBoardWidth, heightLimitedBoardWidth) - 2, `board uses the available arena dimension: ${JSON.stringify({hud, board})}`);
+    if (viewport.width / viewport.height >= 1.5) {
+      assert(board.y <= 10 && board.y + board.height >= viewport.height - 10, `wide landscape board reaches the top and bottom arena edges: ${JSON.stringify(board)}`);
+    }
+    assert(!overlaps(hud, pause), 'HUD does not collide with Pause');
+    assert(!overlaps(move, aim), 'Move and Aim controls stay separate');
+    const minimumBottomInset = viewport.width < 1150 ? 32 : 48;
+    for (const [box, label] of [[move, 'Move stick'], [aim, 'Aim stick']]) {
+      assert(viewport.height - (box.y + box.height) >= minimumBottomInset, `${label} is raised above the bottom edge`);
     }
     for (const [box, label] of [[pause, 'Pause'], [move, 'Move stick'], [aim, 'Aim stick']]) {
       assert(box.width >= 47.5 && box.height >= 47.5, `${label} keeps a 48px touch target`);
