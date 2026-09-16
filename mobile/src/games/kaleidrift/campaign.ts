@@ -1,11 +1,11 @@
-export const CAMPAIGN_LEVEL_COUNT = 100;
+export const CAMPAIGN_LEVEL_COUNT = 1000;
 export const CAMPAIGN_CREDIT_CAP = 1_000_000;
 export const CAMPAIGN_CURRENCY_BONUS_CHANCE = 0.12;
 export const CAMPAIGN_SHIELD_CORE_ID = 'shield-core';
 export const CAMPAIGN_SHIELD_CAPACITY_ID = 'shield-capacity';
 export const CAMPAIGN_SHIELD_REGENERATION_ID = 'shield-regeneration';
 export const CAMPAIGN_SHIELD_REGENERATION_MS = [12000, 9000, 6500, 4500] as const;
-export const CAMPAIGN_ATTACKS = ['pulse', 'trident', 'seeker', 'rocket', 'piercer', 'arc', 'orbital'] as const;
+export const CAMPAIGN_ATTACKS = ['pulse', 'trident', 'rapid', 'seeker', 'rocket', 'spinLaser', 'piercer', 'nova', 'arc', 'orbital', 'scatter'] as const;
 export type CampaignAttack = typeof CAMPAIGN_ATTACKS[number];
 
 export interface CampaignLevelSpec {
@@ -32,28 +32,86 @@ export interface CampaignTechNode {
   label: string;
   detail: string;
   attack?: CampaignAttack;
+  stat?: 'unlock' | 'count' | 'speed';
   costs: readonly number[];
   unlocksAttack?: CampaignAttack;
   requires?: TechRequirement;
 }
 
+const weaponStats: Record<CampaignAttack, { count: number; intervalMs: number }> = {
+  pulse: { count:1, intervalMs:120 },
+  trident: { count:3, intervalMs:120 },
+  rapid: { count:1, intervalMs:60 },
+  seeker: { count:1, intervalMs:120 },
+  rocket: { count:1, intervalMs:220 },
+  spinLaser: { count:2, intervalMs:100 },
+  piercer: { count:1, intervalMs:120 },
+  nova: { count:8, intervalMs:400 },
+  arc: { count:3, intervalMs:260 },
+  orbital: { count:3, intervalMs:140 },
+  scatter: { count:5, intervalMs:120 },
+};
+
+export interface CampaignWeaponSpec {
+  /** Arc chain links and Orbital satellites; projectiles for other families. */
+  projectileCount: number;
+  intervalMs: number;
+}
+
+export function arcadeWeaponIntervalMs(attack: CampaignAttack): number {
+  return weaponStats[attack].intervalMs;
+}
+
+function boundedWeaponRank(ranks: Readonly<Record<string, number>>, id: string, max: number) {
+  const rank = ranks[id] ?? 0;
+  return Number.isSafeInteger(rank) && rank >= 0 ? Math.min(rank, max) : 0;
+}
+
+/** Specs describe the family; the caller gates non-Pulse fire by unlockedAttacks. */
+export function campaignWeaponSpecFromRanks(attack: CampaignAttack, ranks: Readonly<Record<string, number>>): CampaignWeaponSpec {
+  const countRank = boundedWeaponRank(ranks, `${attack}-count`, 5);
+  const speedRank = boundedWeaponRank(ranks, `${attack}-speed`, 10);
+  const speedFactor = speedRank <= 6 ? 4 - speedRank * 0.5 : 1 - (speedRank - 6) * 0.125;
+  return {
+    projectileCount: weaponStats[attack].count + countRank,
+    intervalMs: attack === 'pulse' ? 120 - speedRank * 8 : arcadeWeaponIntervalMs(attack) * speedFactor,
+  };
+}
+
+export function campaignWeaponSpec(progress: CampaignProgress, attack: CampaignAttack): CampaignWeaponSpec {
+  return campaignWeaponSpecFromRanks(attack, progress.techRanks);
+}
+
+const weaponTech: CampaignTechNode[] = CAMPAIGN_ATTACKS.flatMap((attack, index) => {
+  const label = displayCampaignAttack(attack);
+  const requires = attack === 'pulse' ? undefined : { id:`${attack}-unlock`, rank:1 };
+  const unit = attack === 'arc' ? 'chain link' : attack === 'orbital' ? 'satellite' : 'projectile';
+  const scaleCosts = (costs: readonly number[]) => costs.map(cost => Math.round(cost * (1 + index * 0.1)));
+  const nodes: CampaignTechNode[] = [];
+  if (attack !== 'pulse') nodes.push({
+    id:`${attack}-unlock`, label:`${label} unlock`, stat:'unlock', attack,
+    detail:`Add ${label} alongside Pulse and every other unlocked weapon. Starts at one quarter of Arcade fire rate.`,
+    costs:[30 + (index - 1) * 40], unlocksAttack:attack,
+  });
+  nodes.push({
+    id:`${attack}-count`, label:`${label} ${unit} count`, stat:'count', attack, requires,
+    detail:`Each of five ranks adds one ${unit} (base ${weaponStats[attack].count}). Damage stays ${attack === 'rocket' ? 2 : 1}; count does not increase damage per hit.`,
+    costs:scaleCosts([40,80,140,220,320]),
+  }, {
+    id:`${attack}-speed`, label:`${label} fire rate`, stat:'speed', attack, requires,
+    detail:attack === 'pulse'
+      ? 'Ten ranks shorten the fire interval from 120 ms to 40 ms, by 8 ms per rank.'
+      : `Ten ranks shorten the fire interval from ${weaponStats[attack].intervalMs * 4} ms; rank 6 matches Arcade (${weaponStats[attack].intervalMs} ms), rank 10 fires twice as fast (${weaponStats[attack].intervalMs / 2} ms).`,
+    costs:scaleCosts([30,50,80,120,170,230,300,380,470,570]),
+  });
+  return nodes;
+});
+
 export const CAMPAIGN_TECH_TREE: readonly CampaignTechNode[] = [
-  { id:'pulse-output', label:'Pulse output', detail:'Each rank adds one permanent Pulse damage.', attack:'pulse', costs:[20,45,90] },
+  ...weaponTech,
   { id:CAMPAIGN_SHIELD_CORE_ID, label:'Aegis shield', detail:'Unlock a regenerative Aegis shield that blocks one hit.', costs:[55] },
   { id:CAMPAIGN_SHIELD_CAPACITY_ID, label:'Aegis capacity', detail:'Each rank adds one shield hit, up to three protection charges.', costs:[100,220], requires:{id:CAMPAIGN_SHIELD_CORE_ID,rank:1} },
   { id:CAMPAIGN_SHIELD_REGENERATION_ID, label:'Aegis regeneration', detail:'Each rank shortens recharge from 12 seconds to 9, 6.5, then 4.5 seconds.', costs:[75,150,270], requires:{id:CAMPAIGN_SHIELD_CORE_ID,rank:1} },
-  { id:'trident-unlock', label:'Trident array', detail:'Unlock Trident as a permanent equipped attack.', attack:'trident', costs:[30], unlocksAttack:'trident' },
-  { id:'trident-output', label:'Trident output', detail:'Each rank adds one Trident damage.', attack:'trident', costs:[65,130], requires:{id:'trident-unlock',rank:1} },
-  { id:'seeker-unlock', label:'Seeker core', detail:'Unlock Seeker as a permanent equipped attack.', attack:'seeker', costs:[100], unlocksAttack:'seeker' },
-  { id:'seeker-output', label:'Seeker output', detail:'Each rank adds one Seeker damage.', attack:'seeker', costs:[160,280], requires:{id:'seeker-unlock',rank:1} },
-  { id:'rocket-unlock', label:'Rocket bay', detail:'Unlock Rocket as a permanent equipped attack.', attack:'rocket', costs:[150], unlocksAttack:'rocket' },
-  { id:'rocket-output', label:'Rocket payload', detail:'Each rank increases rocket impact and blast damage.', attack:'rocket', costs:[230,360], requires:{id:'rocket-unlock',rank:1} },
-  { id:'piercer-unlock', label:'Piercer lens', detail:'Unlock Piercer as a permanent equipped attack.', attack:'piercer', costs:[230], unlocksAttack:'piercer' },
-  { id:'piercer-output', label:'Piercer bore', detail:'Each rank adds one Piercer penetration.', attack:'piercer', costs:[330,500], requires:{id:'piercer-unlock',rank:1} },
-  { id:'arc-unlock', label:'Arc relay', detail:'Unlock Arc as a permanent equipped attack.', attack:'arc', costs:[350], unlocksAttack:'arc' },
-  { id:'arc-output', label:'Arc relay links', detail:'Each rank adds one Arc chain target.', attack:'arc', costs:[490,700], requires:{id:'arc-unlock',rank:1} },
-  { id:'orbital-unlock', label:'Orbital rig', detail:'Unlock Orbital as a permanent equipped attack.', attack:'orbital', costs:[550], unlocksAttack:'orbital' },
-  { id:'orbital-output', label:'Orbital rig output', detail:'Each rank adds one Orbital damage.', attack:'orbital', costs:[700,900], requires:{id:'orbital-unlock',rank:1} },
 ] as const;
 
 const nodeById = new Map(CAMPAIGN_TECH_TREE.map(node => [node.id, node]));
@@ -62,21 +120,21 @@ const validCredit = (value: unknown): value is number => Number.isSafeInteger(va
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 export function campaignLevelSpec(level: number): CampaignLevelSpec {
-  if (!Number.isInteger(level) || level < 1 || level > CAMPAIGN_LEVEL_COUNT) throw Error('Campaign level must be between 1 and 100.');
+  if (!Number.isInteger(level) || level < 1 || level > CAMPAIGN_LEVEL_COUNT) throw Error(`Campaign level must be between 1 and ${CAMPAIGN_LEVEL_COUNT}.`);
   const difficulty = level - 1;
   return {
     level,
-    enemyCount: 6 + Math.floor(difficulty * 1.15),
-    enemyHpBonus: Math.floor(difficulty / 20),
-    enemySpeedMultiplier: 1 + difficulty * 0.009,
-    spawnIntervalMs: Math.max(130, 320 - difficulty * 2),
-    currencyDropChance: Math.min(0.65, 0.5 + difficulty * 0.0015),
-    currencyValue: 1 + Math.floor(difficulty / 25),
+    enemyCount: 6 + Math.floor(difficulty * 0.15),
+    enemyHpBonus: Math.floor(difficulty / 200),
+    enemySpeedMultiplier: 1 + Math.log2(1 + difficulty / 100) * 0.2,
+    spawnIntervalMs: Math.max(130, 320 - difficulty * 0.2),
+    currencyDropChance: Math.min(0.65, 0.5 + difficulty * 0.0005),
+    currencyValue: 1 + Math.floor(difficulty / 100),
   };
 }
 
 export function estimateExpectedCreditsThrough(level: number) {
-  if (!Number.isInteger(level) || level < 0 || level > CAMPAIGN_LEVEL_COUNT) throw Error('Campaign level must be between 0 and 100.');
+  if (!Number.isInteger(level) || level < 0 || level > CAMPAIGN_LEVEL_COUNT) throw Error(`Campaign level must be between 0 and ${CAMPAIGN_LEVEL_COUNT}.`);
   let total = 0;
   for (let current = 1; current <= level; current++) {
     const spec = campaignLevelSpec(current);
@@ -122,12 +180,12 @@ export function nextTechCost(progress: CampaignProgress, id: string) {
 }
 
 export function displayCampaignAttack(attack: CampaignAttack) {
-  return ({ pulse: 'Pulse', trident: 'Trident', seeker: 'Seeker', rocket: 'Rocket', piercer: 'Piercer', arc: 'Arc chain', orbital: 'Orbitals' } as const)[attack];
+  return ({ pulse:'Pulse', trident:'Trident', rapid:'Rapid', seeker:'Seeker', rocket:'Rocket', spinLaser:'Spin Laser', piercer:'Piercer', nova:'Nova', arc:'Arc chain', orbital:'Orbitals', scatter:'Scatter' } as const)[attack];
 }
 
-export function outputRank(progress: CampaignProgress, attack: CampaignAttack) {
-  const node = CAMPAIGN_TECH_TREE.find(candidate => candidate.attack === attack && candidate.id.endsWith('-output'));
-  return node ? techRank(progress, node.id) : 0;
+/** Compatibility shim: count/speed upgrades never grant legacy damage. */
+export function outputRank(_progress: CampaignProgress, _attack: CampaignAttack) {
+  return 0;
 }
 
 export function canPurchaseTech(progress: CampaignProgress, id: string) {
@@ -155,14 +213,14 @@ export function purchaseTech(progress: CampaignProgress, id: string): CampaignPr
   return {
     ...progress,
     credits: progress.credits - cost,
+    equippedAttack: 'pulse',
     unlockedAttacks,
     techRanks: { ...progress.techRanks, [id]: rank + 1 },
   };
 }
 
-export function equipCampaignAttack(progress: CampaignProgress, attack: CampaignAttack): CampaignProgress {
-  if (!progress.unlockedAttacks.includes(attack) || progress.equippedAttack === attack) return progress;
-  return { ...progress, equippedAttack: attack };
+export function equipCampaignAttack(progress: CampaignProgress, _attack: CampaignAttack): CampaignProgress {
+  return progress.equippedAttack === 'pulse' ? progress : { ...progress, equippedAttack:'pulse' };
 }
 
 export function withCampaignCredits(progress: CampaignProgress, credits: number): CampaignProgress {
@@ -180,7 +238,7 @@ export function cloneCampaignProgress(progress: CampaignProgress): CampaignProgr
     credits: progress.credits,
     highestUnlocked: progress.highestUnlocked,
     unlockedAttacks: [...progress.unlockedAttacks],
-    equippedAttack: progress.equippedAttack,
+    equippedAttack: 'pulse',
     techRanks: { ...progress.techRanks },
   };
 }
@@ -194,7 +252,7 @@ export function isCampaignProgress(value: unknown): value is CampaignProgress {
   const unlockedAttacks = unlocked as CampaignAttack[];
   if (new Set(unlockedAttacks).size !== unlockedAttacks.length || !unlockedAttacks.includes('pulse')) return false;
   const equippedAttack = value.equippedAttack;
-  if (typeof equippedAttack !== 'string' || !unlockedAttacks.includes(equippedAttack as CampaignAttack)) return false;
+  if (equippedAttack !== 'pulse') return false;
   if (!record(value.techRanks)) return false;
   const techRanks: Record<string, number> = {};
   for (const [id, rank] of Object.entries(value.techRanks)) {
