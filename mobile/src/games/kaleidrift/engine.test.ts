@@ -17,14 +17,14 @@ type WeaponSnapshot = {
 };
 const weaponSnapshot = (state: unknown) => state as WeaponSnapshot & ReturnType<typeof createKaleidrift>;
 
-test('scales Polygon Panic into a 50% larger logical arena with ten timed weapon families', () => {
+test('scales Polygon Panic into a 50% larger logical arena with ten timed weapons and a defensive shield pickup', () => {
   const api = engine as typeof engine & { POWER_UP_KINDS?: readonly string[]; ENEMY_KINDS?: readonly string[] };
   expect(BOARD_SIZE).toBe(540);
   expect(BOARD_WIDTH).toBe(783);
   expect(PLAYER_RADIUS / BOARD_SIZE).toBeLessThan(8 / 360);
   expect(PLAYER_SPEED).toBe(225);
   expect(POWER_UP_DROP_CHANCE).toBe(0.125);
-  expect(api.POWER_UP_KINDS).toEqual(['trident','rapid','seeker','rocket','spinLaser','piercer','nova','arc','orbital','scatter']);
+  expect(api.POWER_UP_KINDS).toEqual(['trident','rapid','seeker','rocket','spinLaser','piercer','nova','arc','orbital','scatter','shield']);
   expect(api.ENEMY_KINDS).toEqual(expect.arrayContaining(['glint','prism','splinter','hex','dart','orbit','bastion']));
 });
 
@@ -96,6 +96,70 @@ test('each timed weapon family has a distinct deterministic combat effect', () =
   const orbital = steps(armed('orbital', [{id:1,kind:'glint',x:BOARD_WIDTH / 2 + 40,y:294,radius:11,hp:1,speed:0,score:100}]), 18, {move:{x:0,y:0},aim:{x:0,y:0}});
   expect(orbital.enemies).toHaveLength(0);
   expect(steps(armed('scatter'), 15, firing).shots).toHaveLength(6);
+});
+
+test('Seeker ignores targets outside a radius covering 20 percent of the smaller board axis', () => {
+  const tuning = engine as typeof engine & { SEEKER_TARGET_RADIUS?: number };
+  const started = startRun(createKaleidrift());
+  const shot = {id:1,kind:'seeker' as const,x:started.player.x,y:started.player.y,vx:engine.SHOT_SPEED,vy:0,radius:SHOT_RADIUS};
+  const target = {id:2,kind:'glint' as const,x:started.player.x,y:started.player.y + Math.min(BOARD_WIDTH, BOARD_SIZE) * 0.2 + 10,radius:8,hp:1,speed:0,score:100};
+  const advanced = advance({...started,spawnRemaining:1,spawnRemainderMs:0,enemies:[target],shots:[shot],nextId:3}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9]));
+  const seeker = advanced.shots[0]!;
+  expect(tuning.SEEKER_TARGET_RADIUS).toBeCloseTo(Math.min(BOARD_WIDTH, BOARD_SIZE) * 0.2, 6);
+  expect(seeker).toMatchObject({vx:engine.SHOT_SPEED,vy:0});
+});
+
+test('Seeker steering turns gradually toward a nearby target instead of snapping directly at it', () => {
+  const started = startRun(createKaleidrift());
+  const shot = {id:1,kind:'seeker' as const,x:started.player.x,y:started.player.y,vx:engine.SHOT_SPEED,vy:0,radius:SHOT_RADIUS};
+  const target = {id:2,kind:'glint' as const,x:started.player.x,y:started.player.y + 60,radius:8,hp:1,speed:0,score:100};
+  const advanced = advance({...started,spawnRemaining:1,spawnRemainderMs:0,enemies:[target],shots:[shot],nextId:3}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9]));
+  const seeker = advanced.shots[0]!;
+  expect(seeker.vx).toBeGreaterThan(0);
+  expect(seeker.vy).toBeGreaterThan(0);
+  expect(seeker.vy).toBeLessThan(engine.SHOT_SPEED * 0.1);
+});
+
+test('Arc chains acquire nearby targets and only bounce across a bounded local range', () => {
+  const tuning = engine as typeof engine & { ARC_BOUNCE_RADIUS?: number };
+  const started = startRun(createKaleidrift());
+  const first = {id:1,kind:'glint' as const,x:started.player.x + 50,y:started.player.y + 50,radius:11,hp:2,speed:0,score:100};
+  const second = {id:2,kind:'glint' as const,x:first.x + Math.min(BOARD_WIDTH, BOARD_SIZE) * 0.22 + 10,y:first.y,radius:11,hp:2,speed:0,score:100};
+  const chained = steps(armed('arc', [first,second]), 33, {move:{x:0,y:0},aim:{x:1,y:0}});
+  expect(tuning.ARC_BOUNCE_RADIUS).toBeCloseTo(Math.min(BOARD_WIDTH, BOARD_SIZE) * 0.22, 6);
+  expect(chained.arcs).toHaveLength(1);
+  expect(chained.enemies).toEqual(expect.arrayContaining([
+    expect.objectContaining({id:1,hp:1}),
+    expect.objectContaining({id:2,hp:2}),
+  ]));
+
+  const unreachable = steps(armed('arc', [{...first,id:3,x:started.player.x + Math.min(BOARD_WIDTH, BOARD_SIZE) * 0.22 + 10}]), 33, {move:{x:0,y:0},aim:{x:1,y:0}});
+  expect(unreachable.arcs).toHaveLength(0);
+});
+
+test('Arcade Shield pickup absorbs one contact and clears the colliding enemy without firing as a weapon', () => {
+  const started = startRun(createKaleidrift());
+  const shieldPickup = {id:1,kind:'shield' as unknown as engine.PowerUpKind,x:started.player.x,y:started.player.y,radius:12,durationMs:8000,remainingMs:10000};
+  const enemy = {id:2,kind:'glint' as const,x:started.player.x,y:started.player.y,radius:8,hp:1,speed:0,score:100};
+  const protectedState = advance({...started,spawnRemaining:1,spawnRemainderMs:0,pickups:[shieldPickup],enemies:[enemy],nextId:3} as engine.KaleidriftState, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9]));
+  const shielded = protectedState as typeof protectedState & { shield?: { charges: number } | null };
+  expect(protectedState.phase).toBe('playing');
+  expect(protectedState.activeWeapons.some(weapon => weapon.kind === ('shield' as unknown as engine.PowerUpKind))).toBe(false);
+  expect(shielded.shield).toBeNull();
+  expect(protectedState.enemies).toEqual([]);
+});
+
+test('Shield is defensive only when a malformed active-weapon state reaches the firing loop', () => {
+  const started = startRun(createKaleidrift());
+  const malformed = {
+    ...started,
+    primaryAttack:'orbital' as const,
+    spawnRemaining:1,
+    activeWeapon:{kind:'shield' as const,durationMs:8000,remainingMs:8000},
+    activeWeapons:[{kind:'shield' as const,durationMs:8000,remainingMs:8000}],
+  } as engine.KaleidriftState;
+  const advanced = steps(malformed, 15, {move:{x:0,y:0},aim:{x:1,y:0}});
+  expect(advanced.shots).toEqual([]);
 });
 
 test('high tides can deterministically spawn every geometric enemy family', () => {
@@ -227,6 +291,27 @@ test('separate timed weapon drops stack, refresh by kind, fire together, and exp
     {kind:'seeker' as const,durationMs:9000,remainingMs:FIXED_STEP_MS * 2},
   ]} as Parameters<typeof advance>[0], {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9])));
   expect(expired.activeWeapons.map(weapon => weapon.kind)).toEqual(['seeker']);
+});
+
+test('Campaign Shield starts charged from Armory ranks, absorbs hits, and restores capacity on its upgraded timer', () => {
+  let progress = {...createCampaignProgress(),credits:1_000};
+  progress = purchaseTech(progress, 'shield-core');
+  progress = purchaseTech(progress, 'shield-capacity');
+  progress = purchaseTech(progress, 'shield-regeneration');
+  const run = startCampaignLevel(1, progress);
+  const campaignState = run as typeof run & { shield?: { charges:number; maxCharges:number; durationRemainingMs:number | null; regenerationRemainingMs:number; regenerationIntervalMs:number } | null };
+  expect(campaignState.shield).toMatchObject({charges:2,maxCharges:2,durationRemainingMs:null,regenerationRemainingMs:0,regenerationIntervalMs:9000});
+
+  const enemy = {id:9,kind:'glint' as const,x:run.player.x,y:run.player.y,radius:8,hp:1,speed:0,score:100};
+  const absorbed = advance({...run,spawnRemaining:1,spawnRemainderMs:0,enemies:[enemy],shield:campaignState.shield} as unknown as engine.KaleidriftState, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9]));
+  const afterHit = absorbed as typeof absorbed & { shield?: { charges:number; maxCharges:number; durationRemainingMs:number | null; regenerationRemainingMs:number; regenerationIntervalMs:number } | null };
+  expect(absorbed.phase).toBe('playing');
+  expect(afterHit.shield).toMatchObject({charges:1,maxCharges:2,regenerationRemainingMs:9000,regenerationIntervalMs:9000});
+  expect(absorbed.enemies).toEqual([]);
+
+  const restored = advance({...absorbed,enemies:[],shield:{...afterHit.shield!,regenerationRemainingMs:FIXED_STEP_MS}} as unknown as engine.KaleidriftState, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9]));
+  const afterRestore = restored as typeof restored & { shield?: { charges:number; regenerationRemainingMs:number } | null };
+  expect(afterRestore.shield).toMatchObject({charges:2,regenerationRemainingMs:0});
 });
 
 test('Campaign levels scale through 100, collect enemy-dropped credits, equip attacks, and stop at completion', () => {

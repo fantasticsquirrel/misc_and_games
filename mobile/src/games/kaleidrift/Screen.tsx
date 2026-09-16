@@ -15,7 +15,7 @@ const powerUpMeta: Record<PowerUpKind, {label: string; symbol: string; color: st
   seeker: {label:'Seeker',symbol:'◉',color:'#a6ff93'}, rocket:{label:'Rocket',symbol:'✦',color:'#ff9b78'},
   spinLaser: {label:'Spin laser',symbol:'✺',color:'#ff70dc'}, piercer:{label:'Piercer',symbol:'↠',color:'#c1a4ff'},
   nova: {label:'Nova',symbol:'✹',color:'#fff5a6'}, arc:{label:'Arc chain',symbol:'ϟ',color:'#91b8ff'},
-  orbital: {label:'Orbitals',symbol:'◌',color:'#8ffff0'}, scatter:{label:'Scatter',symbol:'✣',color:'#ffb3d9'},
+  orbital: {label:'Orbitals',symbol:'◌',color:'#8ffff0'}, scatter:{label:'Scatter',symbol:'✣',color:'#ffb3d9'}, shield:{label:'Shield',symbol:'◇',color:'#e8d28c'},
 };
 const enemyColor: Record<EnemyKind, string> = {
   glint:'#7e8df5', prism:'#ff9bb9', splinter:'#ffd388', hex:'#72e7d2', dart:'#ffac70', orbit:'#b6a2ff', bastion:'#ec759d',
@@ -48,6 +48,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   const [campaign, setCampaign] = useState<CampaignProgress>(() => data.kaleidriftCampaign);
   const campaignRef = useRef(campaign); campaignRef.current = campaign;
   const [armoryVisible, setArmoryVisible] = useState(false);
+  const armoryVisibleRef = useRef(armoryVisible); armoryVisibleRef.current = armoryVisible;
   const current = useRef(state); current.current = state;
   const inputRef = useRef({move:zero(),aim:zero()});
   const [inputResetSignal, setInputResetSignal] = useState(0);
@@ -133,7 +134,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     setInputResetSignal(signal => signal + 1);
   }
   function openPause() {
-    if (armoryVisible) closeArmory(false);
+    if (armoryVisibleRef.current) closeArmory(false);
     clearInput();
     loopGeneration.current += 1;
     publish(pauseRun(current.current));
@@ -165,8 +166,9 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     })];
     if (Platform.OS === 'android') {
       subscriptions.push(AppState.addEventListener('blur', () => {
-        // Android blur (for example, the notification shade) is an interruption, not an inactive app state.
-        // Pause explicitly but leave Resume usable if the following focus event is delayed or omitted.
+        // React Native's Android Modal is an app-owned Dialog and emits blur when it receives focus.
+        // That must not turn an Armory open into a Pause transition; real background/inactive changes still pause.
+        if (armoryVisibleRef.current) return;
         openPauseRef.current();
       }));
       subscriptions.push(AppState.addEventListener('focus', () => setForeground(isGameplayForeground(AppState.currentState))));
@@ -204,10 +206,13 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     store.saveKaleidriftSettings(next);
   }
   function openArmory() {
+    // Android's Dialog-backed Modal can emit blur before this state update has committed.
+    armoryVisibleRef.current = true;
     restoreArmoryFocus.current = false;
     setArmoryVisible(true);
   }
   function closeArmory(restoreFocus = true) {
+    armoryVisibleRef.current = false;
     restoreArmoryFocus.current = restoreFocus;
     setArmoryVisible(false);
   }
@@ -257,26 +262,40 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   const landscapeHudLane = landscape ? (stage.width < 760 ? 120 : stage.width < 1150 ? 112 : 128) : 0;
   const boardTop = landscape ? 8 : Math.max(78, reservedHudHeight + 16);
   const boardBottom = landscape ? 8 : 164;
-  const usableWidth = Math.max(1, stage.width - (landscape ? landscapeHudLane + 8 : 16));
+  // Keep the actual playfield centered while reserving symmetric clearance for the left HUD and Pause.
+  const landscapeSideClearance = Math.max(landscapeHudLane + 8, 120);
+  const usableWidth = Math.max(1, landscape ? stage.width - landscapeSideClearance * 2 : stage.width - 16);
   const usableHeight = Math.max(1, stage.height - boardTop - boardBottom);
   const scale = Math.min(usableWidth / BOARD_WIDTH, usableHeight / BOARD_SIZE);
   const boardWidth = Math.max(1, BOARD_WIDTH * scale);
   const boardHeight = Math.max(1, BOARD_SIZE * scale);
   const offset = {
-    left: landscape ? landscapeHudLane + (usableWidth - boardWidth) / 2 : (stage.width - boardWidth) / 2,
+    left: (stage.width - boardWidth) / 2,
     top: boardTop + (usableHeight - boardHeight) / 2,
   };
   const activeWeapons = state.activeWeapons.length > 0 ? state.activeWeapons : state.activeWeapon ? [state.activeWeapon] : [];
   const headlineWeapon = activeWeapons[activeWeapons.length - 1] ?? null;
   const activeWeaponMeta = headlineWeapon ? powerUpMeta[headlineWeapon.kind] : null;
   const weaponSeconds = headlineWeapon ? Math.ceil(headlineWeapon.remainingMs / 1000) : 0;
-  const weaponSummary = isCampaign ? `Armory weapon ${displayCampaignAttack(state.primaryAttack)} equipped.` : activeWeapons.length === 0 ? 'Standard pulse active.' : activeWeapons.length === 1
+  const shield = state.shield;
+  const shieldCountdownMs = shield?.durationRemainingMs ?? (shield && shield.charges < shield.maxCharges ? shield.regenerationRemainingMs : null);
+  const shieldValue = shield ? shieldCountdownMs != null
+    ? `${shield.charges}/${shield.maxCharges} · ${Math.ceil(shieldCountdownMs / 1000)}s`
+    : `${shield.charges}/${shield.maxCharges} READY`
+    : null;
+  const shieldSummary = shield ? shieldCountdownMs != null
+    ? ` Shield ${shield.charges} of ${shield.maxCharges}; ${Math.ceil(shieldCountdownMs / 1000)} seconds until ${shield.durationRemainingMs != null ? 'expiry' : 'the next charge'}.`
+    : ` Shield ready with ${shield.charges} of ${shield.maxCharges} hits.`
+    : '';
+  const baseWeaponSummary = isCampaign ? `Armory weapon ${displayCampaignAttack(state.primaryAttack)} equipped.` : activeWeapons.length === 0 ? 'Standard pulse active.' : activeWeapons.length === 1
     ? `Weapon ${activeWeaponMeta!.label}, ${weaponSeconds} seconds remaining.`
     : `Active weapons: ${activeWeapons.map(weapon => `${powerUpMeta[weapon.kind].label} ${Math.ceil(weapon.remainingMs / 1000)} seconds`).join(', ')}.`;
+  const weaponSummary = `${baseWeaponSummary}${shieldSummary}`;
   const weaponValue = isCampaign ? displayCampaignAttack(state.primaryAttack).toUpperCase() : activeWeaponMeta ? `${activeWeaponMeta.label.toUpperCase()}${activeWeapons.length > 1 ? ` + ${activeWeapons.length - 1}` : ''} · ${weaponSeconds}s` : 'PULSE';
   const showWeaponHud = (landscape || stage.width >= 520) && !(isCampaign && !landscape && (fontScale > 1.15 || stage.width < 680));
   const compactCampaignLabels = isCampaign && (campaignHudReflow || compactHud);
   const compactOverlay = boardHeight < 300;
+  const shieldRadius = (state.player.radius + 10) * scale;
   return <View testID="polygon-panic-screen" style={local.screen}>
     <View testID="polygon-panic-glassfield" accessible accessibilityLabel={`Polygon Panic glassfield. ${state.phase}. Score ${state.score}. Tide ${state.tide}. Flux ${state.flux}. ${weaponSummary}`} pointerEvents="none" onLayout={event => setStage({width:event.nativeEvent.layout.width,height:event.nativeEvent.layout.height})} style={local.glassfield}>
       <View testID="polygon-panic-board" pointerEvents="none" style={[local.board,{width:boardWidth,height:boardHeight,left:offset.left,top:offset.top}]}>
@@ -317,6 +336,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
           const radius = 8 * scale;
           return <View key={index} testID={`polygon-panic-orbital-${index}`} style={[local.orbital,{left:(state.player.x + Math.cos(angle)*42)*scale-radius,top:(state.player.y + Math.sin(angle)*42)*scale-radius,width:radius*2,height:radius*2}]}/>;
         })}
+        {shield && shield.charges > 0 && <View testID="polygon-panic-shield" style={[local.shield,{left:state.player.x*scale-shieldRadius,top:state.player.y*scale-shieldRadius,width:shieldRadius*2,height:shieldRadius*2}]}/>}
         <View testID="polygon-panic-player" style={[local.player,{left:state.player.x*scale-state.player.radius*scale,top:state.player.y*scale-state.player.radius*scale,width:state.player.radius*2*scale,height:state.player.radius*2*scale}]}/>
       </View>
     </View>
@@ -332,6 +352,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         {!compactHud && <View style={[local.hudStat,landscape && local.landscapeHudStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>FLUX</Text><Text testID="polygon-panic-flux" maxFontSizeMultiplier={1.25} style={local.hudValue}>×{state.flux}</Text></View>}
         {isCampaign && <View testID="polygon-panic-credits" style={[local.hudStat,campaignHudReflow && local.campaignCreditStat,landscape && local.landscapeWideStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>{compactCampaignLabels ? 'CR' : 'CREDITS'}</Text><Text maxFontSizeMultiplier={1.25} style={local.hudValue}>{state.campaignCredits}</Text></View>}
         {showWeaponHud && <View testID="polygon-panic-weapon" style={[local.hudStat,local.weaponStat,landscape && local.landscapeWideStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>WEAPONS</Text><Text numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.25} style={local.weaponValue}>{weaponValue}</Text></View>}
+        {shieldValue && <View testID="polygon-panic-shield-hud" style={[local.hudStat,local.weaponStat,landscape && local.landscapeWideStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>SHIELD</Text><Text numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.25} style={local.weaponValue}>{shieldValue}</Text></View>}
       </View>
       <View style={local.pauseWrap}><GameButton label="Pause Polygon Panic" visualLabel="Pause" nativeRef={pauseControl} secondary onPress={openPause}/></View>
       {state.phase === 'intro' && !pauseVisible && <View pointerEvents="box-none" style={[local.centerOverlay,{left:offset.left,top:offset.top,width:boardWidth,height:boardHeight}]}><View style={[local.introCard,compactOverlay && local.compactIntroCard]}>
@@ -395,8 +416,8 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         </ScrollView>}
         {pauseView === 'help' && <ScrollView contentContainerStyle={local.dialogScroll} showsVerticalScrollIndicator>
           <Text accessibilityRole="header" style={local.dialogTitle}>How to play</Text>
-          <Text style={local.dialogCopy}>Move with the left stick. Aim / pulse with the right stick. Arcade enemies can leave bright drops for 10 temporary weapons: Trident, Rapid fire, Seeker, Rocket, Spinning lasers, Piercer, Nova, Arc, Orbital, and Scatter. Each lasts 5–10 seconds, stacks with your pulse and the other active drops, and has its own expiry timer. Clear each Tide, keep Flux alive with defeats, and avoid every shape.</Text>
-          <Text style={local.dialogCopy}>Campaign has 100 escalating levels. Enemies leave credits for permanent attack unlocks and output upgrades in the Campaign armory; temporary weapons do not drop during Campaign play.</Text>
+          <Text style={local.dialogCopy}>Move with the left stick. Aim / pulse with the right stick. Arcade enemies can leave bright drops for 10 temporary weapons and a shield: Trident, Rapid fire, Seeker, Rocket, Spinning lasers, Piercer, Nova, Arc, Orbital, and Scatter. Weapons last 5–10 seconds, stack with your pulse and other active drops, and have their own expiry timers. The Shield blocks one collision before it expires.</Text>
+          <Text style={local.dialogCopy}>Campaign has 100 escalating levels. Enemies leave credits for permanent attack unlocks and output upgrades in the Campaign armory; temporary weapons do not drop during Campaign play. Aegis Shield upgrades begin with one hit, add capacity, and progressively shorten regeneration.</Text>
           <Text style={local.dialogCopy}>Pause is always in the top-right corner. You can swap the physical sticks and reduce effects in Settings.</Text>
           <GameButton label="Done" onPress={() => setPauseView('root')}/>
         </ScrollView>}
@@ -422,6 +443,7 @@ const local = StyleSheet.create({
   glassfield: { position:'absolute', left:0, right:0, top:0, bottom:0, backgroundColor:'#07101e' },
   board: { position:'absolute', overflow:'hidden', borderWidth:1, borderColor:'rgba(164,232,255,0.24)', backgroundColor:'rgba(15,30,65,0.42)' },
   gridLine: { position:'absolute', backgroundColor:'rgba(120,190,255,0.12)' },
+  shield: { position:'absolute', borderRadius:999, borderWidth:2, borderColor:'rgba(232,210,140,0.95)', backgroundColor:'rgba(232,210,140,0.11)', shadowColor:'#e8d28c', shadowOpacity:0.7, shadowRadius:7 },
   player: { position:'absolute', backgroundColor:'#d9fbff', transform:[{rotate:'45deg'}], borderWidth:1, borderColor:'#ffffff' },
   glint: { position:'absolute', width:0, height:0, borderLeftColor:'transparent', borderRightColor:'transparent', borderBottomColor:'#7e8df5' },
   prism: { position:'absolute', borderRadius:3, borderWidth:1, borderColor:'rgba(255,255,255,0.45)' },

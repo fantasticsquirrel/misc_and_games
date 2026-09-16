@@ -20,13 +20,19 @@ async function assertLandscapeLayout(page, viewport) {
   for (const [box, label] of [[board, 'Polygon Panic board'], [hud, 'Polygon Panic HUD'], [pause, 'Polygon Panic Pause'], [move, 'Polygon Panic Move stick'], [aim, 'Polygon Panic Aim stick']]) assertInViewport(box, viewport, label);
   if (viewport.width > viewport.height) {
     assert(Math.abs(board.width / board.height - 783 / 540) < 0.02, `wide Glassfield keeps the 1.45 landscape ratio: ${JSON.stringify(board)}`);
-    assert(hud.x + hud.width <= board.x + 1, `compact HUD grid stays in the left lane: ${JSON.stringify({hud, board})}`);
+    assert(hud.x + hud.width <= board.x + 1, `compact HUD grid stays clear of the centered board: ${JSON.stringify({hud, board})}`);
+    assert(board.x + board.width <= pause.x - 1, `Pause stays clear of the centered board: ${JSON.stringify({pause, board})}`);
+    assert(Math.abs(board.x + board.width / 2 - viewport.width / 2) <= 2, `board stays horizontally centered: ${JSON.stringify(board)}`);
     assert(hud.height >= 60, `HUD uses a compact multi-row grid in landscape: ${JSON.stringify(hud)}`);
-    const usableBoardWidth = viewport.width - (hud.x + hud.width) - 8;
+    const leftClearance = hud.x + hud.width + 8;
+    const rightClearance = viewport.width - (pause.x - 8);
+    const centeredBoardWidth = viewport.width - Math.max(leftClearance, rightClearance) * 2;
     const heightLimitedBoardWidth = (viewport.height - 16) * 783 / 540;
-    assert(board.width >= Math.min(usableBoardWidth, heightLimitedBoardWidth) - 2, `board uses the available arena dimension: ${JSON.stringify({hud, board})}`);
-    if (viewport.width / viewport.height >= 1.5) {
-      assert(board.y <= 10 && board.y + board.height >= viewport.height - 10, `wide landscape board reaches the top and bottom arena edges: ${JSON.stringify(board)}`);
+    assert(board.width >= Math.min(centeredBoardWidth, heightLimitedBoardWidth) - 2, `board uses the largest centered arena dimension: ${JSON.stringify({hud, pause, board})}`);
+    if (heightLimitedBoardWidth <= centeredBoardWidth + 2) {
+      assert(board.y <= 10 && board.y + board.height >= viewport.height - 10, `height-limited landscape board reaches the top and bottom arena edges: ${JSON.stringify(board)}`);
+    } else {
+      assert(Math.abs(board.y + board.height / 2 - viewport.height / 2) <= 2, `width-limited centered board stays vertically centered: ${JSON.stringify(board)}`);
     }
     assert(!overlaps(hud, pause), 'HUD does not collide with Pause');
     assert(!overlaps(move, aim), 'Move and Aim controls stay separate');
