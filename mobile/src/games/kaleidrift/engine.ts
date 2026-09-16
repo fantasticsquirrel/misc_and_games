@@ -21,7 +21,8 @@ export const PICKUP_RADIUS = 12;
 export const PICKUP_LIFETIME_MS = 10000;
 export const POWER_UP_DURATION_MIN_MS = 5000;
 export const POWER_UP_DURATION_MAX_MS = 10000;
-export const POWER_UP_DROP_CHANCE = 0.5;
+/** Arcade enemies roll temporary weapons at one quarter of the previous 50% rate. */
+export const POWER_UP_DROP_CHANCE = 0.125;
 export const MAX_CREDIT_DROPS = 12;
 export const CREDIT_DROP_RADIUS = 10;
 export const CREDIT_DROP_LIFETIME_MS = 10000;
@@ -186,7 +187,9 @@ function weaponDuration(rng: () => number) {
   return Math.round(POWER_UP_DURATION_MIN_MS + randomUnit(rng) * (POWER_UP_DURATION_MAX_MS - POWER_UP_DURATION_MIN_MS));
 }
 function maybeDropPowerUp(world: World, target: Enemy, rng: () => number) {
-  if (world.pickups.length >= MAX_PICKUPS || randomUnit(rng) >= POWER_UP_DROP_CHANCE) return;
+  // Keep the campaign RNG sequence stable for credit rolls while prohibiting temporary weapons there.
+  const roll = randomUnit(rng);
+  if (world.mode !== 'arcade' || world.pickups.length >= MAX_PICKUPS || roll >= POWER_UP_DROP_CHANCE) return;
   const kind = POWER_UP_KINDS[Math.floor(randomUnit(rng) * POWER_UP_KINDS.length)]!;
   const durationMs = weaponDuration(rng);
   world.pickups.push({ id: world.nextId++, kind, x: target.x, y: target.y, radius: PICKUP_RADIUS, durationMs, remainingMs: PICKUP_LIFETIME_MS });
@@ -352,13 +355,20 @@ function weaponInterval(kind: PowerUpKind | CampaignAttack, rapid: boolean) {
 }
 function tickTransientState(world: World) {
   world.weaponPhaseMs += FIXED_STEP_MS;
-  world.activeWeapons = world.activeWeapons
-    .map(weapon => ({ ...weapon, remainingMs: Math.max(0, weapon.remainingMs - FIXED_STEP_MS) }))
-    .filter(weapon => weapon.remainingMs > 0);
-  syncActiveWeapon(world);
-  world.pickups = world.pickups
-    .map(pickup => ({ ...pickup, remainingMs: Math.max(0, pickup.remainingMs - FIXED_STEP_MS) }))
-    .filter(pickup => pickup.remainingMs > 0);
+  if (world.mode === 'campaign') {
+    // Campaign weapon behavior is exclusively the permanent Armory-equipped primary attack.
+    world.activeWeapons = [];
+    world.activeWeapon = null;
+    world.pickups = [];
+  } else {
+    world.activeWeapons = world.activeWeapons
+      .map(weapon => ({ ...weapon, remainingMs: Math.max(0, weapon.remainingMs - FIXED_STEP_MS) }))
+      .filter(weapon => weapon.remainingMs > 0);
+    syncActiveWeapon(world);
+    world.pickups = world.pickups
+      .map(pickup => ({ ...pickup, remainingMs: Math.max(0, pickup.remainingMs - FIXED_STEP_MS) }))
+      .filter(pickup => pickup.remainingMs > 0);
+  }
   world.creditDrops = world.creditDrops
     .map(drop => ({ ...drop, remainingMs: Math.max(0, drop.remainingMs - FIXED_STEP_MS) }))
     .filter(drop => drop.remainingMs > 0);

@@ -145,8 +145,7 @@ test('a generic immersive module owns a dark headerless shell and receives Back/
     expect(view.queryByTestId('game-header')).toBeNull();
     expect(view.queryByRole('button',{name:'All games'})).toBeNull();
     const pageStyle=StyleSheet.flatten(view.getByTestId('app-page').props.style);
-    expect(pageStyle).toMatchObject({padding:0,width:'100%'});
-    expect(pageStyle.maxWidth).toBeUndefined();
+    expect(pageStyle).toMatchObject({padding:0,width:'100%',maxWidth:'100%',alignSelf:'stretch'});
     expect(StyleSheet.flatten(view.getByTestId('app-safe').props.style).backgroundColor).toBe('#07101e');
     expect(view.getByTestId('immersive-back-signal')).toHaveTextContent('0');
     act(()=>expect(back()).toBe(true));

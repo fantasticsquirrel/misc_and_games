@@ -62,7 +62,7 @@ const local = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.paper },
   immersiveSafe: { backgroundColor: '#07101e' },
   page: { flex: 1, minHeight: 0, padding: 12, width: '100%', maxWidth: 1168, alignSelf: 'center', gap: 12 },
-  immersivePage: { padding: 0, maxWidth: undefined, alignSelf: 'stretch', gap: 0, backgroundColor: '#07101e' },
+  immersivePage: { padding: 0, width:'100%', maxWidth: '100%', alignSelf: 'stretch', gap: 0, backgroundColor: '#07101e' },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
   brandName: { flex: 1, fontWeight: '800', fontSize: 16 },
   mark: { width: 30, height: 30, flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
