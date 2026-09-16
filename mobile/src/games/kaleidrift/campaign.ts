@@ -1,4 +1,5 @@
 export const CAMPAIGN_LEVEL_COUNT = 100;
+export const CAMPAIGN_CREDIT_CAP = 1_000_000;
 export const CAMPAIGN_CURRENCY_BONUS_CHANCE = 0.12;
 export const CAMPAIGN_ATTACKS = ['pulse', 'trident', 'seeker', 'rocket', 'piercer', 'arc', 'orbital'] as const;
 export type CampaignAttack = typeof CAMPAIGN_ATTACKS[number];
@@ -50,7 +51,7 @@ export const CAMPAIGN_TECH_TREE: readonly CampaignTechNode[] = [
 
 const nodeById = new Map(CAMPAIGN_TECH_TREE.map(node => [node.id, node]));
 const attackSet = new Set<string>(CAMPAIGN_ATTACKS);
-const validCredit = (value: unknown): value is number => Number.isSafeInteger(value) && typeof value === 'number' && value >= 0 && value <= 1_000_000;
+const validCredit = (value: unknown): value is number => Number.isSafeInteger(value) && typeof value === 'number' && value >= 0 && value <= CAMPAIGN_CREDIT_CAP;
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 export function campaignLevelSpec(level: number): CampaignLevelSpec {
@@ -91,6 +92,15 @@ export const createCampaignProgress = (): CampaignProgress => ({
 
 export function techRank(progress: CampaignProgress, id: string) {
   return progress.techRanks[id] ?? 0;
+}
+
+export function nextTechCost(progress: CampaignProgress, id: string) {
+  const node = nodeById.get(id);
+  return node?.costs[techRank(progress, id)];
+}
+
+export function displayCampaignAttack(attack: CampaignAttack) {
+  return ({ pulse: 'Pulse', trident: 'Trident', seeker: 'Seeker', rocket: 'Rocket', piercer: 'Piercer', arc: 'Arc chain', orbital: 'Orbitals' } as const)[attack];
 }
 
 export function outputRank(progress: CampaignProgress, attack: CampaignAttack) {
@@ -172,8 +182,9 @@ export function isCampaignProgress(value: unknown): value is CampaignProgress {
   }
   const candidate: CampaignProgress = { credits:value.credits, highestUnlocked, unlockedAttacks, equippedAttack:equippedAttack as CampaignAttack, techRanks };
   for (const node of CAMPAIGN_TECH_TREE) {
-    if (node.unlocksAttack && techRank(candidate, node.id) > 0 && !candidate.unlockedAttacks.includes(node.unlocksAttack)) return false;
-    if (node.requires && techRank(candidate, node.id) > 0 && techRank(candidate, node.requires.id) < node.requires.rank) return false;
+    const rank = techRank(candidate, node.id);
+    if (node.unlocksAttack && (rank > 0) !== candidate.unlockedAttacks.includes(node.unlocksAttack)) return false;
+    if (node.requires && rank > 0 && techRank(candidate, node.requires.id) < node.requires.rank) return false;
   }
   return true;
 }

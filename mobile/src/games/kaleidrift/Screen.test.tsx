@@ -39,7 +39,7 @@ test('renders an original full-screen Glassfield with persistent dual sticks and
   expect(view.getByTestId('polygon-panic-glassfield')).toBeTruthy();
   expect(view.getByLabelText(/Polygon Panic glassfield/)).toBeTruthy();
   for (const id of ['score','best','polygon-panic-tide','polygon-panic-flux','polygon-panic-move-stick','polygon-panic-aim-stick']) expect(view.getByTestId(id)).toBeTruthy();
-  expect(view.getByRole('button',{name:'Start run'})).toBeEnabled();
+  expect(view.getByRole('button',{name:'Start Arcade'})).toBeEnabled();
   expect(view.getByRole('button',{name:'Pause Polygon Panic'})).toBeEnabled();
   expect(view.getByText('Pause',{exact:true})).toBeTruthy();
   expect(view.queryByText('Pause Polygon Panic',{exact:true})).toBeNull();
@@ -54,7 +54,7 @@ test('renders an original full-screen Glassfield with persistent dual sticks and
   expect(modal).toBeTruthy();
 });
 
-test('Polygon Panic renders timed pickups, weapon effects, and its enlarged logical world in the same square stage', async () => {
+test('Polygon Panic renders timed pickups, weapon effects, and a wide landscape world below the HUD', async () => {
   const initial = engine.createKaleidrift();
   const armed = {
     ...initial,
@@ -77,14 +77,18 @@ test('Polygon Panic renders timed pickups, weapon effects, and its enlarged logi
   expect(view.getByRole('button',{name:'Pause Polygon Panic'})).toBeEnabled();
   expect(view.getByText('ROCKET · 9s')).toBeTruthy();
   for (const id of ['polygon-panic-pickup-7','polygon-panic-arc-8','polygon-panic-explosion-9','polygon-panic-enemy-1','polygon-panic-enemy-2','polygon-panic-enemy-3','polygon-panic-enemy-4']) expect(view.getByTestId(id)).toBeTruthy();
-  fireEvent(view.getByTestId('polygon-panic-glassfield'), 'layout', {nativeEvent:{layout:{width:300,height:500}}});
-  expect(StyleSheet.flatten(view.getByTestId('polygon-panic-board').props.style).width).toBe(300);
-  expect(StyleSheet.flatten(view.getByTestId('polygon-panic-player').props.style).width).toBeLessThan(2 * 8 * 300 / 360);
+  fireEvent(view.getByTestId('polygon-panic-glassfield'), 'layout', {nativeEvent:{layout:{width:1280,height:576}}});
+  const board = StyleSheet.flatten(view.getByTestId('polygon-panic-board').props.style);
+  expect(board.width).toBeGreaterThan(board.height);
+  expect(board.width / board.height).toBeCloseTo(engine.BOARD_WIDTH / engine.BOARD_SIZE, 3);
+  expect(board.top).toBeGreaterThan(50);
+  expect(StyleSheet.flatten(view.getByRole('button',{name:'Pause Polygon Panic'}).props.style).minWidth).toBeGreaterThanOrEqual(96);
+  expect(StyleSheet.flatten(view.getByTestId('polygon-panic-player').props.style).width).toBeLessThan(2 * 16 * board.height / engine.BOARD_SIZE);
 });
 
 test('a run advances only in the foreground and background pause requires an explicit later resume', async () => {
   const {view} = await setup();
-  fireEvent.press(view.getByRole('button',{name:'Start run'}));
+  fireEvent.press(view.getByRole('button',{name:'Start Arcade'}));
   expect(callbacks.size).toBe(1);
   frame(0); frame(64);
   expect(view.getByTestId('polygon-panic-enemy-1')).toBeTruthy();
@@ -110,7 +114,7 @@ test('an initially unknown AppState still allows a paused run to resume once the
   const appState = AppState as unknown as {currentState: string | null};
   appState.currentState = null;
   const {view} = await setup();
-  fireEvent.press(view.getByRole('button',{name:'Start run'}));
+  fireEvent.press(view.getByRole('button',{name:'Start Arcade'}));
   expect(callbacks.size).toBe(1);
   fireEvent.press(view.getByRole('button',{name:'Pause Polygon Panic'}));
   expect(view.getByRole('button',{name:'Resume'})).toBeEnabled();
@@ -155,7 +159,7 @@ test('pause owns Settings, How to play, confirmation, and Exit flows without imp
   expect(view.getByRole('button',{name:'Resume'})).toBeTruthy();
   fireEvent.press(view.getByRole('button',{name:'Restart run'}));
   fireEvent.press(view.getByRole('button',{name:'Start fresh run'}));
-  expect(view.getByRole('button',{name:'Start run'})).toBeTruthy();
+  expect(view.getByRole('button',{name:'Start Arcade'})).toBeTruthy();
   fireEvent.press(view.getByRole('button',{name:'Pause Polygon Panic'}));
   fireEvent.press(view.getByRole('button',{name:'Exit to library'}));
   expect(view.getByRole('header',{name:'Exit to library?'})).toBeTruthy();
@@ -192,6 +196,65 @@ test('iOS restores Pause focus only after the native Modal has confirmed dismiss
   expect(setFocus).toHaveBeenCalledTimes(1);
   act(() => onDismiss());
   expect(setFocus).toHaveBeenCalledTimes(2);
+});
+
+test('iOS Campaign Armory keeps its Modal mounted through a close transition and restores focus only after native dismissal', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  const setFocus = jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
+  jest.spyOn(require('react-native'), 'findNodeHandle').mockReturnValue(79);
+  const {view} = await setup();
+  fireEvent.press(view.getByRole('button',{name:'Open campaign armory'}));
+  const modal = view.UNSAFE_getByType(Modal);
+  expect(modal.props.visible).toBe(true);
+  expect(modal.props.onShow).toEqual(expect.any(Function));
+  act(() => modal.props.onShow());
+  expect(setFocus).toHaveBeenCalledWith(79);
+  fireEvent.press(view.getByRole('button',{name:'Close campaign armory'}));
+  const closingModal = view.UNSAFE_getByType(Modal);
+  expect(closingModal.props.visible).toBe(false);
+  expect(setFocus).toHaveBeenCalledTimes(1);
+  act(() => closingModal.props.onDismiss());
+  expect(setFocus).toHaveBeenCalledTimes(2);
+});
+
+test('Android Back closes Campaign Armory through its stateful visibility fallback and restores focus', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const setFocus = jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
+  jest.spyOn(require('react-native'), 'findNodeHandle').mockReturnValue(83);
+  const {view} = await setup();
+  fireEvent.press(view.getByRole('button',{name:'Open campaign armory'}));
+  const modal = view.UNSAFE_getByType(Modal);
+  act(() => modal.props.onShow());
+  expect(setFocus).toHaveBeenCalledTimes(1);
+  act(() => modal.props.onRequestClose());
+  expect(setFocus).toHaveBeenCalledTimes(2);
+});
+
+test('backgrounding an open Campaign Armory closes it before Pause takes modal ownership', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const {view} = await setup();
+  fireEvent.press(view.getByRole('button',{name:'Open campaign armory'}));
+  expect(view.getByRole('header',{name:'Campaign armory'})).toBeTruthy();
+  const change = appStateListeners.find(listener => listener.event === 'change')!;
+  act(() => change.callback('background'));
+  expect(view.getByRole('header',{name:'Paused'})).toBeTruthy();
+  expect(view.queryByRole('header',{name:'Campaign armory'})).toBeNull();
+  expect(view.UNSAFE_getAllByType(Modal)).toHaveLength(1);
+});
+
+test('Campaign HUD wraps at narrow high font scale and moves the board below its measured height', async () => {
+  jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width:320,height:640,scale:1,fontScale:2});
+  const campaignData = {...emptyData(), kaleidriftCampaign:{...emptyData().kaleidriftCampaign, credits:900, highestUnlocked:12}};
+  const {view} = await setup({data:campaignData});
+  fireEvent(view.getByTestId('polygon-panic-glassfield'), 'layout', {nativeEvent:{layout:{width:320,height:640}}});
+  fireEvent.press(view.getByRole('button',{name:'Start Campaign level 12'}));
+  const hud = view.getByTestId('polygon-panic-hud');
+  fireEvent(hud, 'layout', {nativeEvent:{layout:{width:196,height:124}}});
+  const hudStyle = StyleSheet.flatten(hud.props.style);
+  const board = StyleSheet.flatten(view.getByTestId('polygon-panic-board').props.style);
+  expect(hudStyle.flexWrap).toBe('wrap');
+  expect(board.top).toBeGreaterThanOrEqual(140);
+  expect(view.getByRole('button',{name:'Pause Polygon Panic'})).toBeEnabled();
 });
 
 test('reduced effects removes nonsemantic pulse trails without removing the active pulse', async () => {
@@ -254,4 +317,43 @@ test('a game-over state exposes the final score and Play again begins a fresh ru
   fireEvent.press(view.getByRole('button',{name:'Play again'}));
   expect(callbacks.size).toBe(1);
   expect(view.queryByRole('header',{name:'Game over'})).toBeNull();
+});
+
+test('campaign armory spends enemy credits on a tech tree and supports equipping unlocked attacks', async () => {
+  const campaignData = {
+    ...emptyData(),
+    kaleidriftCampaign: {
+      ...emptyData().kaleidriftCampaign,
+      credits: 90,
+      highestUnlocked: 12,
+      unlockedAttacks: ['pulse', 'trident'] as const,
+      equippedAttack: 'pulse' as const,
+      techRanks: {'trident-unlock':1},
+    },
+  };
+  const {view, store} = await setup({data:campaignData});
+  expect(view.getByRole('button',{name:'Start Campaign level 12'})).toBeEnabled();
+  fireEvent.press(view.getByRole('button',{name:'Open campaign armory'}));
+  expect(view.getByRole('header',{name:'Campaign armory'})).toBeTruthy();
+  expect(view.getByText('Credits: 90')).toBeTruthy();
+  fireEvent.press(view.getByRole('button',{name:'Buy Trident output — 65 credits'}));
+  expect(view.getByText('Trident output · Rank 1 / 2')).toBeTruthy();
+  fireEvent.press(view.getByRole('button',{name:'Equip Trident'}));
+  expect(view.getByText('Equipped: Trident')).toBeTruthy();
+  await act(async () => { await store.flush(); });
+  expect(store.getSnapshot().data.kaleidriftCampaign).toMatchObject({credits:25,equippedAttack:'trident',techRanks:{'trident-unlock':1,'trident-output':1}});
+  fireEvent.press(view.getByRole('button',{name:'Close campaign armory'}));
+  fireEvent.press(view.getByRole('button',{name:'Start Campaign level 12'}));
+  expect(view.getByTestId('polygon-panic-tide')).toHaveTextContent('12');
+});
+
+test('landscape Glassfield reserves a clear lane around both mobile sticks', async () => {
+  const {view} = await setup();
+  fireEvent(view.getByTestId('polygon-panic-glassfield'), 'layout', {nativeEvent:{layout:{width:960,height:600}}});
+  fireEvent(view.getByTestId('polygon-panic-touch-surface'), 'layout', {nativeEvent:{layout:{width:960,height:600}}});
+  const board = StyleSheet.flatten(view.getByTestId('polygon-panic-board').props.style);
+  const left = StyleSheet.flatten(view.getByTestId('polygon-panic-move-stick').props.style);
+  const right = StyleSheet.flatten(view.getByTestId('polygon-panic-aim-stick').props.style);
+  expect(board.left).toBeGreaterThanOrEqual(left.left + left.width);
+  expect(board.left + board.width).toBeLessThanOrEqual(960 - right.right - right.width);
 });

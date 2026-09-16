@@ -231,3 +231,16 @@ test('large-text restart modal bounds a scroll region containing both real actio
   expect(view.queryByTestId('restart-dialog')).toBeNull();
   expect(view.getByTestId('score')).toHaveTextContent('0');
 });
+
+test('landscape library wraps cards into a vertical two-column grid without unreachable horizontal overflow', async () => {
+  jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width:1280,height:576,scale:1,fontScale:1});
+  const view = render(<App store={setup().store}/>);
+  await view.findByRole('button', {name:'Play 2048'});
+  const scroll = view.getByTestId('library-scroll');
+  expect(scroll.props.horizontal).not.toBe(true);
+  const grid = view.getByTestId('library-grid');
+  expect(StyleSheet.flatten(grid.props.style)).toMatchObject({flexDirection:'row',flexWrap:'wrap'});
+  for (const id of ['2048','snake','breakout','kaleidrift']) {
+    expect(StyleSheet.flatten(view.getByTestId(`game-card-${id}`).props.style).width).toBe('48.5%');
+  }
+});

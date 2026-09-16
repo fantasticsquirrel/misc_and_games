@@ -19,6 +19,7 @@ test.each([
   JSON.stringify({...saved,progress2048:{...saved.progress2048,board:Array(16).fill(0)}}),
   JSON.stringify({...saved,progress2048:{...saved.progress2048,continued:'yes'}}),
   JSON.stringify({...migrated,kaleidriftCampaign:{...campaign,credits:-1}}),
+  JSON.stringify({...migrated,kaleidriftCampaign:{...campaign,unlockedAttacks:['pulse','rocket'],equippedAttack:'rocket',techRanks:{}}}),
   JSON.stringify({...migrated,kaleidriftCampaign:{...campaign,unlockedAttacks:['pulse','rocket'],equippedAttack:'rocket',techRanks:{'rocket-output':1}}}),
 ])('rejects corrupt or unsupported save %s', raw => { expect(() => decode(raw)).toThrow(); });
 test('v3 settings and campaign progress validate, round trip, and preserve a migrated current-key save', async () => {

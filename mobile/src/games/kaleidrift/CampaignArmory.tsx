@@ -1,0 +1,84 @@
+import React from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  CAMPAIGN_TECH_TREE,
+  canPurchaseTech,
+  displayCampaignAttack,
+  nextTechCost,
+  techRank,
+  type CampaignAttack,
+  type CampaignProgress,
+} from './campaign';
+
+function ArmoryButton({ label, onPress, disabled = false, secondary = false }: { label: string; onPress: () => void; disabled?: boolean; secondary?: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.button, secondary && styles.secondaryButton, disabled && styles.disabledButton, pressed && !disabled && styles.pressedButton]}>
+    <Text maxFontSizeMultiplier={1.25} style={[styles.buttonText, secondary && styles.secondaryButtonText]}>{label}</Text>
+  </Pressable>;
+}
+
+export default function CampaignArmory({
+  visible,
+  progress,
+  onPurchase,
+  onEquip,
+  onClose,
+  onShow,
+  onDismiss,
+  headingRef,
+}: {
+  visible: boolean;
+  progress: CampaignProgress;
+  onPurchase: (id: string) => void;
+  onEquip: (attack: CampaignAttack) => void;
+  onClose: () => void;
+  onShow: () => void;
+  onDismiss: () => void;
+  headingRef: React.Ref<Text>;
+}) {
+  return <Modal transparent animationType="none" visible={visible} onShow={onShow} onDismiss={onDismiss} onRequestClose={onClose}>
+    {visible && <SafeAreaView style={styles.safe}><View style={styles.scrim}><View testID="polygon-panic-campaign-armory" accessibilityViewIsModal style={styles.dialog}>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator>
+        <Text ref={headingRef} accessibilityRole="header" style={styles.title}>Campaign armory</Text>
+        <Text style={styles.copy}>Clear all 100 escalating levels. Enemies leave credits; spend them on permanent attacks and output upgrades.</Text>
+        <View style={styles.credit}><Text style={styles.creditLabel}>CREDITS</Text><Text style={styles.creditValue}>Credits: {progress.credits}</Text></View>
+        <Text style={styles.equipped}>Equipped: {displayCampaignAttack(progress.equippedAttack)}</Text>
+        {CAMPAIGN_TECH_TREE.map(node => {
+          const rank = techRank(progress, node.id);
+          const nextCost = nextTechCost(progress, node.id);
+          const complete = nextCost == null;
+          const ownedAttack = node.unlocksAttack != null && progress.unlockedAttacks.includes(node.unlocksAttack);
+          return <View key={node.id} style={styles.node}>
+            <Text style={styles.nodeTitle}>{node.label} · Rank {rank} / {node.costs.length}</Text>
+            <Text style={styles.nodeCopy}>{node.detail}</Text>
+            {!complete && <ArmoryButton label={`Buy ${node.label} — ${nextCost} credits`} disabled={!canPurchaseTech(progress, node.id)} onPress={() => onPurchase(node.id)}/>}
+            {ownedAttack && node.unlocksAttack != null && <ArmoryButton label={`Equip ${displayCampaignAttack(node.unlocksAttack)}`} secondary onPress={() => onEquip(node.unlocksAttack!)}/>}
+          </View>;
+        })}
+        <ArmoryButton label="Close campaign armory" secondary onPress={onClose}/>
+      </ScrollView>
+    </View></View></SafeAreaView>}
+  </Modal>;
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  scrim: { flex: 1, padding: 16, backgroundColor: 'rgba(1,5,15,0.76)', alignItems: 'center', justifyContent: 'center' },
+  dialog: { width: '100%', maxWidth: 520, maxHeight: '100%', padding: 18, borderRadius: 20, backgroundColor: '#102342', borderWidth: 1, borderColor: 'rgba(203,245,255,0.5)' },
+  scroll: { gap: 12, paddingBottom: 2 },
+  title: { color: '#f5fbff', fontSize: 27, lineHeight: 34, fontWeight: '900' },
+  copy: { color: '#d4ebf7', fontSize: 16, lineHeight: 22 },
+  credit: { padding: 12, gap: 3, borderRadius: 12, backgroundColor: 'rgba(255,216,107,0.12)', borderWidth: 1, borderColor: 'rgba(255,216,107,0.48)' },
+  creditLabel: { color: '#ffe597', fontSize: 10, lineHeight: 13, fontWeight: '900', letterSpacing: 1 },
+  creditValue: { color: '#fff6d3', fontSize: 20, lineHeight: 25, fontWeight: '900' },
+  equipped: { color: '#dff4ff', fontSize: 15, lineHeight: 20, fontWeight: '800' },
+  node: { gap: 8, padding: 12, borderRadius: 14, backgroundColor: 'rgba(5,13,31,0.52)', borderWidth: 1, borderColor: 'rgba(203,245,255,0.2)' },
+  nodeTitle: { color: '#f5fbff', fontSize: 16, lineHeight: 21, fontWeight: '900' },
+  nodeCopy: { color: '#d4ebf7', fontSize: 14, lineHeight: 19 },
+  button: { minHeight: 48, borderRadius: 13, paddingHorizontal: 12, paddingVertical: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#4e9ec5' },
+  secondaryButton: { backgroundColor: '#edfaff', borderWidth: 1, borderColor: '#9bd9f0' },
+  disabledButton: { opacity: 0.45 },
+  pressedButton: { opacity: 0.78 },
+  buttonText: { color: '#061523', fontWeight: '900', fontSize: 15, lineHeight: 20, textAlign: 'center' },
+  secondaryButtonText: { color: '#092239' },
+});

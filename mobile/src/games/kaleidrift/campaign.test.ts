@@ -1,4 +1,5 @@
 import {
+  CAMPAIGN_CREDIT_CAP,
   CAMPAIGN_LEVEL_COUNT,
   CAMPAIGN_TECH_TREE,
   canPurchaseTech,
@@ -6,8 +7,10 @@ import {
   createCampaignProgress,
   equipCampaignAttack,
   estimateExpectedCreditsThrough,
+  isCampaignProgress,
   purchaseTech,
   totalCampaignTechCost,
+  withCampaignCredits,
 } from './campaign';
 
 test('defines 100 increasingly demanding deterministic campaign levels with attainable expected rewards', () => {
@@ -45,4 +48,12 @@ test('makes a dependency-ordered attack tree purchasable only with enemy credits
   const equipped = equipCampaignAttack(unlocked, 'trident');
   expect(equipped.equippedAttack).toBe('trident');
   expect(equipCampaignAttack(fresh, 'rocket')).toBe(fresh);
+});
+
+test('uses one explicit campaign credit cap for purchase state and persistence validation', () => {
+  const atCap = withCampaignCredits(createCampaignProgress(), CAMPAIGN_CREDIT_CAP);
+  expect(atCap.credits).toBe(CAMPAIGN_CREDIT_CAP);
+  expect(isCampaignProgress(atCap)).toBe(true);
+  expect(withCampaignCredits(atCap, CAMPAIGN_CREDIT_CAP + 1)).toBe(atCap);
+  expect(isCampaignProgress({...atCap, credits:CAMPAIGN_CREDIT_CAP + 1})).toBe(false);
 });

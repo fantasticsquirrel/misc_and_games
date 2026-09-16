@@ -3,7 +3,7 @@ import {
   advance, BOARD_SIZE, BOARD_WIDTH, FIXED_STEP_MS, MAX_ACTIVE_WEAPONS, MAX_ENEMIES, MAX_FRAME_MS, MAX_SHOTS, PLAYER_RADIUS,
   PLAYER_SPEED, POWER_UP_DROP_CHANCE, SHOT_INTERVAL_MS, SHOT_RADIUS, SPAWN_INTERVAL_MS, createKaleidrift, pauseRun, restartRun, resumeRun, startCampaignLevel, startRun,
 } from './engine';
-import { createCampaignProgress, equipCampaignAttack, purchaseTech } from './campaign';
+import { CAMPAIGN_CREDIT_CAP, createCampaignProgress, equipCampaignAttack, purchaseTech } from './campaign';
 
 function sequenceRng(values: number[]) {
   let index = 0;
@@ -233,4 +233,27 @@ test('Campaign levels scale through 100, collect enemy-dropped credits, equip at
   const final = startCampaignLevel(100, createCampaignProgress());
   expect(final.tideTarget).toBe(119);
   expect(advance({...final,enemies:[],shots:[],spawnRemaining:0,spawnRemainderMs:0}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9])).phase).toBe('campaignComplete');
+});
+
+test('Campaign waits for the last enemy credit before marking a level complete', () => {
+  const run = startCampaignLevel(1, createCampaignProgress());
+  const target = {id:1,kind:'glint' as const,x:run.player.x + 30,y:run.player.y,radius:8,hp:1,speed:0,score:100};
+  const pending = advance({
+    ...run, spawnRemaining:0, spawnRemainderMs:0, enemies:[target],
+    shots:[{id:2,x:run.player.x + 10,y:run.player.y,vx:2000,vy:0,radius:SHOT_RADIUS}], nextId:3,
+  }, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9,0,0.9]));
+  expect(pending.phase).toBe('playing');
+  expect(pending.creditDrops).toHaveLength(1);
+  const credit = pending.creditDrops[0]!;
+  const completed = advance({...pending,player:{...pending.player,x:credit.x,y:credit.y}}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9]));
+  expect(completed).toMatchObject({phase:'levelComplete',campaignCredits:1,creditDrops:[]});
+});
+
+test('campaign credit collection never exceeds the persisted credit cap', () => {
+  const run = startCampaignLevel(1, {...createCampaignProgress(), credits:CAMPAIGN_CREDIT_CAP - 1});
+  const capped = advance({
+    ...run, spawnRemaining:1, spawnRemainderMs:0,
+    creditDrops:[{id:9,x:run.player.x,y:run.player.y,radius:12,value:3,remainingMs:10000}],
+  }, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9]));
+  expect(capped.campaignCredits).toBe(CAMPAIGN_CREDIT_CAP);
 });

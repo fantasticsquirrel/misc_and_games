@@ -7,12 +7,41 @@ function assertInViewport(box, viewport, label) {
     `${label} fits viewport: ${JSON.stringify(box)}`);
 }
 
+function overlaps(a, b) {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+async function assertLandscapeLayout(page, viewport) {
+  const board = await page.getByTestId('polygon-panic-board').boundingBox();
+  const hud = await page.getByTestId('polygon-panic-hud').boundingBox();
+  const pause = await page.getByRole('button', { name: 'Pause Polygon Panic', exact: true }).boundingBox();
+  const move = await page.getByTestId('polygon-panic-move-stick').boundingBox();
+  const aim = await page.getByTestId('polygon-panic-aim-stick').boundingBox();
+  for (const [box, label] of [[board, 'Polygon Panic board'], [hud, 'Polygon Panic HUD'], [pause, 'Polygon Panic Pause'], [move, 'Polygon Panic Move stick'], [aim, 'Polygon Panic Aim stick']]) assertInViewport(box, viewport, label);
+  if (viewport.width > viewport.height) {
+    assert(Math.abs(board.width / board.height - 783 / 540) < 0.02, `wide Glassfield keeps the 1.45 landscape ratio: ${JSON.stringify(board)}`);
+    assert(board.y >= hud.y + hud.height - 1, 'HUD occupies a clear strip above the board');
+    const positioned = [[board, 'board'], [hud, 'HUD'], [pause, 'Pause'], [move, 'Move stick'], [aim, 'Aim stick']];
+    for (let index = 0; index < positioned.length; index += 1) {
+      for (let other = index + 1; other < positioned.length; other += 1) {
+        assert(!overlaps(positioned[index][0], positioned[other][0]), `${positioned[index][1]} does not overlap ${positioned[other][1]}`);
+      }
+    }
+    for (const [box, label] of [[pause, 'Pause'], [move, 'Move stick'], [aim, 'Aim stick']]) {
+      assert(box.width >= 47.5 && box.height >= 47.5, `${label} keeps a 48px touch target`);
+    }
+  }
+}
+
 async function assertVisibleActionsFit(page, viewport) {
   const actions = [...await page.getByRole('button').all(), ...await page.getByRole('radio').all()];
   for (const action of actions) {
     if (!await action.isVisible()) continue;
     await action.scrollIntoViewIfNeeded();
-    assertInViewport(await action.boundingBox(), viewport, await action.getAttribute('aria-label') || await action.innerText());
+    const label = await action.getAttribute('aria-label') || await action.innerText();
+    const box = await action.boundingBox();
+    assertInViewport(box, viewport, label);
+    assert(box.width >= 47.5 && box.height >= 47.5, `${label} keeps a 48px touch target`);
   }
 }
 
@@ -88,20 +117,41 @@ async function proveReducedEffects(page) {
 }
 
 module.exports = async function polygonPanicSmoke(page, viewport, output) {
+  await page.evaluate(() => {
+    const current = JSON.parse(localStorage.getItem('little-game-hub:v1') || '{}');
+    localStorage.setItem('little-game-hub:v1', JSON.stringify({
+      ...current,
+      version: 3,
+      kaleidrift: { stickLayout:'move-left', effects:'full', controlOpacity:'standard' },
+      kaleidriftCampaign: { credits:90, highestUnlocked:12, unlockedAttacks:['pulse','trident'], equippedAttack:'pulse', techRanks:{'trident-unlock':1} },
+    }));
+  });
+  await page.reload();
   await page.getByRole('button', { name: 'Play Polygon Panic', exact: true }).click();
   const screen = page.getByTestId('polygon-panic-screen');
   assertInViewport(await screen.boundingBox(), viewport, 'Polygon Panic immersive screen');
   assert.equal(await page.getByTestId('game-header').count(), 0, 'immersive game has no library header');
   assert.equal(await page.getByRole('button', { name: 'All games', exact: true }).count(), 0, 'immersive game has no library exit button');
-  assert.equal(await page.getByRole('button', { name: 'Pause Polygon Panic', exact: true }).innerText(), 'Pause', 'compact Pause label keeps the top-right target unclipped');
-  for (const label of ['Pause Polygon Panic', 'Start run']) assertInViewport(await page.getByRole('button', { name: label, exact: true }).boundingBox(), viewport, label);
+  assert.equal(await page.getByRole('button', { name: 'Pause Polygon Panic', exact: true }).innerText(), 'Pause', 'Pause keeps a whole-word top-right target');
+  for (const label of ['Pause Polygon Panic', 'Start Arcade', 'Start Campaign level 12', 'Open campaign armory']) assertInViewport(await page.getByRole('button', { name: label, exact: true }).boundingBox(), viewport, label);
+  await assertLandscapeLayout(page, viewport);
+  await page.getByRole('button', { name: 'Open campaign armory', exact: true }).click();
+  await page.getByRole('heading', { name: 'Campaign armory', exact: true }).waitFor();
+  await assertVisibleActionsFit(page, viewport);
+  assert.equal(await page.getByText('Credits: 90', { exact: true }).count(), 1, 'campaign credits render in the armory');
+  await page.getByRole('button', { name: 'Buy Trident output — 65 credits', exact: true }).click();
+  await page.getByText('Credits: 25', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Equip Trident', exact: true }).click();
+  await page.getByText('Equipped: Trident', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Close campaign armory', exact: true }).click();
+  await page.getByRole('heading', { name: 'Campaign armory', exact: true }).waitFor({ state:'hidden' });
   for (const id of ['polygon-panic-move-stick', 'polygon-panic-aim-stick']) assertInViewport(await page.getByTestId(id).boundingBox(), viewport, id);
   const gameplayScrollers = await screen.evaluate(root => [...root.querySelectorAll('*')]
     .filter(node => node.clientHeight > 0 && node.scrollHeight > node.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(node).overflowY))
     .map(node => node.getAttribute('data-testid') || node.tagName));
   assert.deepEqual(gameplayScrollers, [], 'Polygon Panic has no gameplay scrolling container');
 
-  await page.getByRole('button', { name: 'Start run', exact: true }).click();
+  await page.getByRole('button', { name: 'Start Arcade', exact: true }).click();
   await page.getByLabel(/Polygon Panic glassfield\. playing\./).waitFor();
   await exerciseDualStick(page, viewport, output);
 

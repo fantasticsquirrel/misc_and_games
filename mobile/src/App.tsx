@@ -15,7 +15,7 @@ export default function App({ store = localStore }: { store?: GameStore }) {
   const active = gameModules.find(game => game.id === activeId);
   const immersive = active?.immersive === true;
   const { width, fontScale } = useWindowDimensions();
-  const columns = width >= 680 && fontScale < 1.5;
+  const wideGrid = width >= 680 && fontScale < 1.5;
   useEffect(() => { void store.hydrate(); }, [store]);
   useEffect(() => {
     if (Platform.OS === 'web') return;
@@ -43,8 +43,8 @@ export default function App({ store = localStore }: { store?: GameStore }) {
         {snapshot.error && <View style={local.warning}><Copy style={{ flexShrink: 1 }}>{snapshot.error}</Copy><Button label="Try saving again" secondary onPress={store.retrySave}/></View>}
         {active ? <active.Screen key={active.id} store={store} data={snapshot.data} onExit={exitGame} systemBackSignal={systemBackSignal}/> :
           <ScrollView testID="library-scroll" contentContainerStyle={local.libraryScroll}>
-            <View style={[local.library, { flexDirection: columns ? 'row' : 'column' }]}>
-              {gameModules.map(game => <View key={game.id} testID={`game-card-${game.id}`} style={[local.card, columns && { flex: 1 }]}>
+            <View testID="library-grid" style={[local.library, wideGrid && local.libraryWide]}>
+              {gameModules.map(game => <View key={game.id} testID={`game-card-${game.id}`} style={[local.card, wideGrid && local.wideCard]}>
                 <View style={[local.art, { backgroundColor: game.accent }]}><game.Preview/></View>
                 <View style={local.cardBody}>
                   <Copy accessibilityRole="header" style={styles.title}>{game.title}</Copy>
@@ -66,8 +66,10 @@ const local = StyleSheet.create({
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
   brandName: { flex: 1, fontWeight: '800', fontSize: 16 },
   mark: { width: 30, height: 30, flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  libraryScroll: { paddingBottom: 12 },
-  library: { gap: 20 },
+  libraryScroll: { width:'100%', paddingBottom:12 },
+  library: { width:'100%', gap:20 },
+  libraryWide: { flexDirection:'row', flexWrap:'wrap', justifyContent:'space-between' },
+  wideCard: { width:'48.5%', flexGrow:0, flexShrink:0 },
   card: { borderWidth: 1, borderColor: colors.line, borderRadius: 24, overflow: 'hidden', backgroundColor: colors.white },
   art: { height: 190, alignItems: 'center', justifyContent: 'center' },
   cardBody: { padding: 20, gap: 12 },

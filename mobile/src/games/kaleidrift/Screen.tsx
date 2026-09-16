@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, findNodeHandle, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, AppState, findNodeHandle, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { GameProps } from '../types';
 import type { KaleidriftSettings } from '../../storage/store';
-import { advance, BOARD_SIZE, createKaleidrift, pauseRun, restartRun, resumeRun, startRun, type EnemyKind, type KaleidriftState, type PowerUpKind } from './engine';
+import { canPurchaseTech, equipCampaignAttack, purchaseTech, type CampaignProgress } from './campaign';
+import { advance, BOARD_SIZE, BOARD_WIDTH, createKaleidrift, pauseRun, restartRun, resumeRun, startCampaignLevel, startRun, type EnemyKind, type KaleidriftState, type PowerUpKind } from './engine';
+import CampaignArmory from './CampaignArmory';
 import TwinStick from './TwinStick';
 
 const zero = () => ({ x: 0, y: 0 });
@@ -43,6 +45,10 @@ export function PreviewPolygonPanic() {
 export default function PolygonPanicScreen({ store, data, onExit, systemBackSignal }: GameProps) {
   const [state, setState] = useState(() => createKaleidrift());
   const [settings, setSettings] = useState<KaleidriftSettings>(() => data.kaleidrift);
+  const [campaign, setCampaign] = useState<CampaignProgress>(() => data.kaleidriftCampaign);
+  const campaignRef = useRef(campaign); campaignRef.current = campaign;
+  const [armoryVisible, setArmoryVisible] = useState(false);
+  const [armoryMounted, setArmoryMounted] = useState(false);
   const current = useRef(state); current.current = state;
   const inputRef = useRef({move:zero(),aim:zero()});
   const [inputResetSignal, setInputResetSignal] = useState(0);
@@ -52,8 +58,16 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   const modalHeading = useRef<Text>(null);
   const restorePauseFocus = useRef(false);
   const priorPauseVisible = useRef(false);
-  const [stage, setStage] = useState({width:BOARD_SIZE,height:BOARD_SIZE});
+  const armoryControl = useRef<View>(null);
+  const armoryHeading = useRef<Text>(null);
+  const restoreArmoryFocus = useRef(false);
+  const priorArmoryVisible = useRef(false);
+  const [stage, setStage] = useState({width:BOARD_WIDTH,height:BOARD_SIZE});
+  const [hudHeight, setHudHeight] = useState(0);
+  const window = useWindowDimensions();
+  const fontScale = Math.max(1, window.fontScale ?? 1);
   useEffect(() => { setSettings(data.kaleidrift); }, [data.kaleidrift]);
+  useEffect(() => { campaignRef.current = data.kaleidriftCampaign; setCampaign(data.kaleidriftCampaign); }, [data.kaleidriftCampaign]);
   const foreground = useRef(isGameplayForeground(AppState.currentState));
   const [, setForegroundRevision] = useState(0);
   const loopGeneration = useRef(0);
@@ -79,18 +93,48 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     const node = findNodeHandle(pauseControl.current);
     if (node != null) AccessibilityInfo.setAccessibilityFocus(node);
   }
+  function focusArmoryHeading() {
+    if (!foreground.current || Platform.OS === 'web') return;
+    const node = findNodeHandle(armoryHeading.current);
+    if (node != null) AccessibilityInfo.setAccessibilityFocus(node);
+  }
+  function restoreArmoryControlFocus() {
+    if (!restoreArmoryFocus.current) return;
+    if (!foreground.current || Platform.OS === 'web') {
+      restoreArmoryFocus.current = false;
+      return;
+    }
+    restoreArmoryFocus.current = false;
+    const node = findNodeHandle(armoryControl.current);
+    if (node != null) AccessibilityInfo.setAccessibilityFocus(node);
+  }
+  function persistCampaign(next: CampaignProgress) {
+    if (next === campaignRef.current) return;
+    campaignRef.current = next;
+    setCampaign(next);
+    store.saveKaleidriftCampaign(next);
+  }
   function publish(next: KaleidriftState) {
     if (next === current.current) return;
     const previousScore = current.current.score;
     current.current = next;
     setState(next);
     if (next.score > previousScore) store.recordBest('kaleidrift', next.score);
+    if (next.mode === 'campaign') {
+      const unlocked = next.phase === 'levelComplete' || next.phase === 'campaignComplete'
+        ? Math.max(campaignRef.current.highestUnlocked, Math.min(100, next.campaignLevel + 1))
+        : campaignRef.current.highestUnlocked;
+      if (next.campaignCredits !== campaignRef.current.credits || unlocked !== campaignRef.current.highestUnlocked) {
+        persistCampaign({...campaignRef.current, credits:next.campaignCredits, highestUnlocked:unlocked});
+      }
+    }
   }
   function clearInput() {
     inputRef.current = {move:zero(),aim:zero()};
     setInputResetSignal(signal => signal + 1);
   }
   function openPause() {
+    if (armoryVisible) closeArmory(false);
     clearInput();
     loopGeneration.current += 1;
     publish(pauseRun(current.current));
@@ -109,6 +153,14 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     priorPauseVisible.current = pauseVisible;
     if (didClose && Platform.OS !== 'ios') restorePauseControlFocus();
   }, [pauseVisible]);
+  useEffect(() => {
+    const didClose = priorArmoryVisible.current && !armoryVisible;
+    priorArmoryVisible.current = armoryVisible;
+    if (didClose && Platform.OS !== 'ios') {
+      restoreArmoryControlFocus();
+      setArmoryMounted(false);
+    }
+  }, [armoryVisible]);
   useEffect(() => {
     const subscriptions = [AppState.addEventListener('change', next => {
       const active = isGameplayForeground(next);
@@ -153,6 +205,37 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     setSettings(next);
     store.saveKaleidriftSettings(next);
   }
+  function openArmory() {
+    restoreArmoryFocus.current = false;
+    setArmoryMounted(true);
+    setArmoryVisible(true);
+  }
+  function closeArmory(restoreFocus = true) {
+    restoreArmoryFocus.current = restoreFocus;
+    setArmoryVisible(false);
+  }
+  function dismissArmory() {
+    restoreArmoryControlFocus();
+    setArmoryMounted(false);
+  }
+  function startArcade() {
+    clearInput();
+    loopGeneration.current += 1;
+    publish(startRun(createKaleidrift()));
+  }
+  function startCampaign(level = campaignRef.current.highestUnlocked) {
+    clearInput();
+    loopGeneration.current += 1;
+    publish(startCampaignLevel(level, campaignRef.current));
+  }
+  function buyCampaignTech(id: string) {
+    const next = purchaseTech(campaignRef.current, id);
+    if (next !== campaignRef.current) persistCampaign(next);
+  }
+  function equipCampaign(attack: CampaignProgress['equippedAttack']) {
+    const next = equipCampaignAttack(campaignRef.current, attack);
+    if (next !== campaignRef.current) persistCampaign(next);
+  }
   function restart() {
     clearInput();
     loopGeneration.current += 1;
@@ -170,21 +253,44 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     if (pauseView !== 'root') setPauseView('root');
   }
   const best = Math.max(data.best.kaleidrift ?? 0, state.score);
-  const side = Math.min(stage.width, stage.height);
-  const scale = side / BOARD_SIZE;
-  const offset = {left:(stage.width-side)/2,top:(stage.height-side)/2};
-  const activeWeaponMeta = state.activeWeapon ? powerUpMeta[state.activeWeapon.kind] : null;
-  const weaponSeconds = state.activeWeapon ? Math.ceil(state.activeWeapon.remainingMs / 1000) : 0;
-  const weaponSummary = activeWeaponMeta ? `Weapon ${activeWeaponMeta.label}, ${weaponSeconds} seconds remaining.` : 'Standard pulse active.';
+  const landscape = stage.width > stage.height;
+  const isCampaign = state.mode === 'campaign';
+  const compactHud = stage.width < 520 || (isCampaign && fontScale > 1.15);
+  const campaignHudReflow = isCampaign && (stage.width < 620 || fontScale > 1.15);
+  const reservedHudHeight = Math.max(hudHeight, campaignHudReflow ? (fontScale > 1.15 ? 104 : 64) : 0);
+  const boardTop = Math.max(landscape ? 62 : 78, reservedHudHeight + 16);
+  const boardBottom = landscape ? 10 : 164;
+  const controlClearance = landscape ? (stage.width < 1150 ? 100 : 160) : 8;
+  const usableWidth = Math.max(1, stage.width - controlClearance * 2);
+  const usableHeight = Math.max(1, stage.height - boardTop - boardBottom);
+  const scale = Math.min(usableWidth / BOARD_WIDTH, usableHeight / BOARD_SIZE);
+  const boardWidth = Math.max(1, BOARD_WIDTH * scale);
+  const boardHeight = Math.max(1, BOARD_SIZE * scale);
+  const offset = {left:(stage.width-boardWidth)/2,top:boardTop+(usableHeight-boardHeight)/2};
+  const activeWeapons = state.activeWeapons.length > 0 ? state.activeWeapons : state.activeWeapon ? [state.activeWeapon] : [];
+  const headlineWeapon = activeWeapons[activeWeapons.length - 1] ?? null;
+  const activeWeaponMeta = headlineWeapon ? powerUpMeta[headlineWeapon.kind] : null;
+  const weaponSeconds = headlineWeapon ? Math.ceil(headlineWeapon.remainingMs / 1000) : 0;
+  const weaponSummary = activeWeapons.length === 0 ? 'Standard pulse active.' : activeWeapons.length === 1
+    ? `Weapon ${activeWeaponMeta!.label}, ${weaponSeconds} seconds remaining.`
+    : `Active weapons: ${activeWeapons.map(weapon => `${powerUpMeta[weapon.kind].label} ${Math.ceil(weapon.remainingMs / 1000)} seconds`).join(', ')}.`;
+  const weaponValue = activeWeaponMeta ? `${activeWeaponMeta.label.toUpperCase()}${activeWeapons.length > 1 ? ` + ${activeWeapons.length - 1}` : ''} · ${weaponSeconds}s` : 'PULSE';
+  const showWeaponHud = stage.width >= 520 && !(isCampaign && (fontScale > 1.15 || stage.width < 680));
+  const compactCampaignLabels = isCampaign && (campaignHudReflow || compactHud);
+  const compactOverlay = boardHeight < 300;
   return <View testID="polygon-panic-screen" style={local.screen}>
     <View testID="polygon-panic-glassfield" accessible accessibilityLabel={`Polygon Panic glassfield. ${state.phase}. Score ${state.score}. Tide ${state.tide}. Flux ${state.flux}. ${weaponSummary}`} pointerEvents="none" onLayout={event => setStage({width:event.nativeEvent.layout.width,height:event.nativeEvent.layout.height})} style={local.glassfield}>
-      <View testID="polygon-panic-board" pointerEvents="none" style={[local.board,{width:side,height:side,left:offset.left,top:offset.top}]}>
-        {Array.from({length:8},(_,index)=><View key={`v${index}`} style={[local.gridLine,{left:(index+1)*side/9,top:0,width:1,height:side}]}/>)}
-        {Array.from({length:8},(_,index)=><View key={`h${index}`} style={[local.gridLine,{left:0,top:(index+1)*side/9,width:side,height:1}]}/>)}
+      <View testID="polygon-panic-board" pointerEvents="none" style={[local.board,{width:boardWidth,height:boardHeight,left:offset.left,top:offset.top}]}>
+        {Array.from({length:8},(_,index)=><View key={`v${index}`} style={[local.gridLine,{left:(index+1)*boardWidth/9,top:0,width:1,height:boardHeight}]}/>)}
+        {Array.from({length:8},(_,index)=><View key={`h${index}`} style={[local.gridLine,{left:0,top:(index+1)*boardHeight/9,width:boardWidth,height:1}]}/>)}
         {state.pickups.map(pickup => {
           const meta = powerUpMeta[pickup.kind];
           const radius = pickup.radius * scale;
           return <View key={pickup.id} testID={`polygon-panic-pickup-${pickup.id}`} style={[local.pickup,{left:pickup.x*scale-radius,top:pickup.y*scale-radius,width:radius*2,height:radius*2,borderColor:meta.color}]}><Text accessible={false} style={[local.pickupSymbol,{color:meta.color}]}>{meta.symbol}</Text></View>;
+        })}
+        {state.creditDrops.map(drop => {
+          const radius = drop.radius * scale;
+          return <View key={drop.id} testID={`polygon-panic-credit-${drop.id}`} style={[local.creditDrop,{left:drop.x*scale-radius,top:drop.y*scale-radius,width:radius*2,height:radius*2}]}><Text accessible={false} style={local.creditText}>{drop.value}</Text></View>;
         })}
         {state.explosions.map(explosion => <View key={explosion.id} testID={`polygon-panic-explosion-${explosion.id}`} style={[local.explosion,{left:explosion.x*scale-explosion.radius*scale,top:explosion.y*scale-explosion.radius*scale,width:explosion.radius*2*scale,height:explosion.radius*2*scale}]}/>)}
         {state.enemies.map(enemy => {
@@ -207,7 +313,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
             <View testID={`polygon-panic-shot-${shot.id}`} style={[local.shot,{left:shot.x*scale-shot.radius*scale,top:shot.y*scale-shot.radius*scale,width:shot.radius*2*scale,height:shot.radius*2*scale,backgroundColor:shot.kind==='rocket'?'#ffb36d':'#f9f4c4'}]}/>
           </React.Fragment>;
         })}
-        {state.activeWeapon?.kind === 'orbital' && [0,1,2].map(index => {
+        {(state.primaryAttack === 'orbital' || activeWeapons.some(weapon => weapon.kind === 'orbital')) && [0,1,2].map(index => {
           const angle = state.weaponPhaseMs / 240 + index * Math.PI * 2 / 3;
           const radius = 8 * scale;
           return <View key={index} testID={`polygon-panic-orbital-${index}`} style={[local.orbital,{left:(state.player.x + Math.cos(angle)*42)*scale-radius,top:(state.player.y + Math.sin(angle)*42)*scale-radius,width:radius*2,height:radius*2}]}/>;
@@ -215,19 +321,49 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         <View testID="polygon-panic-player" style={[local.player,{left:state.player.x*scale-state.player.radius*scale,top:state.player.y*scale-state.player.radius*scale,width:state.player.radius*2*scale,height:state.player.radius*2*scale}]}/>
       </View>
     </View>
-    <TwinStick layout={settings.stickLayout} controlOpacity={settings.controlOpacity} resetSignal={inputResetSignal} disabled={pauseVisible || state.phase !== 'playing'} onInput={input => { inputRef.current = input; }}/>
+    <TwinStick layout={settings.stickLayout} controlOpacity={settings.controlOpacity} resetSignal={inputResetSignal} compact={landscape && stage.width < 1150} disabled={pauseVisible || state.phase !== 'playing'} onInput={input => { inputRef.current = input; }}/>
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-      <View pointerEvents="none" style={local.hud}>
-        <View style={local.hudStat}><Text style={local.hudLabel}>SCORE</Text><Text testID="score" style={local.hudValue}>{state.score}</Text></View>
-        <View style={local.hudStat}><Text style={local.hudLabel}>BEST</Text><Text testID="best" style={local.hudValue}>{best}</Text></View>
-        <View style={local.hudStat}><Text style={local.hudLabel}>TIDE</Text><Text testID="polygon-panic-tide" style={local.hudValue}>{state.tide}</Text></View>
-        <View style={local.hudStat}><Text style={local.hudLabel}>FLUX</Text><Text testID="polygon-panic-flux" style={local.hudValue}>×{state.flux}</Text></View>
-        <View testID="polygon-panic-weapon" style={[local.hudStat,local.weaponStat]}><Text style={local.hudLabel}>WEAPON</Text><Text style={local.weaponValue}>{activeWeaponMeta ? `${activeWeaponMeta.label.toUpperCase()} · ${weaponSeconds}s` : 'PULSE'}</Text></View>
+      <View testID="polygon-panic-hud" pointerEvents="none" onLayout={event => {
+        const height = Math.ceil(event.nativeEvent.layout.height);
+        setHudHeight(currentHeight => currentHeight === height ? currentHeight : height);
+      }} style={[local.hud,compactHud && local.compactHud,campaignHudReflow && local.campaignHud]}>
+        <View style={[local.hudStat,campaignHudReflow && local.campaignHudStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>SCORE</Text><Text testID="score" maxFontSizeMultiplier={1.25} style={local.hudValue}>{state.score}</Text></View>
+        {!compactHud && <View style={local.hudStat}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>BEST</Text><Text testID="best" maxFontSizeMultiplier={1.25} style={local.hudValue}>{best}</Text></View>}
+        <View style={[local.hudStat,campaignHudReflow && local.campaignHudStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>{isCampaign ? (compactCampaignLabels ? 'LVL' : 'LEVEL') : 'TIDE'}</Text><Text testID="polygon-panic-tide" maxFontSizeMultiplier={1.25} style={local.hudValue}>{isCampaign ? state.campaignLevel : state.tide}</Text></View>
+        {!compactHud && <View style={local.hudStat}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>FLUX</Text><Text testID="polygon-panic-flux" maxFontSizeMultiplier={1.25} style={local.hudValue}>×{state.flux}</Text></View>}
+        {isCampaign && <View testID="polygon-panic-credits" style={[local.hudStat,campaignHudReflow && local.campaignCreditStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>{compactCampaignLabels ? 'CR' : 'CREDITS'}</Text><Text maxFontSizeMultiplier={1.25} style={local.hudValue}>{state.campaignCredits}</Text></View>}
+        {showWeaponHud && <View testID="polygon-panic-weapon" style={[local.hudStat,local.weaponStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>WEAPONS</Text><Text numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.25} style={local.weaponValue}>{weaponValue}</Text></View>}
       </View>
       <View style={local.pauseWrap}><GameButton label="Pause Polygon Panic" visualLabel="Pause" nativeRef={pauseControl} secondary onPress={openPause}/></View>
-      {state.phase === 'intro' && !pauseVisible && <View pointerEvents="box-none" style={local.centerOverlay}><View style={local.introCard}><Text accessibilityRole="header" style={local.overlayTitle}>Polygon Panic</Text><Text style={local.overlayCopy}>Survive the Glassfield. Move, aim, collect weapon drops, and pulse.</Text><GameButton label="Start run" onPress={() => { clearInput(); publish(startRun(current.current)); }}/></View></View>}
-      {state.phase === 'gameOver' && !pauseVisible && <View pointerEvents="box-none" style={local.centerOverlay}><View style={local.introCard}><Text accessibilityRole="header" style={local.overlayTitle}>Game over</Text><Text style={local.overlayCopy}>Final score: {state.score}</Text><GameButton label="Play again" onPress={() => { clearInput(); publish(startRun(restartRun(current.current))); }}/></View></View>}
+      {state.phase === 'intro' && !pauseVisible && <View pointerEvents="box-none" style={[local.centerOverlay,{left:offset.left,top:offset.top,width:boardWidth,height:boardHeight}]}><View style={[local.introCard,compactOverlay && local.compactIntroCard]}>
+        <Text accessibilityRole="header" style={[local.overlayTitle,compactOverlay && local.compactOverlayTitle]}>Polygon Panic</Text>
+        <Text numberOfLines={compactOverlay ? 1 : undefined} style={[local.overlayCopy,compactOverlay && local.compactOverlayCopy]}>Survive Arcade tides, or clear a 100-level campaign and invest enemy credits in permanent attacks.</Text>
+        <View style={local.introActions}>
+          <GameButton label="Start Arcade" visualLabel={compactOverlay ? 'Arcade' : undefined} onPress={startArcade}/>
+          <GameButton label={`Start Campaign level ${campaign.highestUnlocked}`} visualLabel={compactOverlay ? `Campaign ${campaign.highestUnlocked}` : undefined} secondary onPress={() => startCampaign()}/>
+          <GameButton label="Open campaign armory" visualLabel={compactOverlay ? 'Armory' : undefined} nativeRef={armoryControl} secondary onPress={openArmory}/>
+        </View>
+      </View></View>}
+      {state.phase === 'gameOver' && !pauseVisible && <View pointerEvents="box-none" style={[local.centerOverlay,{left:offset.left,top:offset.top,width:boardWidth,height:boardHeight}]}><View style={local.introCard}>
+        <Text accessibilityRole="header" style={local.overlayTitle}>{isCampaign ? `Level ${state.campaignLevel} failed` : 'Game over'}</Text>
+        <Text style={local.overlayCopy}>{isCampaign ? `Credits banked: ${state.campaignCredits}` : `Final score: ${state.score}`}</Text>
+        <GameButton label={isCampaign ? 'Retry level' : 'Play again'} onPress={() => isCampaign ? startCampaign(state.campaignLevel) : startArcade()}/>
+        {isCampaign && <GameButton label="Open campaign armory" nativeRef={armoryControl} secondary onPress={openArmory}/>}
+      </View></View>}
+      {state.phase === 'levelComplete' && !pauseVisible && <View pointerEvents="box-none" style={[local.centerOverlay,{left:offset.left,top:offset.top,width:boardWidth,height:boardHeight}]}><View style={local.introCard}>
+        <Text accessibilityRole="header" style={local.overlayTitle}>Level {state.campaignLevel} clear</Text>
+        <Text style={local.overlayCopy}>Level {state.campaignLevel + 1} unlocked. Credits: {state.campaignCredits}</Text>
+        <GameButton label={`Start Campaign level ${state.campaignLevel + 1}`} onPress={() => startCampaign(state.campaignLevel + 1)}/>
+        <GameButton label="Open campaign armory" nativeRef={armoryControl} secondary onPress={openArmory}/>
+      </View></View>}
+      {state.phase === 'campaignComplete' && !pauseVisible && <View pointerEvents="box-none" style={[local.centerOverlay,{left:offset.left,top:offset.top,width:boardWidth,height:boardHeight}]}><View style={local.introCard}>
+        <Text accessibilityRole="header" style={local.overlayTitle}>Campaign complete</Text>
+        <Text style={local.overlayCopy}>All 100 levels cleared. Credits: {state.campaignCredits}</Text>
+        <GameButton label="Replay Campaign level 1" onPress={() => startCampaign(1)}/>
+        <GameButton label="Open campaign armory" nativeRef={armoryControl} secondary onPress={openArmory}/>
+      </View></View>}
     </View>
+    {armoryMounted && <CampaignArmory visible={armoryVisible} progress={campaign} onPurchase={buyCampaignTech} onEquip={equipCampaign} onShow={focusArmoryHeading} onDismiss={dismissArmory} headingRef={armoryHeading} onClose={closeArmory}/>}
     {pauseVisible && <Modal transparent animationType="none" visible onShow={focusModalHeading} onDismiss={restorePauseControlFocus} onRequestClose={requestClose}>
       <SafeAreaView testID="polygon-panic-modal-safe" style={local.modalSafe}><View style={local.scrim}><View testID="polygon-panic-pause-dialog" accessibilityViewIsModal style={local.dialog}>
         {pauseView === 'root' && <ScrollView contentContainerStyle={local.dialogScroll} showsVerticalScrollIndicator>
@@ -261,7 +397,8 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         </ScrollView>}
         {pauseView === 'help' && <ScrollView contentContainerStyle={local.dialogScroll} showsVerticalScrollIndicator>
           <Text accessibilityRole="header" style={local.dialogTitle}>How to play</Text>
-          <Text style={local.dialogCopy}>Move with the left stick. Aim / pulse with the right stick. Collect bright drops for 10 temporary weapons: Trident, Rapid fire, Seeker, Rocket, Spinning lasers, Piercer, Nova, Arc, Orbital, and Scatter. Each lasts 5–10 seconds and replaces your pulse mod. Clear each Tide, keep Flux alive with defeats, and avoid every shape.</Text>
+          <Text style={local.dialogCopy}>Move with the left stick. Aim / pulse with the right stick. Collect bright drops for 10 temporary weapons: Trident, Rapid fire, Seeker, Rocket, Spinning lasers, Piercer, Nova, Arc, Orbital, and Scatter. Each lasts 5–10 seconds, stacks with your pulse and the other active drops, and has its own expiry timer. Clear each Tide, keep Flux alive with defeats, and avoid every shape.</Text>
+          <Text style={local.dialogCopy}>Campaign has 100 escalating levels. Enemies can leave credits for permanent attack unlocks and upgrades in the Campaign armory.</Text>
           <Text style={local.dialogCopy}>Pause is always in the top-right corner. You can swap the physical sticks and reduce effects in Settings.</Text>
           <GameButton label="Done" onPress={() => setPauseView('root')}/>
         </ScrollView>}
@@ -303,23 +440,33 @@ const local = StyleSheet.create({
   orbital: { position:'absolute', borderRadius:100, backgroundColor:'#b7ffce', borderWidth:1, borderColor:'#ffffff', shadowColor:'#b7ffce', shadowOpacity:0.85, shadowRadius:5 },
   shot: { position:'absolute', borderRadius:100, backgroundColor:'#f9f4c4' },
   shotTail: { position:'absolute', borderRadius:100, backgroundColor:'rgba(249,244,196,0.34)' },
-  hud: { position:'absolute', left:12, right:78, top:10, flexDirection:'row', flexWrap:'wrap', gap:6 },
-  hudStat: { minWidth:54, paddingHorizontal:7, paddingVertical:4, borderRadius:8, backgroundColor:'rgba(5,13,31,0.64)', borderWidth:1, borderColor:'rgba(217,251,255,0.25)' },
-  weaponStat: { minWidth:100, flexGrow:1 },
+  creditDrop: { position:'absolute', borderRadius:100, alignItems:'center', justifyContent:'center', backgroundColor:'#ffd86b', borderWidth:1, borderColor:'#fff2bd' },
+  creditText: { color:'#322100', fontSize:10, lineHeight:12, fontWeight:'900' },
+  hud: { position:'absolute', left:8, right:116, top:8, flexDirection:'row', flexWrap:'nowrap', gap:4 },
+  compactHud: { right:112 },
+  campaignHud: { flexWrap:'wrap', alignContent:'flex-start' },
+  hudStat: { minWidth:50, paddingHorizontal:5, paddingVertical:4, borderRadius:8, backgroundColor:'rgba(5,13,31,0.72)', borderWidth:1, borderColor:'rgba(217,251,255,0.25)' },
+  campaignHudStat: { minWidth:0, flexBasis:76, flexGrow:1, flexShrink:1 },
+  campaignCreditStat: { width:'100%', minWidth:0, flexGrow:0, flexShrink:0 },
+  weaponStat: { minWidth:0, flex:1, flexShrink:1 },
   hudLabel: { color:'#a9d2e6', fontSize:9, lineHeight:12, fontWeight:'900', letterSpacing:0.8 },
   hudValue: { color:'#f5fbff', fontSize:16, lineHeight:19, fontWeight:'900' },
-  weaponValue: { color:'#f5fbff', fontSize:12, lineHeight:16, fontWeight:'900' },
-  pauseWrap: { position:'absolute', top:8, right:8, width:56 },
-  button: { minHeight:48, borderRadius:13, paddingHorizontal:12, paddingVertical:8, alignItems:'center', justifyContent:'center', backgroundColor:'#4e9ec5' },
+  weaponValue: { color:'#f5fbff', fontSize:12, lineHeight:16, fontWeight:'900', flexShrink:1 },
+  pauseWrap: { position:'absolute', top:8, right:8, width:104 },
+  button: { minWidth:96, minHeight:48, borderRadius:13, paddingHorizontal:12, paddingVertical:8, alignItems:'center', justifyContent:'center', backgroundColor:'#4e9ec5' },
   secondaryButton: { backgroundColor:'#edfaff', borderWidth:1, borderColor:'#9bd9f0' },
   disabledButton: { opacity:0.45 },
   pressedButton: { opacity:0.78 },
   buttonText: { color:'#061523', fontWeight:'900', fontSize:15, lineHeight:20, textAlign:'center' },
   secondaryButtonText: { color:'#092239' },
-  centerOverlay: { position:'absolute', left:0, right:0, top:0, bottom:0, alignItems:'center', justifyContent:'center', padding:20 },
-  introCard: { width:'100%', maxWidth:340, gap:12, padding:20, borderRadius:18, backgroundColor:'rgba(9,25,55,0.92)', borderWidth:1, borderColor:'rgba(195,241,255,0.42)' },
+  centerOverlay: { position:'absolute', alignItems:'center', justifyContent:'center', padding:8 },
+  introCard: { width:'100%', maxWidth:420, gap:12, padding:20, borderRadius:18, backgroundColor:'rgba(9,25,55,0.92)', borderWidth:1, borderColor:'rgba(195,241,255,0.42)' },
+  compactIntroCard: { gap:6, padding:10 },
+  introActions: { width:'100%', flexDirection:'row', flexWrap:'wrap', justifyContent:'center', gap:8 },
   overlayTitle: { color:'#f5fbff', fontSize:30, lineHeight:36, fontWeight:'900', textAlign:'center' },
+  compactOverlayTitle: { fontSize:23, lineHeight:27 },
   overlayCopy: { color:'#d4ebf7', fontSize:16, lineHeight:22, textAlign:'center' },
+  compactOverlayCopy: { fontSize:13, lineHeight:18 },
   modalSafe: { flex:1 },
   scrim: { flex:1, padding:16, backgroundColor:'rgba(1,5,15,0.76)', alignItems:'center', justifyContent:'center' },
   dialog: { width:'100%', maxWidth:420, maxHeight:'100%', gap:10, padding:18, borderRadius:20, backgroundColor:'#102342', borderWidth:1, borderColor:'rgba(203,245,255,0.5)' },

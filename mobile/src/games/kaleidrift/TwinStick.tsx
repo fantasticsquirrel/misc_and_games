@@ -14,6 +14,7 @@ export interface TwinStickProps {
   controlOpacity?: ControlOpacity;
   disabled?: boolean;
   resetSignal?: number;
+  compact?: boolean;
   onInput(input: { move: Vec; aim: Vec }): void;
 }
 
@@ -30,7 +31,7 @@ const direction = (vector: Vec) => {
   return [vertical, horizontal].filter(Boolean).join(' ') || 'Active';
 };
 
-export default function TwinStick({ layout, controlOpacity = 'standard', disabled = false, resetSignal = 0, onInput }: TwinStickProps) {
+export default function TwinStick({ layout, controlOpacity = 'standard', disabled = false, resetSignal = 0, compact = false, onInput }: TwinStickProps) {
   const callbackRef = useRef(onInput); callbackRef.current = onInput;
   const layoutRef = useRef(layout); layoutRef.current = layout;
   const disabledRef = useRef(disabled); disabledRef.current = disabled;
@@ -117,16 +118,18 @@ export default function TwinStick({ layout, controlOpacity = 'standard', disable
   }, [disabled, resetSignal]);
 
   const leftControl: Control = layout === 'move-left' ? 'move' : 'aim';
+  const ringBase = compact ? 26 : 50;
+  const ringDeflection = compact ? 22 : 48;
   const renderStick = (control: Control) => {
     const vector = vectorsRef.current[control];
     const active = !!anchorsRef.current[control];
     const label = control === 'move' ? 'Move' : 'Aim / pulse';
     const onLeft = control === leftControl;
-    return <View key={control} testID={`polygon-panic-${control}-stick`} pointerEvents="none" accessible accessibilityLabel={`${label} — drag to ${control === 'move' ? 'move' : 'aim and pulse'}. ${direction(vector)}.`} style={[local.stick, onLeft ? local.leftStick : local.rightStick, controlOpacity === 'high-contrast' && local.highContrastStick]}>
-      <View accessible={false} style={local.well}/>
-      {active && <View testID={`polygon-panic-${control}-ring`} accessible={false} style={[local.ring, { left: 50 + vector.x * 48, top: 50 + vector.y * 48 }]}/>}
-      <Text accessible={false} selectable={false} style={local.label}>{label}</Text>
-      <Text testID={`polygon-panic-${control}-state`} accessible={false} selectable={false} style={local.state}>{direction(vector)}</Text>
+    return <View key={control} testID={`polygon-panic-${control}-stick`} pointerEvents="none" accessible accessibilityLabel={`${label} — drag to ${control === 'move' ? 'move' : 'aim and pulse'}. ${direction(vector)}.`} style={[local.stick, compact && local.compactStick, onLeft ? local.leftStick : local.rightStick, controlOpacity === 'high-contrast' && local.highContrastStick]}>
+      <View accessible={false} style={[local.well, compact && local.compactWell]}/>
+      {active && <View testID={`polygon-panic-${control}-ring`} accessible={false} style={[local.ring, compact && local.compactRing, { left: ringBase + vector.x * ringDeflection, top: ringBase + vector.y * ringDeflection }]}/>}
+      <Text accessible={false} selectable={false} style={[local.label, compact && local.compactLabel]}>{label}</Text>
+      <Text testID={`polygon-panic-${control}-state`} accessible={false} selectable={false} style={[local.state, compact && local.compactState]}>{direction(vector)}</Text>
     </View>;
   };
   return <View testID="polygon-panic-control-layer" pointerEvents="box-none" style={StyleSheet.absoluteFill}>
@@ -142,11 +145,16 @@ export default function TwinStick({ layout, controlOpacity = 'standard', disable
 
 const local = StyleSheet.create({
   stick: { position: 'absolute', bottom: 16, width: 136, height: 136, alignItems: 'center', justifyContent: 'center', borderRadius: 68, backgroundColor: 'rgba(145, 219, 255, 0.18)', borderWidth: 1, borderColor: 'rgba(217, 245, 255, 0.5)' },
+  compactStick: { bottom: 12, width: 80, height: 80, borderRadius: 40 },
   highContrastStick: { backgroundColor: 'rgba(145, 219, 255, 0.36)', borderColor: '#e7fbff', borderWidth: 2 },
   leftStick: { left: 16 },
   rightStick: { right: 16 },
   well: { position: 'absolute', width: 80, height: 80, borderRadius: 40, borderWidth: 1, borderColor: 'rgba(231, 251, 255, 0.6)', backgroundColor: 'rgba(5, 13, 31, 0.35)' },
+  compactWell: { width: 46, height: 46, borderRadius: 23 },
   ring: { position: 'absolute', width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: '#ffffff', backgroundColor: 'rgba(207, 244, 255, 0.28)' },
+  compactRing: { width: 28, height: 28, borderRadius: 14 },
   label: { color: '#f4fbff', fontWeight: '900', fontSize: 13, lineHeight: 18, textAlign: 'center', maxWidth: 112 },
+  compactLabel: { fontSize: 10, lineHeight: 13, maxWidth: 72 },
   state: { color: '#d3eef9', fontSize: 11, lineHeight: 15, textAlign: 'center' },
+  compactState: { fontSize: 9, lineHeight: 11 },
 });

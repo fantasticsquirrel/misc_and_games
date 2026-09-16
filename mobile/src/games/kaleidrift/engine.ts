@@ -1,4 +1,4 @@
-import { CAMPAIGN_LEVEL_COUNT, campaignLevelSpec, type CampaignAttack, type CampaignProgress } from './campaign';
+import { CAMPAIGN_CREDIT_CAP, CAMPAIGN_CURRENCY_BONUS_CHANCE, CAMPAIGN_LEVEL_COUNT, campaignLevelSpec, type CampaignAttack, type CampaignProgress } from './campaign';
 
 export const WORLD_SCALE = 1.5;
 export const BOARD_SIZE = 360 * WORLD_SCALE;
@@ -100,7 +100,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 const zero = (): Vec => ({ x: 0, y: 0 });
 const tideTargetFor = (tide: number) => Math.min(27, 5 + tide * 2);
 const magnitude = (value: Vec) => Math.hypot(value.x, value.y);
-const safeCredits = (value: number | undefined) => Number.isSafeInteger(value) && value! >= 0 ? value! : 0;
+const safeCredits = (value: number | undefined) => Number.isSafeInteger(value) && value! >= 0 ? Math.min(CAMPAIGN_CREDIT_CAP, value!) : 0;
 function normalized(value: Vec): Vec {
   if (!Number.isFinite(value.x) || !Number.isFinite(value.y)) return zero();
   const length = magnitude(value);
@@ -194,7 +194,7 @@ function maybeDropPowerUp(world: World, target: Enemy, rng: () => number) {
 function maybeDropCredits(world: World, target: Enemy, rng: () => number) {
   const campaign = campaignSpec(world);
   if (!campaign || world.creditDrops.length >= MAX_CREDIT_DROPS || randomUnit(rng) >= campaign.currencyDropChance) return;
-  const value = campaign.currencyValue + (randomUnit(rng) < 0.12 ? 1 : 0);
+  const value = campaign.currencyValue + (randomUnit(rng) < CAMPAIGN_CURRENCY_BONUS_CHANCE ? 1 : 0);
   world.creditDrops.push({ id: world.nextId++, x: target.x, y: target.y, radius:CREDIT_DROP_RADIUS, value, remainingMs:CREDIT_DROP_LIFETIME_MS });
 }
 function addPrismSplinters(world: World, target: Enemy) {
@@ -389,7 +389,7 @@ function collectCredits(world: World) {
   while (index >= 0) {
     const drop = world.creditDrops[index]!;
     world.creditDrops.splice(index, 1);
-    world.campaignCredits += drop.value;
+    world.campaignCredits = Math.min(CAMPAIGN_CREDIT_CAP, world.campaignCredits + drop.value);
     index = world.creditDrops.findIndex(candidate => overlaps(world.player, candidate));
   }
 }
@@ -473,7 +473,7 @@ function fixedStep(world: World, move: Vec, aim: Vec, rng: () => number) {
   moveShotsAndDamage(world, rng);
   moveEnemies(world);
   if (world.enemies.some(enemy => overlaps(enemy, world.player))) { world.phase = 'gameOver'; return; }
-  if (world.spawnRemaining === 0 && world.enemies.length === 0) finishClearedWave(world);
+  if (world.spawnRemaining === 0 && world.enemies.length === 0 && (world.mode !== 'campaign' || world.creditDrops.length === 0)) finishClearedWave(world);
 }
 
 export function createKaleidrift(options: CreateKaleidriftOptions | (() => number) = {}): KaleidriftState {

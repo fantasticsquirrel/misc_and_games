@@ -97,6 +97,20 @@ async function gameFits(page, boardId, viewport) {
   return board;
 }
 
+async function assertLibraryFits(page, viewport) {
+  const scroll = page.getByTestId('library-scroll');
+  const grid = page.getByTestId('library-grid');
+  const metrics = await scroll.evaluate(node => ({clientWidth:node.clientWidth,scrollWidth:node.scrollWidth,scrollLeft:node.scrollLeft}));
+  assert(metrics.scrollWidth <= metrics.clientWidth + 2, `library has no hidden horizontal card strip: ${JSON.stringify(metrics)}`);
+  assert.equal(metrics.scrollLeft, 0, 'library begins at the only required horizontal position');
+  const gridBox = await grid.boundingBox();
+  assert(gridBox && gridBox.x >= -1 && gridBox.x + gridBox.width <= viewport.width + 1, `library grid stays horizontally visible: ${JSON.stringify(gridBox)}`);
+  for (const card of await page.locator('[data-testid^="game-card-"]').all()) {
+    const box = await card.boundingBox();
+    assert(box && box.x >= -1 && box.x + box.width <= viewport.width + 1, `library game card stays horizontally visible: ${JSON.stringify(box)}`);
+  }
+}
+
 (async () => {
   fs.mkdirSync(output,{recursive:true});
   let server, browser;
@@ -125,6 +139,7 @@ async function gameFits(page, boardId, viewport) {
       await page.evaluate(data=>localStorage.setItem('little-game-hub:v1',JSON.stringify(data)),seed);
       await page.reload();
       await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
+      await assertLibraryFits(page, viewport);
       assert.doesNotMatch(await page.locator('body').innerText(),/pocket of play|let.s play|pick a classic|no ads|little numbers|longer little friend|progress stays/i);
       await page.screenshot({path:path.join(output,`hub-${viewport.name}.png`),fullPage:viewport.width<500});
       await page.getByRole('button',{name:'Play 2048',exact:true}).click();
@@ -219,7 +234,7 @@ async function gameFits(page, boardId, viewport) {
         await page.getByRole('button',{name:'All games',exact:true}).click();
       }
       const breakout=await breakoutSmoke(page,viewport,output,gameFits);
-      const polygonPanic = ['small-tablet', 'phone', 'phone-landscape', 'short-with-insets'].includes(viewport.name)
+      const polygonPanic = ['landscape', 'small-tablet', 'phone', 'phone-landscape', 'short-with-insets'].includes(viewport.name)
         ? await polygonPanicSmoke(page, viewport, output)
         : null;
       const modes=await modesSmoke(page,viewport,output,gameFits);
