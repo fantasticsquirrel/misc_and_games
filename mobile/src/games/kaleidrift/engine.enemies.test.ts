@@ -5,16 +5,16 @@ import { ENEMY_KINDS, enemySpawnWeights, enemySpec, stepEnemy, type EnemyKind } 
 const idle = { move:{x:0,y:0}, aim:{x:0,y:0} };
 const rng = () => 0.99;
 const tick = (state: engine.KaleidriftState) => engine.advance(state, idle, engine.FIXED_STEP_MS, rng);
-function run(mode: engine.GameMode = 'arcade', stage = 1): engine.KaleidriftState {
+function run(mode: Exclude<engine.GameMode, 'debug'> = 'arcade', stage = 1): engine.KaleidriftState {
   return { ...engine.startRun(engine.createKaleidrift({mode, campaignLevel:mode === 'campaign' ? stage : undefined})), tide:stage, spawnRemainderMs:0 };
 }
-function kindRoll(kind: EnemyKind, mode: engine.GameMode, stage: number) {
+function kindRoll(kind: EnemyKind, mode: Exclude<engine.GameMode, 'debug'>, stage: number) {
   const weights = enemySpawnWeights(mode, stage);
   const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
   const start = ENEMY_KINDS.slice(0, ENEMY_KINDS.indexOf(kind)).reduce((sum, other) => sum + weights[other], 0);
   return (start + weights[kind] / 2) / total;
 }
-function spawn(kind: EnemyKind, mode: engine.GameMode, stage: number) {
+function spawn(kind: EnemyKind, mode: Exclude<engine.GameMode, 'debug'>, stage: number) {
   const values = [kindRoll(kind, mode, stage), 0, 0.2, 0.2, 0.125];
   let index = 0;
   return engine.advance({...run(mode, stage), spawnRemaining:1, spawnRemainderMs:engine.SPAWN_INTERVAL_MS}, idle, engine.FIXED_STEP_MS, () => values[index++ % values.length]!);

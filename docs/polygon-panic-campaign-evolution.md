@@ -2,6 +2,21 @@
 
 Active tracker for the Campaign evolution and combat follow-up; `implementation-plan.md` is the historical hub foundation, not this change's acceptance checklist.
 
+## PIN-gated performance sandbox (active follow-up)
+
+Base: local reviewed `bf3e4a1`; branch `feat/polygon-panic-debug-sandbox`. This implements a diagnostic mode, not a new normal-play cap or a release. Earlier cap-response data remains historical evidence.
+
+- [x] Pause → Debug mode → exact four-digit PIN `1337` → configuration menu; no durable unlock/PIN storage. Visible Back and validation errors.
+- [x] Adjustable integer projectile limit 68–4096, default 96, with comparison presets. Minimum accommodates a complete maxed arsenal volley; the upper bound is an experimental input guard, **not** a measured safe-device capacity. Normal modes remain at 96.
+- [x] Fresh isolated run: all eleven weapons at count 5/speed 10, max shield; same firing/admission/rendering policy with the selected cap. No score, credits, drops, Campaign progress, or save writes from debug play.
+- [x] One moving Glint every 500 ms of simulation time (two per second), no wave transitions/splits. Normal 28-live-enemy guard stays visible; replace the oldest at capacity instead of silently stalling spawns. Invulnerable player allows sustained profiling; clearly label this diagnostic difference.
+- [x] Reachable Exit to debug menu during play and pause; change limit/restart from that menu. Clear touches and invalidate old frame callbacks on every transition; background pauses, foreground does not auto-resume; native modal blur cannot open overlapping dialogs.
+- [x] Debug HUD: animation-callback FPS/frame milliseconds (not GPU/native frame proof), live shots/selected limit, live enemies/28, cumulative spawned enemies and simulation elapsed time. Sampling excludes menu/pause gaps.
+- [x] RED→GREEN engine, validation, menu, persistence/lifecycle and telemetry tests: initial full suite 562 Jest tests / 30 suites plus 10 repository checks; typecheck, Expo checks and Android/web exports pass. Browser debug journeys at four viewports prove PIN/input validation, caps 96/384, maxed weapons, pause/menu return, no save changes and relocking; eight existing tablet layouts pass. Logs: `/tmp/polygon-debug-{full-tests,expo,android,web,browser,tablet}.log`; screenshots/readbacks `/tmp/polygon-debug-browser/`.
+- [x] Initial spec review found that debug Pause → Settings still wrote the real save. RED reproduced three settings writes; the fix keeps effects/contrast/stick changes temporary across debug runs and restores normal settings on leaving. Eight Screen debug tests and the four-layout browser settings/save-readback journey pass; final full gates rerun on this corrected candidate. Remediation evidence: `/tmp/polygon-debug-settings-{red,green}.log`, `/tmp/polygon-debug-remediation-browser/`.
+- Immutable spec then quality review is a final commit gate; verdicts are stored outside the candidate tree in `/tmp/polygon-debug-{spec,quality}-review.json`. Browser timing is **not** an installed-device performance result.
+- [ ] External release/device gate (not authorized here): main merge, new signed APK, installed-device performance tests. No benchmark or safe-cap claim from browser QA.
+
 ## Level-100 retuning and cap-response follow-up (2026-09-17)
 
 Supersedes the earlier 25%-increase curve below, on top of local verified commit `81b7532`. No merge, push, APK rebuild, metadata/save change or further projectile-policy change is authorized in this follow-up.
