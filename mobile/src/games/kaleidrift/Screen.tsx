@@ -3,7 +3,7 @@ import { AccessibilityInfo, AppState, findNodeHandle, Modal, Platform, Pressable
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { GameProps } from '../types';
 import type { KaleidriftSettings } from '../../storage/store';
-import { CAMPAIGN_LEVEL_COUNT, createCampaignProgress, displayCampaignAttack, purchaseTech, type CampaignProgress } from './campaign';
+import { CAMPAIGN_LEVEL_COUNT, campaignWeaponSpecFromRanks, createCampaignProgress, displayCampaignAttack, purchaseTech, type CampaignProgress } from './campaign';
 import { advance, BOARD_SIZE, BOARD_WIDTH, createKaleidrift, pauseRun, restartRun, resumeRun, startCampaignLevel, startRun, type EnemyKind, type KaleidriftState, type PowerUpKind } from './engine';
 import CampaignArmory from './CampaignArmory';
 import TwinStick from './TwinStick';
@@ -19,6 +19,7 @@ const powerUpMeta: Record<PowerUpKind, {label: string; symbol: string; color: st
 };
 const enemyColor: Record<EnemyKind, string> = {
   glint:'#7e8df5', prism:'#ff9bb9', splinter:'#ffd388', hex:'#72e7d2', dart:'#ffac70', orbit:'#b6a2ff', bastion:'#ec759d',
+  bouncer:'#ffd86b', weaver:'#73cfff', charger:'#ff776f', sentinel:'#ff6585', juggernaut:'#c5b2ff',
 };
 
 function GameButton({ label, visualLabel, onPress, secondary = false, disabled = false, nativeRef }: { label: string; visualLabel?: string; onPress: () => void; secondary?: boolean; disabled?: boolean; nativeRef?: React.Ref<View> }) {
@@ -296,11 +297,13 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     ? ` Shield ${shield.charges} of ${shield.maxCharges}; ${Math.ceil(shieldCountdownMs / 1000)} seconds until ${shield.durationRemainingMs != null ? 'expiry' : 'the next charge'}.`
     : ` Shield ready with ${shield.charges} of ${shield.maxCharges} hits.`
     : '';
-  const baseWeaponSummary = isCampaign ? `Armory weapon ${displayCampaignAttack(state.primaryAttack)} equipped.` : activeWeapons.length === 0 ? 'Standard pulse active.' : activeWeapons.length === 1
+  const campaignWeapons = state.campaignWeapons ?? ['pulse'];
+  const orbitalCount = isCampaign ? (campaignWeapons.includes('orbital') ? campaignWeaponSpecFromRanks('orbital',state.attackRanks).projectileCount : 0) : activeWeapons.some(weapon => weapon.kind === 'orbital') ? 3 : 0;
+  const baseWeaponSummary = isCampaign ? `Active Campaign weapons: ${campaignWeapons.map(displayCampaignAttack).join(', ')}.` : activeWeapons.length === 0 ? 'Standard pulse active.' : activeWeapons.length === 1
     ? `Weapon ${activeWeaponMeta!.label}, ${weaponSeconds} seconds remaining.`
     : `Active weapons: ${activeWeapons.map(weapon => `${powerUpMeta[weapon.kind].label} ${Math.ceil(weapon.remainingMs / 1000)} seconds`).join(', ')}.`;
   const weaponSummary = `${baseWeaponSummary}${shieldSummary}`;
-  const weaponValue = isCampaign ? displayCampaignAttack(state.primaryAttack).toUpperCase() : activeWeaponMeta ? `${activeWeaponMeta.label.toUpperCase()}${activeWeapons.length > 1 ? ` + ${activeWeapons.length - 1}` : ''} · ${weaponSeconds}s` : 'PULSE';
+  const weaponValue = isCampaign ? `PULSE${campaignWeapons.length > 1 ? ` + ${campaignWeapons.length - 1}` : ''}` : activeWeaponMeta ? `${activeWeaponMeta.label.toUpperCase()}${activeWeapons.length > 1 ? ` + ${activeWeapons.length - 1}` : ''} · ${weaponSeconds}s` : 'PULSE';
   const showWeaponHud = (landscape || stage.width >= 520) && !(isCampaign && !landscape && (fontScale > 1.15 || stage.width < 680));
   const compactCampaignLabels = isCampaign && (campaignHudReflow || compactHud);
   const compactOverlay = boardHeight < 300;
@@ -323,9 +326,15 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         {state.enemies.map(enemy => {
           const radius = enemy.radius * scale;
           if (enemy.kind === 'glint') return <View key={enemy.id} testID={`polygon-panic-enemy-${enemy.id}`} style={[local.glint, {left:enemy.x*scale-radius,top:enemy.y*scale-radius,borderLeftWidth:radius,borderRightWidth:radius,borderBottomWidth:radius*1.7,borderBottomColor:enemyColor.glint}]}/>;
-          const shape = enemy.kind === 'prism' ? local.prism : enemy.kind === 'splinter' ? local.splinter : enemy.kind === 'hex' ? local.hex : enemy.kind === 'dart' ? local.dart : enemy.kind === 'orbit' ? local.orbit : local.bastion;
-          return <View key={enemy.id} testID={`polygon-panic-enemy-${enemy.id}`} style={[shape,{left:enemy.x*scale-radius,top:enemy.y*scale-radius,width:radius*2,height:radius*2,backgroundColor:enemy.kind==='orbit'?'transparent':enemyColor[enemy.kind],borderColor:enemy.kind==='orbit'?enemyColor.orbit:undefined}]}/>;
+          const shape = enemy.kind === 'prism' ? local.prism : enemy.kind === 'splinter' ? local.splinter : enemy.kind === 'hex' ? local.hex : enemy.kind === 'dart' ? local.dart : enemy.kind === 'orbit' ? local.orbit
+            : enemy.kind === 'bouncer' ? local.bouncer : enemy.kind === 'weaver' ? local.weaver : enemy.kind === 'charger' ? local.charger : enemy.kind === 'sentinel' ? local.sentinel : enemy.kind === 'juggernaut' ? local.juggernaut : local.bastion;
+          return <React.Fragment key={enemy.id}>
+            <View testID={`polygon-panic-enemy-${enemy.id}`} style={[shape,{left:enemy.x*scale-radius,top:enemy.y*scale-radius,width:radius*2,height:radius*2,backgroundColor:enemy.kind==='orbit'?'transparent':enemyColor[enemy.kind],borderColor:enemy.kind==='orbit'?enemyColor.orbit:undefined}]}/>
+            {enemy.hp > 1 && <Text testID={`polygon-panic-hp-${enemy.id}`} style={[local.enemyHp,{left:enemy.x*scale-radius,top:enemy.y*scale-radius,width:radius*2,height:radius*2,fontSize:Math.max(8,12*scale),lineHeight:radius*2}]}>{enemy.hp}</Text>}
+            {(enemy.telegraphMs ?? 0) > 0 && <View testID={`polygon-panic-warning-${enemy.id}`} style={[local.enemyWarning,{left:enemy.x*scale-(radius+5),top:enemy.y*scale-(radius+5),width:(radius+5)*2,height:(radius+5)*2}]}><Text style={local.warningSymbol}>!</Text></View>}
+          </React.Fragment>;
         })}
+        {(state.enemyShots ?? []).map(shot => <View key={shot.id} testID={`polygon-panic-enemy-shot-${shot.id}`} style={[local.enemyShot,{left:(shot.x-shot.radius)*scale,top:(shot.y-shot.radius)*scale,width:shot.radius*2*scale,height:shot.radius*2*scale}]}/>)}
         {state.arcs.map(arc => {
           const width = Math.hypot(arc.toX - arc.fromX, arc.toY - arc.fromY) * scale;
           const heading = Math.atan2(arc.toY - arc.fromY, arc.toX - arc.fromX) * 180 / Math.PI;
@@ -340,8 +349,8 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
             <View testID={`polygon-panic-shot-${shot.id}`} style={[local.shot,{left:shot.x*scale-shot.radius*scale,top:shot.y*scale-shot.radius*scale,width:shot.radius*2*scale,height:shot.radius*2*scale,backgroundColor:shot.kind==='rocket'?'#ffb36d':'#f9f4c4'}]}/>
           </React.Fragment>;
         })}
-        {(state.primaryAttack === 'orbital' || activeWeapons.some(weapon => weapon.kind === 'orbital')) && [0,1,2].map(index => {
-          const angle = state.weaponPhaseMs / 240 + index * Math.PI * 2 / 3;
+        {Array.from({length:orbitalCount},(_,index) => {
+          const angle = state.weaponPhaseMs / 240 + index * Math.PI * 2 / orbitalCount;
           const radius = 8 * scale;
           return <View key={index} testID={`polygon-panic-orbital-${index}`} style={[local.orbital,{left:(state.player.x + Math.cos(angle)*42)*scale-radius,top:(state.player.y + Math.sin(angle)*42)*scale-radius,width:radius*2,height:radius*2}]}/>;
         })}
@@ -428,6 +437,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
           <Text style={local.dialogCopy}>Move with the left stick. Aim / pulse with the right stick. Arcade enemies can leave bright drops for 10 temporary weapons and a shield: Trident, Rapid fire, Seeker, Rocket, Spinning lasers, Piercer, Nova, Arc, Orbital, and Scatter. Weapons last 5–10 seconds, stack with your pulse and other active drops, and have their own expiry timers. The Shield blocks one collision before it expires.</Text>
           <Text style={local.dialogCopy}>Campaign has 1,000 escalating levels. Unlock all ten Arcade weapon families alongside your main Pulse; each has five count upgrades and ten fire-rate upgrades. Add-ons start slow, match Arcade cadence at speed rank 6, and fire faster afterward. Temporary weapons do not drop during Campaign play. Aegis Shield upgrades begin with one hit, add capacity, and progressively shorten regeneration. Reset Campaign progress in the Armory only after two confirmations.</Text>
           <Text style={local.dialogCopy}>Pause is always in the top-right corner. You can swap the physical sticks and reduce effects in Settings.</Text>
+          <Text style={local.dialogCopy}>Later stages introduce wall-bouncing Bouncers, weaving enemies, warning-then-dashing Chargers, rare Sentinels that launch red shots, and slow ten-hit Juggernauts. Numbers show remaining hits. A ! warning precedes a dash or ranged shot; dodge its locked direction. Shield protection also blocks enemy shots.</Text>
           <GameButton label="Done" onPress={() => setPauseView('root')}/>
         </ScrollView>}
         {pauseView === 'restart' && <>
@@ -448,6 +458,15 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
 }
 
 const local = StyleSheet.create({
+  bouncer: {position:'absolute',borderRadius:100,borderWidth:2,borderColor:'#fff5c4'},
+  weaver: {position:'absolute',borderRadius:6,borderWidth:2,borderColor:'#ddf7ff',transform:[{rotate:'45deg'}]},
+  charger: {position:'absolute',borderRadius:2,borderWidth:3,borderColor:'#fff1dd',transform:[{rotate:'45deg'}]},
+  sentinel: {position:'absolute',borderRadius:0,borderWidth:4,borderColor:'#ffe3e9'},
+  juggernaut: {position:'absolute',borderRadius:8,borderWidth:5,borderColor:'#eae3ff'},
+  enemyHp: {position:'absolute',textAlign:'center',fontWeight:'900',color:'#081527'},
+  enemyWarning: {position:'absolute',borderRadius:100,borderWidth:2,borderStyle:'dashed',borderColor:'#ffeb9b',alignItems:'center',justifyContent:'center'},
+  warningSymbol: {fontSize:18,fontWeight:'900',color:'#ffffff',backgroundColor:'#74202c'},
+  enemyShot: {position:'absolute',borderRadius:2,backgroundColor:'#ff415d',borderWidth:1,borderColor:'#ffe7ec',transform:[{rotate:'45deg'}]},
   screen: { flex:1, minHeight:0, backgroundColor:'#07101e', overflow:'hidden' },
   glassfield: { position:'absolute', left:0, right:0, top:0, bottom:0, backgroundColor:'#07101e' },
   board: { position:'absolute', overflow:'hidden', borderWidth:1, borderColor:'rgba(164,232,255,0.24)', backgroundColor:'rgba(15,30,65,0.42)' },

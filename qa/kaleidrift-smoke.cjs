@@ -134,7 +134,7 @@ module.exports = async function polygonPanicSmoke(page, viewport, output) {
     const current = JSON.parse(localStorage.getItem('little-game-hub:v1') || '{}');
     localStorage.setItem('little-game-hub:v1', JSON.stringify({
       ...current,
-      version: 3,
+      version: 4,
       kaleidrift: { stickLayout:'move-left', effects:'full', controlOpacity:'standard' },
       kaleidriftCampaign: { credits:90, highestUnlocked:12, unlockedAttacks:['pulse','trident'], equippedAttack:'pulse', techRanks:{'trident-unlock':1} },
     }));
@@ -152,10 +152,14 @@ module.exports = async function polygonPanicSmoke(page, viewport, output) {
   await page.getByRole('heading', { name: 'Campaign armory', exact: true }).waitFor();
   await assertVisibleActionsFit(page, viewport);
   assert.equal(await page.getByText('Credits: 90', { exact: true }).count(), 1, 'campaign credits render in the armory');
-  await page.getByRole('button', { name: 'Buy Trident output — 65 credits', exact: true }).click();
-  await page.getByText('Credits: 25', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Equip Trident', exact: true }).click();
-  await page.getByText('Equipped: Trident', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Buy Trident projectile count — 44 credits', exact: true }).click();
+  await page.getByText('Credits: 46', { exact: true }).waitFor();
+  await page.getByText('Active together: Pulse + Trident', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Equip Trident', exact: true }).count(), 0);
+  await page.getByRole('button', { name: 'Buy Trident fire rate — 33 credits', exact: true }).click();
+  await page.getByText('Credits: 13', { exact: true }).waitFor();
+  await page.getByText('4 projectiles · every 420 ms', { exact: true }).first().waitFor();
+  await page.screenshot({ path:path.join(output, `polygon-panic-upgrades-${viewport.name}.png`) });
   await page.getByRole('button', { name: 'Close campaign armory', exact: true }).click();
   await page.getByRole('heading', { name: 'Campaign armory', exact: true }).waitFor({ state:'hidden' });
   for (const id of ['polygon-panic-move-stick', 'polygon-panic-aim-stick']) assertInViewport(await page.getByTestId(id).boundingBox(), viewport, id);
@@ -216,5 +220,24 @@ module.exports = async function polygonPanicSmoke(page, viewport, output) {
   await page.getByRole('button', { name: 'Play Polygon Panic', exact: true }).click();
   assert((await page.getByTestId('polygon-panic-move-stick').boundingBox()).x > (await page.getByTestId('polygon-panic-aim-stick').boundingBox()).x,
     'stick layout persists across reload');
-  return { immersive: true, dualTouch: true, pauseJourney: true, settingsPersist: true };
+  const savedBeforeReset = await page.evaluate(() => JSON.parse(localStorage.getItem('little-game-hub:v1')));
+  assert.equal(savedBeforeReset.kaleidriftCampaign.techRanks['trident-count'],1);
+  assert.equal(savedBeforeReset.kaleidriftCampaign.techRanks['trident-speed'],1);
+  await page.getByRole('button', {name:'Open campaign armory',exact:true}).click();
+  await page.getByRole('button', {name:'Reset campaign progress',exact:true}).click();
+  await page.getByRole('button', {name:'Continue to final confirmation',exact:true}).click();
+  await page.getByRole('button', {name:'Cancel reset',exact:true}).click();
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('little-game-hub:v1')).kaleidriftCampaign.credits),13);
+  await page.getByRole('button', {name:'Reset campaign progress',exact:true}).click();
+  await page.getByRole('button', {name:'Continue to final confirmation',exact:true}).click();
+  await page.screenshot({path:path.join(output,`polygon-panic-reset-${viewport.name}.png`)});
+  await page.getByRole('button', {name:'Erase campaign and start at level 1',exact:true}).click();
+  await page.getByRole('button', {name:'Start Campaign level 1',exact:true}).waitFor();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('little-game-hub:v1')).kaleidriftCampaign.credits === 0);
+  await page.reload();
+  const savedAfterReset = await page.evaluate(() => JSON.parse(localStorage.getItem('little-game-hub:v1')));
+  assert.deepEqual(savedAfterReset.kaleidriftCampaign,{credits:0,highestUnlocked:1,unlockedAttacks:['pulse'],equippedAttack:'pulse',techRanks:{}});
+  for(const field of ['best','progress2048','kaleidrift']) assert.deepEqual(savedAfterReset[field],savedBeforeReset[field],`${field} survives Campaign reset`);
+  await page.getByRole('button', {name:'Play Polygon Panic',exact:true}).click();
+  return { immersive: true, dualTouch: true, pauseJourney: true, settingsPersist: true, additiveUpgrades:true, campaignResetPersists:true };
 };

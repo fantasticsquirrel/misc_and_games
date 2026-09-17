@@ -16,12 +16,12 @@ Canonical base: `a01b918d61e000b29d4a08a30319f2e3913a1bd7` (Android 0.1.9 / 10).
 
 ## Implementation / local acceptance
 
-- [ ] Campaign model: complete family parity, independent upgrades, costs/caps/validation and all 1,000 level specs; RED/GREEN tests.
-- [ ] Combat: simultaneous primary and all unlocked families with independent cadence, count effects, bounded simulation; RED/GREEN tests.
-- [ ] Enemies: staged probabilities, durable types, movement and rare ranged hazards in both modes; RED/GREEN tests.
-- [ ] Persistence: one-time v4 Campaign-only reset, write ordering, restart roundtrip and error handling; RED/GREEN tests.
-- [ ] UI: additive Armory, visible count/rate values, 1,000-level copy, two-step reset, enemy/projectile rendering; RED/GREEN tests.
-- [ ] Full tests, typecheck, dependency check, local web preview and responsive browser journeys at final revision.
+- [x] Campaign model: complete family parity, independent upgrades, costs/caps/validation and all 1,000 level specs; RED/GREEN tests.
+- [x] Combat: simultaneous primary and all unlocked families with independent cadence, count effects, bounded simulation; RED/GREEN tests.
+- [x] Enemies: staged probabilities, durable types, movement and rare ranged hazards in both modes; RED/GREEN tests.
+- [x] Persistence: one-time v4 Campaign-only reset, write ordering, restart roundtrip and error handling; RED/GREEN tests.
+- [x] UI: additive Armory, visible count/rate values, 1,000-level copy, two-step reset, enemy/projectile rendering; RED/GREEN tests.
+- [x] Full tests, typecheck, Expo dependency check, local web preview and responsive browser journeys at integrated candidate (rerun after any correction).
 - [ ] Spec review, then code-quality review at exact candidate, findings resolved.
 
 ## Deferred / unavailable
@@ -29,3 +29,12 @@ Canonical base: `a01b918d61e000b29d4a08a30319f2e3913a1bd7` (Android 0.1.9 / 10).
 - [ ] Native installed-device touch/background/Back verification (requires device).
 - [ ] APK rebuild/signing/version bump/install (explicitly deferred by user).
 - [ ] Main merge/publication (not authorized).
+
+## Evidence and remaining limits
+
+- RED/GREEN exercised for model, reset/migration, Armory, enemy movement/ranged combat, volley patterns and concurrent combat. First enemy lane timed out; its source was recovered and completed before integration.
+- `npm run typecheck`, `CI=1 npm test`, `git diff --check`: 25 Jest suites / 425 tests and 10 repository tests pass. Log: `/tmp/polygon-campaign-evolution-full-tests.log`.
+- `npm run check:expo`, `npm run export:web` and Playwright `npm run test:tablet`: pass. Eight viewports cover additive Armory purchases, reset confirmations/cancellation/persistence, pause/resume, dual touch and other hub games, with no captured page errors. Evidence: `/tmp/polygon-campaign-evolution-evidence/`.
+- Twelve enemy types total. New Bouncer, Weaver, Charger, Sentinel and Juggernaut. Hex / Bastion / Juggernaut withstand 3 / 5 / 10 base hits. Sentinels have at most 3% spawn weight and two alive; 700 ms warnings precede fixed-direction shots, capped at 32 with 5-second expiry.
+- Earlier model/reset/UI-only spec review at `1bcb2b8` passed; not final integrated approval. Exact final spec/quality verdicts are required below before delivery.
+- No APK/EAS/native rebuild, no metadata bump, no merge or publication. Installed Android behavior remains unverified.

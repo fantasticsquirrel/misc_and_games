@@ -111,6 +111,16 @@ test('Polygon Panic renders timed pickups, weapon effects, and a centered landsc
   expect(StyleSheet.flatten(view.getByTestId('polygon-panic-player').props.style).width).toBeLessThan(2 * 16 * board.height / engine.BOARD_SIZE);
 });
 
+test('Campaign HUD describes the simultaneous arsenal and renders upgraded satellite count', async () => {
+  const initial=engine.createKaleidrift();
+  const weapons=['pulse','trident','orbital'] as const;
+  jest.spyOn(engine,'createKaleidrift').mockReturnValueOnce({...initial,mode:'campaign',campaignLevel:1,campaignWeapons:weapons,attackRanks:{'orbital-count':5}} as engine.KaleidriftState);
+  const {view}=await setup();
+  expect(view.getByLabelText(/Active Campaign weapons: Pulse, Trident, Orbitals/)).toBeTruthy();
+  expect(view.getByText('PULSE + 2')).toBeTruthy();
+  for(let i=0;i<8;i++)expect(view.getByTestId(`polygon-panic-orbital-${i}`)).toBeTruthy();
+});
+
 test('renders a ready Shield ring and status HUD without treating it as a weapon', async () => {
   const initial = engine.createKaleidrift();
   jest.spyOn(engine, 'createKaleidrift').mockReturnValueOnce({
@@ -354,6 +364,19 @@ test('reduced effects removes nonsemantic pulse trails without removing the acti
   const reduced = await setup({data: reducedData});
   expect(reduced.view.getByTestId('polygon-panic-shot-8')).toBeTruthy();
   expect(reduced.view.queryByTestId('polygon-panic-shot-tail-8')).toBeNull();
+});
+
+test('new enemy silhouettes show durability, attack warnings and hostile projectiles', async () => {
+  const initial=engine.createKaleidrift();
+  const kinds=['bouncer','weaver','charger','sentinel','juggernaut'];
+  const enemies=kinds.map((kind,i)=>({id:80+i,kind,x:100+i*60,y:180,radius:15,hp:[3,5,5,3,10][i]!,speed:0,score:100,telegraphMs:kind==='sentinel'?600:0,vx:180,vy:0}));
+  jest.spyOn(engine,'createKaleidrift').mockReturnValueOnce({...initial,enemies:enemies as engine.Enemy[],enemyShots:[{id:95,x:350,y:200,vx:180,vy:0,radius:6,remainingMs:4000}]} as engine.KaleidriftState);
+  const {view}=await setup();
+  for(let i=0;i<5;i++)expect(view.getByTestId(`polygon-panic-hp-${80+i}`)).toHaveTextContent(String([3,5,5,3,10][i]));
+  const shapes=kinds.map((_,i)=>StyleSheet.flatten(view.getByTestId(`polygon-panic-enemy-${80+i}`).props.style));
+  expect(new Set(shapes.map(s=>JSON.stringify([s.borderRadius,s.transform,s.borderWidth]))).size).toBe(5);
+  expect(view.getByTestId('polygon-panic-warning-83')).toBeTruthy();
+  expect(view.getByTestId('polygon-panic-enemy-shot-95')).toBeTruthy();
 });
 
 test('renders seven distinct Polygon Panic enemy silhouettes', async () => {
