@@ -7,6 +7,7 @@ import { CAMPAIGN_LEVEL_COUNT, campaignWeaponSpecFromRanks, createCampaignProgre
 import { advance, BOARD_SIZE, BOARD_WIDTH, createKaleidrift, pauseRun, restartRun, resumeRun, startCampaignLevel, startRun, type EnemyKind, type KaleidriftState, type PowerUpKind } from './engine';
 import CampaignArmory from './CampaignArmory';
 import TwinStick from './TwinStick';
+import { ShotVisual } from './ShotVisual';
 
 const zero = () => ({ x: 0, y: 0 });
 const isGameplayForeground = (appState: string | null | undefined) => appState !== 'background' && appState !== 'inactive';
@@ -325,11 +326,19 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         {state.explosions.map(explosion => <View key={explosion.id} testID={`polygon-panic-explosion-${explosion.id}`} style={[local.explosion,{left:explosion.x*scale-explosion.radius*scale,top:explosion.y*scale-explosion.radius*scale,width:explosion.radius*2*scale,height:explosion.radius*2*scale}]}/>)}
         {state.enemies.map(enemy => {
           const radius = enemy.radius * scale;
+          const pentagonRadius = Math.max(1,Math.round(radius));
+          const roofHeight = Math.round(pentagonRadius * 2 * 0.382);
+          const baseHeight = pentagonRadius * 2 - roofHeight;
+          const taper = Math.round(pentagonRadius * 2 * 0.191);
           if (enemy.kind === 'glint') return <View key={enemy.id} testID={`polygon-panic-enemy-${enemy.id}`} style={[local.glint, {left:enemy.x*scale-radius,top:enemy.y*scale-radius,borderLeftWidth:radius,borderRightWidth:radius,borderBottomWidth:radius*1.7,borderBottomColor:enemyColor.glint}]}/>;
           const shape = enemy.kind === 'prism' ? local.prism : enemy.kind === 'splinter' ? local.splinter : enemy.kind === 'hex' ? local.hex : enemy.kind === 'dart' ? local.dart : enemy.kind === 'orbit' ? local.orbit
-            : enemy.kind === 'bouncer' ? local.bouncer : enemy.kind === 'weaver' ? local.weaver : enemy.kind === 'charger' ? local.charger : enemy.kind === 'sentinel' ? local.sentinel : enemy.kind === 'juggernaut' ? local.juggernaut : local.bastion;
+            : enemy.kind === 'weaver' ? local.weaver : enemy.kind === 'charger' ? local.charger : enemy.kind === 'sentinel' ? local.sentinel : enemy.kind === 'juggernaut' ? local.juggernaut : local.bastion;
           return <React.Fragment key={enemy.id}>
-            <View testID={`polygon-panic-enemy-${enemy.id}`} style={[shape,{left:enemy.x*scale-radius,top:enemy.y*scale-radius,width:radius*2,height:radius*2,backgroundColor:enemy.kind==='orbit'?'transparent':enemyColor[enemy.kind],borderColor:enemy.kind==='orbit'?enemyColor.orbit:undefined}]}/>
+            {enemy.kind === 'bouncer' ? <View testID={`polygon-panic-enemy-${enemy.id}`} style={{position:'absolute',left:enemy.x*scale-pentagonRadius,top:enemy.y*scale-pentagonRadius,width:pentagonRadius*2,height:pentagonRadius*2}}>
+              {/* A triangle roof and narrowing trapezoid form five real edges on native and web. */}
+              <View testID={`polygon-panic-pentagon-roof-${enemy.id}`} style={{position:'absolute',width:pentagonRadius*2,height:roofHeight,borderLeftWidth:pentagonRadius,borderRightWidth:pentagonRadius,borderBottomWidth:roofHeight,borderLeftColor:'transparent',borderRightColor:'transparent',borderBottomColor:enemyColor.bouncer}}/>
+              <View testID={`polygon-panic-pentagon-base-${enemy.id}`} style={{position:'absolute',top:roofHeight,width:pentagonRadius*2,height:baseHeight,borderLeftWidth:taper,borderRightWidth:taper,borderTopWidth:baseHeight,borderLeftColor:'transparent',borderRightColor:'transparent',borderTopColor:enemyColor.bouncer}}/>
+            </View> : <View testID={`polygon-panic-enemy-${enemy.id}`} style={[shape,{left:enemy.x*scale-radius,top:enemy.y*scale-radius,width:radius*2,height:radius*2,backgroundColor:enemy.kind==='orbit'?'transparent':enemyColor[enemy.kind],borderColor:enemy.kind==='orbit'?enemyColor.orbit:undefined}]}/>}
             {enemy.hp > 1 && <Text testID={`polygon-panic-hp-${enemy.id}`} style={[local.enemyHp,{left:enemy.x*scale-radius,top:enemy.y*scale-radius,width:radius*2,height:radius*2,fontSize:Math.max(8,12*scale),lineHeight:radius*2}]}>{enemy.hp}</Text>}
             {(enemy.telegraphMs ?? 0) > 0 && <View testID={`polygon-panic-warning-${enemy.id}`} style={[local.enemyWarning,{left:enemy.x*scale-(radius+5),top:enemy.y*scale-(radius+5),width:(radius+5)*2,height:(radius+5)*2}]}><Text style={local.warningSymbol}>!</Text></View>}
           </React.Fragment>;
@@ -340,15 +349,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
           const heading = Math.atan2(arc.toY - arc.fromY, arc.toX - arc.fromX) * 180 / Math.PI;
           return <View key={arc.id} testID={`polygon-panic-arc-${arc.id}`} style={[local.arc,{left:arc.fromX*scale,top:arc.fromY*scale,width,transform:[{rotate:`${heading}deg`}]}]}/>;
         })}
-        {state.shots.map(shot => {
-          const heading = (shot.angle ?? Math.atan2(shot.vy, shot.vx)) * 180 / Math.PI;
-          if (shot.kind === 'laser') return <View key={shot.id} testID={`polygon-panic-shot-${shot.id}`} style={[local.laser,{left:shot.x*scale,top:shot.y*scale-Math.max(1,2*scale),width:(shot.laserLength ?? 110)*scale,height:Math.max(3,4*scale),transform:[{rotate:`${heading}deg`}]}]}/>;
-          const tailLength = Math.max(8, 16 * scale);
-          return <React.Fragment key={shot.id}>
-            {settings.effects === 'full' && <View testID={`polygon-panic-shot-tail-${shot.id}`} style={[local.shotTail, {left:shot.x*scale-tailLength/2,top:shot.y*scale-Math.max(1,scale),width:tailLength,height:Math.max(2,2*scale),transform:[{rotate:`${heading}deg`}]}]}/>}
-            <View testID={`polygon-panic-shot-${shot.id}`} style={[local.shot,{left:shot.x*scale-shot.radius*scale,top:shot.y*scale-shot.radius*scale,width:shot.radius*2*scale,height:shot.radius*2*scale,backgroundColor:shot.kind==='rocket'?'#ffb36d':'#f9f4c4'}]}/>
-          </React.Fragment>;
-        })}
+        {state.shots.map(shot => <ShotVisual key={shot.id} shot={shot} scale={scale} effects={settings.effects}/>)}
         {Array.from({length:orbitalCount},(_,index) => {
           const angle = state.weaponPhaseMs / 240 + index * Math.PI * 2 / orbitalCount;
           const radius = 8 * scale;
@@ -458,7 +459,6 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
 }
 
 const local = StyleSheet.create({
-  bouncer: {position:'absolute',borderRadius:100,borderWidth:2,borderColor:'#fff5c4'},
   weaver: {position:'absolute',borderRadius:6,borderWidth:2,borderColor:'#ddf7ff',transform:[{rotate:'45deg'}]},
   charger: {position:'absolute',borderRadius:2,borderWidth:3,borderColor:'#fff1dd',transform:[{rotate:'45deg'}]},
   sentinel: {position:'absolute',borderRadius:0,borderWidth:4,borderColor:'#ffe3e9'},
@@ -484,10 +484,7 @@ const local = StyleSheet.create({
   pickupSymbol: { fontSize:14, lineHeight:17, fontWeight:'900' },
   explosion: { position:'absolute', borderRadius:100, borderWidth:2, borderColor:'rgba(255,178,91,0.86)', backgroundColor:'rgba(255,120,76,0.20)' },
   arc: { position:'absolute', height:2, transformOrigin:'left center', backgroundColor:'#aaf4ff', shadowColor:'#aaf4ff', shadowOpacity:0.9, shadowRadius:4 },
-  laser: { position:'absolute', borderRadius:100, transformOrigin:'left center', backgroundColor:'#ff8bf5', shadowColor:'#ff8bf5', shadowOpacity:0.85, shadowRadius:5 },
   orbital: { position:'absolute', borderRadius:100, backgroundColor:'#b7ffce', borderWidth:1, borderColor:'#ffffff', shadowColor:'#b7ffce', shadowOpacity:0.85, shadowRadius:5 },
-  shot: { position:'absolute', borderRadius:100, backgroundColor:'#f9f4c4' },
-  shotTail: { position:'absolute', borderRadius:100, backgroundColor:'rgba(249,244,196,0.34)' },
   creditDrop: { position:'absolute', borderRadius:100, alignItems:'center', justifyContent:'center', backgroundColor:'#ffd86b', borderWidth:1, borderColor:'#fff2bd' },
   creditText: { color:'#322100', fontSize:10, lineHeight:12, fontWeight:'900' },
   hud: { position:'absolute', left:8, right:116, top:8, flexDirection:'row', flexWrap:'nowrap', gap:4 },

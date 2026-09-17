@@ -328,20 +328,25 @@ function moveShotsAndDamage(world: World, rng: () => number) {
   world.shots = survivors;
 }
 function addShot(world: World, angle: number, options: Partial<Shot> = {}) {
-  if (world.shots.length >= MAX_SHOTS) {
-    if (world.mode !== 'campaign' || !options.weapon) return;
-    // Keep the global mobile render cap without letting earlier weapon clocks starve later families.
-    const counts = new Map<CampaignAttack,number>();
-    for (const shot of world.shots) counts.set(shot.weapon ?? 'pulse',(counts.get(shot.weapon ?? 'pulse') ?? 0) + 1);
-    let largest: CampaignAttack = world.shots[0]!.weapon ?? 'pulse';
-    for (const [weapon,count] of counts) if (count > counts.get(largest)!) largest = weapon;
-    world.shots.splice(world.shots.findIndex(shot => (shot.weapon ?? 'pulse') === largest),1);
-  }
+  // Admission happens before a Campaign volley. Never shorten a live shot's range.
+  if (world.shots.length >= MAX_SHOTS) return;
   const radius = options.radius ?? SHOT_RADIUS;
   const kind = options.kind ?? 'pulse';
   const speed = options.kind === 'laser' ? 0 : (options.vx != null && options.vy != null ? magnitude({x: options.vx, y: options.vy}) : SHOT_SPEED);
-  const x = kind === 'laser' ? world.player.x : world.player.x + Math.cos(angle) * (world.player.radius + radius);
-  const y = kind === 'laser' ? world.player.y : world.player.y + Math.sin(angle) * (world.player.radius + radius);
+  let x = kind === 'laser' ? world.player.x : world.player.x + Math.cos(angle) * (world.player.radius + radius);
+  let y = kind === 'laser' ? world.player.y : world.player.y + Math.sin(angle) * (world.player.radius + radius);
+  if (world.mode === 'campaign' && options.weapon === 'rapid') {
+    // At base cadence every Rapid volley coincides with Pulse. Separate their
+    // identical trajectories by just over one 9-unit shot diameter, not a rate buff.
+    const dx = -Math.sin(angle) * 10;
+    const dy = Math.cos(angle) * 10;
+    // Prefer the other parallel lane at an edge; never clamp or move Pulse.
+    const fits = x + dx >= radius && x + dx <= BOARD_WIDTH - radius
+      && y + dy >= radius && y + dy <= BOARD_HEIGHT - radius;
+    const side = fits ? 1 : -1;
+    x += dx * side;
+    y += dy * side;
+  }
   world.shots.push({
     id: world.nextId++, x, y, radius, kind, angle,
     vx: options.vx ?? Math.cos(angle) * speed,
@@ -485,6 +490,30 @@ function applyOrbitals(world: World, rng: () => number) {
     if (enemyIndex >= 0) damageEnemyAt(world, enemyIndex, 1, rng);
   }
 }
+/** Reserve a whole volley per projectile family; share spare slots by offered rate.
+ * Arc/Orbital consume no shot slots. Static reservations prevent iteration-order
+ * starvation, while whole-volley admission preserves every spread/Nova sector.
+ * The catalog's maximum simultaneous volley is 68, below the 96-slot cap.
+ */
+function campaignShotBudgets(world: World) {
+  const families = world.campaignWeapons.filter(weapon => weapon !== 'arc' && weapon !== 'orbital').map(weapon => {
+    const spec = campaignWeaponSpecFromRanks(weapon, world.attackRanks);
+    return { weapon, minimum:spec.projectileCount, rate:spec.projectileCount / spec.intervalMs };
+  });
+  const spare = MAX_SHOTS - families.reduce((sum, family) => sum + family.minimum, 0);
+  const totalRate = families.reduce((sum, family) => sum + family.rate, 0);
+  const shares = families.map(family => {
+    const extra = spare * family.rate / totalRate;
+    return { weapon:family.weapon, budget:family.minimum + Math.floor(extra), fraction:extra % 1 };
+  });
+  let remaining = MAX_SHOTS - shares.reduce((sum, share) => sum + share.budget, 0);
+  // Stable sort breaks equal fractions in catalog order, without mutating state.
+  for (const share of [...shares].sort((a, b) => b.fraction - a.fraction)) {
+    if (remaining-- <= 0) break;
+    share.budget++;
+  }
+  return new Map(shares.map(share => [share.weapon, share.budget]));
+}
 function fireActiveWeapons(world: World, aim: Vec, rng: () => number) {
   if (!aim.x && !aim.y) {
     world.fireRemainderMs = 0;
@@ -493,6 +522,12 @@ function fireActiveWeapons(world: World, aim: Vec, rng: () => number) {
     return;
   }
   if (world.mode === 'campaign') {
+    const budgets = campaignShotBudgets(world);
+    const counts = new Map<CampaignAttack, number>();
+    for (const shot of world.shots) {
+      const weapon = shot.weapon ?? 'pulse';
+      counts.set(weapon, (counts.get(weapon) ?? 0) + 1);
+    }
     for (const weapon of world.campaignWeapons) {
       if (weapon === 'orbital') continue;
       const spec = campaignWeaponSpecFromRanks(weapon,world.attackRanks);
@@ -500,7 +535,15 @@ function fireActiveWeapons(world: World, aim: Vec, rng: () => number) {
       while (remainder >= spec.intervalMs) {
         remainder -= spec.intervalMs;
         if (weapon === 'arc') fireArc(world,rng,1,spec.projectileCount);
-        else for (const shot of campaignVolley(weapon,spec.projectileCount,Math.atan2(aim.y,aim.x),world.weaponPhaseMs,SHOT_SPEED)) addShot(world,shot.angle,shot.options);
+        else {
+          const count = counts.get(weapon) ?? 0;
+          // A saturated family skips this clock tick, not a spread sector. Keep
+          // independent remainders; never queue a catch-up burst or evict a shot.
+          if (count + spec.projectileCount > (budgets.get(weapon) ?? 0)
+            || world.shots.length + spec.projectileCount > MAX_SHOTS) continue;
+          for (const shot of campaignVolley(weapon,spec.projectileCount,Math.atan2(aim.y,aim.x),world.weaponPhaseMs,SHOT_SPEED)) addShot(world,shot.angle,shot.options);
+          counts.set(weapon, count + spec.projectileCount);
+        }
       }
       world.campaignFireRemainders[weapon] = remainder;
     }

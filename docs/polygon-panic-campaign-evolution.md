@@ -1,8 +1,21 @@
 # Polygon Panic Campaign evolution
 
-Active tracker for this change; `implementation-plan.md` is the historical hub foundation, not this change's acceptance checklist.
+Active tracker for the Campaign evolution and combat follow-up; `implementation-plan.md` is the historical hub foundation, not this change's acceptance checklist.
 
-## Scope and release boundary
+## Combat follow-up (2026-09-17)
+
+Base: released 0.1.10 / Android 11, `621f2221313a036b5f32cf0f1a2d9f73ef5475c8` (PRs #8/#9 merged; EAS build `76c3d1a8-5765-4ee5-8623-b975d6d85b55`, downloaded/signature/version/runtime verified). The earlier release authorization is fulfilled. This new slice stays on `fix/polygon-panic-combat-readability`; no new merge/APK authorization, metadata bump or save reset.
+
+- [x] Reproduce overlapping Rapid/Pulse shots; retain independent clocks and additive damage, separate Rapid's lane and use cyan narrow bodies in full/reduced effects.
+- [x] Yellow Bouncers are pentagons in both modes, including at one remaining HP; round yellow coins remain loot. Audit all enemy colors/shapes. Native View geometry, no dependency or web-only clipping.
+- [x] Every Campaign level uses `ceil(previous enemy count × 1.25)`; Arcade waves and enemy durability/speed/drop probabilities unchanged. First level 6→8, level 100 20→25, level 1000 155→194. Integer rounding exceeds 25% slightly when needed.
+- [x] Fix and measure the demonstrated full-arsenal projectile-cap range regression. Keep the 96-shot limit without deleting in-flight projectiles or starving later families.
+- [x] Rerun deterministic all-family balance audit; [findings, tradeoffs and reproduction](polygon-panic-weapon-balance.md). 792 main fixtures plus 374 marginal fixtures, all 66 spec contracts pass; no in-flight cap evictions.
+- [x] Full local gate: 479 Jest tests / 27 suites plus 10 repository checks, typecheck, Expo compatibility, Android/web exports, 8 tablet layouts and 6 full/reduced combat browser cases. Evidence: `/tmp/polygon-combat-{full-tests.log,tablet-evidence,final-evidence}`.
+- Independent immutable quality/spec review is the required pre-commit gate; the exact-tree verdict is stored outside the source tree at `/tmp/polygon-combat-review.json` so the reviewed tree stays frozen.
+- Native installed-device and organic survival/progression balance remain environment/playtest gates, not simulated-test claims.
+
+## Original scope and release boundary (historical)
 
 Canonical base: `a01b918d61e000b29d4a08a30319f2e3913a1bd7` (Android 0.1.9 / 10). Work on `feat/polygon-panic-campaign-evolution`. The initial source-only hold was superseded on 2026-09-17: the user explicitly authorized the Armory UI recommendations, push/main merge and a rebuilt APK with its download link. No Play Store publication is requested. Release metadata will advance in a separate release PR after the feature merge.
 

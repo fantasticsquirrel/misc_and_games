@@ -127,13 +127,14 @@ test('requires pulse equipment and strictly consistent unlocks, ranks and prereq
 test('all 1000 deterministic levels have bounded, monotonic difficulty with strictly increasing pressure', () => {
   expect(CAMPAIGN_LEVEL_COUNT).toBe(1000);
   let previous = campaignLevelSpec(1);
-  expect(previous).toMatchObject({level:1,enemyCount:6,enemyHpBonus:0,enemySpeedMultiplier:1,currencyDropChance:0.5,currencyValue:1});
+  expect(previous).toMatchObject({level:1,enemyCount:8,enemyHpBonus:0,enemySpeedMultiplier:1,currencyDropChance:0.5,currencyValue:1});
   for (let level = 1; level <= 1000; level++) {
     const spec = campaignLevelSpec(level);
     expect(spec).toEqual(campaignLevelSpec(level));
     for (const value of Object.values(spec)) expect(Number.isFinite(value)).toBe(true);
     expect(spec.enemyCount).toBeGreaterThanOrEqual(previous.enemyCount);
-    expect(spec.enemyCount).toBeLessThanOrEqual(156);
+    expect(spec.enemyCount).toBe(Math.ceil((6 + Math.floor((level - 1) * 0.15)) * 1.25));
+    expect(spec.enemyCount).toBeLessThanOrEqual(194);
     expect(spec.enemyHpBonus).toBeGreaterThanOrEqual(previous.enemyHpBonus);
     expect(spec.enemyHpBonus).toBeLessThanOrEqual(4);
     expect(spec.enemySpeedMultiplier).toBeGreaterThanOrEqual(previous.enemySpeedMultiplier);
