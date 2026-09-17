@@ -1,4 +1,5 @@
-import { CAMPAIGN_ATTACKS, CAMPAIGN_CREDIT_CAP, CAMPAIGN_CURRENCY_BONUS_CHANCE, CAMPAIGN_LEVEL_COUNT, campaignLevelSpec, campaignShieldSpec, campaignWeaponSpecFromRanks, type CampaignAttack, type CampaignProgress } from './campaign';
+import { CAMPAIGN_ATTACKS, CAMPAIGN_TECH_TREE, CAMPAIGN_CREDIT_CAP, CAMPAIGN_CURRENCY_BONUS_CHANCE, CAMPAIGN_LEVEL_COUNT, campaignLevelSpec, campaignShieldSpec, campaignWeaponSpecFromRanks, type CampaignAttack, type CampaignProgress } from './campaign';
+import { DEBUG_DEFAULT_SHOT_LIMIT, DEBUG_MIN_SHOT_LIMIT, DEBUG_MAX_SHOT_LIMIT, DEBUG_ENEMY_LIMIT, DEBUG_SPAWN_INTERVAL_MS } from './debug';
 import { campaignVolley } from './campaignVolley';
 import { enemySpec, selectEnemyKind, stepEnemy, type Enemy } from './enemies';
 export { ENEMY_KINDS, enemySpawnWeights, type Enemy, type EnemyKind } from './enemies';
@@ -42,7 +43,7 @@ export const POWER_UP_KINDS = ['trident', 'rapid', 'seeker', 'rocket', 'spinLase
 export type PowerUpKind = typeof POWER_UP_KINDS[number];
 
 type ShotKind = 'pulse' | 'seeker' | 'rocket' | 'piercer' | 'laser';
-export type GameMode = 'arcade' | 'campaign';
+export type GameMode = 'arcade' | 'campaign' | 'debug';
 export type GamePhase = 'intro' | 'playing' | 'paused' | 'gameOver' | 'levelComplete' | 'campaignComplete';
 
 export interface Vec { x: number; y: number }
@@ -76,6 +77,7 @@ export interface Input { move: Vec; aim: Vec }
 export interface KaleidriftState {
   readonly phase: GamePhase;
   readonly mode: GameMode;
+  readonly debug: { shotLimit: number; elapsedMs: number; spawnedEnemies: number } | null;
   readonly campaignLevel: number;
   readonly campaignCredits: number;
   readonly primaryAttack: CampaignAttack;
@@ -120,6 +122,7 @@ export interface CreateKaleidriftOptions {
 }
 
 type World = {
+  debug: KaleidriftState['debug'];
   phase: GamePhase; mode: GameMode; campaignLevel: number; campaignCredits: number; primaryAttack: CampaignAttack; attackRanks: Record<string, number>;
   campaignWeapons: CampaignAttack[]; campaignFireRemainders: Record<string, number>;
   score: number; tide: number; tideTarget: number; flux: number; fluxRemainingMs: number;
@@ -152,6 +155,7 @@ function copy(state: KaleidriftState): World {
   return {
     ...state,
     mode: state.mode ?? 'arcade',
+    debug: state.debug ? { ...state.debug } : null,
     campaignLevel: state.campaignLevel ?? 0,
     campaignCredits: safeCredits(state.campaignCredits),
     primaryAttack: state.primaryAttack ?? 'pulse',
@@ -174,9 +178,11 @@ function copy(state: KaleidriftState): World {
 function syncActiveWeapon(world: World) { world.activeWeapon = world.activeWeapons.at(-1) ?? null; }
 
 function campaignSpec(world: World) { return world.mode === 'campaign' ? campaignLevelSpec(world.campaignLevel) : null; }
+function usesCampaignWeapons(world: World) { return world.mode === 'campaign' || world.mode === 'debug'; }
+function shotLimit(world: World) { return world.mode === 'debug' ? world.debug?.shotLimit ?? DEBUG_DEFAULT_SHOT_LIMIT : MAX_SHOTS; }
 function spawnEnemy(world: World, rng: () => number) {
   const stage = world.mode === 'campaign' ? world.campaignLevel : world.tide;
-  const kind = selectEnemyKind(world.mode, stage, randomUnit(rng), world.enemies.filter(enemy => enemy.kind === 'sentinel').length);
+  const kind = world.mode === 'debug' ? 'glint' : selectEnemyKind(world.mode, stage, randomUnit(rng), world.enemies.filter(enemy => enemy.kind === 'sentinel').length);
   const base = enemySpec(kind);
   const campaign = campaignSpec(world);
   // Difficulty changes the mix and pace, not each family's base-hit identity.
@@ -189,7 +195,7 @@ function spawnEnemy(world: World, rng: () => number) {
   const heading = kind === 'bouncer' ? randomUnit(rng) * Math.PI * 2 : 0;
   const velocity = kind === 'bouncer' ? {vx:Math.cos(heading) * spec.speed,vy:Math.sin(heading) * spec.speed} : {};
   world.enemies.push({ id: world.nextId++, ...spec, ...point, ...velocity, motionMs:0 });
-  world.spawnRemaining--;
+  if (world.mode !== 'debug') world.spawnRemaining--;
 }
 function moveEnemies(world: World) {
   world.enemies = world.enemies.map(original => {
@@ -227,17 +233,23 @@ function maybeDropCredits(world: World, target: Enemy, rng: () => number) {
   world.creditDrops.push({ id: world.nextId++, x: target.x, y: target.y, radius:CREDIT_DROP_RADIUS, value, remainingMs:CREDIT_DROP_LIFETIME_MS });
 }
 function addPrismSplinters(world: World, target: Enemy) {
-  if (world.enemies.length + 2 > MAX_ENEMIES) return;
-  for (const offset of [-1, 1]) {
+  // Campaign's quota counts every spawned foe, not just edge spawns.
+  // Arcade retains its two extra children (or none when both cannot fit).
+  const count = world.mode === 'campaign'
+    ? Math.max(0, Math.min(2, world.spawnRemaining, MAX_ENEMIES - world.enemies.length))
+    : (world.enemies.length + 2 <= MAX_ENEMIES ? 2 : 0);
+  for (const offset of [-1, 1].slice(0, count)) {
     const spec = enemySpec('splinter');
     world.enemies.push({
       id: world.nextId++, ...spec,
       x: clamp(target.x + offset * target.radius * 0.72, spec.radius, BOARD_WIDTH - spec.radius),
       y: clamp(target.y - offset * target.radius * 0.44, spec.radius, BOARD_HEIGHT - spec.radius),
     });
+    if (world.mode === 'campaign') world.spawnRemaining--;
   }
 }
 function awardDestroyedEnemy(world: World, target: Enemy, rng: () => number) {
+  if (world.mode === 'debug') return;
   world.score += target.score * world.flux;
   world.flux = Math.min(8, world.flux + 1);
   world.fluxRemainingMs = FLUX_WINDOW_MS;
@@ -328,20 +340,25 @@ function moveShotsAndDamage(world: World, rng: () => number) {
   world.shots = survivors;
 }
 function addShot(world: World, angle: number, options: Partial<Shot> = {}) {
-  if (world.shots.length >= MAX_SHOTS) {
-    if (world.mode !== 'campaign' || !options.weapon) return;
-    // Keep the global mobile render cap without letting earlier weapon clocks starve later families.
-    const counts = new Map<CampaignAttack,number>();
-    for (const shot of world.shots) counts.set(shot.weapon ?? 'pulse',(counts.get(shot.weapon ?? 'pulse') ?? 0) + 1);
-    let largest: CampaignAttack = world.shots[0]!.weapon ?? 'pulse';
-    for (const [weapon,count] of counts) if (count > counts.get(largest)!) largest = weapon;
-    world.shots.splice(world.shots.findIndex(shot => (shot.weapon ?? 'pulse') === largest),1);
-  }
+  // Admission happens before a Campaign volley. Never shorten a live shot's range.
+  if (world.shots.length >= shotLimit(world)) return;
   const radius = options.radius ?? SHOT_RADIUS;
   const kind = options.kind ?? 'pulse';
   const speed = options.kind === 'laser' ? 0 : (options.vx != null && options.vy != null ? magnitude({x: options.vx, y: options.vy}) : SHOT_SPEED);
-  const x = kind === 'laser' ? world.player.x : world.player.x + Math.cos(angle) * (world.player.radius + radius);
-  const y = kind === 'laser' ? world.player.y : world.player.y + Math.sin(angle) * (world.player.radius + radius);
+  let x = kind === 'laser' ? world.player.x : world.player.x + Math.cos(angle) * (world.player.radius + radius);
+  let y = kind === 'laser' ? world.player.y : world.player.y + Math.sin(angle) * (world.player.radius + radius);
+  if (usesCampaignWeapons(world) && options.weapon === 'rapid') {
+    // At base cadence every Rapid volley coincides with Pulse. Separate their
+    // identical trajectories by just over one 9-unit shot diameter, not a rate buff.
+    const dx = -Math.sin(angle) * 10;
+    const dy = Math.cos(angle) * 10;
+    // Prefer the other parallel lane at an edge; never clamp or move Pulse.
+    const fits = x + dx >= radius && x + dx <= BOARD_WIDTH - radius
+      && y + dy >= radius && y + dy <= BOARD_HEIGHT - radius;
+    const side = fits ? 1 : -1;
+    x += dx * side;
+    y += dy * side;
+  }
   world.shots.push({
     id: world.nextId++, x, y, radius, kind, angle,
     vx: options.vx ?? Math.cos(angle) * speed,
@@ -416,7 +433,8 @@ function tickShield(world: World) {
 function tickTransientState(world: World) {
   world.weaponPhaseMs += FIXED_STEP_MS;
   tickShield(world);
-  if (world.mode === 'campaign') {
+  if (world.mode === 'debug') world.creditDrops = [];
+  if (usesCampaignWeapons(world)) {
     // Campaign weapon behavior is exclusively the permanent Armory-equipped primary attack.
     world.activeWeapons = [];
     world.activeWeapon = null;
@@ -469,7 +487,7 @@ function collectCredits(world: World) {
   }
 }
 function applyOrbitals(world: World, rng: () => number) {
-  const campaignOrbital = world.mode === 'campaign' && world.campaignWeapons.includes('orbital') ? campaignWeaponSpecFromRanks('orbital',world.attackRanks) : null;
+  const campaignOrbital = usesCampaignWeapons(world) && world.campaignWeapons.includes('orbital') ? campaignWeaponSpecFromRanks('orbital',world.attackRanks) : null;
   const hasTemporaryOrbital = world.activeWeapons.some(weapon => weapon.kind === 'orbital');
   if (!campaignOrbital && !hasTemporaryOrbital) { world.effectRemainderMs = 0; return; }
   const interval = campaignOrbital?.intervalMs ?? 140;
@@ -485,6 +503,30 @@ function applyOrbitals(world: World, rng: () => number) {
     if (enemyIndex >= 0) damageEnemyAt(world, enemyIndex, 1, rng);
   }
 }
+/** Reserve a whole volley per projectile family; share spare slots by offered rate.
+ * Arc/Orbital consume no shot slots. Static reservations prevent iteration-order
+ * starvation, while whole-volley admission preserves every spread/Nova sector.
+ * The catalog's maximum simultaneous volley is 68, below the 96-slot cap.
+ */
+function campaignShotBudgets(world: World) {
+  const families = world.campaignWeapons.filter(weapon => weapon !== 'arc' && weapon !== 'orbital').map(weapon => {
+    const spec = campaignWeaponSpecFromRanks(weapon, world.attackRanks);
+    return { weapon, minimum:spec.projectileCount, rate:spec.projectileCount / spec.intervalMs };
+  });
+  const spare = shotLimit(world) - families.reduce((sum, family) => sum + family.minimum, 0);
+  const totalRate = families.reduce((sum, family) => sum + family.rate, 0);
+  const shares = families.map(family => {
+    const extra = spare * family.rate / totalRate;
+    return { weapon:family.weapon, budget:family.minimum + Math.floor(extra), fraction:extra % 1 };
+  });
+  let remaining = shotLimit(world) - shares.reduce((sum, share) => sum + share.budget, 0);
+  // Stable sort breaks equal fractions in catalog order, without mutating state.
+  for (const share of [...shares].sort((a, b) => b.fraction - a.fraction)) {
+    if (remaining-- <= 0) break;
+    share.budget++;
+  }
+  return new Map(shares.map(share => [share.weapon, share.budget]));
+}
 function fireActiveWeapons(world: World, aim: Vec, rng: () => number) {
   if (!aim.x && !aim.y) {
     world.fireRemainderMs = 0;
@@ -492,7 +534,13 @@ function fireActiveWeapons(world: World, aim: Vec, rng: () => number) {
     world.activeWeapons = world.activeWeapons.map(weapon => ({ ...weapon, fireRemainderMs:0 }));
     return;
   }
-  if (world.mode === 'campaign') {
+  if (usesCampaignWeapons(world)) {
+    const budgets = campaignShotBudgets(world);
+    const counts = new Map<CampaignAttack, number>();
+    for (const shot of world.shots) {
+      const weapon = shot.weapon ?? 'pulse';
+      counts.set(weapon, (counts.get(weapon) ?? 0) + 1);
+    }
     for (const weapon of world.campaignWeapons) {
       if (weapon === 'orbital') continue;
       const spec = campaignWeaponSpecFromRanks(weapon,world.attackRanks);
@@ -500,7 +548,15 @@ function fireActiveWeapons(world: World, aim: Vec, rng: () => number) {
       while (remainder >= spec.intervalMs) {
         remainder -= spec.intervalMs;
         if (weapon === 'arc') fireArc(world,rng,1,spec.projectileCount);
-        else for (const shot of campaignVolley(weapon,spec.projectileCount,Math.atan2(aim.y,aim.x),world.weaponPhaseMs,SHOT_SPEED)) addShot(world,shot.angle,shot.options);
+        else {
+          const count = counts.get(weapon) ?? 0;
+          // A saturated family skips this clock tick, not a spread sector. Keep
+          // independent remainders; never queue a catch-up burst or evict a shot.
+          if (count + spec.projectileCount > (budgets.get(weapon) ?? 0)
+            || world.shots.length + spec.projectileCount > shotLimit(world)) continue;
+          for (const shot of campaignVolley(weapon,spec.projectileCount,Math.atan2(aim.y,aim.x),world.weaponPhaseMs,SHOT_SPEED)) addShot(world,shot.angle,shot.options);
+          counts.set(weapon, count + spec.projectileCount);
+        }
       }
       world.campaignFireRemainders[weapon] = remainder;
     }
@@ -570,7 +626,18 @@ function fixedStep(world: World, move: Vec, aim: Vec, rng: () => number) {
   fireActiveWeapons(world, aim, rng);
   const campaign = campaignSpec(world);
   const spawnInterval = campaign?.spawnIntervalMs ?? SPAWN_INTERVAL_MS;
-  if (world.spawnRemaining > 0 && world.enemies.length < MAX_ENEMIES) {
+  if (world.mode === 'debug' && world.debug) {
+    world.debug.elapsedMs += FIXED_STEP_MS;
+    while (world.debug.spawnedEnemies < Math.floor(world.debug.elapsedMs / DEBUG_SPAWN_INTERVAL_MS)) {
+      if (world.enemies.length >= DEBUG_ENEMY_LIMIT) {
+        // Surviving enemies retain insertion order: replace the oldest Glint.
+        const oldest = world.enemies.findIndex(enemy => enemy.kind === 'glint');
+        world.enemies.splice(Math.max(0, oldest), 1);
+      }
+      spawnEnemy(world, rng);
+      world.debug.spawnedEnemies++;
+    }
+  } else if (world.spawnRemaining > 0 && world.enemies.length < MAX_ENEMIES) {
     world.spawnRemainderMs += FIXED_STEP_MS;
     while (world.spawnRemaining > 0 && world.enemies.length < MAX_ENEMIES && world.spawnRemainderMs >= spawnInterval) {
       world.spawnRemainderMs -= spawnInterval;
@@ -581,13 +648,15 @@ function fixedStep(world: World, move: Vec, aim: Vec, rng: () => number) {
   moveEnemyShots(world);
   moveEnemies(world);
   const playerHit = world.enemies.some(enemy => overlaps(enemy, world.player)) || world.enemyShots.some(shot => overlaps(shot, world.player));
-  if (playerHit && !absorbPlayerContact(world)) { world.phase = 'gameOver'; return; }
-  if (world.spawnRemaining === 0 && world.enemies.length === 0 && (world.mode !== 'campaign' || world.creditDrops.length === 0)) finishClearedWave(world);
+  if (world.mode !== 'debug' && playerHit && !absorbPlayerContact(world)) { world.phase = 'gameOver'; return; }
+  if (world.mode !== 'debug' && world.spawnRemaining === 0 && world.enemies.length === 0 && (world.mode !== 'campaign' || world.creditDrops.length === 0)) finishClearedWave(world);
 }
 
 export function createKaleidrift(options: CreateKaleidriftOptions | (() => number) = {}): KaleidriftState {
   const config = typeof options === 'function' ? {} : options;
   const mode = config.mode ?? 'arcade';
+  // Debug never hydrates real credits, ranks, levels or equipment.
+  if (mode === 'debug') return { ...startDebugRun(DEBUG_DEFAULT_SHOT_LIMIT), phase:'intro' };
   const campaignLevel = mode === 'campaign' ? config.campaignLevel ?? 1 : 0;
   const campaign = mode === 'campaign' ? campaignLevelSpec(campaignLevel) : null;
   const primaryAttack = mode === 'campaign' ? 'pulse' : config.primaryAttack ?? 'pulse';
@@ -600,7 +669,7 @@ export function createKaleidrift(options: CreateKaleidriftOptions | (() => numbe
     ? { charges:shieldMaxCharges, maxCharges:shieldMaxCharges, durationRemainingMs:null, regenerationRemainingMs:0, regenerationIntervalMs:shieldRegenerationIntervalMs }
     : null;
   return {
-    phase: 'intro', mode, campaignLevel, campaignCredits:safeCredits(config.campaignCredits), primaryAttack, attackRanks:{ ...(config.attackRanks ?? {}) },
+    phase: 'intro', mode, debug:null, campaignLevel, campaignCredits:safeCredits(config.campaignCredits), primaryAttack, attackRanks:{ ...(config.attackRanks ?? {}) },
     campaignWeapons, campaignFireRemainders:{},
     score: 0, tide: campaign?.level ?? 1, tideTarget: campaign?.enemyCount ?? tideTargetFor(1), flux: 1, fluxRemainingMs: 0,
     player: { x: BOARD_WIDTH / 2, y: BOARD_HEIGHT / 2, radius: PLAYER_RADIUS },
@@ -609,6 +678,7 @@ export function createKaleidrift(options: CreateKaleidriftOptions | (() => numbe
   };
 }
 function freshFor(state: KaleidriftState) {
+  if (state.mode === 'debug') return { ...startDebugRun(state.debug?.shotLimit ?? DEBUG_DEFAULT_SHOT_LIMIT), phase:'intro' as const };
   const campaignShield = state.mode === 'campaign' ? state.shield : null;
   return createKaleidrift({
     mode:state.mode, campaignLevel:state.campaignLevel || 1, campaignCredits:state.campaignCredits,
@@ -617,6 +687,7 @@ function freshFor(state: KaleidriftState) {
   });
 }
 function begin(fresh: KaleidriftState) {
+  if (fresh.mode === 'debug') return { ...fresh, phase:'playing' as const };
   return { ...fresh, phase:'playing' as const, spawnRemaining:fresh.tideTarget, spawnRemainderMs:campaignLevelSpecOrDefault(fresh) };
 }
 function campaignLevelSpecOrDefault(state: KaleidriftState) { return state.mode === 'campaign' ? campaignLevelSpec(state.campaignLevel).spawnIntervalMs : SPAWN_INTERVAL_MS; }
@@ -627,6 +698,18 @@ export function startCampaignLevel(level: number, progress: CampaignProgress): K
     shieldMaxCharges:shield?.maxCharges, shieldRegenerationIntervalMs:shield?.regenerationIntervalMs,
   });
   return begin(fresh);
+}
+/** An isolated sandbox: identical max Campaign weapons, no persistent progress. */
+export function startDebugRun(limit: number): KaleidriftState {
+  if (!Number.isSafeInteger(limit) || limit < DEBUG_MIN_SHOT_LIMIT || limit > DEBUG_MAX_SHOT_LIMIT) {
+    throw new RangeError(`Debug shot limit must be an integer from ${DEBUG_MIN_SHOT_LIMIT} to ${DEBUG_MAX_SHOT_LIMIT}.`);
+  }
+  const fresh = startCampaignLevel(1, {
+    credits:0, highestUnlocked:1, equippedAttack:'pulse', unlockedAttacks:[...CAMPAIGN_ATTACKS],
+    techRanks:Object.fromEntries(CAMPAIGN_TECH_TREE.map(node => [node.id, node.costs.length])),
+  });
+  return { ...fresh, mode:'debug', campaignLevel:0, tideTarget:0, spawnRemaining:0, spawnRemainderMs:0,
+    debug:{shotLimit:limit, elapsedMs:0, spawnedEnemies:0} };
 }
 export function startRun(state: KaleidriftState): KaleidriftState {
   if (state.phase !== 'intro' && state.phase !== 'gameOver') return state;

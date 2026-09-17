@@ -124,7 +124,9 @@ export function campaignLevelSpec(level: number): CampaignLevelSpec {
   const difficulty = level - 1;
   return {
     level,
-    enemyCount: 6 + Math.floor(difficulty * 0.15),
+    // Preserve level 1 at eight; add 32 across the 99 steps to level 100,
+    // then continue the same slope. Floor only the whole-enemy increment.
+    enemyCount: 8 + Math.floor(difficulty * 32 / 99),
     enemyHpBonus: Math.floor(difficulty / 200),
     enemySpeedMultiplier: 1 + Math.log2(1 + difficulty / 100) * 0.2,
     spawnIntervalMs: Math.max(130, 320 - difficulty * 0.2),

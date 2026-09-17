@@ -4,9 +4,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { GameProps } from '../types';
 import type { KaleidriftSettings } from '../../storage/store';
 import { CAMPAIGN_LEVEL_COUNT, campaignWeaponSpecFromRanks, createCampaignProgress, displayCampaignAttack, purchaseTech, type CampaignProgress } from './campaign';
-import { advance, BOARD_SIZE, BOARD_WIDTH, createKaleidrift, pauseRun, restartRun, resumeRun, startCampaignLevel, startRun, type EnemyKind, type KaleidriftState, type PowerUpKind } from './engine';
+import { advance, BOARD_SIZE, BOARD_WIDTH, createKaleidrift, pauseRun, restartRun, resumeRun, startCampaignLevel, startDebugRun, startRun, type EnemyKind, type KaleidriftState, type PowerUpKind } from './engine';
 import CampaignArmory from './CampaignArmory';
+import DebugMenu from './DebugMenu';
+import DebugHud from './DebugHud';
 import TwinStick from './TwinStick';
+import { ShotVisual } from './ShotVisual';
 
 const zero = () => ({ x: 0, y: 0 });
 const isGameplayForeground = (appState: string | null | undefined) => appState !== 'background' && appState !== 'inactive';
@@ -46,6 +49,7 @@ export function PreviewPolygonPanic() {
 export default function PolygonPanicScreen({ store, data, onExit, systemBackSignal }: GameProps) {
   const [state, setState] = useState(() => createKaleidrift());
   const [settings, setSettings] = useState<KaleidriftSettings>(() => data.kaleidrift);
+  const normalSettingsBeforeDebug = useRef<KaleidriftSettings|null>(null);
   const [campaign, setCampaign] = useState<CampaignProgress>(() => data.kaleidriftCampaign);
   const campaignRef = useRef(campaign); campaignRef.current = campaign;
   const [armoryVisible, setArmoryVisible] = useState(false);
@@ -54,6 +58,10 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   const inputRef = useRef({move:zero(),aim:zero()});
   const [inputResetSignal, setInputResetSignal] = useState(0);
   const [pauseVisible, setPauseVisible] = useState(false);
+  const [debugMenuVisible, setDebugMenuVisible] = useState(false);
+  const debugMenuVisibleRef = useRef(false);
+  const debugReturnToPause = useRef(false);
+  const debugFrameStats = useRef<{fps:number|null;frameMs:number|null}>({fps:null,frameMs:null});
   const [pauseView, setPauseView] = useState<'root'|'settings'|'help'|'restart'|'exit'>('root');
   const pauseControl = useRef<View>(null);
   const modalHeading = useRef<Text>(null);
@@ -67,7 +75,10 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   const [hudHeight, setHudHeight] = useState(0);
   const window = useWindowDimensions();
   const fontScale = Math.max(1, window.fontScale ?? 1);
-  useEffect(() => { setSettings(data.kaleidrift); }, [data.kaleidrift]);
+  useEffect(() => {
+    if (normalSettingsBeforeDebug.current) normalSettingsBeforeDebug.current = data.kaleidrift;
+    else setSettings(data.kaleidrift);
+  }, [data.kaleidrift]);
   useEffect(() => { campaignRef.current = data.kaleidriftCampaign; setCampaign(data.kaleidriftCampaign); }, [data.kaleidriftCampaign]);
   const foreground = useRef(isGameplayForeground(AppState.currentState));
   const [, setForegroundRevision] = useState(0);
@@ -120,7 +131,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     const previousScore = current.current.score;
     current.current = next;
     setState(next);
-    if (next.score > previousScore) store.recordBest('kaleidrift', next.score);
+    if (next.mode !== 'debug' && next.score > previousScore) store.recordBest('kaleidrift', next.score);
     if (next.mode === 'campaign') {
       const unlocked = next.phase === 'levelComplete' || next.phase === 'campaignComplete'
         ? Math.max(campaignRef.current.highestUnlocked, Math.min(CAMPAIGN_LEVEL_COUNT, next.campaignLevel + 1))
@@ -135,6 +146,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     setInputResetSignal(signal => signal + 1);
   }
   function openPause() {
+    if (debugMenuVisibleRef.current) { clearInput(); loopGeneration.current += 1; return; }
     if (armoryVisibleRef.current) closeArmory(false);
     clearInput();
     loopGeneration.current += 1;
@@ -169,7 +181,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
       subscriptions.push(AppState.addEventListener('blur', () => {
         // React Native's Android Modal is an app-owned Dialog and emits blur when it receives focus.
         // That must not turn an Armory open into a Pause transition; real background/inactive changes still pause.
-        if (armoryVisibleRef.current) return;
+        if (armoryVisibleRef.current || debugMenuVisibleRef.current) return;
         openPauseRef.current();
       }));
       subscriptions.push(AppState.addEventListener('focus', () => setForeground(isGameplayForeground(AppState.currentState))));
@@ -177,13 +189,25 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     return () => { subscriptions.forEach(subscription => subscription.remove()); };
   }, []);
   useEffect(() => {
-    if (state.phase !== 'playing' || pauseVisible || !foreground.current) return;
+    if (state.phase !== 'playing' || pauseVisible || debugMenuVisible || !foreground.current) return;
     const generation = ++loopGeneration.current;
     let request: number | undefined;
     let last: number | null = null;
+    let sampleMs = 0, sampleFrames = 0;
+    debugFrameStats.current = {fps:null,frameMs:null};
     const frame = (now: number) => {
       if (generation !== loopGeneration.current || !foreground.current || current.current.phase !== 'playing') return;
-      if (last != null) publish(advance(current.current, inputRef.current, now - last, rng.current));
+      if (last != null) {
+        const elapsed = now - last;
+        if (current.current.mode === 'debug' && Number.isFinite(elapsed) && elapsed > 0) {
+          sampleMs += elapsed; sampleFrames++;
+          if (sampleMs >= 1000) {
+            debugFrameStats.current = {fps:sampleFrames * 1000 / sampleMs,frameMs:sampleMs / sampleFrames};
+            sampleMs = 0; sampleFrames = 0;
+          }
+        }
+        publish(advance(current.current, inputRef.current, elapsed, rng.current));
+      }
       last = now;
       request = requestAnimationFrame(frame);
     };
@@ -192,7 +216,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
       loopGeneration.current += 1;
       if (request != null) cancelAnimationFrame(request);
     };
-  }, [pauseVisible, state.phase]);
+  }, [pauseVisible, debugMenuVisible, state.phase]);
   function resume() {
     if (!isGameplayForeground(AppState.currentState)) return;
     if (!foreground.current) setForeground(true);
@@ -204,7 +228,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   function saveSettings(patch: Partial<KaleidriftSettings>) {
     const next = {...settings,...patch};
     setSettings(next);
-    store.saveKaleidriftSettings(next);
+    if (!normalSettingsBeforeDebug.current) store.saveKaleidriftSettings(next);
   }
   function openArmory() {
     // Android's Dialog-backed Modal can emit blur before this state update has committed.
@@ -224,6 +248,44 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     clearInput();
     loopGeneration.current += 1;
     publish(startRun(createKaleidrift()));
+  }
+  function openDebugMenu() {
+    clearInput(); loopGeneration.current += 1;
+    publish(pauseRun(current.current));
+    debugReturnToPause.current = true;
+    setPauseVisible(false);
+    debugMenuVisibleRef.current = true; setDebugMenuVisible(true);
+  }
+  function startDebug(limit:number) {
+    if (!debugMenuVisibleRef.current || !isGameplayForeground(AppState.currentState)) return;
+    const next = startDebugRun(limit);
+    if (!normalSettingsBeforeDebug.current) normalSettingsBeforeDebug.current = {...settings};
+    clearInput(); loopGeneration.current += 1;
+    debugReturnToPause.current = false;
+    debugMenuVisibleRef.current = false; setDebugMenuVisible(false);
+    setPauseView('root'); setPauseVisible(false);
+    debugFrameStats.current = {fps:null,frameMs:null};
+    if (!foreground.current) setForeground(true);
+    publish(next);
+  }
+  function exitToDebugMenu() {
+    clearInput(); loopGeneration.current += 1;
+    publish(createKaleidrift());
+    debugReturnToPause.current = false;
+    setPauseView('root'); setPauseVisible(false);
+    debugMenuVisibleRef.current = true; setDebugMenuVisible(true);
+  }
+  function closeDebugMenu() {
+    clearInput(); loopGeneration.current += 1;
+    debugMenuVisibleRef.current = false; setDebugMenuVisible(false);
+    if (debugReturnToPause.current) { setPauseView('root'); setPauseVisible(true); }
+    debugReturnToPause.current = false;
+    restoreNormalSettings();
+  }
+  function restoreNormalSettings() {
+    if (!normalSettingsBeforeDebug.current) return;
+    setSettings(normalSettingsBeforeDebug.current);
+    normalSettingsBeforeDebug.current = null;
   }
   function startCampaign(level = campaignRef.current.highestUnlocked) {
     clearInput();
@@ -257,6 +319,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   function exitToLibrary() {
     clearInput();
     loopGeneration.current += 1;
+    restoreNormalSettings();
     setPauseVisible(false);
     onExit?.();
   }
@@ -265,10 +328,11 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   }
   const best = Math.max(data.best.kaleidrift ?? 0, state.score);
   const landscape = stage.width > stage.height;
-  const isCampaign = state.mode === 'campaign';
+  const isDebug = state.mode === 'debug';
+  const isCampaign = state.mode === 'campaign' || isDebug;
   const compactHud = stage.width < 520 || (isCampaign && fontScale > 1.15);
   const campaignHudReflow = isCampaign && (stage.width < 620 || fontScale > 1.15);
-  const reservedHudHeight = Math.max(hudHeight, campaignHudReflow ? (fontScale > 1.15 ? 104 : 64) : 0);
+  const reservedHudHeight = Math.max(hudHeight, isDebug ? 160 : campaignHudReflow ? (fontScale > 1.15 ? 104 : 64) : 0);
   const landscapeHudLane = landscape ? (stage.width < 760 ? 120 : stage.width < 1150 ? 112 : 128) : 0;
   const boardTop = landscape ? 8 : Math.max(78, reservedHudHeight + 16);
   const boardBottom = landscape ? 8 : 164;
@@ -309,7 +373,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   const compactOverlay = boardHeight < 300;
   const shieldRadius = (state.player.radius + 10) * scale;
   return <View testID="polygon-panic-screen" style={local.screen}>
-    <View testID="polygon-panic-glassfield" accessible accessibilityLabel={`Polygon Panic glassfield. ${state.phase}. Score ${state.score}. Tide ${state.tide}. Flux ${state.flux}. ${weaponSummary}`} pointerEvents="none" onLayout={event => setStage({width:event.nativeEvent.layout.width,height:event.nativeEvent.layout.height})} style={local.glassfield}>
+    <View testID="polygon-panic-glassfield" accessible accessibilityLabel={isDebug ? `Debug sandbox. ${state.phase}. All weapons maxed. Invulnerable. No scoring. ${weaponSummary}` : `Polygon Panic glassfield. ${state.phase}. Score ${state.score}. Tide ${state.tide}. Flux ${state.flux}. ${weaponSummary}`} pointerEvents="none" onLayout={event => setStage({width:event.nativeEvent.layout.width,height:event.nativeEvent.layout.height})} style={local.glassfield}>
       <View testID="polygon-panic-board" pointerEvents="none" style={[local.board,{width:boardWidth,height:boardHeight,left:offset.left,top:offset.top}]}>
         {Array.from({length:8},(_,index)=><View key={`v${index}`} style={[local.gridLine,{left:(index+1)*boardWidth/9,top:0,width:1,height:boardHeight}]}/>)}
         {Array.from({length:8},(_,index)=><View key={`h${index}`} style={[local.gridLine,{left:0,top:(index+1)*boardHeight/9,width:boardWidth,height:1}]}/>)}
@@ -325,11 +389,19 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         {state.explosions.map(explosion => <View key={explosion.id} testID={`polygon-panic-explosion-${explosion.id}`} style={[local.explosion,{left:explosion.x*scale-explosion.radius*scale,top:explosion.y*scale-explosion.radius*scale,width:explosion.radius*2*scale,height:explosion.radius*2*scale}]}/>)}
         {state.enemies.map(enemy => {
           const radius = enemy.radius * scale;
+          const pentagonRadius = Math.max(1,Math.round(radius));
+          const roofHeight = Math.round(pentagonRadius * 2 * 0.382);
+          const baseHeight = pentagonRadius * 2 - roofHeight;
+          const taper = Math.round(pentagonRadius * 2 * 0.191);
           if (enemy.kind === 'glint') return <View key={enemy.id} testID={`polygon-panic-enemy-${enemy.id}`} style={[local.glint, {left:enemy.x*scale-radius,top:enemy.y*scale-radius,borderLeftWidth:radius,borderRightWidth:radius,borderBottomWidth:radius*1.7,borderBottomColor:enemyColor.glint}]}/>;
           const shape = enemy.kind === 'prism' ? local.prism : enemy.kind === 'splinter' ? local.splinter : enemy.kind === 'hex' ? local.hex : enemy.kind === 'dart' ? local.dart : enemy.kind === 'orbit' ? local.orbit
-            : enemy.kind === 'bouncer' ? local.bouncer : enemy.kind === 'weaver' ? local.weaver : enemy.kind === 'charger' ? local.charger : enemy.kind === 'sentinel' ? local.sentinel : enemy.kind === 'juggernaut' ? local.juggernaut : local.bastion;
+            : enemy.kind === 'weaver' ? local.weaver : enemy.kind === 'charger' ? local.charger : enemy.kind === 'sentinel' ? local.sentinel : enemy.kind === 'juggernaut' ? local.juggernaut : local.bastion;
           return <React.Fragment key={enemy.id}>
-            <View testID={`polygon-panic-enemy-${enemy.id}`} style={[shape,{left:enemy.x*scale-radius,top:enemy.y*scale-radius,width:radius*2,height:radius*2,backgroundColor:enemy.kind==='orbit'?'transparent':enemyColor[enemy.kind],borderColor:enemy.kind==='orbit'?enemyColor.orbit:undefined}]}/>
+            {enemy.kind === 'bouncer' ? <View testID={`polygon-panic-enemy-${enemy.id}`} style={{position:'absolute',left:enemy.x*scale-pentagonRadius,top:enemy.y*scale-pentagonRadius,width:pentagonRadius*2,height:pentagonRadius*2}}>
+              {/* A triangle roof and narrowing trapezoid form five real edges on native and web. */}
+              <View testID={`polygon-panic-pentagon-roof-${enemy.id}`} style={{position:'absolute',width:pentagonRadius*2,height:roofHeight,borderLeftWidth:pentagonRadius,borderRightWidth:pentagonRadius,borderBottomWidth:roofHeight,borderLeftColor:'transparent',borderRightColor:'transparent',borderBottomColor:enemyColor.bouncer}}/>
+              <View testID={`polygon-panic-pentagon-base-${enemy.id}`} style={{position:'absolute',top:roofHeight,width:pentagonRadius*2,height:baseHeight,borderLeftWidth:taper,borderRightWidth:taper,borderTopWidth:baseHeight,borderLeftColor:'transparent',borderRightColor:'transparent',borderTopColor:enemyColor.bouncer}}/>
+            </View> : <View testID={`polygon-panic-enemy-${enemy.id}`} style={[shape,{left:enemy.x*scale-radius,top:enemy.y*scale-radius,width:radius*2,height:radius*2,backgroundColor:enemy.kind==='orbit'?'transparent':enemyColor[enemy.kind],borderColor:enemy.kind==='orbit'?enemyColor.orbit:undefined}]}/>}
             {enemy.hp > 1 && <Text testID={`polygon-panic-hp-${enemy.id}`} style={[local.enemyHp,{left:enemy.x*scale-radius,top:enemy.y*scale-radius,width:radius*2,height:radius*2,fontSize:Math.max(8,12*scale),lineHeight:radius*2}]}>{enemy.hp}</Text>}
             {(enemy.telegraphMs ?? 0) > 0 && <View testID={`polygon-panic-warning-${enemy.id}`} style={[local.enemyWarning,{left:enemy.x*scale-(radius+5),top:enemy.y*scale-(radius+5),width:(radius+5)*2,height:(radius+5)*2}]}><Text style={local.warningSymbol}>!</Text></View>}
           </React.Fragment>;
@@ -340,15 +412,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
           const heading = Math.atan2(arc.toY - arc.fromY, arc.toX - arc.fromX) * 180 / Math.PI;
           return <View key={arc.id} testID={`polygon-panic-arc-${arc.id}`} style={[local.arc,{left:arc.fromX*scale,top:arc.fromY*scale,width,transform:[{rotate:`${heading}deg`}]}]}/>;
         })}
-        {state.shots.map(shot => {
-          const heading = (shot.angle ?? Math.atan2(shot.vy, shot.vx)) * 180 / Math.PI;
-          if (shot.kind === 'laser') return <View key={shot.id} testID={`polygon-panic-shot-${shot.id}`} style={[local.laser,{left:shot.x*scale,top:shot.y*scale-Math.max(1,2*scale),width:(shot.laserLength ?? 110)*scale,height:Math.max(3,4*scale),transform:[{rotate:`${heading}deg`}]}]}/>;
-          const tailLength = Math.max(8, 16 * scale);
-          return <React.Fragment key={shot.id}>
-            {settings.effects === 'full' && <View testID={`polygon-panic-shot-tail-${shot.id}`} style={[local.shotTail, {left:shot.x*scale-tailLength/2,top:shot.y*scale-Math.max(1,scale),width:tailLength,height:Math.max(2,2*scale),transform:[{rotate:`${heading}deg`}]}]}/>}
-            <View testID={`polygon-panic-shot-${shot.id}`} style={[local.shot,{left:shot.x*scale-shot.radius*scale,top:shot.y*scale-shot.radius*scale,width:shot.radius*2*scale,height:shot.radius*2*scale,backgroundColor:shot.kind==='rocket'?'#ffb36d':'#f9f4c4'}]}/>
-          </React.Fragment>;
-        })}
+        {state.shots.map(shot => <ShotVisual key={shot.id} shot={shot} scale={scale} effects={settings.effects}/>)}
         {Array.from({length:orbitalCount},(_,index) => {
           const angle = state.weaponPhaseMs / 240 + index * Math.PI * 2 / orbitalCount;
           const radius = 8 * scale;
@@ -358,12 +422,13 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         <View testID="polygon-panic-player" style={[local.player,{left:state.player.x*scale-state.player.radius*scale,top:state.player.y*scale-state.player.radius*scale,width:state.player.radius*2*scale,height:state.player.radius*2*scale}]}/>
       </View>
     </View>
-    <TwinStick layout={settings.stickLayout} controlOpacity={settings.controlOpacity} resetSignal={inputResetSignal} compact={landscape && stage.width < 1150} elevated={landscape} disabled={pauseVisible || state.phase !== 'playing'} onInput={input => { inputRef.current = input; }}/>
+    <TwinStick layout={settings.stickLayout} controlOpacity={settings.controlOpacity} resetSignal={inputResetSignal} compact={landscape && stage.width < 1150} elevated={landscape} disabled={pauseVisible || debugMenuVisible || state.phase !== 'playing'} onInput={input => { inputRef.current = input; }}/>
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
       <View testID="polygon-panic-hud" pointerEvents="none" onLayout={event => {
         const height = Math.ceil(event.nativeEvent.layout.height);
         setHudHeight(currentHeight => currentHeight === height ? currentHeight : height);
       }} style={[local.hud,compactHud && local.compactHud,campaignHudReflow && local.campaignHud,landscape && local.landscapeHud,landscape && {width:landscapeHudLane - 8}]}>
+        {isDebug && state.debug ? <DebugHud debug={state.debug} shots={state.shots.length} enemies={state.enemies.length} fps={debugFrameStats.current.fps} frameMs={debugFrameStats.current.frameMs}/> : <>
         <View style={[local.hudStat,campaignHudReflow && local.campaignHudStat,landscape && local.landscapeHudStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>SCORE</Text><Text testID="score" maxFontSizeMultiplier={1.25} style={local.hudValue}>{state.score}</Text></View>
         {!compactHud && <View style={[local.hudStat,landscape && local.landscapeHudStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>BEST</Text><Text testID="best" maxFontSizeMultiplier={1.25} style={local.hudValue}>{best}</Text></View>}
         <View style={[local.hudStat,campaignHudReflow && local.campaignHudStat,landscape && local.landscapeHudStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>{isCampaign ? (compactCampaignLabels ? 'LVL' : 'LEVEL') : 'TIDE'}</Text><Text testID="polygon-panic-tide" maxFontSizeMultiplier={1.25} style={local.hudValue}>{isCampaign ? state.campaignLevel : state.tide}</Text></View>
@@ -371,9 +436,11 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         {isCampaign && <View testID="polygon-panic-credits" style={[local.hudStat,campaignHudReflow && local.campaignCreditStat,landscape && local.landscapeWideStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>{compactCampaignLabels ? 'CR' : 'CREDITS'}</Text><Text maxFontSizeMultiplier={1.25} style={local.hudValue}>{state.campaignCredits}</Text></View>}
         {showWeaponHud && <View testID="polygon-panic-weapon" style={[local.hudStat,local.weaponStat,landscape && local.landscapeWideStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>WEAPONS</Text><Text numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.25} style={local.weaponValue}>{weaponValue}</Text></View>}
         {shieldValue && <View testID="polygon-panic-shield-hud" style={[local.hudStat,local.weaponStat,landscape && local.landscapeWideStat]}><Text maxFontSizeMultiplier={1.25} style={local.hudLabel}>SHIELD</Text><Text numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.25} style={local.weaponValue}>{shieldValue}</Text></View>}
+        </>}
       </View>
       <View style={local.pauseWrap}><GameButton label="Pause Polygon Panic" visualLabel="Pause" nativeRef={pauseControl} secondary onPress={openPause}/></View>
-      {state.phase === 'intro' && !pauseVisible && <View pointerEvents="box-none" style={[local.centerOverlay,{left:offset.left,top:offset.top,width:boardWidth,height:boardHeight}]}><View style={[local.introCard,compactOverlay && local.compactIntroCard]}>
+      {isDebug && !pauseVisible && <View style={[local.pauseWrap,{top:64}]}><GameButton label="Exit to debug menu" visualLabel="Debug menu" secondary onPress={exitToDebugMenu}/></View>}
+      {state.phase === 'intro' && !pauseVisible && !debugMenuVisible && <View pointerEvents="box-none" style={[local.centerOverlay,{left:offset.left,top:offset.top,width:boardWidth,height:boardHeight}]}><View style={[local.introCard,compactOverlay && local.compactIntroCard]}>
         <Text accessibilityRole="header" style={[local.overlayTitle,compactOverlay && local.compactOverlayTitle]}>Polygon Panic</Text>
         <Text numberOfLines={compactOverlay ? 1 : undefined} style={[local.overlayCopy,compactOverlay && local.compactOverlayCopy]}>Survive Arcade tides, or clear a 1,000-level campaign with a growing arsenal.</Text>
         <View style={local.introActions}>
@@ -402,19 +469,21 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
       </View></View>}
     </View>
     <CampaignArmory visible={armoryVisible} progress={campaign} onPurchase={buyCampaignTech} onReset={resetCampaign} onShow={focusArmoryHeading} onDismiss={dismissArmory} headingRef={armoryHeading} onClose={closeArmory}/>
+    <DebugMenu visible={debugMenuVisible} canStart={isGameplayForeground(AppState.currentState)} onStart={startDebug} onClose={closeDebugMenu}/>
     {pauseVisible && <Modal transparent animationType="none" visible onShow={focusModalHeading} onDismiss={restorePauseControlFocus} onRequestClose={requestClose}>
       <SafeAreaView testID="polygon-panic-modal-safe" style={local.modalSafe}><View style={local.scrim}><View testID="polygon-panic-pause-dialog" accessibilityViewIsModal style={local.dialog}>
         {pauseView === 'root' && <ScrollView contentContainerStyle={local.dialogScroll} showsVerticalScrollIndicator>
           <Text ref={modalHeading} accessibilityRole="header" style={local.dialogTitle}>Paused</Text>
           <GameButton label="Resume" disabled={!isGameplayForeground(AppState.currentState)} onPress={resume}/>
-          <GameButton label="Restart run" secondary onPress={() => setPauseView('restart')}/>
+          {isDebug ? <GameButton label="Exit to debug menu" secondary onPress={exitToDebugMenu}/> : <GameButton label="Restart run" secondary onPress={() => setPauseView('restart')}/>}
           <GameButton label="Settings" secondary onPress={() => setPauseView('settings')}/>
           <GameButton label="How to play" secondary onPress={() => setPauseView('help')}/>
+          {!isDebug && <GameButton label="Debug mode" secondary onPress={openDebugMenu}/>}
           <GameButton label="Exit to library" secondary onPress={() => setPauseView('exit')}/>
         </ScrollView>}
         {pauseView === 'settings' && <ScrollView contentContainerStyle={local.dialogScroll} showsVerticalScrollIndicator>
           <Text accessibilityRole="header" style={local.dialogTitle}>Settings</Text>
-          <Text style={local.dialogCopy}>Choose where the sticks sit and how Polygon Panic appears.</Text>
+          <Text style={local.dialogCopy}>{isDebug ? 'Test settings apply only in debug. Your normal settings return when you leave debug.' : 'Choose where the sticks sit and how Polygon Panic appears.'}</Text>
           <View accessibilityLabel="Stick layout" style={local.choiceGroup}>
             <Text style={local.choiceTitle}>Stick layout</Text>
             <Choice label="Move stick on left" selected={settings.stickLayout==='move-left'} onPress={() => saveSettings({stickLayout:'move-left'})}/>
@@ -448,7 +517,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         </>}
         {pauseView === 'exit' && <>
           <Text accessibilityRole="header" style={local.dialogTitle}>Exit to library?</Text>
-          <Text style={local.dialogCopy}>Your current score is saved as your best only when it has beaten it.</Text>
+          <Text style={local.dialogCopy}>{isDebug ? 'Debug play does not save scores or Campaign progress.' : 'Your current score is saved as your best only when it has beaten it.'}</Text>
           <GameButton label="Cancel" secondary onPress={() => setPauseView('root')}/>
           <GameButton label="Exit to library" onPress={exitToLibrary}/>
         </>}
@@ -458,7 +527,6 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
 }
 
 const local = StyleSheet.create({
-  bouncer: {position:'absolute',borderRadius:100,borderWidth:2,borderColor:'#fff5c4'},
   weaver: {position:'absolute',borderRadius:6,borderWidth:2,borderColor:'#ddf7ff',transform:[{rotate:'45deg'}]},
   charger: {position:'absolute',borderRadius:2,borderWidth:3,borderColor:'#fff1dd',transform:[{rotate:'45deg'}]},
   sentinel: {position:'absolute',borderRadius:0,borderWidth:4,borderColor:'#ffe3e9'},
@@ -484,10 +552,7 @@ const local = StyleSheet.create({
   pickupSymbol: { fontSize:14, lineHeight:17, fontWeight:'900' },
   explosion: { position:'absolute', borderRadius:100, borderWidth:2, borderColor:'rgba(255,178,91,0.86)', backgroundColor:'rgba(255,120,76,0.20)' },
   arc: { position:'absolute', height:2, transformOrigin:'left center', backgroundColor:'#aaf4ff', shadowColor:'#aaf4ff', shadowOpacity:0.9, shadowRadius:4 },
-  laser: { position:'absolute', borderRadius:100, transformOrigin:'left center', backgroundColor:'#ff8bf5', shadowColor:'#ff8bf5', shadowOpacity:0.85, shadowRadius:5 },
   orbital: { position:'absolute', borderRadius:100, backgroundColor:'#b7ffce', borderWidth:1, borderColor:'#ffffff', shadowColor:'#b7ffce', shadowOpacity:0.85, shadowRadius:5 },
-  shot: { position:'absolute', borderRadius:100, backgroundColor:'#f9f4c4' },
-  shotTail: { position:'absolute', borderRadius:100, backgroundColor:'rgba(249,244,196,0.34)' },
   creditDrop: { position:'absolute', borderRadius:100, alignItems:'center', justifyContent:'center', backgroundColor:'#ffd86b', borderWidth:1, borderColor:'#fff2bd' },
   creditText: { color:'#322100', fontSize:10, lineHeight:12, fontWeight:'900' },
   hud: { position:'absolute', left:8, right:116, top:8, flexDirection:'row', flexWrap:'nowrap', gap:4 },

@@ -111,6 +111,55 @@ test('Polygon Panic renders timed pickups, weapon effects, and a centered landsc
   expect(StyleSheet.flatten(view.getByTestId('polygon-panic-player').props.style).width).toBeLessThan(2 * 16 * board.height / engine.BOARD_SIZE);
 });
 
+test.each(['arcade','campaign'] as const)('%s yellow Bouncers are five-sided, never coin-shaped, even at one remaining hit', async mode => {
+  const initial = engine.createKaleidrift();
+  const kinds = engine.ENEMY_KINDS;
+  jest.spyOn(engine,'createKaleidrift').mockReturnValueOnce({...initial,mode,
+    enemies:kinds.map((kind,index) => ({id:100+index,kind,x:80+index*35,y:160,radius:12,hp:kind==='bouncer'?1:3,speed:0,score:100})),
+    creditDrops:[{id:200,x:160,y:240,radius:10,value:1,remainingMs:5000}],
+  });
+  const {view} = await setup();
+  const bouncerId = 100 + kinds.indexOf('bouncer');
+  const shape = view.getByTestId(`polygon-panic-enemy-${bouncerId}`);
+  const roof = StyleSheet.flatten(view.getByTestId(`polygon-panic-pentagon-roof-${bouncerId}`).props.style);
+  const base = StyleSheet.flatten(view.getByTestId(`polygon-panic-pentagon-base-${bouncerId}`).props.style);
+  const box = StyleSheet.flatten(shape.props.style);
+  expect(box.borderRadius ?? 0).toBe(0);
+  // A triangle roof meets a narrowing trapezoid: five outer vertices, native Views (no web-only clipping).
+  expect(roof.borderLeftWidth + roof.borderRightWidth).toBeCloseTo(box.width);
+  expect(base.width).toBeCloseTo(box.width);
+  expect(base.borderLeftWidth).toBeGreaterThan(0);
+  expect(base.borderLeftWidth).toBeLessThan(base.width / 2);
+  expect(base.top).toBeCloseTo(roof.borderBottomWidth);
+  expect(base.top + base.borderTopWidth).toBeCloseTo(box.height);
+  expect(base.borderTopColor).toBe('#ffd86b');
+  expect(roof.borderBottomColor).toBe('#ffd86b');
+  for (const kind of kinds) {
+    const style = StyleSheet.flatten(view.getByTestId(`polygon-panic-enemy-${100+kinds.indexOf(kind)}`).props.style);
+    if (['#ffd86b','#ffd388','#ffac70'].includes(style.backgroundColor)) expect(style.borderRadius ?? 0).toBeLessThan(4);
+  }
+  const coin = StyleSheet.flatten(view.getByTestId('polygon-panic-credit-200').props.style);
+  expect(coin.borderRadius).toBe(100);
+  expect(coin.backgroundColor).toBe('#ffd86b');
+});
+
+test.each(['full','reduced'] as const)('Screen keeps Rapid distinct from Pulse with %s effects', async effects => {
+  const initial=engine.createKaleidrift();
+  jest.spyOn(engine,'createKaleidrift').mockReturnValueOnce({...initial,mode:'campaign',campaignWeapons:['pulse','rapid'],shots:[
+    {id:300,weapon:'pulse',kind:'pulse',x:300,y:270,vx:630,vy:0,radius:4.5},
+    {id:301,weapon:'rapid',kind:'pulse',x:300,y:280,vx:630,vy:0,radius:4.5},
+  ]});
+  const data=emptyData();data.kaleidrift.effects=effects;
+  const {view}=await setup({data});
+  const pulse=StyleSheet.flatten(view.getByTestId('polygon-panic-shot-300').props.style);
+  const rapid=StyleSheet.flatten(view.getByTestId('polygon-panic-shot-301').props.style);
+  expect(pulse.backgroundColor).toBe('#f9f4c4');
+  expect(rapid.backgroundColor).toBe('#62e8ff');
+  expect(rapid.width).toBeGreaterThan(rapid.height);
+  expect(rapid.top).not.toBe(pulse.top);
+  expect(view.queryByTestId('polygon-panic-shot-tail-301') !== null).toBe(effects==='full');
+});
+
 test('Campaign HUD describes the simultaneous arsenal and renders upgraded satellite count', async () => {
   const initial=engine.createKaleidrift();
   const weapons=['pulse','trident','orbital'] as const;

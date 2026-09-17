@@ -1,8 +1,46 @@
 # Polygon Panic Campaign evolution
 
-Active tracker for this change; `implementation-plan.md` is the historical hub foundation, not this change's acceptance checklist.
+Active tracker for the Campaign evolution and combat follow-up; `implementation-plan.md` is the historical hub foundation, not this change's acceptance checklist.
 
-## Scope and release boundary
+## PIN-gated performance sandbox (active follow-up)
+
+Base: local reviewed `bf3e4a1`; branch `feat/polygon-panic-debug-sandbox`. This implements a diagnostic mode, not a new normal-play cap or a release. Earlier cap-response data remains historical evidence.
+
+- [x] Pause → Debug mode → exact four-digit PIN `1337` → configuration menu; no durable unlock/PIN storage. Visible Back and validation errors.
+- [x] Adjustable integer projectile limit 68–4096, default 96, with comparison presets. Minimum accommodates a complete maxed arsenal volley; the upper bound is an experimental input guard, **not** a measured safe-device capacity. Normal modes remain at 96.
+- [x] Fresh isolated run: all eleven weapons at count 5/speed 10, max shield; same firing/admission/rendering policy with the selected cap. No score, credits, drops, Campaign progress, or save writes from debug play.
+- [x] One moving Glint every 500 ms of simulation time (two per second), no wave transitions/splits. Normal 28-live-enemy guard stays visible; replace the oldest at capacity instead of silently stalling spawns. Invulnerable player allows sustained profiling; clearly label this diagnostic difference.
+- [x] Reachable Exit to debug menu during play and pause; change limit/restart from that menu. Clear touches and invalidate old frame callbacks on every transition; background pauses, foreground does not auto-resume; native modal blur cannot open overlapping dialogs.
+- [x] Debug HUD: animation-callback FPS/frame milliseconds (not GPU/native frame proof), live shots/selected limit, live enemies/28, cumulative spawned enemies and simulation elapsed time. Sampling excludes menu/pause gaps.
+- [x] RED→GREEN engine, validation, menu, persistence/lifecycle and telemetry tests: initial full suite 562 Jest tests / 30 suites plus 10 repository checks; typecheck, Expo checks and Android/web exports pass. Browser debug journeys at four viewports prove PIN/input validation, caps 96/384, maxed weapons, pause/menu return, no save changes and relocking; eight existing tablet layouts pass. Logs: `/tmp/polygon-debug-{full-tests,expo,android,web,browser,tablet}.log`; screenshots/readbacks `/tmp/polygon-debug-browser/`.
+- [x] Initial spec review found that debug Pause → Settings still wrote the real save. RED reproduced three settings writes; the fix keeps effects/contrast/stick changes temporary across debug runs and restores normal settings on leaving. Eight Screen debug tests and the four-layout browser settings/save-readback journey pass; final full gates rerun on this corrected candidate. Remediation evidence: `/tmp/polygon-debug-settings-{red,green}.log`, `/tmp/polygon-debug-remediation-browser/`.
+- Immutable spec then quality review is a final commit gate; verdicts are stored outside the candidate tree in `/tmp/polygon-debug-{spec,quality}-review.json`. Browser timing is **not** an installed-device performance result.
+- [ ] External release/device gate (not authorized here): main merge, new signed APK, installed-device performance tests. No benchmark or safe-cap claim from browser QA.
+
+## Level-100 retuning and cap-response follow-up (2026-09-17)
+
+Supersedes the earlier 25%-increase curve below, on top of local verified commit `81b7532`. No merge, push, APK rebuild, metadata/save change or further projectile-policy change is authorized in this follow-up.
+
+- [x] Keep level 1 at 8; reach **40 total enemies at level 100** and continue the same linear slope: `8 + floor((level - 1) × 32 / 99)`. Milestones: 25→15, 50→23, 75→31, 100→40, 200→72, 500→169, 1000→330 enemies.
+- [x] Count Campaign Prism children against remaining spawn budget, rather than adding extra enemies. Splits produce up to two children only while quota/live capacity remains; at quota exhaustion none are added. Arcade keeps its previous extra two-child behavior. Real engine bookkeeping tests clear Prism-heavy waves to prove total counts and bounded nonnegative quotas.
+- [x] Cap measurements are analysis only: the 96-shot cap, per-family admission, firing rates, damage and projectile renderer are unchanged from `81b7532`. See [response measurements](polygon-panic-cap-response.md). The observed lost volleys/reversal delays make the current policy unsuitable as a fully upgraded firing-rate guarantee; no higher cap is claimed safe on native devices.
+- Verification: expected RED captured for the old curve and unbudgeted splitting; full current tests/typecheck and immutable exact-source review gate the next local commit. Their logs/verdict live outside this tree.
+- Release remains unmerged/unbuilt; previous browser/native limitations still apply. Earlier economy numbers below are historical, not projections for this steeper total-including-splits curve.
+
+## Combat follow-up (historical, before level-100 retuning)
+
+Base: released 0.1.10 / Android 11, `621f2221313a036b5f32cf0f1a2d9f73ef5475c8` (PRs #8/#9 merged; EAS build `76c3d1a8-5765-4ee5-8623-b975d6d85b55`, downloaded/signature/version/runtime verified). The earlier release authorization is fulfilled. This new slice stays on `fix/polygon-panic-combat-readability`; no new merge/APK authorization, metadata bump or save reset.
+
+- [x] Reproduce overlapping Rapid/Pulse shots; retain independent clocks and additive damage, separate Rapid's lane and use cyan narrow bodies in full/reduced effects.
+- [x] Yellow Bouncers are pentagons in both modes, including at one remaining HP; round yellow coins remain loot. Audit all enemy colors/shapes. Native View geometry, no dependency or web-only clipping.
+- [x] Every Campaign level uses `ceil(previous enemy count × 1.25)`; Arcade waves and enemy durability/speed/drop probabilities unchanged. First level 6→8, level 100 20→25, level 1000 155→194. Integer rounding exceeds 25% slightly when needed.
+- [x] Fix and measure the demonstrated full-arsenal projectile-cap range regression. Keep the 96-shot limit without deleting in-flight projectiles or starving later families.
+- [x] Rerun deterministic all-family balance audit; [findings, tradeoffs and reproduction](polygon-panic-weapon-balance.md). 792 main fixtures plus 374 marginal fixtures, all 66 spec contracts pass; no in-flight cap evictions.
+- [x] Full local gate: 479 Jest tests / 27 suites plus 10 repository checks, typecheck, Expo compatibility, Android/web exports, 8 tablet layouts and 6 full/reduced combat browser cases. Evidence: `/tmp/polygon-combat-{full-tests.log,tablet-evidence,final-evidence}`.
+- Independent immutable quality/spec review is the required pre-commit gate; the exact-tree verdict is stored outside the source tree at `/tmp/polygon-combat-review.json` so the reviewed tree stays frozen.
+- Native installed-device and organic survival/progression balance remain environment/playtest gates, not simulated-test claims.
+
+## Original scope and release boundary (historical)
 
 Canonical base: `a01b918d61e000b29d4a08a30319f2e3913a1bd7` (Android 0.1.9 / 10). Work on `feat/polygon-panic-campaign-evolution`. The initial source-only hold was superseded on 2026-09-17: the user explicitly authorized the Armory UI recommendations, push/main merge and a rebuilt APK with its download link. No Play Store publication is requested. Release metadata will advance in a separate release PR after the feature merge.
 

@@ -3,7 +3,7 @@ import {
   advance, BOARD_SIZE, BOARD_WIDTH, FIXED_STEP_MS, MAX_ACTIVE_WEAPONS, MAX_ENEMIES, MAX_FRAME_MS, MAX_SHOTS, PLAYER_RADIUS,
   PLAYER_SPEED, POWER_UP_DROP_CHANCE, SHOT_INTERVAL_MS, SHOT_RADIUS, SPAWN_INTERVAL_MS, createKaleidrift, pauseRun, restartRun, resumeRun, startCampaignLevel, startRun,
 } from './engine';
-import { CAMPAIGN_CREDIT_CAP, createCampaignProgress, equipCampaignAttack, purchaseTech } from './campaign';
+import { CAMPAIGN_CREDIT_CAP, campaignLevelSpec, createCampaignProgress, equipCampaignAttack, purchaseTech } from './campaign';
 
 function sequenceRng(values: number[]) {
   let index = 0;
@@ -321,7 +321,7 @@ test('Campaign Shield starts charged from Armory ranks, absorbs hits, and restor
 test('Campaign levels scale through 1000, collect enemy credits, stack attacks, and stop at completion', () => {
   const purchased = equipCampaignAttack(purchaseTech({...createCampaignProgress(),credits:120}, 'trident-unlock'), 'trident');
   const run = startCampaignLevel(1, purchased);
-  expect(run).toMatchObject({phase:'playing',mode:'campaign',campaignLevel:1,primaryAttack:'pulse',campaignWeapons:['pulse','trident'],campaignCredits:90,tideTarget:6});
+  expect(run).toMatchObject({phase:'playing',mode:'campaign',campaignLevel:1,primaryAttack:'pulse',campaignWeapons:['pulse','trident'],campaignCredits:90,tideTarget:campaignLevelSpec(1).enemyCount});
   const target = {id:1,kind:'glint' as const,x:run.player.x + 30,y:run.player.y,radius:8,hp:1,speed:0,score:100};
   const dropped = advance({...run,spawnRemaining:1,spawnRemainderMs:0,enemies:[target],shots:[{id:2,x:run.player.x + 10,y:run.player.y,vx:2000,vy:0,radius:SHOT_RADIUS}],nextId:3}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9,0,0.9]));
   expect(dropped.creditDrops).toHaveLength(1);
@@ -331,7 +331,7 @@ test('Campaign levels scale through 1000, collect enemy credits, stack attacks, 
   const levelComplete = advance({...run,enemies:[],shots:[],spawnRemaining:0,spawnRemainderMs:0}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9]));
   expect(levelComplete.phase).toBe('levelComplete');
   const final = startCampaignLevel(1000, createCampaignProgress());
-  expect(final.tideTarget).toBe(155);
+  expect(final.tideTarget).toBe(campaignLevelSpec(1000).enemyCount);
   expect(advance({...final,enemies:[],shots:[],spawnRemaining:0,spawnRemainderMs:0}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9])).phase).toBe('campaignComplete');
 });
 
