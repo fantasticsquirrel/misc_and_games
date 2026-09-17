@@ -152,15 +152,16 @@ module.exports = async function polygonPanicSmoke(page, viewport, output) {
   await page.getByRole('heading', { name: 'Campaign armory', exact: true }).waitFor();
   await assertVisibleActionsFit(page, viewport);
   assert.equal(await page.getByText('Credits: 90', { exact: true }).count(), 1, 'campaign credits render in the armory');
-  await page.getByRole('button', { name: 'Buy Trident projectile count — 44 credits', exact: true }).click();
+  await page.getByRole('button', {name:'Select Trident — Owned',exact:true}).click();
+  await page.getByRole('button', { name: 'Upgrade · 44 credits — Trident projectile count', exact: true }).click();
   await page.getByText('Credits: 46', { exact: true }).waitFor();
-  await page.getByText('Active together: Pulse + Trident', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', {name:'Upgrade · 88 credits — Trident projectile count',exact:true}).isDisabled(),true);
   assert.equal(await page.getByRole('button', { name: 'Equip Trident', exact: true }).count(), 0);
-  await page.getByRole('button', { name: 'Buy Trident fire rate — 33 credits', exact: true }).click();
+  await page.getByRole('button', { name: 'Upgrade · 33 credits — Trident fire rate', exact: true }).click();
   await page.getByText('Credits: 13', { exact: true }).waitFor();
-  await page.getByText('4 projectiles · every 420 ms', { exact: true }).first().waitFor();
+  await page.waitForFunction(() => {const p=JSON.parse(localStorage.getItem('little-game-hub:v1')).kaleidriftCampaign;return p.techRanks['trident-count']===1&&p.techRanks['trident-speed']===1;});
   await page.screenshot({ path:path.join(output, `polygon-panic-upgrades-${viewport.name}.png`) });
-  await page.getByRole('button', { name: 'Close campaign armory', exact: true }).click();
+  await page.getByRole('button', { name: 'Done — close campaign armory', exact: true }).click();
   await page.getByRole('heading', { name: 'Campaign armory', exact: true }).waitFor({ state:'hidden' });
   for (const id of ['polygon-panic-move-stick', 'polygon-panic-aim-stick']) assertInViewport(await page.getByTestId(id).boundingBox(), viewport, id);
   const gameplayScrollers = await screen.evaluate(root => [...root.querySelectorAll('*')]
@@ -224,6 +225,7 @@ module.exports = async function polygonPanicSmoke(page, viewport, output) {
   assert.equal(savedBeforeReset.kaleidriftCampaign.techRanks['trident-count'],1);
   assert.equal(savedBeforeReset.kaleidriftCampaign.techRanks['trident-speed'],1);
   await page.getByRole('button', {name:'Open campaign armory',exact:true}).click();
+  await page.getByRole('button', {name:'Campaign options',exact:true}).click();
   await page.getByRole('button', {name:'Reset campaign progress',exact:true}).click();
   await page.getByRole('button', {name:'Continue to final confirmation',exact:true}).click();
   await page.getByRole('button', {name:'Cancel reset',exact:true}).click();

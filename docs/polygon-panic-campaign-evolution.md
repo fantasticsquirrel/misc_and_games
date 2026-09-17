@@ -4,7 +4,7 @@ Active tracker for this change; `implementation-plan.md` is the historical hub f
 
 ## Scope and release boundary
 
-Canonical base: `a01b918d61e000b29d4a08a30319f2e3913a1bd7` (Android 0.1.9 / 10). Work on `feat/polygon-panic-campaign-evolution`. User explicitly requests source implementation now, **no APK rebuild**, no merge, no publish. Release metadata stays unchanged until a later release request.
+Canonical base: `a01b918d61e000b29d4a08a30319f2e3913a1bd7` (Android 0.1.9 / 10). Work on `feat/polygon-panic-campaign-evolution`. The initial source-only hold was superseded on 2026-09-17: the user explicitly authorized the Armory UI recommendations, push/main merge and a rebuilt APK with its download link. No Play Store publication is requested. Release metadata will advance in a separate release PR after the feature merge.
 
 - Main Pulse stays active; ten Arcade offensive families unlock permanently alongside it. Shield stays defensive.
 - Each weapon (including Pulse) has five count upgrades and ten independent fire-rate upgrades. Counts mean bullets, rays, chain links or satellites as appropriate. Unlocked add-ons start at one quarter Arcade frequency, reach Arcade cadence at rank 6, and can exceed it by rank 10. Main gun begins with one shot. No temporary Campaign drops.
@@ -24,13 +24,33 @@ Canonical base: `a01b918d61e000b29d4a08a30319f2e3913a1bd7` (Android 0.1.9 / 10).
 - [x] Full tests, typecheck, Expo dependency check, local web preview and responsive browser journeys at integrated candidate (rerun after any correction).
 - [x] Spec review, then code-quality review at exact candidate, findings resolved.
 
-## Deferred / unavailable
+## Armory streamlining acceptance
 
-- [ ] Native installed-device touch/background/Back verification (requires device).
-- [ ] APK rebuild/signing/version bump/install (explicitly deferred by user).
-- [ ] Main merge/publication (not authorized).
+- Group by weapon with independent count/rate rows; show only unlock for locked families and Owned/Maxed states afterward.
+- Keep credits and Done visible outside scrolling content; reduce rule copy to one line with expandable mechanics.
+- Show current → next purchase effects, correct links/satellites/rays units, rank progress, explicit affordability/prerequisites.
+- Landscape selector/detail layout; compact phone expandable cards; clearly reachable Defense section.
+- Keep Campaign options separate from ordinary Done and preserve both destructive confirmations, safe Cancel/Back, and lifecycle callbacks.
+- Verify real rendered layouts including 320px phones and 640×272 short landscape; full tests, exports and immutable independent review precede merge.
 
-## Evidence and remaining limits
+## Release / unavailable evidence
+
+- Native installed-device touch/background/Back verification requires an attached device; none was available at release preflight.
+- Feature PR and separate monotonically versioned release PR require green PR/main CI before EAS submission.
+- APK completion requires provider-bound source, download, package/version/signer/alignment/runtime-bundle verification and the stable build link. Record final release evidence externally so the built revision stays immutable.
+- Play Store publication is out of scope.
+
+## Armory redesign verification
+
+- TDD: old UI failed the grouped-menu regressions; browser RED placed Close at y=6753. New fixed-header/Defense/options browser assertions pass.
+- `npm run typecheck`, `CI=1 npm test`, `npm run check:expo`, Android/web exports and `git diff --check` are release gates. The first redesign gate passed 437 Jest tests across 25 suites plus 10 repository checks; rerun logs bind final counts after review corrections.
+- Independent UX review identified label-in-name mismatches. The correction preserves visible text in accessible action names and adds regressions; a fresh immutable review of the corrected tree is required, not reuse of the earlier approval.
+- Full Playwright suite: all eight viewport sizes pass the new Armory journeys; five also exercise the full Polygon Panic gameplay/reset journey. No captured browser errors. Evidence: `/tmp/polygon-armory-full-evidence/`.
+- Additional 390×844 phone render and 640×272 short-landscape inspection confirm pinned Done/credits/sections, grouped stat previews and scrollable bodies. Native installed-device evidence remains unavailable.
+- Dependencies unchanged; audit has zero high/critical and ten pre-existing moderate transitive advisories.
+- Exact final review and PR/main CI results are retained externally with the release evidence; an earlier Campaign-only review does not approve the changed UI.
+
+## Historical campaign implementation evidence (before Armory redesign)
 
 - RED/GREEN exercised for model, reset/migration, Armory, enemy movement/ranged combat, volley patterns and concurrent combat. First enemy lane timed out; its source was recovered and completed before integration.
 - `npm run typecheck`, `CI=1 npm test`, `git diff --check`: 25 Jest suites / 425 tests and 10 repository tests pass on Node 22.22.0. Final-candidate log: `/tmp/polygon-campaign-evolution-final-tests.log`.
