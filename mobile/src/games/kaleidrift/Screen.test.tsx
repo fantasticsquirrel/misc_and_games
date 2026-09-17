@@ -111,6 +111,16 @@ test('Polygon Panic renders timed pickups, weapon effects, and a centered landsc
   expect(StyleSheet.flatten(view.getByTestId('polygon-panic-player').props.style).width).toBeLessThan(2 * 16 * board.height / engine.BOARD_SIZE);
 });
 
+test('Campaign HUD describes the simultaneous arsenal and renders upgraded satellite count', async () => {
+  const initial=engine.createKaleidrift();
+  const weapons=['pulse','trident','orbital'] as const;
+  jest.spyOn(engine,'createKaleidrift').mockReturnValueOnce({...initial,mode:'campaign',campaignLevel:1,campaignWeapons:weapons,attackRanks:{'orbital-count':5}} as engine.KaleidriftState);
+  const {view}=await setup();
+  expect(view.getByLabelText(/Active Campaign weapons: Pulse, Trident, Orbitals/)).toBeTruthy();
+  expect(view.getByText('PULSE + 2')).toBeTruthy();
+  for(let i=0;i<8;i++)expect(view.getByTestId(`polygon-panic-orbital-${i}`)).toBeTruthy();
+});
+
 test('renders a ready Shield ring and status HUD without treating it as a weapon', async () => {
   const initial = engine.createKaleidrift();
   jest.spyOn(engine, 'createKaleidrift').mockReturnValueOnce({
@@ -271,7 +281,7 @@ test('iOS Campaign Armory keeps its Modal mounted through a close transition and
   expect(modal.props.onShow).toEqual(expect.any(Function));
   act(() => modal.props.onShow());
   expect(setFocus).toHaveBeenCalledWith(79);
-  fireEvent.press(view.getByRole('button',{name:'Close campaign armory'}));
+  fireEvent.press(view.getByRole('button',{name:'Done — close campaign armory'}));
   const closingModal = armoryModal(view);
   expect(closingModal.props.visible).toBe(false);
   expect(setFocus).toHaveBeenCalledTimes(1);
@@ -356,6 +366,19 @@ test('reduced effects removes nonsemantic pulse trails without removing the acti
   expect(reduced.view.queryByTestId('polygon-panic-shot-tail-8')).toBeNull();
 });
 
+test('new enemy silhouettes show durability, attack warnings and hostile projectiles', async () => {
+  const initial=engine.createKaleidrift();
+  const kinds=['bouncer','weaver','charger','sentinel','juggernaut'];
+  const enemies=kinds.map((kind,i)=>({id:80+i,kind,x:100+i*60,y:180,radius:15,hp:[3,5,5,3,10][i]!,speed:0,score:100,telegraphMs:kind==='sentinel'?600:0,vx:180,vy:0}));
+  jest.spyOn(engine,'createKaleidrift').mockReturnValueOnce({...initial,enemies:enemies as engine.Enemy[],enemyShots:[{id:95,x:350,y:200,vx:180,vy:0,radius:6,remainingMs:4000}]} as engine.KaleidriftState);
+  const {view}=await setup();
+  for(let i=0;i<5;i++)expect(view.getByTestId(`polygon-panic-hp-${80+i}`)).toHaveTextContent(String([3,5,5,3,10][i]));
+  const shapes=kinds.map((_,i)=>StyleSheet.flatten(view.getByTestId(`polygon-panic-enemy-${80+i}`).props.style));
+  expect(new Set(shapes.map(s=>JSON.stringify([s.borderRadius,s.transform,s.borderWidth]))).size).toBe(5);
+  expect(view.getByTestId('polygon-panic-warning-83')).toBeTruthy();
+  expect(view.getByTestId('polygon-panic-enemy-shot-95')).toBeTruthy();
+});
+
 test('renders seven distinct Polygon Panic enemy silhouettes', async () => {
   const initial = engine.createKaleidrift();
   const stateWithEnemies = {
@@ -401,7 +424,7 @@ test('a game-over state exposes the final score and Play again begins a fresh ru
   expect(view.queryByRole('header',{name:'Game over'})).toBeNull();
 });
 
-test('campaign armory spends enemy credits on a tech tree and supports equipping unlocked attacks', async () => {
+test('campaign armory upgrades stacked weapons without replacing Pulse', async () => {
   const campaignData = {
     ...emptyData(),
     kaleidriftCampaign: {
@@ -418,15 +441,52 @@ test('campaign armory spends enemy credits on a tech tree and supports equipping
   fireEvent.press(view.getByRole('button',{name:'Open campaign armory'}));
   expect(view.getByRole('header',{name:'Campaign armory'})).toBeTruthy();
   expect(view.getByText('Credits: 90')).toBeTruthy();
-  fireEvent.press(view.getByRole('button',{name:'Buy Trident output — 65 credits'}));
-  expect(view.getByText('Trident output · Rank 1 / 2')).toBeTruthy();
-  fireEvent.press(view.getByRole('button',{name:'Equip Trident'}));
-  expect(view.getByText('Equipped: Trident')).toBeTruthy();
+  fireEvent.press(view.getByRole('button',{name:'Select Trident — Owned'}));
+  fireEvent.press(view.getByRole('button',{name:'Upgrade · 44 credits — Trident projectile count'}));
+  expect(view.getByText('Credits: 46')).toBeTruthy();
+  expect(view.getByRole('button',{name:'Upgrade · 88 credits — Trident projectile count'})).toBeDisabled();
+  expect(view.queryByRole('button',{name:'Equip Trident'})).toBeNull();
   await act(async () => { await store.flush(); });
-  expect(store.getSnapshot().data.kaleidriftCampaign).toMatchObject({credits:25,equippedAttack:'trident',techRanks:{'trident-unlock':1,'trident-output':1}});
-  fireEvent.press(view.getByRole('button',{name:'Close campaign armory'}));
+  expect(store.getSnapshot().data.kaleidriftCampaign).toMatchObject({credits:46,equippedAttack:'pulse',techRanks:{'trident-unlock':1,'trident-count':1}});
+  fireEvent.press(view.getByRole('button',{name:'Done — close campaign armory'}));
   fireEvent.press(view.getByRole('button',{name:'Start Campaign level 12'}));
   expect(view.getByTestId('polygon-panic-tide')).toHaveTextContent('12');
+});
+
+test('clearing level 999 persists level 1000 rather than the retired 100-level cap', async () => {
+  const data={...emptyData(),kaleidriftCampaign:{...emptyData().kaleidriftCampaign,highestUnlocked:999}};
+  const {view,store}=await setup({data});
+  fireEvent.press(view.getByRole('button',{name:'Start Campaign level 999'}));
+  jest.spyOn(engine,'advance').mockImplementationOnce(state=>({...state,phase:'levelComplete'}));
+  frame(0); frame(16);
+  await act(async()=>{await store.flush();});
+  expect(store.getSnapshot().data.kaleidriftCampaign.highestUnlocked).toBe(1000);
+  expect(view.getByRole('button',{name:'Start Campaign level 1000'})).toBeTruthy();
+});
+
+test('confirmed Campaign reset returns to fresh intro, persists and rejects stale simulation callbacks', async () => {
+  const data={...emptyData(),best:{'2048':24,snake:3,kaleidrift:8400},kaleidriftCampaign:{...emptyData().kaleidriftCampaign,credits:400,highestUnlocked:20}};
+  let raw=JSON.stringify(data);
+  const driver={getItem:async()=>raw,setItem:async(_key:string,value:string)=>{raw=value;}};
+  const store=createStore(driver); await store.hydrate();
+  const view=render(<PolygonPanicScreen store={store} data={store.getSnapshot().data}/>);
+  fireEvent.press(view.getByRole('button',{name:'Start Campaign level 20'}));
+  const stale=[...callbacks.values()][0]!;
+  // A failed level exposes Armory without restarting a simulation.
+  jest.spyOn(engine,'advance').mockImplementationOnce(state=>({...state,phase:'gameOver'}));
+  frame(0); frame(16);
+  fireEvent.press(view.getByRole('button',{name:'Open campaign armory'}));
+  fireEvent.press(view.getByRole('button',{name:'Campaign options'}));
+  fireEvent.press(view.getByRole('button',{name:'Reset campaign progress'}));
+  fireEvent.press(view.getByRole('button',{name:'Continue to final confirmation'}));
+  fireEvent.press(view.getByRole('button',{name:'Erase campaign and start at level 1'}));
+  act(()=>stale(9999));
+  await act(async()=>{await store.flush();});
+  expect(view.getByRole('button',{name:'Start Campaign level 1'})).toBeTruthy();
+  expect(callbacks.size).toBe(0);
+  const reloaded=createStore(driver); await reloaded.hydrate();
+  expect(reloaded.getSnapshot().data.kaleidriftCampaign).toEqual(emptyData().kaleidriftCampaign);
+  expect(reloaded.getSnapshot().data.best).toEqual(data.best);
 });
 
 test('Campaign Armory exposes its upgradeable defensive shield path', async () => {
@@ -436,10 +496,11 @@ test('Campaign Armory exposes its upgradeable defensive shield path', async () =
   };
   const {view, store} = await setup({data:campaignData});
   fireEvent.press(view.getByRole('button',{name:'Open campaign armory'}));
-  expect(view.getByText('Aegis shield · Rank 0 / 1')).toBeTruthy();
-  fireEvent.press(view.getByRole('button',{name:'Buy Aegis shield — 55 credits'}));
-  expect(view.getByText('Aegis shield · Rank 1 / 1')).toBeTruthy();
-  expect(view.getByRole('button',{name:'Buy Aegis capacity — 100 credits'})).toBeEnabled();
+  fireEvent.press(view.getByRole('button',{name:'Defense'}));
+  expect(view.getByText('Shield hits: 0 → 1 · Recharge: 12 s')).toBeTruthy();
+  fireEvent.press(view.getByRole('button',{name:'Unlock · 55 credits — Aegis shield'}));
+  expect(view.getByText('Owned · Blocks incoming hits')).toBeTruthy();
+  expect(view.getByRole('button',{name:'Upgrade · 100 credits — Aegis capacity'})).toBeEnabled();
   await act(async () => { await store.flush(); });
   expect(store.getSnapshot().data.kaleidriftCampaign.techRanks).toMatchObject({'shield-core':1});
 });

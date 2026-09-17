@@ -162,12 +162,16 @@ test('Shield is defensive only when a malformed active-weapon state reaches the 
   expect(advanced.shots).toEqual([]);
 });
 
-test('high tides can deterministically spawn every geometric enemy family', () => {
-  engine.ENEMY_KINDS.forEach((kind, index) => {
+test('high tides can deterministically spawn every weighted geometric enemy family', () => {
+  const weights = engine.enemySpawnWeights('arcade', 12);
+  const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
+  let offset = 0;
+  engine.ENEMY_KINDS.forEach(kind => {
     const started = startRun(createKaleidrift());
-    const spawned = advance({...started,tide:4,spawnRemaining:1,spawnRemainderMs:SPAWN_INTERVAL_MS}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS,
-      sequenceRng([(index + 0.1) / engine.ENEMY_KINDS.length, 0.1, 0.5]));
+    const spawned = advance({...started,tide:12,spawnRemaining:1,spawnRemainderMs:SPAWN_INTERVAL_MS}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS,
+      sequenceRng([(offset + weights[kind] / 2) / total, 0.1, 0.5]));
     expect(spawned.enemies[0]).toMatchObject({kind});
+    offset += weights[kind];
   });
 });
 
@@ -314,10 +318,10 @@ test('Campaign Shield starts charged from Armory ranks, absorbs hits, and restor
   expect(afterRestore.shield).toMatchObject({charges:2,regenerationRemainingMs:0});
 });
 
-test('Campaign levels scale through 100, collect enemy-dropped credits, equip attacks, and stop at completion', () => {
+test('Campaign levels scale through 1000, collect enemy credits, stack attacks, and stop at completion', () => {
   const purchased = equipCampaignAttack(purchaseTech({...createCampaignProgress(),credits:120}, 'trident-unlock'), 'trident');
   const run = startCampaignLevel(1, purchased);
-  expect(run).toMatchObject({phase:'playing',mode:'campaign',campaignLevel:1,primaryAttack:'trident',campaignCredits:90,tideTarget:6});
+  expect(run).toMatchObject({phase:'playing',mode:'campaign',campaignLevel:1,primaryAttack:'pulse',campaignWeapons:['pulse','trident'],campaignCredits:90,tideTarget:6});
   const target = {id:1,kind:'glint' as const,x:run.player.x + 30,y:run.player.y,radius:8,hp:1,speed:0,score:100};
   const dropped = advance({...run,spawnRemaining:1,spawnRemainderMs:0,enemies:[target],shots:[{id:2,x:run.player.x + 10,y:run.player.y,vx:2000,vy:0,radius:SHOT_RADIUS}],nextId:3}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9,0,0.9]));
   expect(dropped.creditDrops).toHaveLength(1);
@@ -326,12 +330,12 @@ test('Campaign levels scale through 100, collect enemy-dropped credits, equip at
   expect(banked.campaignCredits).toBe(91);
   const levelComplete = advance({...run,enemies:[],shots:[],spawnRemaining:0,spawnRemainderMs:0}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9]));
   expect(levelComplete.phase).toBe('levelComplete');
-  const final = startCampaignLevel(100, createCampaignProgress());
-  expect(final.tideTarget).toBe(119);
+  const final = startCampaignLevel(1000, createCampaignProgress());
+  expect(final.tideTarget).toBe(155);
   expect(advance({...final,enemies:[],shots:[],spawnRemaining:0,spawnRemainderMs:0}, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0.9])).phase).toBe('campaignComplete');
 });
 
-test('Campaign uses only the equipped Armory attack and never leaves temporary weapon pickups or effects in a run', () => {
+test('Campaign stacks unlocked Armory attacks and never leaves temporary weapon pickups or effects in a run', () => {
   const equipped = equipCampaignAttack(purchaseTech({...createCampaignProgress(),credits:120}, 'trident-unlock'), 'trident');
   const run = startCampaignLevel(1, equipped);
   const target = {id:1,kind:'glint' as const,x:run.player.x + 30,y:run.player.y,radius:8,hp:1,speed:0,score:100};
@@ -339,7 +343,8 @@ test('Campaign uses only the equipped Armory attack and never leaves temporary w
     ...run, spawnRemaining:1, spawnRemainderMs:0, enemies:[target],
     shots:[{id:2,x:run.player.x + 10,y:run.player.y,vx:2000,vy:0,radius:SHOT_RADIUS}], nextId:3,
   }, {move:{x:0,y:0},aim:{x:0,y:0}}, FIXED_STEP_MS, sequenceRng([0,0,0,0]));
-  expect(afterKill.primaryAttack).toBe('trident');
+  expect(afterKill.primaryAttack).toBe('pulse');
+  expect(afterKill.campaignWeapons).toEqual(['pulse','trident']);
   expect(afterKill.pickups).toEqual([]);
   expect(afterKill.activeWeapons).toEqual([]);
 
@@ -352,7 +357,8 @@ test('Campaign uses only the equipped Armory attack and never leaves temporary w
   expect(contaminated.pickups).toEqual([]);
   expect(contaminated.activeWeapons).toEqual([]);
   expect(contaminated.activeWeapon).toBeNull();
-  expect(contaminated.primaryAttack).toBe('trident');
+  expect(contaminated.primaryAttack).toBe('pulse');
+  expect(contaminated.campaignWeapons).toEqual(['pulse','trident']);
 });
 
 test('Campaign waits for the last enemy credit before marking a level complete', () => {
