@@ -1,6 +1,6 @@
 # Polygon Panic weapon balance check — 2026-09-17
 
-Scope: released 0.1.10 (`621f222`) versus the combat-readability candidate. This is a repeatable firing-range and reward-model audit, **not organic Campaign completion, survival balance or native-device performance proof**. See the [active tracker](polygon-panic-campaign-evolution.md).
+Historical scope: released 0.1.10 (`621f222`) versus combat-readability commit `81b7532`. The later [level-100 retuning](polygon-panic-campaign-evolution.md) supersedes the enemy/economy assumptions below; [cap-response measurements](polygon-panic-cap-response.md) quantify the remaining firing losses. This is a repeatable firing-range and reward-model audit, **not organic Campaign completion, survival balance or native-device performance proof**. See the [active tracker](polygon-panic-campaign-evolution.md).
 
 ## Fixed mechanical problems
 
@@ -16,7 +16,7 @@ Scope: released 0.1.10 (`621f222`) versus the combat-readability candidate. This
 - Spin Laser hits for **2 in Arcade, 1 in Campaign**. This is a real difference, but Campaign upgrade copy already promises damage 1; changing it would be a balance decision, not repairing a violated contract. Matching cadence alone does not mean equal damage.
 - Arc is local chain damage, Orbitals are near-player contact defense, Spin Laser has a 150-unit ray, Rocket rewards clusters, and Nova/Scatter trade focused output for area coverage. Zero damage from a short-range family against the 240-unit target is not a firing bug.
 
-## Economy after the requested 25% wave increase
+## Historical economy after the 25% wave increase (superseded)
 
 All 1,000 Campaign quotas become `ceil(oldCount × 1.25)`; Arcade counts and per-enemy HP/speed/drop rules stay unchanged. Examples: 6→8 at level 1, 20→25 at level 100, 155→194 at level 1000. Integer rounding makes early waves about 33% larger rather than exactly 25%.
 

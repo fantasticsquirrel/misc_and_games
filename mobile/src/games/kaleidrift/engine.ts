@@ -227,14 +227,19 @@ function maybeDropCredits(world: World, target: Enemy, rng: () => number) {
   world.creditDrops.push({ id: world.nextId++, x: target.x, y: target.y, radius:CREDIT_DROP_RADIUS, value, remainingMs:CREDIT_DROP_LIFETIME_MS });
 }
 function addPrismSplinters(world: World, target: Enemy) {
-  if (world.enemies.length + 2 > MAX_ENEMIES) return;
-  for (const offset of [-1, 1]) {
+  // Campaign's quota counts every spawned foe, not just edge spawns.
+  // Arcade retains its two extra children (or none when both cannot fit).
+  const count = world.mode === 'campaign'
+    ? Math.max(0, Math.min(2, world.spawnRemaining, MAX_ENEMIES - world.enemies.length))
+    : (world.enemies.length + 2 <= MAX_ENEMIES ? 2 : 0);
+  for (const offset of [-1, 1].slice(0, count)) {
     const spec = enemySpec('splinter');
     world.enemies.push({
       id: world.nextId++, ...spec,
       x: clamp(target.x + offset * target.radius * 0.72, spec.radius, BOARD_WIDTH - spec.radius),
       y: clamp(target.y - offset * target.radius * 0.44, spec.radius, BOARD_HEIGHT - spec.radius),
     });
+    if (world.mode === 'campaign') world.spawnRemaining--;
   }
 }
 function awardDestroyedEnemy(world: World, target: Enemy, rng: () => number) {

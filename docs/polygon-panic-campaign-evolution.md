@@ -2,7 +2,17 @@
 
 Active tracker for the Campaign evolution and combat follow-up; `implementation-plan.md` is the historical hub foundation, not this change's acceptance checklist.
 
-## Combat follow-up (2026-09-17)
+## Level-100 retuning and cap-response follow-up (2026-09-17)
+
+Supersedes the earlier 25%-increase curve below, on top of local verified commit `81b7532`. No merge, push, APK rebuild, metadata/save change or further projectile-policy change is authorized in this follow-up.
+
+- [x] Keep level 1 at 8; reach **40 total enemies at level 100** and continue the same linear slope: `8 + floor((level - 1) × 32 / 99)`. Milestones: 25→15, 50→23, 75→31, 100→40, 200→72, 500→169, 1000→330 enemies.
+- [x] Count Campaign Prism children against remaining spawn budget, rather than adding extra enemies. Splits produce up to two children only while quota/live capacity remains; at quota exhaustion none are added. Arcade keeps its previous extra two-child behavior. Real engine bookkeeping tests clear Prism-heavy waves to prove total counts and bounded nonnegative quotas.
+- [x] Cap measurements are analysis only: the 96-shot cap, per-family admission, firing rates, damage and projectile renderer are unchanged from `81b7532`. See [response measurements](polygon-panic-cap-response.md). The observed lost volleys/reversal delays make the current policy unsuitable as a fully upgraded firing-rate guarantee; no higher cap is claimed safe on native devices.
+- Verification: expected RED captured for the old curve and unbudgeted splitting; full current tests/typecheck and immutable exact-source review gate the next local commit. Their logs/verdict live outside this tree.
+- Release remains unmerged/unbuilt; previous browser/native limitations still apply. Earlier economy numbers below are historical, not projections for this steeper total-including-splits curve.
+
+## Combat follow-up (historical, before level-100 retuning)
 
 Base: released 0.1.10 / Android 11, `621f2221313a036b5f32cf0f1a2d9f73ef5475c8` (PRs #8/#9 merged; EAS build `76c3d1a8-5765-4ee5-8623-b975d6d85b55`, downloaded/signature/version/runtime verified). The earlier release authorization is fulfilled. This new slice stays on `fix/polygon-panic-combat-readability`; no new merge/APK authorization, metadata bump or save reset.
 
