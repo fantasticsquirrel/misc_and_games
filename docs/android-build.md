@@ -4,7 +4,7 @@
 
 - Package: `com.fantasticsquirrel.miscandgames`
 - Display name: Little Game Hub
-- Current version: `0.1.9`, Android versionCode `10` (initial test APK was `0.1.0` / `1`)
+- Current version: `0.1.10`, Android versionCode `11` (initial test APK was `0.1.0` / `1`)
 - Expo: `@cabbageman2/misc-and-games`
 - Project ID: `da0a47de-b432-43b9-8f69-5facc501f9ac`
 - Dashboard: https://expo.dev/accounts/cabbageman2/projects/misc-and-games
