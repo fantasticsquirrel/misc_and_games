@@ -65,6 +65,8 @@ function redCanForceWin(state: CheckersState, turns: number): boolean {
 }
 
 describe('five-level whole-turn Checkers search', () => {
+  // Keep tactical/node tests independent of CI speed; dedicated tests advance time.
+  beforeEach(() => jest.spyOn(performance, 'now').mockReturnValue(0));
   afterEach(() => jest.restoreAllMocks());
 
   test.each([2, 3, 4, 6])('a %s-hop budget returns only a complete, unbiased iteration', maxNodes => {

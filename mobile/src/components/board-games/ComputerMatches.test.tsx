@@ -32,9 +32,49 @@ function setup(game:typeof games[number]) {
   return {view,press,button,select,start,move,square,labels,status,best,save,first,second};
 }
 const finish=async()=>{await act(async()=>{await jest.runAllTimersAsync();});};
+function slowSlices() {
+  // Model frame-delayed timers plus work consuming each 6ms slice. Rules/search
+  // and screen ownership remain real; this is not installed-device evidence.
+  const nativeTimeout=globalThis.setTimeout;
+  jest.spyOn(globalThis,'setTimeout').mockImplementation(((callback:()=>void, delay?:number,...args:unknown[])=>
+    nativeTimeout(callback,Math.max(16,delay??0),...args)) as typeof setTimeout);
+  const origin=jest.now();let work=0;
+  jest.spyOn(performance,'now').mockImplementation(()=>jest.now()-origin+(work+=4));
+}
 
 for(const game of games) {
   describe(game[0],()=>{
+    test('Expert replies under slow frame scheduling without leaving thinking or adding Undo', async()=>{
+      slowSlices();
+      const s=setup(game);s.start(levels[4]);
+      s.move(game[0]==='chess'?'d2':game[4],game[0]==='chess'?'d3':game[5]);
+      const before=s.labels();
+      expect(s.status()).toHaveTextContent(/Computer thinking/);
+      await act(async()=>{await jest.advanceTimersByTimeAsync(2100);});
+      expect(s.status()).toHaveTextContent(new RegExp(`^${s.first} to move.*5 Expert`));
+      expect(s.labels()).not.toEqual(before);
+      const committed=s.labels();await finish();expect(s.labels()).toEqual(committed);
+      expect(s.view.queryByRole('button',{name:/undo/i})).toBeNull();
+      expect(s.best).not.toHaveBeenCalled();expect(s.save).not.toHaveBeenCalled();
+    });
+    test('an expired cancelled Expert search cannot commit; explicit Resume gets a fresh budget',async()=>{
+      slowSlices();
+      let change:((state:'background'|'active')=>void)|undefined;
+      jest.spyOn(AppState,'addEventListener').mockImplementation((event,callback)=>{if(event==='change')change=callback;return {remove:jest.fn()};});
+      const s=setup(game);s.start(levels[4]);s.move();const before=s.labels();
+      await act(async()=>{await jest.advanceTimersByTimeAsync(300);});
+      expect(s.status()).toHaveTextContent(/Computer thinking/);
+      act(()=>change!('background'));
+      await act(async()=>{await jest.advanceTimersByTimeAsync(10000);});
+      act(()=>change!('active'));await finish();
+      expect(s.labels()).toEqual(before);expect(s.status()).toHaveTextContent(/Computer paused/);
+      s.press('Resume computer');
+      expect(s.status()).toHaveTextContent(/Computer thinking/);
+      await act(async()=>{await jest.advanceTimersByTimeAsync(2100);});
+      expect(s.status()).toHaveTextContent(new RegExp(`^${s.first} to move.*5 Expert`));
+      const committed=s.labels();expect(committed).not.toEqual(before);
+      await finish();expect(s.labels()).toEqual(committed);
+    });
     test('human-turn status names the computer opponent and selected difficulty',()=>{
       const s=setup(game);s.start(levels[2]);
       expect(s.status()).toHaveTextContent(`${s.first} to move · vs Computer · 3 Medium`);

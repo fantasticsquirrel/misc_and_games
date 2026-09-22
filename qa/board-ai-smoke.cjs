@@ -21,13 +21,13 @@ module.exports=async function boardAiSmoke(page,viewport,output,gameFits){
   const labels=game=>page.locator(`[data-testid^="${game}-square-"]`).evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.testid,n.getAttribute('aria-label')])));
   const square=(game,id)=>page.getByTestId(`${game}-square-${id}`);
   const move=async(game,from,to)=>{await square(game,from).click();await square(game,to).click();};
-  const waitHuman=side=>page.waitForFunction(side=>document.querySelector('[data-testid="board-game-status"]').textContent.includes(`${side} to move`),side,{timeout:30000});
+  const waitHuman=side=>page.waitForFunction(side=>document.querySelector('[data-testid="board-game-status"]').textContent.includes(`${side} to move`),side,{timeout:5000});
   const savedBefore=await page.evaluate(()=>localStorage.getItem('little-game-hub:v1'));
   const results=[];
   // The entire matrix uses the installed export offline, not an AI network service.
   await context.setOffline(true);
     for(const [game,title,first,second,from,to,otherFrom,otherTo] of [
-      ['chess','Chess','White','Black','e2','e4','e7','e5'],
+      ['chess','Chess','White','Black','d2','d3','e7','e5'],
       ['checkers','Checkers','Black','Red','c3','d4','b6','a5'],
     ]){
       await button(`Play ${title}`).click();
@@ -56,6 +56,7 @@ module.exports=async function boardAiSmoke(page,viewport,output,gameFits){
         await move(game,human===first?from:otherFrom,human===first?to:otherTo);
         await waitHuman(human);
         const timing=await page.evaluate(()=>{const s=window.__boardAiTiming;s.active=false;return {elapsedMs:performance.now()-s.start,maxFrameGapMs:s.maxFrameGap,frames:s.frames};});
+        assert(timing.elapsedMs<=6000,`${game} level ${index+1} reply exceeded the browser elapsed-time gate`);
         const after=await labels(game);
         assert.notDeepEqual(after,before,'real human move and computer response changed the board');
         const computer=human===first?second:first;

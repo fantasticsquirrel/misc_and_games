@@ -4,6 +4,10 @@ import { CHESS_AI_LIMITS, searchChess } from './ai';
 import { analyzeChess, createChess, moveChess, type ChessMove, type ChessState } from './engine';
 
 const LEVELS: AiLevel[] = [1, 2, 3, 4, 5];
+// Tactical/node-depth tests use a stationary clock; elapsed-time behavior is
+// exercised separately by search-deadlines and slow-scheduler screen tests.
+beforeEach(() => jest.spyOn(performance, 'now').mockReturnValue(0));
+afterEach(() => jest.restoreAllMocks());
 function finish(task: SearchTask<ChessMove>): SearchResult<ChessMove> & { yields: number } {
   let yields = 0;
   for (;;) {

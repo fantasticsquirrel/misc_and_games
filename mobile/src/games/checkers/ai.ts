@@ -1,4 +1,5 @@
 import type { AiLevel, SearchTask } from '../board-ai/types';
+import { AI_TIME_LIMIT_MS } from '../board-ai/limits';
 import {
   legalCheckersMoves, moveCheckers,
   type CheckersColor, type CheckersMove, type CheckersState,
@@ -13,7 +14,7 @@ export const CHECKERS_AI_LIMITS: Readonly<Record<AiLevel, Readonly<{ depth: numb
   5: { depth: 7, maxNodes: 15000 },
 };
 
-type Budget = { nodes: number; maxNodes: number };
+type Budget = { nodes: number; maxNodes: number; deadline: number };
 type Turn = { state: CheckersState; moves: CheckersMove[] };
 const exhausted = Symbol('checkers search budget exhausted');
 const WIN = 100000;
@@ -36,8 +37,9 @@ function evaluate(state: CheckersState, side: CheckersColor): number {
 
 /** One bounded engine transition between yields, including during path discovery. */
 function* step(state: CheckersState, move: CheckersMove, budget: Budget): Generator<undefined, CheckersState, void> {
-  if (budget.nodes >= budget.maxNodes) throw exhausted;
+  if (budget.nodes >= budget.maxNodes || performance.now() >= budget.deadline) throw exhausted;
   yield;
+  if (performance.now() >= budget.deadline) throw exhausted;
   budget.nodes++;
   // Search needs repetition/no-progress data, but not an accumulating undo stack.
   return { ...moveCheckers(state, move.from, move.to), history: [] };
@@ -81,9 +83,11 @@ function* minimax(
  * Beginner samples legal choices at each hop, not uniformly over whole-turn paths.
  */
 export function* searchCheckers(state: CheckersState, level: AiLevel, rng: () => number = Math.random): SearchTask<CheckersMove[]> {
+  const deadline = performance.now() + AI_TIME_LIMIT_MS[level];
   if (state.status !== 'playing') return { move: null, nodes: 0, depth: 0 };
   const limits = CHECKERS_AI_LIMITS[level];
-  const budget: Budget = { nodes: 0, maxNodes: limits.maxNodes };
+  // A deadline must never truncate the only legal fallback halfway through a jump.
+  const budget: Budget = { nodes: 0, maxNodes: limits.maxNodes, deadline: Infinity };
   let current: CheckersState = { ...state, history: [] };
   const fallback: CheckersMove[] = [];
   // Establish one COMPLETE turn before any speculative work. A capture removes a
@@ -101,11 +105,13 @@ export function* searchCheckers(state: CheckersState, level: AiLevel, rng: () =>
     fallback.push(move);
   } while (current.turn === state.turn && current.status === 'playing');
   if (level === 1) return { move: fallback, nodes: budget.nodes, depth: 0 };
+  budget.deadline = deadline;
 
   let best = fallback;
   let completedDepth = 0;
   try {
     for (let depth = 1; depth <= limits.depth; depth++) {
+      if (performance.now() >= deadline) break;
       let candidate = fallback;
       let bestValue = -Infinity;
       for (const child of turns({ ...state, history: [] }, budget)) {

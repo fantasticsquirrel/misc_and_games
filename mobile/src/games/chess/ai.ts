@@ -1,5 +1,6 @@
 import { Chess, type Move, type PieceSymbol } from 'chess.js';
 import type { AiLevel, SearchTask } from '../board-ai/types';
+import { AI_TIME_LIMIT_MS } from '../board-ai/limits';
 import type { ChessMove, ChessState } from './engine';
 
 /** Depth is completed plies, not an advertised strength or rating. */
@@ -50,6 +51,8 @@ function priority(move: Move): number {
  * iteration. Cancellation unwinds every speculative move via finally.
  */
 export function* searchChess(state: ChessState, level: AiLevel, rng: () => number = Math.random): SearchTask<ChessMove> {
+  const deadline = performance.now() + AI_TIME_LIMIT_MS[level];
+  const expired = () => performance.now() >= deadline;
   const chess = new Chess(state.initialFen);
   const limits = CHESS_AI_LIMITS[level];
   let replayed = 0;
@@ -57,9 +60,11 @@ export function* searchChess(state: ChessState, level: AiLevel, rng: () => numbe
   let completedDepth = 0;
 
   function* visit(depth: number, ply: number, alpha: number, beta: number): Generator<void, number | null, void> {
-    if (nodes >= limits.maxNodes) return null;
+    if (nodes >= limits.maxNodes || expired()) return null;
     nodes++;
     yield;
+    // Native timers may resume on a later frame; count that wait too.
+    if (expired()) return null;
     // Mate must precede the fifty-move rule, including at the horizon.
     if (chess.isCheckmate()) return -MATE + ply;
     if (chess.isDraw()) return 0;
@@ -68,7 +73,7 @@ export function* searchChess(state: ChessState, level: AiLevel, rng: () => numbe
     let best = -Infinity;
     for (const move of moves) {
       // Check before making a child, so even interrupted expansion stays bounded.
-      if (nodes >= limits.maxNodes) return null;
+      if (nodes >= limits.maxNodes || expired()) return null;
       chess.move(move);
       let child: number | null;
       try {
@@ -110,7 +115,7 @@ export function* searchChess(state: ChessState, level: AiLevel, rng: () => numbe
       // The last completed principal move is searched first, improving pruning.
       const ordered = [bestMove, ...legal.filter(move => move !== bestMove)];
       for (const move of ordered) {
-        if (nodes >= limits.maxNodes) { complete = false; break; }
+        if (nodes >= limits.maxNodes || expired()) { complete = false; break; }
         chess.move(move);
         let child: number | null;
         try {

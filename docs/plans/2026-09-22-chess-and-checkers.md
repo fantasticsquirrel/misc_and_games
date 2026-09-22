@@ -18,6 +18,21 @@
 - The library remains registry-driven, without game-ID conditionals in `App.tsx`. Add optional `description` and `showBest` metadata so non-score games can say “2 players · Same device” without a meaningless “Best 0”. Existing game cards retain their current score display.
 - Deliver source, a PR, green CI, Android JavaScript export and browser evidence. Do not merge main, upload a release, change signing/version identity, or publish an Android APK without separate authorization. A web preview is not installed-device proof.
 
+## Current frontier: computer-reply latency correction
+
+The AI/no-Undo baseline was delivered at `6fe3d58c61571b5a4993a73445af82f92b6cfae2`, with exact-head CI [35736665875](https://github.com/fantasticsquirrel/misc_and_games/actions/runs/35736665875) and signed internal APK `0.1.12` / `13` (EAS `41edfa42-ce93-4415-b8e8-b4a031e807f6`). Main remains unmerged. The earlier implementation notes below are historical, not the active release state.
+
+The user then reported Expert Chess stuck thinking for over 30 seconds after `d2-d3`. No device was connected here. The same real search took 43.795 seconds in Node `--jitless` with 16ms inter-slice delays, versus 2.549 seconds in normal Node. This is host simulation, not Android timing proof. The search bounded positions, but not elapsed time; the old 30-second browser wait and node-only tests did not protect native response time.
+
+- [x] Add elapsed budgets shared by both searches: 150/300/600/1000/1500ms. Include suspended timer time, preserve node limits and legal completed-iteration fallback, and do not truncate a Checkers capture chain.
+- [x] Regression RED: 12 failures including both real screen/scheduler paths remaining at Computer thinking. Targeted GREEN: 17 deadline/slow-frame/Resume tests plus typecheck and 7 Node QA guards. The exact slow d3 probe now returns a legal move in 1.518 seconds.
+- [x] Add a durable no-JIT, frame-delayed Expert timing gate for both games and both computer sides; the regular test command executes it. Browser QA now uses d3 and shorter waiting/elapsed limits.
+- [ ] Run fresh complete tests, exports and responsive browser matrix; freeze and independently review the final candidate.
+- [ ] Update PR #12, verify exact-head CI, and produce/inspect a replacement APK from the reviewed source. Replacement metadata is `0.1.13` / `14`, above all 15 provider-history records (highest code 13).
+- [ ] Installed-device verification of reply time, interruption controls, large text/TalkBack and orientation. No connected Android device is available; host/browser evidence cannot close this gate.
+
+Deadlines are cooperative, not hard preemption: required history replay, legal fallback and the current rules-engine operation still have to complete. No scheduler ownership, gameplay rules, stored saves, player Undo, permissions or signing identity changes are intended. Final source/CI/artifact identities belong in the PR evidence rather than a self-referential commit claim in this document.
+
 ## Player contract and decisions
 
 The initial pass-and-play source is complete at `b39ef1c` in PR #12. The user subsequently requested offline AI opponents with **five difficulty levels for both games**, retaining pass-and-play. The extension checklist below is now the active delivery scope; prior source/CI evidence proves the initial slice, not the pending AI extension. Latest user direction: “Continue, but disable the turn undo feature.” This removes player undo in both modes; historical undo implementation/evidence below is superseded, not a current product requirement.
@@ -244,7 +259,7 @@ Each test/implementation/check/commit step is a small checkpoint. Record RED bef
 
 The existing source plan, checklist and evidence below remain historical proof for the initial two-player implementation. AI-specific evidence is appended here as verified; device/release proof remains separately gated.
 
-### AI evidence and current frontier
+### Historical AI evidence before baseline delivery
 
 - Chess search committed as `918c62b` and integrated as `31c362e`; 125 focused AI/rules tests and typecheck passed. Independent spec PASS (`deleg_f210e723/task-1`) and quality APPROVED (`deleg_87cb1f19/task-0`). Checkers search `79b7a40`, integrated `ccc1f79`, passed its focused suite and independent spec (`deleg_bb7f1153/task-0`) / quality (`deleg_f210e723/task-2`).
 - The local Node 22.22.0 calibration at `/tmp/lgh-ai-calibration.json` drains actual generators on opening/progressed legal boards (20 cases), preserving inputs. Chess depth targets are 0/1/2/3/4 with node limits 1/256/1200/1800/3600; Checkers completed-turn targets are 0/1/3/5/7 with limits 64/128/1200/6000/15000. Incomplete deeper iterations retain the last complete result; a target is not a guaranteed reached depth. This is desktop JS calibration, not installed-device performance or Elo evidence.
@@ -263,7 +278,7 @@ The existing source plan, checklist and evidence below remain historical proof f
 - [ ] New signed APK/AAB is produced and identity/certificate/source provenance verified.
 - [ ] Installed Android tablet/phone journeys verify touch, TalkBack focus, hardware Back, background/foreground, orientations and safe areas.
 
-## Evidence ledger
+## Historical evidence ledger
 
 - Baseline screen/engine/shared reviews: spec PASS then quality APPROVED; screens committed as `fdaa763`.
 - Registry integration: all 21 App tests and full typecheck passed.
