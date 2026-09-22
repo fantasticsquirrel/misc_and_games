@@ -3,12 +3,17 @@ import { Text, View } from 'react-native';
 import { Board, type BoardCell } from '../../components/board-games/Board';
 import { BoardGameLayout } from '../../components/board-games/BoardGameLayout';
 import { BoardGameDialog } from '../../components/board-games/BoardGameDialog';
-import { Button, Copy } from '../../components/ui';
+import { BoardMatchSetup, DEFAULT_MATCH, difficultyName } from '../../components/board-games/BoardMatchSetup';
+import { Copy } from '../../components/ui';
 import type { GameProps } from '../types';
-import { createCheckers, legalCheckersMoves, moveCheckers, undoCheckers, type CheckersPiece, type CheckersState } from './engine';
+import type { BoardMatchOptions } from '../board-ai/types';
+import { useComputerTurn } from '../board-ai/useComputerTurn';
+import { searchCheckers } from './ai';
+import { createCheckers, legalCheckersMoves, moveCheckers, type CheckersMove, type CheckersPiece, type CheckersState } from './engine';
 
-type Session = {position:CheckersState;selected:number|null;flipped:boolean;dialog:'help'|'new'|null};
+type Session = {position:CheckersState;selected:number|null;flipped:boolean;dialog:'help'|'new'|null;options:BoardMatchOptions};
 const coordinate = (index:number) => `${'abcdefgh'[index%8]}${8-Math.floor(index/8)}`;
+const humanSide=(s:Session)=>s.options.humanFirst?'black':'red';
 
 function Piece({piece,size}: {piece:CheckersPiece;size:number}) {
   return <View style={{width:size*0.73,height:size*0.73,borderRadius:size,borderWidth:2,borderColor:'#fff9e9',backgroundColor:piece.color==='black'?'#203436':'#b33c32',alignItems:'center',justifyContent:'center'}}>
@@ -19,55 +24,75 @@ function Piece({piece,size}: {piece:CheckersPiece;size:number}) {
 }
 
 export default function CheckersScreen(_props:GameProps) {
-  const [session,setSession]=useState<Session>(()=>({position:createCheckers(),selected:null,flipped:false,dialog:null}));
+  const [session,setSession]=useState<Session>(()=>({position:createCheckers(),selected:null,flipped:false,dialog:null,options:{...DEFAULT_MATCH}}));
   const current=useRef(session);
   const update=(next:Session)=>{current.current=next;setSession(next);};
   const legal=useMemo(()=>legalCheckersMoves(session.position),[session.position]);
+  const computerMode=session.options.opponent==='computer';
+  const computerTurn=computerMode && session.position.status==='playing' && session.position.turn!==humanSide(session);
+  const computer=useComputerTurn<CheckersMove[]>({enabled:computerMode,active:computerTurn && !session.dialog,jobKey:session.position,
+    create:()=>searchCheckers(session.position,session.options.level),
+    onResult:moves=>{
+      const s=current.current;
+      if(s.position!==session.position || s.dialog || s.options.opponent!=='computer' || s.position.turn===humanSide(s)) return;
+      if(!moves?.length) throw new Error('No computer turn available');
+      let position=s.position;
+      for(const move of moves) {
+        if(position.turn!==s.position.turn) throw new Error('Computer crossed a turn boundary');
+        const next=moveCheckers(position,move.from,move.to);
+        if(next===position) throw new Error('Invalid computer move');
+        position=next;
+      }
+      if(position.forcedFrom!==null || position.turn===s.position.turn) throw new Error('Incomplete computer jump chain');
+      change({...s,position,selected:null});
+    },
+  });
+  function change(next:Session) { computer.cancel();update(next); }
   const side=session.position.turn==='black'?'Black':'Red';
-  const status=session.position.status==='playing'
+  const result=session.position.status==='playing'
     ? `${side} to move${session.position.forcedFrom!==null?' · Continue jumping':legal.some(m=>m.capture!==null)?' · Capture required':''}`
     : ({'black-wins':'Black wins','red-wins':'Red wins','draw-repetition':'Draw · Threefold repetition','draw-no-progress':'Draw · No progress for 40 moves each'} as const)[session.position.status];
-  const close=()=>update({...current.current,dialog:null});
+  const status=computerMode
+    ? `${session.position.status==='playing' && computer.paused?`${result} · Computer paused`:computerTurn?`Computer thinking · ${side}`:`${result} · vs Computer`} · ${session.options.level} ${difficultyName(session.options.level)}`
+    : result;
+  const close=()=>change({...current.current,dialog:null});
   const press=(id:string)=>{
     const s=current.current;
-    if(s.dialog || s.position.status!=='playing') return;
+    if(s.dialog || s.position.status!=='playing' || (s.options.opponent==='computer' && (computer.paused || s.position.turn!==humanSide(s)))) return;
     const index=(8-Number(id[1]))*8+'abcdefgh'.indexOf(id[0]!);
     const moves=legalCheckersMoves(s.position);
     const from=s.position.forcedFrom ?? s.selected;
     if(from!==null && moves.some(m=>m.from===from && m.to===index)) {
       const next=moveCheckers(s.position,from,index);
-      update({...s,position:next,selected:next.forcedFrom});
-    } else {
-      update({...s,selected:s.position.forcedFrom ?? (s.selected!==index && moves.some(m=>m.from===index)?index:null)});
-    }
+      change({...s,position:next,selected:next.forcedFrom});
+    } else update({...s,selected:s.position.forcedFrom ?? (s.selected!==index && moves.some(m=>m.from===index)?index:null)});
   };
   const board=(size:number)=>{
     const cells:BoardCell[]=session.position.board.map((piece,index)=>({
       id:coordinate(index),dark:(Math.floor(index/8)+index%8)%2===1,
       label:`${coordinate(index)}, ${piece?`${piece.color==='black'?'Black':'Red'} ${piece.king?'king':'man'}`:'empty'}`,
       selected:session.selected===index,legal:legal.some(m=>m.from===session.selected && m.to===index),
-      disabled:session.position.status!=='playing' || !!session.dialog,
+      disabled:session.position.status!=='playing' || !!session.dialog || computerTurn || (computerMode && computer.paused),
       content:piece?<Piece piece={piece} size={size/8}/>:null,
     }));
     return <Board gameId="checkers" size={size} cells={cells} flipped={session.flipped} onPress={press}/>;
   };
   return <>
-    <BoardGameLayout title="Checkers" status={status} board={board} canUndo={session.position.history.length>0}
-      onUndo={()=>{const s=current.current;const position=undoCheckers(s.position);update({...s,position,selected:position.forcedFrom,dialog:null});}}
+    <BoardGameLayout title="Checkers" status={status} board={board}
+      onResume={computerMode && computer.paused?computer.resume:undefined}
       onFlip={()=>update({...current.current,flipped:!current.current.flipped})}
-      onNew={()=>update({...current.current,dialog:'new'})} onHelp={()=>update({...current.current,dialog:'help'})}/>
+      onNew={()=>change({...current.current,dialog:'new'})} onHelp={()=>change({...current.current,dialog:'help'})}/>
     {session.dialog && <BoardGameDialog title={session.dialog==='help'?'How to play Checkers':'Start a new game?'} onClose={close}>
       {session.dialog==='help'?<>
-        <Copy>American checkers (English draughts). Two players on the same device. Black starts at the bottom and moves first; Red moves toward the bottom.</Copy>
+        <Copy>American checkers (English draughts). Two players on the same device, or an offline computer with five difficulties. New game lets you choose the opponent and your side. Black moves first. Men move toward the opposing home row; Flip board changes only the view.</Copy>
         <Copy>Select a piece, then a marked destination. Men step and jump diagonally forward only. Kings, marked K with a double ring, also move and jump backward, one square or adjacent jump at a time.</Copy>
         <Copy>A capture is mandatory whenever available. Choose any jump, then keep jumping with that piece until no capture remains. Crowning at the far row ends the turn immediately.</Copy>
         <Copy>Win by taking every opposing piece or blocking all their moves. Draws are automatic at the third repeated turn position, or after 40 moves each with no capture or man advance.</Copy>
-        <Copy>Undo restores an entire turn, including an unfinished jump chain. Flip board only changes the view. Games last while this board is open; returning to the library or closing the app discards the position.</Copy>
-      </>:<>
-        <Copy>This replaces the current position. Other games and saved scores are unchanged.</Copy>
-        <Button label="Cancel" secondary onPress={close}/>
-        <Button label="Start new game" onPress={()=>update({position:createCheckers(),selected:null,flipped:current.current.flipped,dialog:null})}/>
-      </>}
+        <Copy>Moves cannot be undone in either mode, including unfinished jumps. Flip board changes only the view. Backgrounding pauses the computer until Resume computer. Returning to the library or closing the app discards the position and options.</Copy>
+      </>:<BoardMatchSetup options={session.options} sides={['Black','Red']} onCancel={close} onStart={options=>{
+        if(current.current.dialog!=='new') return;
+        change({position:createCheckers(),selected:null,flipped:options.opponent==='computer'?!options.humanFirst:current.current.flipped,dialog:null,options});
+      }}/>}
     </BoardGameDialog>}
   </>;
 }

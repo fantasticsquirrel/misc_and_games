@@ -43,11 +43,13 @@ test('web square buttons expose selected state using valid aria-pressed semantic
   } finally { platform.restore(); }
 });
 
-test('compact action layout forwards controls, disables initial undo and never scrolls gameplay', () => {
-  const actions={onUndo:jest.fn(),onFlip:jest.fn(),onNew:jest.fn(),onHelp:jest.fn()};
-  const view=render(<BoardGameLayout title="Example" status="White to move" board={size=><View testID="sized-board" style={{width:size,height:size}}/>} canUndo={false} {...actions}/>);
+test('compact two-row action layout forwards only Flip, New game and Help and never scrolls gameplay', () => {
+  const actions={onFlip:jest.fn(),onNew:jest.fn(),onHelp:jest.fn()};
+  const view=render(<BoardGameLayout title="Example" status="White to move" board={size=><View testID="sized-board" style={{width:size,height:size}}/>} {...actions}/>);
   expect(view.getByTestId('board-game-status')).toHaveTextContent('White to move');
-  expect(view.getByRole('button',{name:'Undo'})).toBeDisabled();
+  expect(view.queryByRole('button',{name:/undo/i,includeHiddenElements:true})).toBeNull();
+  expect(view.getAllByRole('button').map(button=>button.props.accessibilityLabel)).toEqual(['Flip board','New game','How to play']);
+  expect(view.UNSAFE_getAllByType(View).filter(row=>StyleSheet.flatten(row.props.style)?.flexDirection==='row')).toHaveLength(2);
   fireEvent.press(view.getByRole('button',{name:'Flip board'})); expect(actions.onFlip).toHaveBeenCalledTimes(1);
   fireEvent.press(view.getByRole('button',{name:'New game'})); expect(actions.onNew).toHaveBeenCalledTimes(1);
   fireEvent.press(view.getByRole('button',{name:'How to play'})); expect(actions.onHelp).toHaveBeenCalledTimes(1);

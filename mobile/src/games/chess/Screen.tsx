@@ -3,41 +3,65 @@ import { Text, View } from 'react-native';
 import { Board, type BoardCell } from '../../components/board-games/Board';
 import { BoardGameLayout } from '../../components/board-games/BoardGameLayout';
 import { BoardGameDialog } from '../../components/board-games/BoardGameDialog';
+import { BoardMatchSetup, DEFAULT_MATCH, difficultyName } from '../../components/board-games/BoardMatchSetup';
 import { Button, Copy } from '../../components/ui';
 import type { GameProps } from '../types';
-import { analyzeChess, createChess, moveChess, undoChess, type ChessMove, type ChessState } from './engine';
+import type { BoardMatchOptions } from '../board-ai/types';
+import { useComputerTurn } from '../board-ai/useComputerTurn';
+import { searchChess } from './ai';
+import { analyzeChess, createChess, moveChess, type ChessMove, type ChessState } from './engine';
 
 const names = {p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
 const glyphs = {w:{p:'♙',n:'♘',b:'♗',r:'♖',q:'♕',k:'♔'},b:{p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}};
 const promotions = [{name:'Queen',type:'q'}, {name:'Rook',type:'r'}, {name:'Bishop',type:'b'}, {name:'Knight',type:'n'}] as const;
 type Dialog = 'help' | 'new' | {from:string;to:string} | null;
-type Session = {position:ChessState;selected:string|null;flipped:boolean;dialog:Dialog};
+type Session = {position:ChessState;selected:string|null;flipped:boolean;dialog:Dialog;options:BoardMatchOptions};
+const humanSide=(s:Session)=>s.options.humanFirst?'w':'b';
 
 export default function ChessScreen(_props: GameProps) {
-  const [session,setSession] = useState<Session>(()=>({position:createChess(),selected:null,flipped:false,dialog:null}));
-  // Accepted taps update synchronously, even when React batches several events.
+  const [session,setSession] = useState<Session>(()=>({position:createChess(),selected:null,flipped:false,dialog:null,options:{...DEFAULT_MATCH}}));
   const current = useRef(session);
   const update = (next:Session) => { current.current=next; setSession(next); };
   const analysis = useMemo(()=>analyzeChess(session.position),[session.position]);
+  const computerMode=session.options.opponent==='computer';
+  const computerTurn=computerMode && analysis.status==='playing' && analysis.turn!==humanSide(session);
+  const computer=useComputerTurn<ChessMove>({enabled:computerMode,active:computerTurn && !session.dialog,jobKey:session.position,
+    create:()=>searchChess(session.position,session.options.level),
+    onResult:move=>{
+      const s=current.current;
+      if(s.position!==session.position || s.dialog || s.options.opponent!=='computer' || analyzeChess(s.position).turn===humanSide(s)) return;
+      if(!move) throw new Error('No computer move available');
+      const position=moveChess(s.position,move);
+      if(position===s.position) throw new Error('Invalid computer move');
+      change({...s,position,selected:null});
+    },
+  });
+  // Ref updates and cancellation precede React renders, including batched taps.
+  function change(next:Session) { computer.cancel(); update(next); }
   const side = analysis.turn==='w'?'White':'Black';
-  const status = analysis.status==='playing' ? `${side} to move${analysis.inCheck?' · Check':''}`
+  const result = analysis.status==='playing' ? `${side} to move${analysis.inCheck?' · Check':''}`
     : analysis.status==='checkmate' ? `Checkmate · ${side==='White'?'Black':'White'} wins`
     : ({stalemate:'Draw · Stalemate','draw-material':'Draw · Insufficient material','draw-repetition':'Draw · Threefold repetition','draw-fifty':'Draw · Fifty-move rule'} as const)[analysis.status];
-
-  const close = () => update({...current.current,dialog:null,selected:null});
+  const status=computerMode
+    ? `${analysis.status==='playing' && computer.paused?`${result} · Computer paused`:computerTurn?`Computer thinking · ${side}`:`${result} · vs Computer`} · ${session.options.level} ${difficultyName(session.options.level)}`
+    : result;
+  const close = () => change({...current.current,dialog:null,selected:null});
   const play = (move:ChessMove) => {
     const s=current.current;
-    update({...s,position:moveChess(s.position,move),selected:null,dialog:null});
+    if(s.options.opponent==='computer' && (computer.paused || analyzeChess(s.position).turn!==humanSide(s))) return;
+    const position=moveChess(s.position,move);
+    if(position===s.position) return;
+    change({...s,position,selected:null,dialog:null});
   };
   const press = (id:string) => {
     const s=current.current;
-    if(s.dialog) return;
+    if(s.dialog || (s.options.opponent==='computer' && computer.paused)) return;
     const a=analyzeChess(s.position);
-    if(a.status!=='playing') return;
+    if(a.status!=='playing' || (s.options.opponent==='computer' && a.turn!==humanSide(s))) return;
     const destinations=a.legalMoves.filter(m=>m.from===s.selected && m.to===id);
     if(destinations.length) {
       const move=destinations[0]!;
-      if(move.promotion) update({...s,dialog:{from:move.from,to:move.to}});
+      if(move.promotion) change({...s,dialog:{from:move.from,to:move.to}});
       else play(move);
       return;
     }
@@ -50,27 +74,26 @@ export default function ChessScreen(_props: GameProps) {
       return {id,dark:(Math.floor(index/8)+index%8)%2===1,
         label:`${id}, ${piece?`${piece.color==='w'?'White':'Black'} ${names[piece.type]}`:'empty'}`,
         selected:session.selected===id,legal:analysis.legalMoves.some(m=>m.from===session.selected && m.to===id),
-        disabled:analysis.status!=='playing' || !!session.dialog,
+        disabled:analysis.status!=='playing' || !!session.dialog || computerTurn || (computerMode && computer.paused),
         content:piece?<Text allowFontScaling={false} style={{fontSize:size/8*0.76,lineHeight:size/8,color:'#18332d',fontFamily:'serif'}}>{glyphs[piece.color][piece.type]}︎</Text>:null};
     });
     return <Board gameId="chess" size={size} cells={cells} flipped={session.flipped} onPress={press}/>;
   };
   return <>
-    <BoardGameLayout title="Chess" status={status} board={board} canUndo={session.position.moves.length>0}
-      onUndo={()=>{const s=current.current;update({...s,position:undoChess(s.position),selected:null,dialog:null});}}
+    <BoardGameLayout title="Chess" status={status} board={board}
+      onResume={computerMode && computer.paused?computer.resume:undefined}
       onFlip={()=>update({...current.current,flipped:!current.current.flipped})}
-      onNew={()=>update({...current.current,dialog:'new'})} onHelp={()=>update({...current.current,dialog:'help'})}/>
+      onNew={()=>change({...current.current,dialog:'new'})} onHelp={()=>change({...current.current,dialog:'help'})}/>
     {session.dialog && <BoardGameDialog title={session.dialog==='help'?'How to play Chess':session.dialog==='new'?'Start a new game?':'Promote pawn'} onClose={close}>
       {session.dialog==='help'?<>
-        <Copy>Two players on the same device. White moves first. Select a piece, then a marked destination. Checkmate the other king to win.</Copy>
+        <Copy>Two players on the same device, or play an offline computer. New game lets you choose five difficulties and your side. White moves first. Select a piece, then a marked destination. Checkmate the other king to win.</Copy>
         <Copy>Castling and en passant follow standard chess rules. At the far rank, choose Queen, Rook, Bishop or Knight.</Copy>
         <Copy>Stalemate and insufficient material draw. For casual play, threefold repetition and the fifty-move rule end the game automatically, without a tournament claim.</Copy>
-        <Copy>Undo takes back one move. Flip board only changes the view. Games last while this board is open; returning to the library or closing the app discards the position.</Copy>
-      </>:session.dialog==='new'?<>
-        <Copy>This replaces the current position. Other games and saved scores are unchanged.</Copy>
-        <Button label="Cancel" secondary onPress={close}/>
-        <Button label="Start new game" onPress={()=>update({position:createChess(),selected:null,flipped:current.current.flipped,dialog:null})}/>
-      </>:<>
+        <Copy>Moves cannot be undone in either mode. Flip board changes the view only. Backgrounding pauses the computer until Resume computer. Games last while this board is open; returning to the library or closing the app discards the position and options.</Copy>
+      </>:session.dialog==='new'?<BoardMatchSetup options={session.options} sides={['White','Black']} onCancel={close} onStart={options=>{
+        if(current.current.dialog!=='new') return;
+        change({position:createChess(),selected:null,flipped:options.opponent==='computer'?!options.humanFirst:current.current.flipped,dialog:null,options});
+      }}/>:<>
         <Copy>Choose the piece your pawn becomes.</Copy>
         {promotions.map(p=><Button key={p.type} label={p.name} onPress={()=>{
           const d=current.current.dialog;

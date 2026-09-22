@@ -15,9 +15,9 @@ module.exports = async function boardGamesSmoke(page, viewport, output, gameFits
     assert.match(await status(), game==='chess'?/White.*move/i:/Black.*move/i);
     const initial=await labels(game);
     assert.equal(Object.keys(initial).length,64);
-    assert.equal(await button('Undo').isDisabled(),true);
+    assert.equal(await button('Undo').count(),0,'turn undo is unavailable');
     await gameFits(page,`${game}-board`,viewport);
-    for(const name of ['Undo','Flip board','New game','How to play']) {
+    for(const name of ['Flip board','New game','How to play']) {
       const b=await button(name).boundingBox();
       assert(b && b.height>=47.5 && b.width>=47.5,`${name} has a full-size target`);
     }
@@ -39,10 +39,8 @@ module.exports = async function boardGamesSmoke(page, viewport, output, gameFits
     assert.deepEqual(await labels(game),afterMove,'flip changes no board state');
     const order=await page.locator(`[data-testid^="${game}-square-"]`).evaluateAll(nodes=>nodes.map(n=>n.dataset.testid));
     assert.equal(order[0],`${game}-square-h1`);
-    await button('Undo').click();
-    assert.deepEqual(await labels(game),initial,'undo restores the actual opening board');
+    assert.equal(await button('Undo').count(),0,'accepted moves cannot be undone');
     await button('Flip board').click();
-    await move(game,from,to);
     await button('New game').click();
     await button('Cancel').click();
     assert.deepEqual(await labels(game),afterMove,'cancel reset preserves the game');
@@ -60,9 +58,8 @@ module.exports = async function boardGamesSmoke(page, viewport, output, gameFits
       assert.equal(await square(game,'e1').isDisabled(),true);
       await gameFits(page,'chess-board',viewport);
       await page.screenshot({path:path.join(output,`chess-result-${viewport.name}.png`)});
-      await button('Undo').click();
-      assert.match(await status(),/Black.*move/i);
-      assert.equal(await square(game,'d8').isDisabled(),false);
+      assert.equal(await button('Undo').count(),0,'terminal results cannot be undone');
+      assert.equal(await square(game,'d8').isDisabled(),true);
     } else {
       for(const [a,b] of [['c3','d4'],['b6','a5'],['e3','f4'],['d6','c5']]) await move(game,a,b);
       assert.match(await status(),/capture/i);
@@ -75,19 +72,20 @@ module.exports = async function boardGamesSmoke(page, viewport, output, gameFits
       assert.match(await status(),/Red.*move/i);
       await gameFits(page,'checkers-board',viewport);
       await page.screenshot({path:path.join(output,`checkers-capture-${viewport.name}.png`)});
-      await button('Undo').click();
-      assert.deepEqual(await labels(game),beforeCapture,'undo restores the captured piece and forced move');
+      assert.equal(await button('Undo').count(),0,'captures cannot be undone');
+      assert.notDeepEqual(await labels(game),beforeCapture,'accepted capture remains committed');
     }
     await button('New game').click(); await button('Start new game').click();
     await gameFits(page,`${game}-board`,viewport);
     await page.screenshot({path:path.join(output,`${game}-${viewport.name}.png`)});
+    await move(game,from,to);
     await button('All games').click();
     const card=page.getByTestId(`game-card-${game}`);
     assert.doesNotMatch(await card.innerText(),/Best/,'local board games do not invent high scores');
     await button(`Play ${title}`).click();
     assert.deepEqual(await labels(game),initial,'reentering a session-only game starts fresh');
     await button('All games').click();
-    results.push({game,viewport:viewport.name,passed:true,touch:true,keyboard:true,undo:true,flip:true,restart:true});
+    results.push({game,viewport:viewport.name,passed:true,touch:true,keyboard:true,noUndo:true,flip:true,restart:true});
   }
   assert.equal(await page.evaluate(()=>localStorage.getItem('little-game-hub:v1')),savedBefore,'board games do not alter any existing save');
   return results;

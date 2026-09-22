@@ -1,5 +1,6 @@
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { BoardMatchSetup, DEFAULT_MATCH } from './BoardMatchSetup';
 import { BoardGameLayout } from './BoardGameLayout';
 
@@ -32,11 +33,13 @@ test('cancel never applies drafts and switching back retains pass-and-play',()=>
   fireEvent.press(view.getByRole('button',{name:'Cancel'}));
   expect(cancel).toHaveBeenCalledTimes(1); expect(start).not.toHaveBeenCalled();
 });
-test('paused computer replaces Undo with a visible resume action without another toolbar row',()=>{
+test('paused computer adds only Resume to the two-row toolbar and never exposes undo',()=>{
   const resume=jest.fn();
-  const view=render(<BoardGameLayout title="Chess" status="Computer paused" board={()=>null} canUndo={false}
-    onUndo={jest.fn()} onFlip={jest.fn()} onNew={jest.fn()} onHelp={jest.fn()} onResume={resume}/>);
-  expect(view.queryByRole('button',{name:'Undo'})).toBeNull();
-  expect(view.getAllByRole('button')).toHaveLength(4);
+  const view=render(<BoardGameLayout title="Chess" status="Computer paused" board={()=>null}
+    onFlip={jest.fn()} onNew={jest.fn()} onHelp={jest.fn()} onResume={resume}/>);
+  expect(view.queryByRole('button',{name:/undo/i,includeHiddenElements:true})).toBeNull();
+  expect(view.getAllByRole('button').map(button=>button.props.accessibilityLabel)).toEqual(['Resume computer','Flip board','New game','How to play']);
+  expect(view.UNSAFE_getAllByType(View).filter(row=>StyleSheet.flatten(row.props.style)?.flexDirection==='row')).toHaveLength(2);
+  expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
   fireEvent.press(view.getByRole('button',{name:'Resume computer'})); expect(resume).toHaveBeenCalledTimes(1);
 });

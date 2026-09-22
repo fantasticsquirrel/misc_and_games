@@ -65,6 +65,39 @@ function capturedTimers(spy: jest.SpyInstance) {
   return spy.mock.calls.map(call => call[0] as () => void);
 }
 
+test('cancel on an inactive human turn does not introduce a pause or start work', () => {
+  const view = setup({ active: false });
+  act(() => view.result.current.cancel());
+  view.rerender({ ...view.options });
+  act(() => view.result.current.cancel());
+  expect(view.result.current).toMatchObject({ paused: false, error: null });
+  finish();
+  expect(view.create).not.toHaveBeenCalled();
+  expect(view.options.onResult).not.toHaveBeenCalled();
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+test('inactive cancellation preserves a real background pause until explicit resume', () => {
+  const view = setup({ active: false });
+  changeApp('background');
+  changeApp('active');
+  act(() => view.result.current.cancel());
+  expect(view.result.current.paused).toBe(true);
+  finish();
+  expect(view.create).not.toHaveBeenCalled();
+  act(() => view.result.current.resume());
+  expect(view.result.current.paused).toBe(false);
+});
+
+test('cancellation preserves an existing search error until explicit retry', () => {
+  const view = setup({ create: () => { throw new Error('search failed'); } });
+  finish();
+  act(() => view.result.current.cancel());
+  expect(view.result.current).toMatchObject({ paused: true, error: 'search failed' });
+  expect(jest.getTimerCount()).toBe(0);
+  expect(view.options.onResult).not.toHaveBeenCalled();
+});
+
 test('human turn can explicitly resume after background without starting a search', () => {
   const view=setup({active:false});
   changeApp('background');changeApp('active');
@@ -320,30 +353,111 @@ test('resume never starts work on an inactive turn', () => {
   expect(view.create).not.toHaveBeenCalled();
 });
 
-test.each(['create', 'next'] as const)('%s failure pauses with an error and resume retries', phase => {
+test.each(['create', 'next', 'onResult'] as const)('%s failure survives same-key dialogs until explicit resume', phase => {
   let fail = true;
   const create = jest.fn((): SearchTask<string> => {
     if (phase === 'create' && fail) throw new Error('search failed');
     return (function* (): SearchTask<string> {
       yield;
-      if (fail) throw new Error('search failed');
+      if (phase === 'next' && fail) throw new Error('search failed');
       return { move: 'retry', nodes: 1, depth: 1 };
     })();
   });
-  const view = setup({ create });
+  const accepted = jest.fn();
+  const onResult = jest.fn((move: string | null) => {
+    if (phase === 'onResult' && fail) throw new Error('search failed');
+    accepted(move);
+  });
+  const view = setup({ create, onResult });
   finish();
   expect(view.result.current).toMatchObject({ paused: true, error: 'search failed' });
-  expect(view.options.onResult).not.toHaveBeenCalled();
+  expect(accepted).not.toHaveBeenCalled();
   expect(jest.getTimerCount()).toBe(0);
   view.rerender({ ...view.options });
   finish();
   expect(create).toHaveBeenCalledTimes(1);
   fail = false;
+  for (const active of [false, true, false, true]) {
+    act(() => view.result.current.cancel());
+    view.rerender({ ...view.options, active });
+    expect(view.result.current).toMatchObject({ paused: true, error: 'search failed' });
+    finish();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(accepted).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  }
   act(() => view.result.current.resume());
   expect(view.result.current).toMatchObject({ paused: false, error: null });
   finish();
   expect(create).toHaveBeenCalledTimes(2);
-  expect(view.options.onResult).toHaveBeenCalledWith('retry');
+  expect(accepted).toHaveBeenCalledTimes(1);
+  expect(accepted).toHaveBeenCalledWith('retry');
+});
+
+test.each([false, true])('a changed position or new match discards an obsolete error (active=%s)', active => {
+  const create = task(0, 'new position').create;
+  create.mockImplementationOnce(() => { throw new Error('old failure'); });
+  const view = setup({ create });
+  finish();
+  expect(view.result.current).toMatchObject({ paused: true, error: 'old failure' });
+  view.rerender({ ...view.options, jobKey: {}, active });
+  expect(view.result.current).toMatchObject({ paused: false, error: null });
+  finish();
+  if (!active) {
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(view.options.onResult).not.toHaveBeenCalled();
+    // Returning to the former key must not resurrect a discarded failure.
+    view.rerender(view.options);
+    finish();
+  }
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(view.options.onResult).toHaveBeenCalledTimes(1);
+  expect(view.options.onResult).toHaveBeenCalledWith('new position');
+});
+
+test('disabling computer mode clears its error and allows a later same-key job', () => {
+  const create = task(0, 'reenabled').create;
+  create.mockImplementationOnce(() => { throw new Error('old failure'); });
+  const view = setup({ create });
+  finish();
+  expect(view.result.current).toMatchObject({ paused: true, error: 'old failure' });
+  view.rerender({ ...view.options, enabled: false });
+  expect(view.result.current).toMatchObject({ paused: false, error: null });
+  act(() => view.result.current.resume());
+  finish();
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(view.options.onResult).not.toHaveBeenCalled();
+  expect(listeners.size).toBe(0);
+  view.rerender(view.options);
+  finish();
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(view.options.onResult).toHaveBeenCalledWith('reenabled');
+});
+
+test.each([false, true])('background preserves failure until resume or a new key but still holds work (new key=%s)', newKey => {
+  const create = task(0, 'resumed').create;
+  create.mockImplementationOnce(() => { throw new Error('search failed'); });
+  const view = setup({ create });
+  finish();
+  expect(view.result.current).toMatchObject({ paused: true, error: 'search failed' });
+  changeApp('background');
+  expect(view.result.current).toMatchObject({ paused: true, error: 'search failed' });
+  act(() => view.result.current.resume());
+  expect(view.result.current).toMatchObject({ paused: true, error: 'search failed' });
+  const jobKey = newKey ? {} : view.options.jobKey;
+  view.rerender({ ...view.options, jobKey, active: false });
+  changeApp('active');
+  view.rerender({ ...view.options, jobKey });
+  expect(view.result.current).toMatchObject({ paused: true, error: newKey ? null : 'search failed' });
+  finish();
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(view.options.onResult).not.toHaveBeenCalled();
+  act(() => view.result.current.resume());
+  expect(view.result.current).toMatchObject({ paused: false, error: null });
+  finish();
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(view.options.onResult).toHaveBeenCalledTimes(1);
+  expect(view.options.onResult).toHaveBeenCalledWith('resumed');
 });
 
 test('non-Error exceptions are reported without pretending the search succeeded', () => {

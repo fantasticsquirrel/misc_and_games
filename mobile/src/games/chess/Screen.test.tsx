@@ -20,7 +20,7 @@ afterEach(()=>jest.restoreAllMocks());
 test('chess renders a local board, selects legal destinations and accepts a real opening move',()=>{
   const {view,square,move,button}=setup();
   expect(view.getByTestId('board-game-status')).toHaveTextContent('White to move');
-  expect(button('Undo')).toBeDisabled();
+  expect(view.queryByRole('button',{name:/undo/i,includeHiddenElements:true})).toBeNull();
   expect(square('e2').props.accessibilityLabel).toMatch(/White pawn/i);
   fireEvent.press(square('e2'));
   expect(square('e2').props.accessibilityState.selected).toBe(true);
@@ -31,6 +31,7 @@ test('chess renders a local board, selects legal destinations and accepts a real
   expect(square('e2').props.accessibilityLabel).toMatch(/empty/i);
   expect(square('e4').props.accessibilityLabel).toMatch(/White pawn/i);
   expect(view.getByTestId('board-game-status')).toHaveTextContent('Black to move');
+  expect(view.queryByRole('button',{name:/undo/i,includeHiddenElements:true})).toBeNull();
   expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
 });
 test('selection and moves in one event batch use current state rather than stale renders',()=>{
@@ -41,17 +42,22 @@ test('selection and moves in one event batch use current state rather than stale
   expect(view.getByTestId('board-game-status')).toHaveTextContent('White to move');
 });
 
-test('undo and flip preserve rules while restart requires confirmation and writes no shared save',()=>{
+test('committed moves and captures cannot be undone; only confirmed restart resets without shared saves',()=>{
   const {view,square,move,button,save,progress}=setup();
-  move('e2','e4'); fireEvent.press(button('Flip board'));
+  move('e2','e4'); move('d7','d5'); move('e4','d5'); fireEvent.press(button('Flip board'));
   expect(view.getAllByRole('button')[0].props.testID).toBe('chess-square-h1');
-  expect(square('e4').props.accessibilityLabel).toMatch(/White pawn/i);
-  fireEvent.press(button('Undo')); expect(square('e2').props.accessibilityLabel).toMatch(/White pawn/i);
-  move('d2','d4'); fireEvent.press(button('New game')); fireEvent.press(button('Cancel'));
-  expect(square('d4').props.accessibilityLabel).toMatch(/White pawn/i);
+  expect(square('d5').props.accessibilityLabel).toMatch(/White pawn/i);
+  expect(view.queryByRole('button',{name:/undo/i,includeHiddenElements:true})).toBeNull();
+  fireEvent.press(button('New game')); fireEvent.press(button('Cancel'));
+  expect(square('d5').props.accessibilityLabel).toMatch(/White pawn/i);
+  expect(square('d7').props.accessibilityLabel).toMatch(/empty/i);
+  expect(square('e2').props.accessibilityLabel).toMatch(/empty/i);
+  expect(view.getByTestId('board-game-status')).toHaveTextContent('Black to move');
   fireEvent.press(button('New game')); fireEvent.press(button('Start new game'));
-  expect(square('d2').props.accessibilityLabel).toMatch(/White pawn/i);
-  expect(button('Undo')).toBeDisabled();
+  expect(square('e2').props.accessibilityLabel).toMatch(/White pawn/i);
+  expect(square('d7').props.accessibilityLabel).toMatch(/Black pawn/i);
+  expect(square('d5').props.accessibilityLabel).toMatch(/empty/i);
+  expect(view.queryByRole('button',{name:/undo/i,includeHiddenElements:true})).toBeNull();
   expect(save).not.toHaveBeenCalled(); expect(progress).not.toHaveBeenCalled();
 });
 test('help states same-device, session-only and automatic-draw conventions; native Back only closes help',()=>{
@@ -60,6 +66,8 @@ test('help states same-device, session-only and automatic-draw conventions; nati
   expect(view.getByText(/same device/i)).toBeTruthy();
   expect(view.getByText(/library/i)).toBeTruthy();
   expect(view.getByText(/threefold/i)).toBeTruthy();
+  expect(view.getByText(/moves cannot be undone/i)).toBeTruthy();
+  expect(view.queryByText(/Undo takes back/i)).toBeNull();
   act(()=>view.UNSAFE_getByType(Modal).props.onRequestClose());
   expect(view.queryByTestId('board-game-dialog')).toBeNull();
   expect(square('e4').props.accessibilityLabel).toMatch(/White pawn/i);
@@ -73,17 +81,21 @@ test.each([['Queen','q'],['Rook','r'],['Bishop','b'],['Knight','n']])('promotion
   move('a7','a8'); fireEvent.press(button(name));
   expect(square('a8').props.accessibilityLabel).toMatch(new RegExp(`White ${name}`,'i'));
   expect(square('a7').props.accessibilityLabel).toMatch(/empty/i);
-  fireEvent.press(button('Undo'));
-  expect(square('a7').props.accessibilityLabel).toMatch(/White pawn/i);
+  expect(view.queryByRole('button',{name:/undo/i,includeHiddenElements:true})).toBeNull();
+  fireEvent.press(button('Flip board'));
+  expect(square('a8').props.accessibilityLabel).toMatch(new RegExp(`White ${name}`,'i'));
+  expect(square('a7').props.accessibilityLabel).toMatch(/empty/i);
 });
-test('checkmate is a visible locked result and undo reopens the previous turn',()=>{
+test('checkmate stays committed and locked with no undo control',()=>{
   const {view,square,move,button}=setup();
   for(const [from,to] of [['f2','f3'],['e7','e5'],['g2','g4'],['d8','h4']]) move(from!,to!);
   expect(view.getByTestId('board-game-status')).toHaveTextContent(/checkmate.*Black.*wins/i);
   expect(square('e1')).toBeDisabled();
-  fireEvent.press(button('Undo'));
-  expect(view.getByTestId('board-game-status')).toHaveTextContent('Black to move');
-  expect(square('d8')).toBeEnabled();
+  expect(view.queryByRole('button',{name:/undo/i,includeHiddenElements:true})).toBeNull();
+  fireEvent.press(button('Flip board')); fireEvent.press(square('h4'));
+  expect(view.getByTestId('board-game-status')).toHaveTextContent(/checkmate.*Black.*wins/i);
+  expect(square('h4').props.accessibilityLabel).toMatch(/Black queen/i);
+  expect(square('d8')).toBeDisabled();
 });
 test.each([
  ['7k/5K2/6Q1/8/8/8/8/8 b - - 0 1',/stalemate/i],
@@ -91,6 +103,7 @@ test.each([
  ['7k/8/8/8/8/8/R7/K7 w - - 100 51',/fifty/i],
 ])('draw result is visible and blocks moves for %s',(fen,reason)=>{
  const {view,square}=setup(fen); expect(view.getByTestId('board-game-status')).toHaveTextContent(reason); expect(square('a1')).toBeDisabled();
+ expect(view.queryByRole('button',{name:/undo/i,includeHiddenElements:true})).toBeNull();
 });
 test('backgrounding has no automatic gameplay and preview is decorative',()=>{
   const listener=jest.spyOn(AppState,'addEventListener');

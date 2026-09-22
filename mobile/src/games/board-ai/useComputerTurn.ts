@@ -34,6 +34,7 @@ export function useComputerTurn<M>(options: Options<M>): {
   const generation = useRef(0);
   const appState = useRef(AppState.currentState);
   const backgroundHold = useRef(false);
+  const failure = useRef<{ key: unknown; error: string } | null>(null);
   const paused = useRef(false);
   const [status, setStatus] = useState<{ paused: boolean; error: string | null }>({
     paused: false, error: null,
@@ -62,6 +63,9 @@ export function useComputerTurn<M>(options: Options<M>): {
     const token = invalidate();
     if (generation.current !== token || !mounted.current) return;
     const current = latest.current;
+    if (!current.enabled || (failure.current && !Object.is(failure.current.key, current.jobKey))) {
+      failure.current = null;
+    }
     if (!current.enabled) {
       backgroundHold.current = false;
       update(false);
@@ -69,7 +73,12 @@ export function useComputerTurn<M>(options: Options<M>): {
     }
     if (backgroundHold.current || appState.current !== 'active') {
       backgroundHold.current = true;
-      update(true);
+      update(true, failure.current?.error ?? null);
+      return;
+    }
+    // Dialog activity does not authorize a retry of this position's failure.
+    if (failure.current) {
+      update(true, failure.current.error);
       return;
     }
     update(false);
@@ -85,7 +94,8 @@ export function useComputerTurn<M>(options: Options<M>): {
     const fail = (error: unknown) => {
       // A completed job is detached, but its callback still owns this generation.
       if (!live()) return;
-      update(true, error instanceof Error ? error.message : String(error));
+      failure.current = { key: own.key, error: error instanceof Error ? error.message : String(error) };
+      update(true, failure.current.error);
       invalidate();
     };
     const slice = () => {
@@ -121,7 +131,9 @@ export function useComputerTurn<M>(options: Options<M>): {
 
   const cancel = useCallback(() => {
     if (!mounted.current || !latest.current.enabled) return;
-    update(true);
+    // Human-turn dialogs invalidate stale work without inventing a pause.
+    // Keep an existing background/error pause intact until explicit resume.
+    if (latest.current.active && !paused.current) update(true);
     invalidate();
   }, [invalidate, update]);
 
@@ -129,6 +141,7 @@ export function useComputerTurn<M>(options: Options<M>): {
     if (!mounted.current || !latest.current.enabled
       || appState.current !== 'active' || !paused.current) return;
     backgroundHold.current = false;
+    failure.current = null;
     start();
   }, [start]);
 
@@ -151,7 +164,7 @@ export function useComputerTurn<M>(options: Options<M>): {
       appState.current = state;
       if (state !== 'active') {
         backgroundHold.current = true;
-        update(true);
+        update(true, failure.current?.error ?? null);
         invalidate();
       }
       // Foreground is deliberately NOT a resume signal. Do not listen to blur:

@@ -11,6 +11,6 @@ export const gameModules: readonly GameModule[] = [
   { id: 'snake', title: 'Snake', accent: '#dfecdc', Screen: SnakeScreen, Preview: PreviewSnake },
   { id: 'breakout', title: 'Breakout', accent: '#dce9f1', Screen: BreakoutScreen, Preview: PreviewBreakout },
   { id: 'kaleidrift', title: 'Polygon Panic', accent: '#102342', immersive: true, Screen: PolygonPanicScreen, Preview: PreviewPolygonPanic },
-  { id: 'chess', title: 'Chess', accent: '#e9eedf', description: '2 players · Same device', showBest: false, Screen: ChessScreen, Preview: PreviewChess },
-  { id: 'checkers', title: 'Checkers', accent: '#f4ded1', description: '2 players · Same device', showBest: false, Screen: CheckersScreen, Preview: PreviewCheckers },
+  { id: 'chess', title: 'Chess', accent: '#e9eedf', description: 'Computer · 5 levels · 2 players', showBest: false, Screen: ChessScreen, Preview: PreviewChess },
+  { id: 'checkers', title: 'Checkers', accent: '#f4ded1', description: 'Computer · 5 levels · 2 players', showBest: false, Screen: CheckersScreen, Preview: PreviewCheckers },
 ];

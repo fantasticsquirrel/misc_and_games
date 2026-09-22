@@ -8,6 +8,7 @@ const modesSmoke = require('./modes-smoke.cjs');
 const polygonPanicSmoke = require('./kaleidrift-smoke.cjs');
 const armorySmoke = require('./armory-smoke.cjs');
 const boardGamesSmoke = require('./board-games-smoke.cjs');
+const boardAiSmoke = require('./board-ai-smoke.cjs');
 
 const output = path.resolve(process.env.GAME_HUB_EVIDENCE || 'evidence/tablet');
 const url = process.env.GAME_HUB_URL || 'http://127.0.0.1:8127';
@@ -242,8 +243,9 @@ async function assertLibraryFits(page, viewport) {
       const modes=await modesSmoke(page,viewport,output,gameFits);
       const armory=await armorySmoke(page,viewport,output);
       const boardGames=await boardGamesSmoke(page,viewport,output,gameFits);
+      const boardAi=await boardAiSmoke(page,viewport,output,gameFits);
       assert.deepEqual(errors,[],'no browser errors');
-      results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,breakout,modes,polygonPanic,armory,boardGames,errors});
+      results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,breakout,modes,polygonPanic,armory,boardGames,boardAi,errors});
       fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(results,null,2));
       await context.close();
     }
