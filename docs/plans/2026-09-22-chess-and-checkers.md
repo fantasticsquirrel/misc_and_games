@@ -20,16 +20,18 @@
 
 ## Player contract and decisions
 
+The initial pass-and-play source is complete at `b39ef1c` in PR #12. The user subsequently requested offline AI opponents with **five difficulty levels for both games**, retaining pass-and-play. The extension checklist below is now the active delivery scope; prior source/CI evidence proves the initial slice, not the pending AI extension.
+
 ### Common behavior
 
-- Two people play alternately on the same device. No AI, accounts, online rooms, timers, clocks, network calls, analytics or new permissions.
+- Two people play alternately on the same device, or one person plays a local computer opponent. No accounts, online rooms, game clocks, network calls, analytics or new permissions. AI work is bounded and cooperatively scheduled, never an external AI service.
 - Tap/click a piece, then a highlighted destination. Selection and legal destinations use outlines/dots as well as color; squares have accessible coordinate and piece names. Native accessibility activation and web keyboard activation use ordinary semantic controls, not a drag-only surface.
 - Show whose turn it is, forced actions/check, and a clear final result. No further moves after a result; undo and restart remain available.
 - Undo restores the preceding turn: one chess move; the entire checkers capture sequence, including a partially completed sequence.
 - Flip rotates presentation only, never ownership, coordinates, rules, turn or history. Do not automatically rotate between players.
 - New game opens a confirmation with safe Cancel; confirming resets only this mounted game. How to play opens a dismissible, safe-area-aware modal. Dialogs can scroll; gameplay cannot.
 - These boards are session-only: retained while mounted/backgrounded, reset after returning to the library or relaunching. Say this in help and README; do not silently reuse 2048 persistence or modify existing saved scores/progress.
-- AppState background has no automatic moves to pause. Shell Android Back/All games exits normally; modal Back closes that modal first. No timers or listeners may survive unmount.
+- Pass-and-play has no automatic moves. Computer search is cancelled on background and waits for explicit Resume computer after foregrounding. Shell Android Back/All games exits normally; modal Back closes that modal first. No search, timers or listeners may survive unmount.
 - Preserve the no-banner header and All games position. Toolbar targets >=48dp; board squares scale to the available space (smaller than 48dp on compact phones/short landscape, explicitly not a tablet-size target claim).
 
 ### Chess rules
@@ -208,6 +210,39 @@ Each test/implementation/check/commit step is a small checkpoint. Record RED bef
 3. Read the PR back, wait for exact-head CI and report link/results with the detailed plan attached or linked. Do not merge main.
 
 - [x] [PR #12](https://github.com/fantasticsquirrel/misc_and_games/pull/12) opened; exact source head `b27b4c651669322265a119197b07b58a4f4694d0` verified green in [App checks run 35676812935](https://github.com/fantasticsquirrel/misc_and_games/actions/runs/35676812935). Subsequent evidence-only commits retain the same application/test sources and are checked by the PR workflow too.
+
+## AI extension: five offline difficulty levels
+
+### Product contract
+
+- Keep pass-and-play as the initial mode. **New game** opens setup with **Two players** / **Play computer**, five numbered levels (**Beginner, Easy, Medium, Hard, Expert**) and the human side (**White/Black** in Chess, **Black/Red** in Checkers). Medium is the default AI level. Only **Start new game** applies draft choices and discards the old position; Cancel/Close/native Back preserve the current match.
+- Show current opponent/level in the board status and whose turn it is. Block human board input during the computer turn, while paused or while a dialog is open. Computer Black/Red means the person starts; choosing the other side makes the computer open. Orient the new board toward the chosen human side; manual Flip remains display-only.
+- Preserve the two-row toolbar and no-scroll gameplay. Put setup choices in the existing scrollable modal, not an extra toolbar row. Reuse the Undo slot for **Resume computer** when background/error-paused, so short screens retain reachable 48dp controls.
+- Search must respect all existing rules, draws and history. Chess chooses an explicit promotion; Checkers searches/applies a whole legal turn, including every forced jump, never a partial chain. No external service, downloaded engine, new runtime dependency or native-only engine bridge.
+- Difficulty is a real search/selection difference, not a cosmetic delay: level 1 selects a random legal turn; higher levels use material/position evaluation and progressively deeper alpha-beta search with hard node budgets. These are relative casual difficulties, **not measured Elo ratings** or a claim of tournament strength. Tests must demonstrate tactical choice plus deeper-search behavior, and benchmark actual limits before fixing the final budgets.
+- Work yields frequently through a typed `SearchTask<Move>` generator. The common scheduler runs bounded time/step slices separated by timers; it owns cancellation and catches failures. On failure, expose a paused/retry state rather than making an illegal move or silently switching modes.
+- Every accepted human move, restart, undo, dialog opening, mode change, background transition and unmount invalidates stale computer callbacks. Flip must not reset a search. Foreground never auto-resumes after background; visible Resume computer explicitly restarts from current state.
+- In computer mode, Undo restores the position before the most recent human turn, removing any computer reply. It also cancels an unfinished reply and undoes a partial human checkers chain. With a computer opening, Undo is unavailable until the human has moved, so it cannot repeatedly re-trigger opening moves. In pass-and-play keep one-ply chess / whole-turn checkers undo.
+- Options and boards remain session-only; no shared score/settings/progress writes. Existing four games and their saves remain unchanged.
+
+### Shared contracts and work partition
+
+- `mobile/src/games/board-ai/types.ts`: `AiLevel = 1|2|3|4|5`; `BoardMatchOptions {opponent:'human'|'computer'; level:AiLevel; humanFirst:boolean}`; `SearchResult<M> {move:M|null;nodes:number;depth:number}`; `SearchTask<M> = Generator<void,SearchResult<M>,void>`.
+- Chess lane owns only `games/chess/ai.ts` and `ai.test.ts`: export `searchChess(state:ChessState,level:AiLevel,rng?:()=>number):SearchTask<ChessMove>` and `CHESS_AI_LIMITS` with distinct per-level depth/node budgets. Replay original history into a private chess.js instance; do not mutate caller state or existing engine APIs.
+- Checkers lane owns only `games/checkers/ai.ts` and `ai.test.ts`: export `searchCheckers(state:CheckersState,level:AiLevel,rng?:()=>number):SearchTask<CheckersMove[]>` and `CHECKERS_AI_LIMITS`. Count search depth in completed turns and preserve American crowning/forced-jump semantics. Use lazy expansion and bounded work, including jump-path discovery.
+- Scheduler lane owns only `games/board-ai/useComputerTurn.ts` and `.test.tsx`: `useComputerTurn<M>({enabled,active,jobKey,create,onResult})` returns `{paused,error,resume,cancel}`. `enabled` means computer mode (even on human turn), `active` means a live computer turn with no dialog; `jobKey` is the immutable position identity; `create:()=>SearchTask<M>`; `onResult:(move:M|null)=>void`. Initial work is deferred so the thinking UI paints; callbacks stay fresh without restarting on unrelated renders. `cancel()` must invalidate callbacks synchronously. Listeners only exist when enabled; background requires explicit resume. Never invoke onResult after cancellation or catch an error as success.
+- Coordinator owns setup presentation, screen integration/tests, registry copy, QA, docs and final integration. All lanes use isolated worktrees from the same contract commit, never edit each other's files or this tracker, and return committed SHAs with RED/GREEN evidence. No full/browser/native builds in parallel lanes.
+
+### Checkpoints and tests
+
+- [ ] **AI1 — Chess search:** write RED tests, implement legal/deterministic/immutable five-level search, verify mate/material/trap choices, promotion, castling/en-passant legality, repetition/terminal no-op, cancellation and node bounds. Benchmark opening/middlegame search; focused GREEN, commit, then independent spec and quality review.
+- [ ] **AI2 — Checkers search:** RED→GREEN for five levels, mandatory captures, full branching chains, kings, crowning ending turn, terminal/draw no-op, immutable inputs, tactics and bounded cooperative work. Benchmark representative positions; commit and independent spec/quality review.
+- [ ] **AI3 — Scheduler/setup:** RED→GREEN tests for deferred/yielding work, successful result exactly once, synchronous cancellation, duplicate/stale callbacks, search failure/retry, unmount cleanup, inactive/background and explicit foreground Resume. Verify setup has exactly five levels and safe draft cancellation.
+- [ ] **AI4 — Both playable screens:** RED→GREEN for human/computer ownership at all levels and both sides, real legal computer opening/reply, automatic computer promotion, full checkers chains, terminal lockout, human-turn undo before/after reply, restart/cancel/setup changes, dialog/background/unmount cancellation, pass-and-play preservation and no save writes.
+- [ ] **AI5 — Browser proof:** real UI setup and legal move/reply for all five levels in both games; both human sides; computer-turn input lockout; undo, setup cancellation, switching back to two players and progressed-board exit/re-entry. Retain the complete eight-viewport existing-game/board matrix and inspect real setup/thinking/gameplay screenshots at phone/portrait/short landscape. Do not inject production game state.
+- [ ] **AI6 — Final delivery:** reconcile this tracker and user docs; fresh frozen-revision clean install, typecheck, complete tests, Expo check, Android/web exports and browser matrix; exact-revision spec then quality admission; update PR #12 and watch final-head CI. No merge or release authorization is implied.
+
+The existing source plan, checklist and evidence below remain historical proof for the initial two-player implementation. AI-specific evidence is appended here as verified; device/release proof remains separately gated.
 
 ## Explicitly separate release / device follow-up (not part of this source PR)
 
