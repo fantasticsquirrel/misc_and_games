@@ -16,6 +16,11 @@ describe('2048 snapshot v1', () => {
       expect(move(decoded,'right',()=>0)).toEqual(move(state,'right',()=>0));
     }
   });
+  test('never inherits missing required fields from Object.prototype',()=>{
+    Object.defineProperty(Object.prototype,'score',{value:0,configurable:true});
+    try { expect(codec2048.decode({board:fresh().board,continued:false})).toBeNull(); }
+    finally { delete (Object.prototype as {score?:number}).score; }
+  });
   test('envelopes reject missing and unsupported versions locally', () => {
     expect(codec2048.id).toBe('2048'); expect(codec2048.version).toBe(1);
     const sessions = {'2048':{version:2,state:fresh()},snake:{version:1,state:{keep:true}}};
@@ -25,7 +30,7 @@ describe('2048 snapshot v1', () => {
   });
   test('rejects corrupt values, sparse arrays, prototypes and accessor payloads', () => {
     for (const value of [null, [], {}, {...fresh(),board:Array(16)}, {...fresh(),board:Array(17).fill(0)},
-      ...[NaN,Infinity,-1,3,2 ** 54].map(n=>({...fresh(),board:[n,...Array(15).fill(0)]})),
+      ...[NaN,Infinity,-1,3,2 ** 52-1,2 ** 54].map(n=>({...fresh(),board:[n,...Array(15).fill(0)]})),
       ...[NaN,Infinity,-1,1.5].map(score=>({...fresh(),score})), {...fresh(),continued:1},
       Object.assign(Object.create({evil:true}),fresh()), {...fresh(),onMove:()=>{}},
       JSON.parse('{"__proto__":{},"board":[],"score":0,"continued":false}')]) expect(codec2048.decode(value)).toBeNull();

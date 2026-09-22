@@ -23,6 +23,21 @@ describe('Snake snapshot v1', () => {
     expect(snakeSessionCodec.decode({...value,running:true})).toBeNull();
     expect(snakeSessionCodec.id).toBe('snake'); expect(snakeSessionCodec.version).toBe(1);
   });
+  test('rejects every nonfinite numeric leaf without mutating or executing input',()=>{
+    const original=snapshot('rival');
+    const visit=(value:any,path:(string|number)[]=[])=>{
+      if(typeof value==='number') {
+        for(const bad of [NaN,Infinity,-Infinity]) {
+          const copy:any=JSON.parse(JSON.stringify(original)); let owner=copy;
+          for(const key of path.slice(0,-1)) owner=owner[key]; owner[path[path.length-1]!]=bad;
+          expect(snakeSessionCodec.decode(copy)).toBeNull();
+        }
+      } else if(value && typeof value==='object') for(const key of Object.keys(value)) visit(value[key],[...path,key]);
+    };
+    visit(original);
+    const getter=jest.fn(()=>original.state); const hostile={}; Object.defineProperty(hostile,'state',{get:getter,enumerable:true});
+    expect(snakeSessionCodec.decode(hostile)).toBeNull(); expect(getter).not.toHaveBeenCalled();
+  });
   test('rejects malformed, oversized, overlapping and mode-inconsistent worlds', () => {
     const value=snapshot('rival');
     const corrupt:any[]=[null,{}, {...value,pace:10},{...value,started:1},Object.create(value),

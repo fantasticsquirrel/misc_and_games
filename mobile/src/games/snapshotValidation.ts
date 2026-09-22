@@ -27,7 +27,7 @@ export function object<S extends Record<string,Parser<unknown>>>(shape:S): Parse
   return value => {
     const source=plain(value); requireValid(Object.keys(source).every(key=>Object.hasOwn(shape,key)));
     const result:Record<string,unknown>={};
-    for(const key of Object.keys(shape)) { const parsed=shape[key]!(source[key]); if(parsed!==undefined) result[key]=parsed; }
+    for(const key of Object.keys(shape)) { const parsed=shape[key]!(Object.getOwnPropertyDescriptor(source,key)?.value); if(parsed!==undefined) result[key]=parsed; }
     return result as {[K in keyof S]:ReturnType<S[K]>};
   };
 }
