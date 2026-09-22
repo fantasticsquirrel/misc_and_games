@@ -1,7 +1,7 @@
 import type { GameSessionCodec } from '../session';
 import type { BoardMatchOptions } from '../board-ai/types';
 import { decodeMatchOptions,isRecord } from '../board-ai/session';
-import { legalCheckersMoves,type CheckersSnapshot,type CheckersState } from './engine';
+import { legalCheckersMoves,moveCheckers,type CheckersSnapshot,type CheckersState } from './engine';
 
 type PackedSnapshot=Omit<CheckersSnapshot,'board'|'positionCounts'>&{board:string};
 /** Counts are cumulative: storing each historical map duplicates quadratic data. */
@@ -63,43 +63,47 @@ function parseCounts(value:unknown):Record<string,number>|null {
   }
   return result;
 }
+function matchesSnapshot(state:CheckersState,packed:PackedSnapshot):boolean {
+  // Compare every durable rule/feedback field; counts are derived only by the engine.
+  const {history,...snapshot}=state;
+  return pack(snapshot).board===packed.board&&state.turn===packed.turn
+    &&state.completedTurns===packed.completedTurns&&state.noProgressTurns===packed.noProgressTurns
+    &&state.forcedFrom===packed.forcedFrom&&state.status===packed.status
+    &&state.lastTurn.length===packed.lastTurn.length
+    &&state.lastTurn.every((hop,i)=>{
+      const recorded=packed.lastTurn[i]!;
+      return hop.from===recorded.from&&hop.to===recorded.to&&hop.capture===recorded.capture;
+    });
+}
 function restore(saved:CheckersSavedGame):CheckersState|null {
-  let counts={...saved.initialCounts};
-  const history:CheckersSnapshot[]=[];
-  const increment=(snapshot:PackedSnapshot)=>{
-    const key=boardKey(snapshot.board,snapshot.turn);
-    counts={...counts,[key]:(counts[key]??0)+1};
-  };
-  for(const packed of saved.history) {
-    const previous=history[history.length-1];
-    const snapshot=unpack(packed);
-    if(!snapshot||snapshot.forcedFrom!==null||snapshot.status!=='playing'
-      ||(previous&&snapshot.completedTurns!==previous.completedTurns+1))return null;
-    if(previous)increment(packed);
-    if(Object.values(counts).some(n=>n>3)||Object.values(counts).reduce((a,b)=>a+b,0)!==snapshot.completedTurns+1)return null;
-    if((counts[boardKey(packed.board,packed.turn)]??0)<1)return null;
-    history.push({...snapshot,positionCounts:counts});
+  // Custom initial boards are supported, but a save must contain the entire history.
+  const packedRoot=saved.history[0]??saved.position,root=unpack(packedRoot);
+  if(!root||root.completedTurns!==0||root.noProgressTurns!==0
+    ||root.forcedFrom!==null||root.lastTurn.length!==0)return null;
+  const counts={...saved.initialCounts},rootKey=boardKey(packedRoot.board,root.turn);
+  if(Object.keys(counts).length!==1||counts[rootKey]!==1)return null;
+  let state:CheckersState={...root,positionCounts:counts,history:[]};
+  const rootStatus=legalCheckersMoves({...state,status:'playing'}).length?'playing'
+    :root.turn==='black'?'red-wins':'black-wins';
+  if(root.status!==rootStatus)return null;
+
+  for(const packed of [...saved.history.slice(1),...(saved.history.length?[saved.position]:[])]) {
+    if(state.status!=='playing'||state.forcedFrom!==null)return null;
+    const target=unpack(packed);
+    if(!target||!target.lastTurn.length)return null;
+    for(let i=0;i<target.lastTurn.length;i++) {
+      // A path is exactly one turn, not multiple legal moves stitched together.
+      if(i>0&&state.forcedFrom===null)return null;
+      const hop=target.lastTurn[i]!,next=moveCheckers(state,hop.from,hop.to);
+      if(next===state)return null;
+      state=next;
+    }
+    if(!matchesSnapshot(state,packed))return null;
+    // The engine shares immutable pieces across turns. Restore independent snapshots,
+    // as before, only after their complete rule state has matched the replay.
+    state={...target,positionCounts:{...state.positionCounts},history:state.history};
   }
-  const current=unpack(saved.position),last=history[history.length-1];
-  if(!current)return null;
-  if(last) {
-    if(current.completedTurns!==last.completedTurns+(current.forcedFrom===null?1:0))return null;
-    if(current.forcedFrom===null)increment(saved.position);
-    else if(current.turn!==last.turn||current.noProgressTurns!==last.noProgressTurns)return null;
-  } else if(current.forcedFrom!==null)return null;
-  if(Object.values(counts).some(n=>n>3)||Object.values(counts).reduce((a,b)=>a+b,0)!==current.completedTurns+1)return null;
-  const position:CheckersState={...current,history,positionCounts:counts};
-  const legal=legalCheckersMoves({...position,status:'playing'});
-  if(current.forcedFrom!==null) {
-    if(current.status!=='playing'||current.board[current.forcedFrom]?.color!==current.turn||!legal.length||legal.some(m=>m.capture===null))return null;
-  } else {
-    const key=boardKey(saved.position.board,current.turn);
-    if((counts[key]??0)<1)return null;
-    const expected=!legal.length?(current.turn==='black'?'red-wins':'black-wins')
-      :(counts[key]??0)>=3?'draw-repetition':current.noProgressTurns>=80?'draw-no-progress':'playing';
-    if(current.status!==expected)return null;
-  }
-  return position;
+  return state;
 }
 export function encodeCheckersSession(state:CheckersState,options:BoardMatchOptions,flipped:boolean):CheckersSavedGame {
   const {history,...position}=state;
