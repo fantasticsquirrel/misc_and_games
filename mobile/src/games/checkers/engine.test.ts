@@ -13,7 +13,7 @@ function position(pieces: Record<string, CheckersPiece>, turn: CheckersColor = '
   const board = Array<CheckersPiece | null>(64).fill(null);
   for (const [name, piece] of Object.entries(pieces)) board[square(name)] = { ...piece };
   return {
-    board, turn, forcedFrom: null, status: 'playing', history: [],
+    board, turn, forcedFrom: null, status: 'playing', history: [], lastTurn: [],
     completedTurns: 0, noProgressTurns: 0, positionCounts: { [key(board, turn)]: 1 },
   };
 }

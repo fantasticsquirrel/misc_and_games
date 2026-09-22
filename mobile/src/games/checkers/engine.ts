@@ -16,6 +16,8 @@ export interface CheckersSnapshot {
   noProgressTurns: number;
   /** Counts of board + side-to-move at turn boundaries, including the initial position. */
   positionCounts: Record<string, number>;
+  /** Accepted hops in the latest turn, including an unfinished forced chain. */
+  lastTurn: CheckersMove[];
 }
 
 export interface CheckersState extends CheckersSnapshot {
@@ -39,7 +41,7 @@ export function createCheckers(): CheckersState {
   });
   return {
     board, turn: 'black', forcedFrom: null, status: 'playing',
-    completedTurns: 0, noProgressTurns: 0,
+    completedTurns: 0, noProgressTurns: 0, lastTurn: [],
     positionCounts: { [positionKey(board, 'black')]: 1 }, history: [],
   };
 }
@@ -91,6 +93,7 @@ export function moveCheckers(state: CheckersState, from: number, to: number): Ch
   if (!move) return state;
   const { history: previousHistory, ...snapshot } = state;
   const history = state.forcedFrom === null ? [...previousHistory, snapshot] : previousHistory;
+  const lastTurn = state.forcedFrom === null ? [move] : [...state.lastTurn, move];
   const board = [...state.board];
   const piece = board[from]!;
   const crowned = !piece.king && Math.floor(to / 8) === (piece.color === 'black' ? 0 : 7);
@@ -98,14 +101,14 @@ export function moveCheckers(state: CheckersState, from: number, to: number): Ch
   board[from] = null;
   if (move.capture !== null) board[move.capture] = null;
   if (move.capture !== null && !crowned && pieceMoves(board, to).some(candidate => candidate.capture !== null)) {
-    return { ...state, board, history, forcedFrom: to };
+    return { ...state, board, history, lastTurn, forcedFrom: to };
   }
   const turn = state.turn === 'black' ? 'red' : 'black';
   const key = positionKey(board, turn);
   const positionCounts = { ...state.positionCounts, [key]: (state.positionCounts[key] ?? 0) + 1 };
   const noProgressTurns = move.capture !== null || !piece.king ? 0 : state.noProgressTurns + 1;
   const next: CheckersState = {
-    ...state, board, history, forcedFrom: null, turn, positionCounts, noProgressTurns,
+    ...state, board, history, lastTurn, forcedFrom: null, turn, positionCounts, noProgressTurns,
     completedTurns: state.completedTurns + 1,
   };
   if (!legalCheckersMoves(next).length) next.status = state.turn === 'black' ? 'black-wins' : 'red-wins';

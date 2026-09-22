@@ -48,9 +48,13 @@ export default function CheckersScreen(_props:GameProps) {
     },
   });
   function change(next:Session) { computer.cancel();update(next); }
+  const humanInput=session.position.status==='playing' && !session.dialog && !computerTurn && !(computerMode && computer.paused);
+  const required=humanInput?legal.filter(move=>move.capture!==null):[];
+  const lastTurn=session.position.lastTurn;
+  const winner=session.position.status==='black-wins'?'Black wins':session.position.status==='red-wins'?'Red wins':undefined;
   const side=session.position.turn==='black'?'Black':'Red';
   const result=session.position.status==='playing'
-    ? `${side} to move${session.position.forcedFrom!==null?' · Continue jumping':legal.some(m=>m.capture!==null)?' · Capture required':''}`
+    ? `${side} to move${!humanInput?'':session.position.forcedFrom!==null?' · Continue jumping':required.length?' · Capture required':''}`
     : ({'black-wins':'Black wins','red-wins':'Red wins','draw-repetition':'Draw · Threefold repetition','draw-no-progress':'Draw · No progress for 40 moves each'} as const)[session.position.status];
   const status=computerMode
     ? `${session.position.status==='playing' && computer.paused?`${result} · Computer paused`:computerTurn?`Computer thinking · ${side}`:`${result} · vs Computer`} · ${session.options.level} ${difficultyName(session.options.level)}`
@@ -71,11 +75,15 @@ export default function CheckersScreen(_props:GameProps) {
     const cells:BoardCell[]=session.position.board.map((piece,index)=>({
       id:coordinate(index),dark:(Math.floor(index/8)+index%8)%2===1,
       label:`${coordinate(index)}, ${piece?`${piece.color==='black'?'Black':'Red'} ${piece.king?'king':'man'}`:'empty'}`,
-      selected:session.selected===index,legal:legal.some(m=>m.from===session.selected && m.to===index),
+      selected:session.selected===index,legal:humanInput && legal.some(m=>m.from===session.selected && m.to===index),
+      lastMove:[...(lastTurn[0]?.from===index?['from' as const]:[]),
+        ...(lastTurn[lastTurn.length-1]?.to===index?['to' as const]:[]),
+        ...(lastTurn.slice(0,-1).some(move=>move.to===index)?['path' as const]:[])],
+      forcedOrigin:required.some(move=>move.from===index),forcedDestination:required.some(move=>move.to===index),
       disabled:session.position.status!=='playing' || !!session.dialog || computerTurn || (computerMode && computer.paused),
       content:piece?<Piece piece={piece} size={size/8}/>:null,
     }));
-    return <Board gameId="checkers" size={size} cells={cells} flipped={session.flipped} onPress={press}/>;
+    return <Board gameId="checkers" size={size} cells={cells} flipped={session.flipped} winner={winner} onPress={press}/>;
   };
   return <>
     <BoardGameLayout title="Checkers" status={status} board={board}

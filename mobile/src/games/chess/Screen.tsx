@@ -68,16 +68,27 @@ export default function ChessScreen(_props: GameProps) {
     const piece=a.board.find(p=>p?.square===id);
     update({...s,selected:piece?.color===a.turn && s.selected!==id?id:null});
   };
+  const lastMove=session.position.moves[session.position.moves.length-1];
+  const fromSquares=lastMove?[lastMove.from]:[];
+  const toSquares=lastMove?[lastMove.to]:[];
+  // Castling moves two pieces; derive the rook endpoints from the accepted king move.
+  if(lastMove && analysis.board.some(piece=>piece?.square===lastMove.to && piece.type==='k') &&
+    Math.abs(lastMove.from.charCodeAt(0)-lastMove.to.charCodeAt(0))===2) {
+    fromSquares.push(`${lastMove.to[0]==='g'?'h':'a'}${lastMove.to[1]}`);
+    toSquares.push(`${lastMove.to[0]==='g'?'f':'d'}${lastMove.to[1]}`);
+  }
+  const winner=analysis.status==='checkmate'?`${analysis.turn==='w'?'Black':'White'} wins`:undefined;
   const board = (size:number) => {
     const cells:BoardCell[]=analysis.board.map((piece,index)=>{
       const id=`${'abcdefgh'[index%8]}${8-Math.floor(index/8)}`;
       return {id,dark:(Math.floor(index/8)+index%8)%2===1,
         label:`${id}, ${piece?`${piece.color==='w'?'White':'Black'} ${names[piece.type]}`:'empty'}`,
-        selected:session.selected===id,legal:analysis.legalMoves.some(m=>m.from===session.selected && m.to===id),
+        selected:session.selected===id,legal:!session.dialog && !computerTurn && !(computerMode && computer.paused) && analysis.legalMoves.some(m=>m.from===session.selected && m.to===id),
+        lastMove:[...(fromSquares.includes(id)?['from' as const]:[]),...(toSquares.includes(id)?['to' as const]:[])],
         disabled:analysis.status!=='playing' || !!session.dialog || computerTurn || (computerMode && computer.paused),
         content:piece?<Text allowFontScaling={false} style={{fontSize:size/8*0.76,lineHeight:size/8,color:'#18332d',fontFamily:'serif'}}>{glyphs[piece.color][piece.type]}︎</Text>:null};
     });
-    return <Board gameId="chess" size={size} cells={cells} flipped={session.flipped} onPress={press}/>;
+    return <Board gameId="chess" size={size} cells={cells} flipped={session.flipped} winner={winner} onPress={press}/>;
   };
   return <>
     <BoardGameLayout title="Chess" status={status} board={board}
