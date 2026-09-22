@@ -106,7 +106,7 @@ Each test/implementation/check/commit step is a small checkpoint. Record RED bef
 2. Verify the actual published dependency version/license, install exact `chess.js@1.4.0` in the mobile workspace and preserve one lockfile.
 3. Commit the plan/dependency foundation, then create isolated engine worktrees from that exact commit.
 
-- [ ] Foundation committed; existing checkout preserved.
+- [x] Foundation committed (`8122eb9`); existing checkout preserved.
 
 ### Task 2: Chess initial position and ordinary legality
 
@@ -125,7 +125,7 @@ Each test/implementation/check/commit step is a small checkpoint. Record RED bef
 2. Run focused RED; implement minimal adapter/result handling, preserving replay history.
 3. Run focused GREEN and typecheck; commit.
 
-- [ ] Chess engine ordinary/special/endgame/undo tests pass.
+- [x] Chess engine ordinary/special/endgame/undo tests pass (81 at `ec22b92`, integrated as `9474908`).
 
 ### Task 4: Checkers setup and normal moves
 
@@ -143,7 +143,7 @@ Each test/implementation/check/commit step is a small checkpoint. Record RED bef
 2. Implement each bounded behavior after its RED signal; assert deep immutability on captures/counters/history.
 3. Run focused GREEN and typecheck; commit.
 
-- [ ] Checkers engine variant/chain/terminal/draw/undo tests pass.
+- [x] Checkers engine variant/chain/terminal/draw/undo tests pass (70 at `f978acf`, integrated as `6ea9560`; spec PASS and quality APPROVED).
 
 ### Task 6: Shared board and compact controls
 
@@ -154,7 +154,7 @@ Each test/implementation/check/commit step is a small checkpoint. Record RED bef
 3. Implement neutral components consuming the contract above. Use native View/Text/Pressable; no DOM-only chessboard package, remote fonts or art.
 4. Rerun GREEN; commit foundation before screen integration.
 
-- [ ] Shared native board, controls and dialogs tested.
+- [x] Shared native board, controls and dialogs tested (5 tests and typecheck at `6975abf`; independent spec PASS and quality APPROVED).
 
 ### Task 7: Playable Chess screen
 
@@ -165,7 +165,7 @@ Each test/implementation/check/commit step is a small checkpoint. Record RED bef
 3. Keep engine fixtures in tests via mocking only initial setup; no production browser state injection or fixture APIs.
 4. Focused GREEN plus engine tests; commit.
 
-- [ ] Chess player flows and native screen tests pass.
+- [x] Chess player flows and native screen tests pass (13 screen + 81 engine tests).
 
 ### Task 8: Playable Checkers screen
 
@@ -175,7 +175,7 @@ Each test/implementation/check/commit step is a small checkpoint. Record RED bef
 2. Implement default `CheckersScreen(GameProps)` and `PreviewCheckers`. Clearly distinguish Black/Red pieces and kings using shape/border/crown markers as well as color.
 3. Focused GREEN plus engine tests; commit.
 
-- [ ] Checkers player flows and native screen tests pass.
+- [x] Checkers player flows and native screen tests pass (7 screen + 70 engine tests; full TypeScript check passed).
 
 ### Task 9: Registry and library integration
 
@@ -186,7 +186,7 @@ Each test/implementation/check/commit step is a small checkpoint. Record RED bef
 3. Update user instructions, module structure and dependency/license notice; link this tracker.
 4. Rerun App/shared/board-game tests and typecheck; commit.
 
-- [ ] Both games discoverable; existing scores/saves untouched; documentation updated.
+- [x] Both games discoverable; existing scores/saves untouched; documentation updated (21 App tests and 16 focused browser journeys).
 
 ### Task 10: Repeatable browser QA and full regression
 
@@ -197,9 +197,9 @@ Each test/implementation/check/commit step is a small checkpoint. Record RED bef
 3. Append each viewport result to evidence JSON, then count/dedupe programmatically. Screenshots at tablet landscape, portrait, phone and short landscape for both games. Inspect actual images before acceptance.
 4. Run the same frozen-revision CI sequence: `npm ci`, `npm run typecheck`, `npm test`, `npm run check:expo`, `npm run export:android`, `npm run export:web`, `npm run test:tablet`. Run dependency audit separately and distinguish pre-existing advisories.
 
-- [ ] Full source/type/Expo/export gates pass.
-- [ ] All existing and new browser journeys pass; screenshots inspected; temp servers stopped.
-- [ ] Exact-revision specification review PASS, followed by quality review APPROVED. Findings require RED regressions and fresh affected gates/review.
+- [x] Full source/type/Expo/export gates pass (frozen v3 clean install: 12 Node tests, 743 Jest tests across 35 suites; Node 22.22.0).
+- [x] All existing and new browser journeys pass (8/8 viewports, 16 unique board-game journeys, no captured browser errors); screenshots inspected; preview ports 8127/8128 no longer listening.
+- [x] Exact-revision specification review PASS, followed by fresh authorized quality review APPROVED at v3. Findings require RED regressions and fresh affected gates/review.
 
 ### Task 11: PR and final handoff
 
@@ -218,4 +218,15 @@ Each test/implementation/check/commit step is a small checkpoint. Record RED bef
 
 ## Evidence ledger
 
-Implementation results, commit identities, test commands and browser artifact paths will be recorded here as they are actually verified. No checklist is a substitute for tool output.
+- Baseline screen/engine/shared reviews: spec PASS then quality APPROVED; screens committed as `fdaa763`.
+- Registry integration: all 21 App tests and full typecheck passed.
+- First clean-install CI attempt: 12 Node tests and 742 Jest tests passed, then Expo online compatibility rejected baseline `expo@56.0.21` (expected `~56.0.22`). Updated only the SDK 56 patch and corresponding lockfile/config assertion; `check:expo` now passes. Earlier full-gate/review evidence must be refreshed for this dependency change.
+- The second clean-install attempt passed 12 Node + 742 Jest tests, typecheck, Expo compatibility and both Android/web exports. Browser testing exposed that React Native Web ignores the native selected-state prop; keyboard selection worked but the DOM did not announce its state. Added a RED regression and web-only `aria-pressed` for square toggle buttons, preserving native selected state.
+- Focused corrected board suite: 26 shared/screen tests, typecheck and web export passed. Real keyboard + coordinate-touch journeys passed for both games at all eight viewport sizes (16 unique journeys), including results/captures, undo, flip, reset, help, re-entry and unchanged local saves. Evidence: `/tmp/lgh-boards-focused/results.json` and adjacent PNGs.
+- Final frozen source candidate: `9e43c7cc29f2b40324fa6d0adcbde58be0fcef7eb59c4bc1d36d954c6a7f1cff`, 107-file manifest in `/tmp/lgh-board-candidate-v3.json`. Coordinator and isolated CI snapshot both matched every file on resumption; post-admission changes are evidence-ledger updates and removal of a surplus EOF blank line in the third-party notice. License wording, application source and tests are unchanged.
+- Final clean-install chain in `/tmp/lgh-board-ci-22w4e6r4` exited 0: `npm ci --no-audit --no-fund`, typecheck, 12 Node tests, 743 Jest tests / 35 suites, Expo compatibility, Android JavaScript export, web export and full browser regression. Local coordinator typecheck and the same full test suite also passed after resumption.
+- Full browser evidence: `/tmp/lgh-board-ci-22w4e6r4/evidence/tablet/results.json`, 8 unique viewports and 16 unique board journeys (8 per game), all passed with empty error lists. Final screenshots were inspected at landscape, portrait, phone and inset-constrained sizes. The browser re-entry assertion follows a reset; progressed-board exit/reset is separately proved by the App tests, not by that browser assertion alone.
+- Source SPEC passed at v3 (`deleg_705e4f0a`). The earlier quality reviewer continued after an approval timeout, so that verdict was not accepted as clearance. After the user's explicit approval to continue, a fresh independent reviewer completed all required reads, including the previously blocked documentation diff, and returned quality/security PASS at the same v3 identity (`deleg_52a1770f`). No blocking findings; no source changes required.
+- Dependency audit: 10 moderate toolchain dependency entries, zero high/critical; the existing `uuid` advisory and `uuid@7.0.3` / `xcode@3.0.1` lock entries are unchanged from main. No `chess.js` advisory reported. This is not a clean-audit claim; see `docs/privacy.md`.
+- Durable local evidence archive: `/root/.hermes/artifacts/little-game-hub/chess-and-checkers-evidence.zip` (32 board screenshots, full browser results, source manifest and audit). SHA-256: `974d66f2fa4ecb6d1c88cc497d5296983b5a8cc13970ee191d0c74bc29262d6e`.
+- Source PR and GitHub CI remain pending below; native APK/release remains separately gated. The user authorized only review, plan reconciliation, feature-branch commit/push, PR creation and CI verification—not merge or publication.

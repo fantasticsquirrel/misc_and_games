@@ -2,6 +2,8 @@ import Game2048, { Preview2048 } from './2048/Screen';
 import SnakeScreen, { PreviewSnake } from './snake/Screen';
 import BreakoutScreen, { PreviewBreakout } from './breakout/Screen';
 import PolygonPanicScreen, { PreviewPolygonPanic } from './kaleidrift/Screen';
+import ChessScreen, { PreviewChess } from './chess/Screen';
+import CheckersScreen, { PreviewCheckers } from './checkers/Screen';
 import type { GameModule } from './types';
 
 export const gameModules: readonly GameModule[] = [
@@ -9,4 +11,6 @@ export const gameModules: readonly GameModule[] = [
   { id: 'snake', title: 'Snake', accent: '#dfecdc', Screen: SnakeScreen, Preview: PreviewSnake },
   { id: 'breakout', title: 'Breakout', accent: '#dce9f1', Screen: BreakoutScreen, Preview: PreviewBreakout },
   { id: 'kaleidrift', title: 'Polygon Panic', accent: '#102342', immersive: true, Screen: PolygonPanicScreen, Preview: PreviewPolygonPanic },
+  { id: 'chess', title: 'Chess', accent: '#e9eedf', description: '2 players · Same device', showBest: false, Screen: ChessScreen, Preview: PreviewChess },
+  { id: 'checkers', title: 'Checkers', accent: '#f4ded1', description: '2 players · Same device', showBest: false, Screen: CheckersScreen, Preview: PreviewCheckers },
 ];

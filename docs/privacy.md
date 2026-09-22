@@ -1,10 +1,12 @@
 # Privacy and dependency notes
 
-The standalone Android app requires no account or internet service. It has no advertising, analytics, purchases, remote game code, cloud synchronization, multiplayer, or user-generated content. Original artwork is bundled locally. Expo OTA updates are disabled.
+The standalone Android app requires no account or internet service. It has no advertising, analytics, purchases, remote game code, cloud synchronization, online multiplayer, or user-generated content. Chess and Checkers support two people sharing the same device; their boards stay in memory only until returning to the library or closing the app. Original artwork is bundled locally. Expo OTA updates are disabled.
 
 AsyncStorage stores a versioned 2048 board, its score/continuation state, game best scores, Polygon Panic settings, and Polygon Panic Campaign progress: collected in-game credits, highest unlocked level, unlocked/equipped permanent attacks, and technology ranks. Credits are fictional gameplay currency only; no payment information or purchases are stored. Snake runs are not resumed after returning to the game library or restarting the app. A rejected or malformed save falls back to a fresh in-memory state with a visible warning. Writes are serialized; hydration completes before gameplay mounts. Clear Android app storage or uninstall to remove local progress. Android automatic backup is disabled in app configuration; operating-system/device-management backup policies are outside the app’s control.
 
 The web export is a development preview served over HTTP locally. It stores equivalent test/game data in that browser’s localStorage. It is not packaged as an offline PWA.
+
+Chess legality uses the locally bundled `chess.js` 1.4.0 library (BSD-2-Clause). It has no AI service or network dependency. Checkers uses an independent in-house pure engine. See `THIRD_PARTY_NOTICES.md`; include this notice with any binary distribution.
 
 ## Initial dependency audit
 

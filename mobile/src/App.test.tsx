@@ -23,10 +23,26 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); jest.runOnlyPendingTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });
 
-test('registry contains four uniquely identified real modular games', () => {
-  expect(gameModules.map(g => g.id)).toEqual(['2048','snake','breakout','kaleidrift']);
+test('registry contains six uniquely identified real modular games', () => {
+  expect(gameModules.map(g => g.id)).toEqual(['2048','snake','breakout','kaleidrift','chess','checkers']);
   gameModules.forEach(g => { expect(typeof g.Screen).toBe('function'); expect(typeof g.Preview).toBe('function'); });
 });
+test.each([['Chess','chess','e2','e4'],['Checkers','checkers','c3','d4']])('hub opens %s, plays a move and exits without writing scores or saves', async (title,id,from,to) => {
+  const {store,driver}=setup(); const view=render(<App store={store}/>);
+  await press(await view.findByRole('button',{name:`Play ${title}`}));
+  const before=JSON.stringify(store.getSnapshot().data);
+  driver.setItem.mockClear();
+  await press(view.getByTestId(`${id}-square-${from}`));
+  await press(view.getByTestId(`${id}-square-${to}`));
+  expect(view.getByTestId(`${id}-square-${from}`).props.accessibilityLabel).toMatch(/empty/i);
+  expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
+  await press(view.getByRole('button',{name:'All games'}));
+  await press(view.getByRole('button',{name:`Play ${title}`}));
+  expect(view.getByTestId(`${id}-square-${from}`).props.accessibilityLabel).not.toMatch(/empty/i);
+  expect(JSON.stringify(store.getSnapshot().data)).toBe(before);
+  expect(driver.setItem).not.toHaveBeenCalled();
+});
+
 test('non-scoring modules show their description without a fictional best score', async () => {
   const module: GameModule = {id:'local-board',title:'Local board',accent:'#fff',description:'2 players · Same device',showBest:false,Screen:()=>null,Preview:()=>null};
   (gameModules as GameModule[]).push(module);

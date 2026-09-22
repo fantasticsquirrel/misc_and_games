@@ -1,6 +1,6 @@
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
-import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Board, type BoardCell } from './Board';
 import { BoardGameLayout } from './BoardGameLayout';
 import { BoardGameDialog } from './BoardGameDialog';
@@ -33,6 +33,16 @@ test('selection and legal destinations have semantic states and visible non-colo
   expect(view.getByTestId('example-square-c8')).toBeDisabled();
   fireEvent.press(view.getByTestId('example-square-c8')); expect(onPress).not.toHaveBeenCalled();
 });
+test('web square buttons expose selected state using valid aria-pressed semantics', () => {
+  const platform=jest.replaceProperty(Platform,'OS','web');
+  try {
+    const marked=cells.map((cell,i)=>({...cell,selected:i===0}));
+    const view=render(<Board gameId="example" size={400} cells={marked} flipped={false} onPress={()=>{}}/>);
+    expect(view.getByTestId('example-square-a8').props['aria-pressed']).toBe(true);
+    expect(view.getByTestId('example-square-b8').props['aria-pressed']).toBe(false);
+  } finally { platform.restore(); }
+});
+
 test('compact action layout forwards controls, disables initial undo and never scrolls gameplay', () => {
   const actions={onUndo:jest.fn(),onFlip:jest.fn(),onNew:jest.fn(),onHelp:jest.fn()};
   const view=render(<BoardGameLayout title="Example" status="White to move" board={size=><View testID="sized-board" style={{width:size,height:size}}/>} canUndo={false} {...actions}/>);

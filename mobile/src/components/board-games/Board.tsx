@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Copy } from '../ui';
 
 export interface BoardCell {
@@ -21,6 +21,7 @@ export function Board({gameId, size, cells, flipped, onPress}: {
       accessibilityRole="button" accessibilityLabel={cell.label}
       accessibilityHint={cell.legal ? 'Legal destination. Activate to move here.' : undefined}
       accessibilityState={{selected:!!cell.selected, disabled:!!cell.disabled}}
+      {...(Platform.OS === 'web' ? {'aria-pressed':!!cell.selected} : {})}
       disabled={!!cell.disabled} onPress={() => onPress(cell.id)}
       style={({pressed}) => ({width:cellSize,height:cellSize,alignItems:'center',justifyContent:'center',backgroundColor:cell.dark?'#7d9b91':'#e9eedf',opacity:pressed?0.8:1})}>
       <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" aria-hidden style={StyleSheet.absoluteFill}>
