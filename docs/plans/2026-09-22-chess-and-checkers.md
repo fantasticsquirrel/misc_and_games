@@ -207,7 +207,7 @@ Each test/implementation/check/commit step is a small checkpoint. Record RED bef
 2. Check `git diff --check`, explicit staged paths and no runtime artifacts. Push only the feature branch; create PR with plan link, scope, tests and proof limitations.
 3. Read the PR back, wait for exact-head CI and report link/results with the detailed plan attached or linked. Do not merge main.
 
-- [ ] PR opened and exact-head CI verified green.
+- [x] [PR #12](https://github.com/fantasticsquirrel/misc_and_games/pull/12) opened; exact source head `b27b4c651669322265a119197b07b58a4f4694d0` verified green in [App checks run 35676812935](https://github.com/fantasticsquirrel/misc_and_games/actions/runs/35676812935). Subsequent evidence-only commits retain the same application/test sources and are checked by the PR workflow too.
 
 ## Explicitly separate release / device follow-up (not part of this source PR)
 
@@ -229,4 +229,5 @@ Each test/implementation/check/commit step is a small checkpoint. Record RED bef
 - Source SPEC passed at v3 (`deleg_705e4f0a`). The earlier quality reviewer continued after an approval timeout, so that verdict was not accepted as clearance. After the user's explicit approval to continue, a fresh independent reviewer completed all required reads, including the previously blocked documentation diff, and returned quality/security PASS at the same v3 identity (`deleg_52a1770f`). No blocking findings; no source changes required.
 - Dependency audit: 10 moderate toolchain dependency entries, zero high/critical; the existing `uuid` advisory and `uuid@7.0.3` / `xcode@3.0.1` lock entries are unchanged from main. No `chess.js` advisory reported. This is not a clean-audit claim; see `docs/privacy.md`.
 - Durable local evidence archive: `/root/.hermes/artifacts/little-game-hub/chess-and-checkers-evidence.zip` (32 board screenshots, full browser results, source manifest and audit). SHA-256: `974d66f2fa4ecb6d1c88cc497d5296983b5a8cc13970ee191d0c74bc29262d6e`.
-- Source PR and GitHub CI remain pending below; native APK/release remains separately gated. The user authorized only review, plan reconciliation, feature-branch commit/push, PR creation and CI verification—not merge or publication.
+- Source delivered in [PR #12](https://github.com/fantasticsquirrel/misc_and_games/pull/12). All GitHub Actions steps passed for source head `b27b4c651669322265a119197b07b58a4f4694d0` in [run 35676812935](https://github.com/fantasticsquirrel/misc_and_games/actions/runs/35676812935), including fresh install, full tests, both exports and browser regression. Downloaded `tablet-preview-evidence` independently confirms 8 passing viewports, 16 unique board journeys and no captured browser errors. The PR checks expose the latest evidence-only head's status.
+- Native APK/release remains separately gated. The user authorized only review, plan reconciliation, feature-branch commit/push, PR creation and CI verification—not merge or publication. PR remains open, with no auto-merge enabled; the original checkout and remote main remain untouched.
