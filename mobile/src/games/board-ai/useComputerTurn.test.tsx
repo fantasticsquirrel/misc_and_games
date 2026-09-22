@@ -65,6 +65,38 @@ function capturedTimers(spy: jest.SpyInstance) {
   return spy.mock.calls.map(call => call[0] as () => void);
 }
 
+test('human turn can explicitly resume after background without starting a search', () => {
+  const view=setup({active:false});
+  changeApp('background');changeApp('active');
+  expect(view.result.current.paused).toBe(true);
+  act(()=>view.result.current.resume());
+  expect(view.result.current.paused).toBe(false);
+  finish();expect(view.create).not.toHaveBeenCalled();
+});
+
+test('result validation exceptions pause safely and can retry without escaping the timer', () => {
+  const onResult=jest.fn().mockImplementationOnce(()=>{throw new Error('Invalid computer move');});
+  const view=setup({onResult});
+  expect(()=>finish()).not.toThrow();
+  expect(view.result.current.paused).toBe(true);
+  expect(view.result.current.error).toBe('Invalid computer move');
+  expect(jest.getTimerCount()).toBe(0);
+  act(()=>view.result.current.resume());finish();
+  expect(onResult).toHaveBeenCalledTimes(2);expect(view.result.current.paused).toBe(false);
+});
+
+test('a throwing obsolete result handler cannot pause its replacement job', () => {
+  const fresh=jest.fn();
+  const view=setup({onResult:()=>{
+    view.result.current.cancel();
+    view.rerender({...view.options,jobKey:{},onResult:fresh});
+    throw new Error('Obsolete callback');
+  }});
+  expect(()=>finish()).not.toThrow();finish();
+  expect(view.result.current.paused).toBe(false);
+  expect(view.result.current.error).toBeNull();expect(fresh).toHaveBeenCalledTimes(1);
+});
+
 test('defers factory and search for 100ms so thinking can paint', () => {
   const view = setup();
   expect(view.create).not.toHaveBeenCalled();

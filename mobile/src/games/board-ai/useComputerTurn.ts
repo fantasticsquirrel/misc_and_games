@@ -78,11 +78,13 @@ export function useComputerTurn<M>(options: Options<M>): {
     const own: Job<M> = { key: current.jobKey };
     const create = current.create;
     job.current = own;
-    const valid = () => mounted.current && job.current === own
+    const live = () => mounted.current
       && generation.current === token && latest.current.enabled && latest.current.active
       && Object.is(latest.current.jobKey, own.key) && appState.current === 'active';
+    const valid = () => job.current === own && live();
     const fail = (error: unknown) => {
-      if (!valid()) return;
+      // A completed job is detached, but its callback still owns this generation.
+      if (!live()) return;
       update(true, error instanceof Error ? error.message : String(error));
       invalidate();
     };
@@ -106,7 +108,8 @@ export function useComputerTurn<M>(options: Options<M>): {
         if (next.done) {
           job.current = null;
           // Detach before the callback; its state changes may start another job.
-          latest.current.onResult(next.value.move);
+          try { latest.current.onResult(next.value.move); }
+          catch (error) { fail(error); }
           return;
         }
         if (performance.now() - started >= 6) break;
@@ -123,7 +126,7 @@ export function useComputerTurn<M>(options: Options<M>): {
   }, [invalidate, update]);
 
   const resume = useCallback(() => {
-    if (!mounted.current || !latest.current.enabled || !latest.current.active
+    if (!mounted.current || !latest.current.enabled
       || appState.current !== 'active' || !paused.current) return;
     backgroundHold.current = false;
     start();
