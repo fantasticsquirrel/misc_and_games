@@ -98,6 +98,114 @@ test('failed session writes remain retryable even when unchanged', async () => {
   expect(driver.setItem).toHaveBeenCalledTimes(2); expect(store.getSnapshot().error).toBeNull();
 });
 
+test.each([
+  ['invalid', { count: -1 }],
+  ['oversized', { count: 1, extra: 'x'.repeat(2_100_000) }],
+])('retrying storage preserves the warning for a rejected %s snapshot', async (_label, value) => {
+  const { store, driver, raw } = await setup();
+  store.saveSession(codec, { count: 8 }); await store.flush();
+  store.saveSession(codec, value as { count: number });
+  const warning = store.getSnapshot().error;
+  expect(warning).toMatch(/invalid or too large/i);
+
+  store.retrySave(); await store.flush();
+  expect(driver.setItem).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(raw()!).sessions[codec.id].state).toEqual({ count: 8 });
+  expect(store.getSnapshot().error).toBe(warning);
+});
+
+test.each<[string, (store: ReturnType<typeof createStore>) => void]>([
+  ['another module', store => store.saveSession({ ...codec, id: 'other-game' }, { count: 3 })],
+  ['best score', store => store.recordBest('snake', 3)],
+  ['legacy progress', store => store.saveProgress({ board: [2, 2, ...Array(14).fill(0)], score: 0, continued: false })],
+  ['settings', store => store.saveKaleidriftSettings({ ...emptyData().kaleidrift, effects: 'reduced' })],
+  ['campaign', store => store.saveKaleidriftCampaign({ ...emptyData().kaleidriftCampaign, credits: 3 })],
+])('a successful %s write cannot clear another module\'s invalid snapshot warning', async (_label, write) => {
+  const { store, driver, raw } = await setup();
+  store.saveSession(codec, { count: 8 }); await store.flush();
+  store.saveSession(codec, { count: -1 });
+  const warning = store.getSnapshot().error;
+  expect(warning).toMatch(/invalid or too large/i);
+
+  write(store); await store.flush();
+  expect(driver.setItem).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(raw()!).sessions[codec.id].state).toEqual({ count: 8 });
+  expect(store.getSnapshot().error).toBe(warning);
+});
+
+test.each(['cached candidate', 'canonical state'])('a corrected %s clears its module warning without a redundant write', async path => {
+  const { store, driver } = await setup();
+  const decodeSpy = jest.fn((value: unknown) => {
+    const state = codec.decode(value);
+    return state ? { count: state.count } : null;
+  });
+  const normalizingCodec = { ...codec, decode: decodeSpy };
+  store.saveSession(normalizingCodec, { count: 8 }); await store.flush();
+  store.saveSession(normalizingCodec, { count: -1 });
+  expect(store.getSnapshot().error).toMatch(/invalid or too large/i);
+  const listener = jest.fn(); store.subscribe(listener);
+
+  const corrected = path === 'cached candidate' ? { count: 8 } : { count: 8, nested: { value: 1 } };
+  store.saveSession(normalizingCodec, corrected); await store.flush();
+  expect(store.getSnapshot().error).toBeNull();
+  expect(listener).toHaveBeenCalledTimes(1);
+  expect(driver.setItem).toHaveBeenCalledTimes(1);
+  expect(decodeSpy).toHaveBeenCalledTimes(path === 'cached candidate' ? 2 : 3);
+});
+
+test.each(['first', 'second'])('invalid module warnings remain until both modules recover (%s recovers first)', async first => {
+  const { store, raw } = await setup();
+  const firstCodec = { ...codec, id: 'first' };
+  const secondCodec = { ...codec, id: 'second' };
+  store.saveSession(firstCodec, { count: 1 });
+  store.saveSession(secondCodec, { count: 1 }); await store.flush();
+  store.saveSession(firstCodec, { count: -1 });
+  store.saveSession(secondCodec, { count: -1 });
+  const warning = store.getSnapshot().error;
+  expect(warning).toMatch(/invalid or too large/i);
+
+  const recovered = first === 'first' ? firstCodec : secondCodec;
+  const remaining = first === 'first' ? secondCodec : firstCodec;
+  store.saveSession(recovered, { count: 2 }); await store.flush();
+  expect(JSON.parse(raw()!).sessions[recovered.id].state).toEqual({ count: 2 });
+  expect(store.getSnapshot().error).toBe(warning);
+  store.saveSession(remaining, { count: 3 }); await store.flush();
+  expect(JSON.parse(raw()!).sessions[remaining.id].state).toEqual({ count: 3 });
+  expect(store.getSnapshot().error).toBeNull();
+});
+
+test('a deduplicated valid correction does not clear an outstanding storage failure', async () => {
+  const { store, driver } = await setup(); driver.setItem.mockRejectedValueOnce(Error('full'));
+  store.saveSession(codec, { count: 8 }); await store.flush();
+  const storageWarning = store.getSnapshot().error;
+  expect(storageWarning).toMatch(/storage may be full/i);
+  store.saveSession(codec, { count: -1 });
+  expect(store.getSnapshot().error).toMatch(/invalid or too large/i);
+
+  store.saveSession(codec, { count: 8 }); await store.flush();
+  expect(store.getSnapshot().error).toBe(storageWarning);
+  expect(driver.setItem).toHaveBeenCalledTimes(1);
+  store.retrySave(); await store.flush();
+  expect(store.getSnapshot().error).toBeNull();
+  expect(driver.setItem).toHaveBeenCalledTimes(2);
+});
+
+test('an in-flight retry clears only the storage failure, not a newer invalid snapshot warning', async () => {
+  const { store, driver } = await setup(); driver.setItem.mockRejectedValueOnce(Error('full'));
+  store.saveSession(codec, { count: 8 }); await store.flush();
+  expect(store.getSnapshot().error).toMatch(/storage may be full/i);
+  let release!: () => void;
+  driver.setItem.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }));
+  store.retrySave(); await Promise.resolve();
+  store.saveSession(codec, { count: -1 });
+  release(); await store.flush();
+  expect(store.getSnapshot().error).toMatch(/invalid or too large/i);
+
+  store.saveSession(codec, { count: 8 }); await store.flush();
+  expect(store.getSnapshot().error).toBeNull();
+  expect(driver.setItem).toHaveBeenCalledTimes(2);
+});
+
 test('migration is queued before ready subscriber writes and cannot overwrite them', async () => {
   const legacy = { ...emptyData(), version: 4 };
   const driver = { getItem: async () => JSON.stringify(legacy), setItem: jest.fn(async (_key: string, _value: string) => {}) };
