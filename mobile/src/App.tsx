@@ -1,16 +1,45 @@
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { BackHandler, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Button, Copy, colors, styles } from './components/ui';
 import { gameModules } from './games/registry';
+import type { SessionParticipant, SessionRegistrar } from './games/session';
 import { createStore, type GameStore } from './storage/store';
 
 const localStore = createStore(AsyncStorage);
 export default function App({ store = localStore }: { store?: GameStore }) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: string; owner: number } | null>(null);
+  const activeId = selection?.id ?? null;
+  const owner = useRef(0);
+  const participant = useRef<{ value: SessionParticipant; owner: number } | null>(null);
+  const exitingOwner = useRef<number | null>(null);
+  const [exiting, setExiting] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const registerSession = useCallback<SessionRegistrar>(value => {
+    if (!selection || owner.current !== selection.owner) return () => {};
+    const registration = { value, owner: selection.owner };
+    participant.current = registration;
+    return () => { if (participant.current === registration) participant.current = null; };
+  }, [selection]);
+  const exitGame = useCallback(() => {
+    if (!selection || owner.current !== selection.owner || exitingOwner.current !== null) return;
+    const exitOwner = selection.owner;
+    exitingOwner.current = exitOwner;
+    setExiting(true);
+    // Freeze input/simulation synchronously; keep the screen alive until its write drains.
+    participant.current?.value.suspendAndSave();
+    void store.flush().then(() => {
+      if (!mounted.current || owner.current !== exitOwner) return;
+      participant.current = null;
+      exitingOwner.current = null;
+      setExiting(false);
+      setSelection(null);
+    });
+  }, [selection, store]);
   const [systemBackSignal, setSystemBackSignal] = useState(0);
   const active = gameModules.find(game => game.id === activeId);
   const immersive = active?.immersive === true;
@@ -21,27 +50,35 @@ export default function App({ store = localStore }: { store?: GameStore }) {
     if (Platform.OS === 'web') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (activeId !== null) {
+        if (exitingOwner.current !== null) return true;
         if (immersive) setSystemBackSignal(signal => signal + 1);
-        else setActiveId(null);
+        else exitGame();
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, [activeId, immersive]);
-  function openGame(id: string) { setSystemBackSignal(0); setActiveId(id); }
-  function exitGame() { setActiveId(null); }
+  }, [activeId, immersive, exitGame]);
+  function openGame(id: string) {
+    participant.current = null;
+    exitingOwner.current = null;
+    setExiting(false);
+    setSystemBackSignal(0);
+    setSelection({ id, owner: ++owner.current });
+  }
   return <SafeAreaProvider><SafeAreaView testID="app-safe" style={[local.safe, immersive && local.immersiveSafe]}>
     <StatusBar style={immersive ? "light" : "dark"}/>
     <View testID="app-page" style={[local.page, immersive && local.immersivePage]}>
       {!immersive && <View testID="game-header" style={local.brand}>
         {width >= 500 && <View accessible={false} style={local.mark}>{[colors.teal,'#ddb271','#97bda6','#d6e4e9'].map(c => <View key={c} style={{ width: 13, height: 13, borderRadius: 4, backgroundColor: c }}/>)}</View>}
         <Copy accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2} style={local.brandName}>Little Game Hub</Copy>
-        {active && <Button label="All games" secondary onPress={() => setActiveId(null)}/>}
+        {active && <Button label="All games" secondary disabled={exiting} onPress={exitGame}/>}
       </View>}
       {!snapshot.ready ? <Copy>Loading…</Copy> : <>
         {snapshot.error && <View style={local.warning}><Copy style={{ flexShrink: 1 }}>{snapshot.error}</Copy><Button label="Try saving again" secondary onPress={store.retrySave}/></View>}
-        {active ? <active.Screen key={active.id} store={store} data={snapshot.data} onExit={exitGame} systemBackSignal={systemBackSignal}/> :
+        {active ? <View testID="session-input-boundary" style={local.session} pointerEvents={exiting ? 'none' : 'auto'} accessibilityElementsHidden={exiting} importantForAccessibility={exiting ? 'no-hide-descendants' : 'auto'}>
+          <active.Screen key={selection!.owner} store={store} data={snapshot.data} onExit={exitGame} registerSession={registerSession} systemBackSignal={systemBackSignal}/>
+        </View> :
           <ScrollView testID="library-scroll" contentContainerStyle={local.libraryScroll}>
             <View testID="library-grid" style={[local.library, wideGrid && local.libraryWide]}>
               {gameModules.map(game => <View key={game.id} testID={`game-card-${game.id}`} style={[local.card, wideGrid && local.wideCard]}>
@@ -60,6 +97,7 @@ export default function App({ store = localStore }: { store?: GameStore }) {
   </SafeAreaView></SafeAreaProvider>;
 }
 const local = StyleSheet.create({
+  session: { flex: 1, minHeight: 0 },
   safe: { flex: 1, backgroundColor: colors.paper },
   immersiveSafe: { backgroundColor: '#07101e' },
   page: { flex: 1, minHeight: 0, padding: 12, width: '100%', maxWidth: 1168, alignSelf: 'center', gap: 12 },

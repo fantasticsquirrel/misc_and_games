@@ -152,7 +152,7 @@ test('Android hardware Back returns to the library and consumes game navigation'
   jest.spyOn(BackHandler,'addEventListener').mockImplementation((_event,callback)=>{back=callback as ()=>boolean; return {remove:jest.fn()};});
   const view=render(<App store={setup().store}/>);
   await press(await view.findByRole('button',{name:'Play Snake'}));
-  act(()=>{expect(back()).toBe(true);});
+  await act(async()=>{expect(back()).toBe(true);});
   expect(view.getByRole('button',{name:'Play 2048'})).toBeTruthy();
   expect(back()).toBe(false);
 });
