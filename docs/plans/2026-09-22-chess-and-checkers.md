@@ -24,7 +24,7 @@
 
 ### Verified predecessor, not the pending delivery
 
-The computer-reply deadline correction is committed/pushed at `7e9663df28caff9197f4d1d86edbbfa9ebebbf4b`. Source SPEC/QUALITY passed the 121-file digest `81871591843d3da3cdaf890b814bcbe63a7a0a64ceacbbfd2521752c196e67c0`; clean local gates and exact-head CI [35789109794](https://github.com/fantasticsquirrel/misc_and_games/actions/runs/35789109794) passed 929 Jest/17 Node tests, 160 AI cases across eight layouts and 16 pass-and-play journeys. Expert d3 fell from 43.795s to 1.518s in the same no-JIT/delayed-slice host probe, not device proof. The `0.1.13`/14 EAS build `d2e569db-12ce-4418-8455-ede6b74aaa73` was requested canceled after this scope change (provider readback initially `PENDING_CANCEL`); never distribute that latency-only candidate as the combined delivery. Preserve its deadline fix.
+The computer-reply deadline correction is committed/pushed at `7e9663df28caff9197f4d1d86edbbfa9ebebbf4b`. Source SPEC/QUALITY passed the 121-file digest `81871591843d3da3cdaf890b814bcbe63a7a0a64ceacbbfd2521752c196e67c0`; clean local gates and exact-head CI [35789109794](https://github.com/fantasticsquirrel/misc_and_games/actions/runs/35789109794) passed 929 Jest/17 Node tests, 160 AI cases across eight layouts and 16 pass-and-play journeys. Expert d3 fell from 43.795s to 1.518s in the same no-JIT/delayed-slice host probe, not device proof. The `0.1.13`/14 EAS build `d2e569db-12ce-4418-8455-ede6b74aaa73` was canceled after this scope change (exact provider readback `CANCELED`); never distribute that latency-only candidate as the combined delivery. Preserve its deadline fix.
 
 ### Implementation and acceptance checklist
 
