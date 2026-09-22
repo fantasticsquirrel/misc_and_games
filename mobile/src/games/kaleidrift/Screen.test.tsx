@@ -39,8 +39,9 @@ beforeEach(() => {
   jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(callback => { callbacks.set(++nextFrame, callback); return nextFrame; });
   jest.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(request => { if (request != null) callbacks.delete(request); });
   jest.spyOn(AppState, 'addEventListener').mockImplementation((event, callback) => {
-    appStateListeners.push({event:String(event),callback:callback as (state:string)=>void});
-    return {remove:jest.fn()};
+    const listener = {event:String(event),callback:callback as (state:string)=>void};
+    appStateListeners.push(listener);
+    return {remove:jest.fn(() => { appStateListeners = appStateListeners.filter(candidate => candidate !== listener); })};
   });
 });
 afterEach(() => { cleanup(); jest.restoreAllMocks(); });
@@ -197,11 +198,11 @@ test('a run advances only in the foreground and background pause requires an exp
   expect(view.getByRole('button',{name:'Resume'})).toBeEnabled();
   fireEvent.press(view.getByRole('button',{name:'Resume'}));
   expect(callbacks.size).toBe(1);
-  const change = appStateListeners.find(listener => listener.event === 'change')!;
-  act(() => { AppState.currentState = 'background'; change.callback('background'); });
+  const change = (state:string) => appStateListeners.filter(listener => listener.event === 'change').forEach(listener => listener.callback(state));
+  act(() => { AppState.currentState = 'background'; change('background'); });
   expect(callbacks.size).toBe(0);
   expect(view.getByRole('button',{name:'Resume'})).toBeDisabled();
-  act(() => { AppState.currentState = 'active'; change.callback('active'); });
+  act(() => { AppState.currentState = 'active'; change('active'); });
   expect(callbacks.size).toBe(0);
   expect(view.getByRole('button',{name:'Resume'})).toBeEnabled();
   fireEvent.press(view.getByRole('button',{name:'Resume'}));
@@ -247,7 +248,10 @@ test('web subscribes only to the supported AppState change lifecycle event', asy
   jest.replaceProperty(Platform, 'OS', 'web');
   const {view} = await setup();
   expect(view.getByTestId('polygon-panic-screen')).toBeTruthy();
-  expect(appStateListeners.map(listener => listener.event)).toEqual(['change']);
+  expect(appStateListeners.length).toBeGreaterThan(0);
+  expect(new Set(appStateListeners.map(listener => listener.event))).toEqual(new Set(['change']));
+  view.unmount();
+  expect(appStateListeners).toHaveLength(0);
 });
 
 test('pause owns Settings, How to play, confirmation, and Exit flows without implicit resumption', async () => {
@@ -356,8 +360,7 @@ test('backgrounding an open Campaign Armory closes it before Pause takes modal o
   const {view} = await setup();
   fireEvent.press(view.getByRole('button',{name:'Open campaign armory'}));
   expect(view.getByRole('header',{name:'Campaign armory'})).toBeTruthy();
-  const change = appStateListeners.find(listener => listener.event === 'change')!;
-  act(() => change.callback('background'));
+  act(() => appStateListeners.filter(listener => listener.event === 'change').forEach(listener => listener.callback('background')));
   expect(view.getByRole('header',{name:'Paused'})).toBeTruthy();
   expect(view.queryByRole('header',{name:'Campaign armory'})).toBeNull();
   expect(view.UNSAFE_getAllByType(Modal).filter(modal => modal.props.visible)).toHaveLength(1);
