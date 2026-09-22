@@ -13,4 +13,6 @@ export interface GameModule {
   Screen: React.ComponentType<GameProps>;
   Preview: React.ComponentType;
   immersive?: boolean;
+  description?: string;
+  showBest?: boolean;
 }

@@ -48,7 +48,8 @@ export default function App({ store = localStore }: { store?: GameStore }) {
                 <View style={[local.art, { backgroundColor: game.accent }]}><game.Preview/></View>
                 <View style={local.cardBody}>
                   <Copy accessibilityRole="header" style={styles.title}>{game.title}</Copy>
-                  <View style={local.bestRow}><Copy style={styles.subtitle}>Best</Copy><Copy style={{ fontWeight: '800', fontSize: 21 }}>{snapshot.data.best[game.id] ?? 0}</Copy></View>
+                  {game.description && <Copy style={styles.subtitle}>{game.description}</Copy>}
+                  {game.showBest !== false && <View style={local.bestRow}><Copy style={styles.subtitle}>Best</Copy><Copy style={{ fontWeight: '800', fontSize: 21 }}>{snapshot.data.best[game.id] ?? 0}</Copy></View>}
                   <Button label={`Play ${game.title}`} onPress={() => openGame(game.id)}/>
                 </View>
               </View>)}

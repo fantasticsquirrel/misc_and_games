@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { AppState, BackHandler, Modal, Platform, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import App from './App';
 import { createStore, emptyData } from './storage/store';
@@ -27,6 +27,19 @@ test('registry contains four uniquely identified real modular games', () => {
   expect(gameModules.map(g => g.id)).toEqual(['2048','snake','breakout','kaleidrift']);
   gameModules.forEach(g => { expect(typeof g.Screen).toBe('function'); expect(typeof g.Preview).toBe('function'); });
 });
+test('non-scoring modules show their description without a fictional best score', async () => {
+  const module: GameModule = {id:'local-board',title:'Local board',accent:'#fff',description:'2 players · Same device',showBest:false,Screen:()=>null,Preview:()=>null};
+  (gameModules as GameModule[]).push(module);
+  try {
+    const view=render(<App store={setup().store}/>);
+    await view.findByRole('button',{name:'Play Local board'});
+    const card=view.getByTestId('game-card-local-board');
+    expect(within(card).getByText('2 players · Same device')).toBeTruthy();
+    expect(within(card).queryByText('Best')).toBeNull();
+    expect(within(view.getByTestId('game-card-2048')).getByText('Best')).toBeTruthy();
+  } finally { (gameModules as GameModule[]).pop(); }
+});
+
 test('hydration gates gameplay and hub opens both games with actual controls', async () => {
   const {store}=setup(); const view=render(<App store={store}/>);
   expect(view.queryByRole('button',{name:'Play 2048'})).toBeNull();
