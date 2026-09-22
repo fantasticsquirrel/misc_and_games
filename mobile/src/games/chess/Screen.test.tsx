@@ -60,7 +60,7 @@ test('committed moves and captures cannot be undone; only confirmed restart rese
   expect(view.queryByRole('button',{name:/undo/i,includeHiddenElements:true})).toBeNull();
   expect(save).not.toHaveBeenCalled(); expect(progress).not.toHaveBeenCalled();
 });
-test('help states same-device, session-only and automatic-draw conventions; native Back only closes help',()=>{
+test('help states same-device, durable sessions and automatic-draw conventions; native Back only closes help',()=>{
   const {view,square,move,button}=setup(); move('e2','e4');
   fireEvent.press(button('How to play'));
   expect(view.getByText(/same device/i)).toBeTruthy();
@@ -106,10 +106,11 @@ test.each([
  expect(view.queryByRole('button',{name:/undo/i,includeHiddenElements:true})).toBeNull();
 });
 test('backgrounding has no automatic gameplay and preview is decorative',()=>{
-  const listener=jest.spyOn(AppState,'addEventListener');
+  const remove=jest.fn();
+  const listener=jest.spyOn(AppState,'addEventListener').mockReturnValue({remove});
   const {view,square,move}=setup(); move('e2','e4');
-  expect(listener).not.toHaveBeenCalled();
+  expect(listener).toHaveBeenCalledWith('change',expect.any(Function));
   expect(square('e4').props.accessibilityLabel).toMatch(/White pawn/i);
-  view.unmount();
+  view.unmount();expect(remove).toHaveBeenCalledTimes(1);
   const preview=render(<PreviewChess/>); expect(preview.queryAllByRole('button')).toHaveLength(0);
 });

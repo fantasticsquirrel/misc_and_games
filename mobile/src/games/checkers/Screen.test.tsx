@@ -106,7 +106,10 @@ test('flip, help, native modal Back and confirmed restart preserve unrelated sav
   expect(view.queryByRole('button',{name:/undo/i,includeHiddenElements:true})).toBeNull();
   expect(save).not.toHaveBeenCalled(); expect(progress).not.toHaveBeenCalled();
 });
-test('static turns own no background clock or listener and preview is decorative',()=>{
-  const listener=jest.spyOn(AppState,'addEventListener'); const {view}=setup(); expect(listener).not.toHaveBeenCalled(); view.unmount();
+test('static turns clean up their persistence listener and preview is decorative',()=>{
+  const remove=jest.fn();
+  const listener=jest.spyOn(AppState,'addEventListener').mockReturnValue({remove});
+  const {view}=setup();expect(listener).toHaveBeenCalledWith('change',expect.any(Function));
+  view.unmount();expect(remove).toHaveBeenCalledTimes(1);
   const preview=render(<PreviewCheckers/>); expect(preview.queryAllByRole('button')).toHaveLength(0);
 });

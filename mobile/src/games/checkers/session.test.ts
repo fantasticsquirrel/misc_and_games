@@ -41,6 +41,13 @@ test('decoded state has no aliases to stored payload, including counts and histo
   const piece=s.board.findIndex(Boolean);result.board[piece]!.king=true;
   expect(s.board[piece]!.king).toBe(false);expect(result.history[0]!.board).toEqual(s.history[0]!.board);
 });
+test.each(['missing','capture','chain'])('rejects invalid last-turn feedback path: %s',fault=>{
+  const raw=JSON.parse(JSON.stringify(encodeCheckersSession(moveCheckers(createCheckers(),42,33),options,false)));
+  if(fault==='missing')delete raw.position.lastTurn;
+  if(fault==='capture')raw.position.lastTurn[0].capture=999;
+  if(fault==='chain')raw.position.lastTurn.push({from:44,to:35,capture:null});
+  expect(checkersSessionCodec.decode(raw)).toBeNull();
+});
 test.each(['board','forced','counter','history','options','counts','status'])('rejects corrupted %s without mutating input',field=>{
   const raw=JSON.parse(JSON.stringify(encodeCheckersSession(moveCheckers(createCheckers(),42,33),options,false)));
   if(field==='board')raw.position.board='x'.repeat(64);

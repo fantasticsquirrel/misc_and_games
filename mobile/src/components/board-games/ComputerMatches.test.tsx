@@ -59,8 +59,9 @@ for(const game of games) {
     });
     test('an expired cancelled Expert search cannot commit; explicit Resume gets a fresh budget',async()=>{
       slowSlices();
-      let change:((state:'background'|'active')=>void)|undefined;
-      jest.spyOn(AppState,'addEventListener').mockImplementation((event,callback)=>{if(event==='change')change=callback;return {remove:jest.fn()};});
+      const listeners=new Set<(state:'background'|'active')=>void>();
+      const change=(state:'background'|'active')=>{AppState.currentState=state;listeners.forEach(fn=>fn(state));};
+      jest.spyOn(AppState,'addEventListener').mockImplementation((event,callback)=>{if(event==='change')listeners.add(callback);return {remove:()=>listeners.delete(callback)};});
       const s=setup(game);s.start(levels[4]);s.move();const before=s.labels();
       await act(async()=>{await jest.advanceTimersByTimeAsync(300);});
       expect(s.status()).toHaveTextContent(/Computer thinking/);
@@ -135,8 +136,9 @@ for(const game of games) {
       s.move();await finish();expect(s.status()).toHaveTextContent(new RegExp(`^${s.second} to move`));expect(s.status()).not.toHaveTextContent(/computer/i);
     });
     test('background stops a pending reply; foreground waits for explicit Resume computer',async()=>{
-      let change:((state:'background'|'active')=>void)|undefined;
-      jest.spyOn(AppState,'addEventListener').mockImplementation((event,callback)=>{if(event==='change')change=callback;return {remove:jest.fn()};});
+      const listeners=new Set<(state:'background'|'active')=>void>();
+      const change=(state:'background'|'active')=>{AppState.currentState=state;listeners.forEach(fn=>fn(state));};
+      jest.spyOn(AppState,'addEventListener').mockImplementation((event,callback)=>{if(event==='change')listeners.add(callback);return {remove:()=>listeners.delete(callback)};});
       const s=setup(game);s.start();s.move();const before=s.labels();
       act(()=>change!('background'));await finish();expect(s.labels()).toEqual(before);
       act(()=>change!('active'));await finish();expect(s.labels()).toEqual(before);
@@ -144,8 +146,9 @@ for(const game of games) {
       expect(s.status()).toHaveTextContent(new RegExp(`^${s.first} to move`));
     });
     test('background during the human turn can resume without inventing a computer move',async()=>{
-      let change:((state:'background'|'active')=>void)|undefined;
-      jest.spyOn(AppState,'addEventListener').mockImplementation((event,callback)=>{if(event==='change')change=callback;return {remove:jest.fn()};});
+      const listeners=new Set<(state:'background'|'active')=>void>();
+      const change=(state:'background'|'active')=>{AppState.currentState=state;listeners.forEach(fn=>fn(state));};
+      jest.spyOn(AppState,'addEventListener').mockImplementation((event,callback)=>{if(event==='change')listeners.add(callback);return {remove:()=>listeners.delete(callback)};});
       const s=setup(game);s.start();const before=s.labels();
       act(()=>change!('background'));act(()=>change!('active'));await finish();
       expect(s.status()).toHaveTextContent(`${s.first} to move · Computer paused · 1 Beginner`);

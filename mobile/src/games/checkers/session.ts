@@ -35,8 +35,22 @@ function unpack(value:unknown):Omit<CheckersSnapshot,'positionCounts'>|null {
     if(color==='black')black++;else red++;
     board.push({color,king});
   }
-  if(black>12||red>12||black+red===0)return null;
-  return {board,turn:value.turn,forcedFrom:value.forcedFrom as number|null,
+  if(black>12||red>12||black+red===0||!Array.isArray(value.lastTurn)||value.lastTurn.length>12)return null;
+  const lastTurn:CheckersSnapshot['lastTurn']=[];
+  const captured=new Set<number>();
+  for(const hop of value.lastTurn) {
+    if(!isRecord(hop)||!integer(hop.from,63)||!integer(hop.to,63)
+      ||!(hop.capture===null||integer(hop.capture,63)))return null;
+    const distance=hop.capture===null?1:2;
+    if(Math.abs(Math.floor(hop.to/8)-Math.floor(hop.from/8))!==distance||Math.abs(hop.to%8-hop.from%8)!==distance
+      ||(Math.floor(hop.from/8)+hop.from%8)%2!==1)return null;
+    if(hop.capture!==null&&(hop.capture!==(hop.from+hop.to)/2||captured.has(hop.capture)))return null;
+    if(lastTurn.length&&(lastTurn.at(-1)!.to!==hop.from||hop.capture===null||lastTurn[0]!.capture===null))return null;
+    if(hop.capture!==null)captured.add(hop.capture);
+    lastTurn.push({from:hop.from,to:hop.to,capture:hop.capture as number|null});
+  }
+  if(value.forcedFrom!==null&&(!lastTurn.length||lastTurn.at(-1)!.to!==value.forcedFrom||lastTurn[0]!.capture===null))return null;
+  return {board,turn:value.turn,forcedFrom:value.forcedFrom as number|null,lastTurn,
     status:value.status as CheckersSnapshot['status'],completedTurns:value.completedTurns,noProgressTurns:value.noProgressTurns};
 }
 function parseCounts(value:unknown):Record<string,number>|null {
