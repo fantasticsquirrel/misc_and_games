@@ -142,8 +142,14 @@ export function createStore(driver: Driver) {
   let pending: { encoded: string; revision: number } | null = null;
   let revision = 0;
   const validated = new Map<string, { codec: GameSessionCodec<unknown>; candidate: string; canonical: string }>();
-  function publish(patch: Partial<Snapshot>) {
-    snapshot = { ...snapshot, ...patch };
+  // Writing accepted data cannot recover a module's rejected latest snapshot.
+  const invalidSessions = new Set<string>();
+  let storageError: string | null = null;
+  function publish(patch: Partial<Omit<Snapshot, 'error'>>) {
+    snapshot = {
+      ...snapshot, ...patch,
+      error: invalidSessions.size ? 'Progress not saved. This game snapshot is invalid or too large.' : storageError,
+    };
     listeners.forEach(listener => listener());
   }
   function persist(data: Data) {
@@ -156,8 +162,14 @@ export function createStore(driver: Driver) {
         pending = null;
         try {
           await driver.setItem(STORAGE_KEY, next.encoded);
-          if (next.revision === revision) publish({ error: null });
-        } catch { publish({ error: 'Progress not saved. You can still play; storage may be full.' }); }
+          if (next.revision === revision) {
+            storageError = null;
+            publish({});
+          }
+        } catch {
+          storageError = 'Progress not saved. You can still play; storage may be full.';
+          publish({});
+        }
       }
       queue = undefined;
       publish({ saving: false });
@@ -176,7 +188,10 @@ export function createStore(driver: Driver) {
           if (raw !== null && JSON.parse(raw).version !== data.version) persist(data);
           publish({ data: snapshot.saving ? snapshot.data : data, ready: true });
         }
-        catch { publish({ ready: true, error: 'Previous progress could not be loaded. You can start fresh.' }); }
+        catch {
+          storageError = 'Previous progress could not be loaded. You can start fresh.';
+          publish({ ready: true });
+        }
       })();
       return hydration;
     },
@@ -189,16 +204,23 @@ export function createStore(driver: Driver) {
         const previous = validated.get(codec.id);
         const current = snapshot.data.sessions[codec.id];
         // Skip expensive module replay only for a candidate validated by this decoder.
-        if (previous?.codec === codec && previous.candidate === candidate && current?.version === codec.version) return;
+        if (previous?.codec === codec && previous.candidate === candidate && current?.version === codec.version) {
+          if (invalidSessions.delete(codec.id)) publish({});
+          return;
+        }
         const decoded = codec.decode(JSON.parse(candidate));
         if (decoded === null) throw Error('Invalid session');
         const canonical = canonicalJSON(decoded);
         validated.set(codec.id, { codec, candidate, canonical });
-        if (current?.version === codec.version && canonicalJSON(current.state) === canonical) return;
+        const recovered = invalidSessions.delete(codec.id);
+        if (current?.version === codec.version && canonicalJSON(current.state) === canonical) {
+          if (recovered) publish({});
+          return;
+        }
         persist({ ...snapshot.data, sessions: { ...snapshot.data.sessions, [codec.id]: { version: codec.version, state: JSON.parse(canonical) } } });
       } catch {
-        revision++;
-        publish({ error: 'Progress not saved. This game snapshot is invalid or too large.' });
+        invalidSessions.add(codec.id);
+        publish({});
       }
     },
     saveProgress(progress2048: State2048) {
