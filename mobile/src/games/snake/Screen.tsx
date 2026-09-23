@@ -5,8 +5,11 @@ import type { Direction } from './engine';
 import { createSession, tickSession, turnSession, snakeScoreKey, getTickMs, type SnakeMode, type SnakePower } from './modes';
 import { GameModes, ModeButton } from '../../components/GameModes';
 import type { GameProps } from '../types';
+import { readSavedGame } from '../session';
+import { useGameSession } from '../useGameSession';
+import { snakeSessionCodec, type SnakeSnapshot } from './session';
 
-const paces = [{ name: 'Easy', ms: 260 }, { name: 'Normal', ms: 180 }, { name: 'Quick', ms: 120 }];
+const paces = [{ name: 'Easy', ms: 260 }, { name: 'Normal', ms: 180 }, { name: 'Quick', ms: 120 }] as const;
 export function SnakeEyes({ size }: { size: number }) {
   return <View style={{ flexDirection: 'row', gap: size * 0.14 }}>
     {[0,1].map(i => <View key={i} style={{ width: size * 0.23, height: size * 0.28, backgroundColor: '#fff', borderRadius: size, alignItems: 'center', justifyContent: 'center' }}><View style={{ width: size * 0.1, height: size * 0.14, borderRadius: size, backgroundColor: colors.ink }}/></View>)}
@@ -30,13 +33,17 @@ const powers={
  double:{symbol:'×2',name:'Double score',color:'#ecc19d',detail:'Apples score double for 20 turns.'},
  trim:{symbol:'−',name:'Trim',color:'#aed4c0',detail:'Shortens your tail, keeping at least 3 segments.'},
 } as const;
-export default function SnakeScreen({store,data}:GameProps) {
- const [state,setState]=useState(()=>createSession());
+export default function SnakeScreen({store,data,registerSession}:GameProps) {
+ const [saved]=useState(()=>readSavedGame(data.sessions,snakeSessionCodec));
+ const [state,setState]=useState(()=>saved?.state??createSession());
  const current=useRef(state),runningRef=useRef(false),alive=useRef(true),generation=useRef(0);
  const foreground=useRef(!AppState.currentState || AppState.currentState==='active');
- const [running,setRunning]=useState(false),[started,setStarted]=useState(false),[pace,setPace]=useState(260);
+ const [running,setRunning]=useState(false),[started,setStarted]=useState(saved?.started??false),[pace,setPace]=useState<SnakeSnapshot['pace']>(saved?.pace??260);
+ const startedRef=useRef(started),paceRef=useRef(pace);
  const [options,setOptions]=useState(false),[draftPace,setDraftPace]=useState(pace);
- function pause(){runningRef.current=false;generation.current++;setRunning(false);}
+ function pause(){runningRef.current=false;generation.current++;setRunning(false);checkpoint();}
+ const {checkpoint}=useGameSession({store,codec:snakeSessionCodec,registerSession,
+  getSnapshot:()=>({state:current.current,pace:paceRef.current,started:startedRef.current}),suspend:pause});
  useEffect(()=>{
   alive.current=true;
   const subscription=AppState.addEventListener('change',status=>{foreground.current=status==='active';if(!foreground.current)pause();});
@@ -55,16 +62,16 @@ export default function SnakeScreen({store,data}:GameProps) {
   },delay);
   return ()=>{generation.current++;clearInterval(timer);};
  },[running,delay,store]);
- function onMove(direction:Direction){if(!foreground.current || !alive.current || options)return;const next=turnSession(current.current,direction);current.current=next;setState(next);}
+ function onMove(direction:Direction){if(!foreground.current || !alive.current || options)return;const next=turnSession(current.current,direction);current.current=next;setState(next);checkpoint();}
  const ended=state.status!=='playing';
  const swipe=useSwipe(onMove,!ended && !options);
  function start(){
   if(!foreground.current || options)return;
   if(current.current.status!=='playing'){const fresh=createSession(current.current.mode);current.current=fresh;setState(fresh);}
-  setStarted(true);runningRef.current=true;setRunning(true);
+  startedRef.current=true;setStarted(true);runningRef.current=true;setRunning(true);checkpoint();
  }
  function openOptions(){pause();setDraftPace(pace);setOptions(true);}
- function newMode(mode:SnakeMode){pause();const fresh=createSession(mode);current.current=fresh;setState(fresh);setPace(draftPace);setStarted(false);setOptions(false);}
+ function newMode(mode:SnakeMode){pause();const fresh=createSession(mode);current.current=fresh;setState(fresh);paceRef.current=draftPace;setPace(draftPace);startedRef.current=false;setStarted(false);setOptions(false);checkpoint();}
  const mainAction=ended?'Play again':running?'Pause':started?'Resume':'Start';
  const head=state.body[0]!;
  const result=/draw/i.test(state.outcome??'')?'Draw':state.mode==='rival'?(state.status==='won'?'You win':'Rival wins'):state.status==='won'?'Board complete':'Game over';

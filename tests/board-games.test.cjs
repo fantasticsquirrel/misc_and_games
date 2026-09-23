@@ -1,0 +1,74 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root=path.resolve(__dirname,'..');
+const text=p=>fs.readFileSync(path.join(root,p),'utf8');
+test('board-game journeys are wired into the existing CI browser runner',()=>{
+  const runner=text('qa/tablet-smoke.cjs');
+  assert.match(runner,/require\('\.\/board-games-smoke\.cjs'\)/);
+  assert.match(runner,/await boardGamesSmoke\(page,viewport,output,gameFits\)/);
+  assert.match(runner,/require\('\.\/board-ai-smoke\.cjs'\)/);
+  assert.match(runner,/await boardAiSmoke\(page,viewport,output,gameFits\)/);
+  assert.match(runner,/boardGames,boardAi,sessions,errors/);
+  assert.match(runner,/await sessionsSmoke\(page,viewport,output\)/);
+  const sessions=text('qa/sessions-smoke.cjs');
+  for(const id of ['2048','snake','breakout','kaleidrift','chess','checkers']) assert.ok(sessions.includes(`'${id}'`));
+  for(const lifecycle of ['All games','mounted reload','page close/new page','browser visibility']) assert.ok(sessions.includes(`'${lifecycle}'`));
+  assert.match(sessions,/context\.close\(\)/);
+});
+test('both board cards advertise the five-level computer and two-player modes',()=>{
+  const registry=text('mobile/src/games/registry.ts');
+  for(const id of ['chess','checkers']) assert.match(registry,new RegExp(`id: '${id}'.*description: 'Computer · 5 levels · 2 players'.*showBest: false`));
+  const readme=text('README.md');
+  for(const level of ['Beginner','Easy','Medium','Hard','Expert']) assert.ok(readme.includes(level));
+  assert.doesNotMatch(readme,/No AI opponent/);
+});
+test('AI browser checks isolate the clock and close their context on startup failure',async()=>{
+  const smoke=require('../qa/board-ai-smoke.cjs');
+  const saved={cookies:[],origins:[{origin:'http://localhost',localStorage:[{name:'save',value:'preserved'}]}]};
+  const startupFailure=new Error('isolated page startup failed');let options;let closed=0;
+  const isolated={newPage:async()=>{throw startupFailure},close:async()=>{closed++}};
+  const owner={storageState:async()=>saved,browser:()=>({newContext:async value=>{options=value;return isolated}})};
+  const page={url:()=> 'http://localhost/',viewportSize:()=>({width:640,height:272}),context:()=>owner,evaluate:async()=>{throw new Error('parent clock was reused')}};
+  await assert.rejects(()=>smoke(page,{},'/tmp',()=>{}),error=>error===startupFailure);
+  assert.deepEqual(options,{viewport:{width:640,height:272},storageState:saved});
+  assert.equal(closed,1);
+});
+
+test('both browser journeys enforce absent Undo and report noUndo evidence',()=>{
+  for(const file of ['qa/board-games-smoke.cjs','qa/board-ai-smoke.cjs']) {
+    const source=text(file);
+    assert.doesNotMatch(source,/button\('Undo'\)\.(?:click|isDisabled)/,file);
+    assert.match(source,/button\('Undo'\)\.count\(\),0/,file);
+    assert.match(source,/noUndo:true/,file);
+  }
+});
+
+test('chess dependency is exact-pinned and its complete license accompanies the source',()=>{
+  const mobile=JSON.parse(text('mobile/package.json'));
+  assert.equal(mobile.dependencies['chess.js'],'1.4.0');
+  assert.ok(text('THIRD_PARTY_NOTICES.md').includes(text('node_modules/chess.js/LICENSE').trim()));
+});
+
+test('offline Expert reply timing gate runs without JIT and with delayed slices',()=>{
+  const {spawnSync}=require('node:child_process');
+  const run=spawnSync(process.execPath,['--jitless',path.join(root,'qa/board-ai-timing.cjs')],{cwd:root,encoding:'utf8',timeout:30000});
+  assert.equal(run.status,0,run.stderr || run.stdout);
+  const evidence=JSON.parse(run.stdout);
+  assert.equal(evidence.jitless,true);
+  assert.equal(evidence.timerDelayMs,16);
+  assert.equal(evidence.results.length,4);
+  assert.equal(new Set(evidence.results.map(r=>`${r.game}:${r.side}`)).size,4);
+  for(const r of evidence.results){
+    assert.equal(r.legal,true);assert.equal(r.level,5);
+    assert(r.elapsedMs>0 && r.elapsedMs<=4000);
+  }
+});
+
+test('AI browser regression uses the reported d3 opening and bounds reply waiting',()=>{
+  const source=text('qa/board-ai-smoke.cjs');
+  assert.match(source,/'chess','Chess','White','Black','d2','d3'/);
+  assert.match(source,/timeout:5000/);
+  assert.match(source,/timing.elapsedMs\s*<=\s*6000/);
+});

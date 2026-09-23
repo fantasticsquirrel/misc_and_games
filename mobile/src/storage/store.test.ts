@@ -2,7 +2,7 @@ import { createStore, decode, defaultKaleidriftSettings, emptyData, STORAGE_KEY 
 const saved = {version:1,best:{'2048':24,snake:3},progress2048:{board:[2,2,...Array(14).fill(0)],score:4,continued:false}};
 const campaignDefault = { credits: 0, highestUnlocked: 1, unlockedAttacks: ['pulse'] as const, equippedAttack: 'pulse' as const, techRanks: {} };
 const campaign = { credits: 75, highestUnlocked: 8, unlockedAttacks: ['pulse'] as const, equippedAttack: 'pulse' as const, techRanks: {} };
-const migrated = {version:4 as const,best:{...saved.best},progress2048:saved.progress2048,kaleidrift:defaultKaleidriftSettings,kaleidriftCampaign:campaignDefault};
+const migrated = {version:5 as const,sessions:{},best:{...saved.best},progress2048:saved.progress2048,kaleidrift:defaultKaleidriftSettings,kaleidriftCampaign:campaignDefault};
 const legacyV2 = {version:2 as const,best:{...saved.best},progress2048:saved.progress2048,kaleidrift:defaultKaleidriftSettings};
 
 test('v3 campaign is reset exactly once on upgrade and persisted while unrelated saves survive', async () => {
@@ -10,7 +10,7 @@ test('v3 campaign is reset exactly once on upgrade and persisted while unrelated
   let raw=JSON.stringify(legacy);
   const driver={getItem:async()=>raw,setItem:jest.fn(async (_key:string,value:string)=>{raw=value;})};
   const store=createStore(driver); await store.hydrate(); await store.flush();
-  expect(store.getSnapshot().data).toEqual({...legacy,version:4,kaleidriftCampaign:campaignDefault});
+  expect(store.getSnapshot().data).toEqual({...legacy,version:5,kaleidriftCampaign:campaignDefault});
   expect(JSON.parse(raw)).toEqual(store.getSnapshot().data);
   expect(driver.setItem).toHaveBeenCalledTimes(1);
   store.saveKaleidriftCampaign(campaign); await store.flush();
@@ -28,7 +28,7 @@ test('failed migration write keeps reset in memory and reports unsaved state wit
   expect(store.getSnapshot().error).toMatch(/not saved/i);
 });
 
-test('valid current-key v1 and v2 progress migrate to v4 campaign defaults without data loss', () => {
+test('valid current-key v1 and v2 progress migrate to v5 campaign defaults without data loss', () => {
   expect(STORAGE_KEY).toBe('little-game-hub:v1');
   expect(decode(JSON.stringify(saved))).toEqual(migrated);
   expect(decode(JSON.stringify(legacyV2))).toEqual(migrated);

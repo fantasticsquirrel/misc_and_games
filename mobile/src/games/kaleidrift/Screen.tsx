@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, findNodeHandle, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { GameProps } from '../types';
+import { readSavedGame } from '../session';
+import { useGameSession } from '../useGameSession';
+import { kaleidriftSessionCodec } from './session';
 import type { KaleidriftSettings } from '../../storage/store';
 import { CAMPAIGN_LEVEL_COUNT, campaignWeaponSpecFromRanks, createCampaignProgress, displayCampaignAttack, purchaseTech, type CampaignProgress } from './campaign';
 import { advance, BOARD_SIZE, BOARD_WIDTH, createKaleidrift, pauseRun, restartRun, resumeRun, startCampaignLevel, startDebugRun, startRun, type EnemyKind, type KaleidriftState, type PowerUpKind } from './engine';
@@ -46,8 +49,14 @@ export function PreviewPolygonPanic() {
   </View>;
 }
 
-export default function PolygonPanicScreen({ store, data, onExit, systemBackSignal }: GameProps) {
-  const [state, setState] = useState(() => createKaleidrift());
+export default function PolygonPanicScreen({ store, data, onExit, systemBackSignal, registerSession }: GameProps) {
+  const [state, setState] = useState(() => {
+    const restored = readSavedGame(data.sessions, kaleidriftSessionCodec)?.state;
+    if (!restored) return createKaleidrift();
+    // The bank may be newer than the run checkpoint (e.g. an Armory purchase).
+    return restored.mode === 'campaign' ? {...restored, campaignCredits:data.kaleidriftCampaign.credits} : restored;
+  });
+  const normalRunBeforeDebug = useRef<KaleidriftState|null>(null);
   const [settings, setSettings] = useState<KaleidriftSettings>(() => data.kaleidrift);
   const normalSettingsBeforeDebug = useRef<KaleidriftSettings|null>(null);
   const [campaign, setCampaign] = useState<CampaignProgress>(() => data.kaleidriftCampaign);
@@ -57,7 +66,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   const current = useRef(state); current.current = state;
   const inputRef = useRef({move:zero(),aim:zero()});
   const [inputResetSignal, setInputResetSignal] = useState(0);
-  const [pauseVisible, setPauseVisible] = useState(false);
+  const [pauseVisible, setPauseVisible] = useState(state.phase === 'paused');
   const [debugMenuVisible, setDebugMenuVisible] = useState(false);
   const debugMenuVisibleRef = useRef(false);
   const debugReturnToPause = useRef(false);
@@ -86,6 +95,11 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   const rng = useRef(() => Math.random());
   const openPauseRef = useRef<() => void>(() => {});
   const handledSystemBack = useRef(0);
+  const { checkpoint } = useGameSession({
+    store, codec:kaleidriftSessionCodec, registerSession,
+    getSnapshot:() => ({state:normalRunBeforeDebug.current ?? current.current}),
+    suspend:() => openPauseRef.current(),
+  });
   function setForeground(active: boolean) {
     foreground.current = active;
     setForegroundRevision(revision => revision + 1);
@@ -121,13 +135,19 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     if (node != null) AccessibilityInfo.setAccessibilityFocus(node);
   }
   function persistCampaign(next: CampaignProgress) {
-    if (next === campaignRef.current) return;
+    if (next === campaignRef.current) return true;
+    const world = current.current.mode === 'campaign'
+      ? {...current.current, campaignCredits:next.credits} : current.current;
+    // Accept the world and bank together, including spending and reset retirement.
+    // Rejection leaves both durable halves and the local bank unchanged for retry.
+    if (!store.saveSession(kaleidriftSessionCodec, {state:world}, next)) return false;
     campaignRef.current = next;
     setCampaign(next);
-    store.saveKaleidriftCampaign(next);
+    return true;
   }
   function publish(next: KaleidriftState) {
     if (next === current.current) return;
+    const previousPhase = current.current.phase;
     const previousScore = current.current.score;
     current.current = next;
     setState(next);
@@ -140,6 +160,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
         persistCampaign({...campaignRef.current, credits:next.campaignCredits, highestUnlocked:unlocked});
       }
     }
+    if (next.phase !== previousPhase) checkpoint();
   }
   function clearInput() {
     inputRef.current = {move:zero(),aim:zero()};
@@ -152,6 +173,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     loopGeneration.current += 1;
     publish(pauseRun(current.current));
     setPauseView('root');
+    checkpoint();
     setPauseVisible(true);
   }
   openPauseRef.current = openPause;
@@ -224,6 +246,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     restorePauseFocus.current = true;
     setPauseVisible(false);
     publish(resumeRun(current.current));
+    checkpoint();
   }
   function saveSettings(patch: Partial<KaleidriftSettings>) {
     const next = {...settings,...patch};
@@ -248,6 +271,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     clearInput();
     loopGeneration.current += 1;
     publish(startRun(createKaleidrift()));
+    checkpoint();
   }
   function openDebugMenu() {
     clearInput(); loopGeneration.current += 1;
@@ -259,6 +283,8 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   function startDebug(limit:number) {
     if (!debugMenuVisibleRef.current || !isGameplayForeground(AppState.currentState)) return;
     const next = startDebugRun(limit);
+    // Keep the normal run through every sandbox restart and intro placeholder.
+    if (!normalRunBeforeDebug.current) normalRunBeforeDebug.current = current.current;
     if (!normalSettingsBeforeDebug.current) normalSettingsBeforeDebug.current = {...settings};
     clearInput(); loopGeneration.current += 1;
     debugReturnToPause.current = false;
@@ -278,9 +304,16 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   function closeDebugMenu() {
     clearInput(); loopGeneration.current += 1;
     debugMenuVisibleRef.current = false; setDebugMenuVisible(false);
-    if (debugReturnToPause.current) { setPauseView('root'); setPauseVisible(true); }
+    const normal = normalRunBeforeDebug.current;
+    if (normal) {
+      current.current = normal;
+      setState(normal);
+      normalRunBeforeDebug.current = null;
+    }
+    if (debugReturnToPause.current || (normal && normal.phase !== 'intro')) { setPauseView('root'); setPauseVisible(true); }
     debugReturnToPause.current = false;
     restoreNormalSettings();
+    checkpoint();
   }
   function restoreNormalSettings() {
     if (!normalSettingsBeforeDebug.current) return;
@@ -291,16 +324,24 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     clearInput();
     loopGeneration.current += 1;
     publish(startCampaignLevel(level, campaignRef.current));
+    checkpoint();
   }
   function buyCampaignTech(id: string) {
     const next = purchaseTech(campaignRef.current, id);
-    if (next !== campaignRef.current) persistCampaign(next);
+    if (next !== campaignRef.current && persistCampaign(next)) {
+      if (current.current.mode === 'campaign') {
+        current.current = {...current.current, campaignCredits:next.credits};
+        setState(current.current);
+      }
+      checkpoint();
+    }
   }
 
   function restart() {
     clearInput();
     loopGeneration.current += 1;
     publish(restartRun(current.current));
+    checkpoint();
     setPauseView('root');
     setPauseVisible(false);
   }
@@ -312,6 +353,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     current.current = fresh;
     setState(fresh);
     persistCampaign(createCampaignProgress());
+    checkpoint();
     closeArmory();
     setPauseView('root');
     setPauseVisible(false);
@@ -319,6 +361,8 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   function exitToLibrary() {
     clearInput();
     loopGeneration.current += 1;
+    publish(pauseRun(current.current));
+    checkpoint();
     restoreNormalSettings();
     setPauseVisible(false);
     onExit?.();

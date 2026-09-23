@@ -1,3 +1,4 @@
+import type { GameSessionCodec, StoredGameSessions } from '../games/session';
 import type { State2048 } from '../games/2048/engine';
 import { cloneCampaignProgress, createCampaignProgress, isCampaignProgress, type CampaignProgress } from '../games/kaleidrift/campaign';
 
@@ -16,7 +17,8 @@ export const defaultKaleidriftSettings: Readonly<KaleidriftSettings> = {
   controlOpacity: 'standard',
 };
 export interface Data {
-  version: 4;
+  version: 5;
+  sessions: StoredGameSessions;
   best: Record<string, number>;
   progress2048: State2048 | null;
   kaleidrift: KaleidriftSettings;
@@ -26,7 +28,8 @@ export interface Snapshot { ready: boolean; saving: boolean; data: Data; error: 
 interface Driver { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> }
 
 export const emptyData = (): Data => ({
-  version: 4,
+  version: 5,
+  sessions: {},
   best: { '2048': 0, snake: 0 },
   progress2048: null,
   kaleidrift: { ...defaultKaleidriftSettings },
@@ -60,16 +63,73 @@ function decodeBase(data: Record<string, unknown>): Pick<Data, 'best' | 'progres
   };
 }
 
-/** Upgrade v1–v3 to v4 once, retiring only Campaign progress at the original key. */
+// Session envelopes are module-independent: unknown versions remain intact.
+const safeKey = (key: string) => key.length <= 128 && !['__proto__', 'prototype', 'constructor'].includes(key);
+const sessionId = (key: string) => /^[a-zA-Z0-9_-]{1,64}$/.test(key) && safeKey(key);
+const MAX_SESSION_BYTES = 2_000_000;
+
+/** Strict, bounded JSON: never silently drop fields or coerce NaN/classes. */
+function canonicalJSON(value: unknown): string {
+  let nodes = 0;
+  let size = 0;
+  const seen = new Set<object>();
+  function visit(item: unknown, depth: number): unknown {
+    if (++nodes > 100_000 || depth > 64) throw Error('Session too complex');
+    if (item === null || typeof item === 'boolean') return item;
+    if (typeof item === 'number' && Number.isFinite(item)) return item;
+    if (typeof item === 'string') {
+      size += item.length;
+      if (size > MAX_SESSION_BYTES) throw Error('Session too large');
+      return item;
+    }
+    if (typeof item !== 'object' || !item || seen.has(item)) throw Error('Invalid JSON');
+    const proto = Object.getPrototypeOf(item);
+    if (!Array.isArray(item) && proto !== Object.prototype && proto !== null) throw Error('Invalid object');
+    if (Object.getOwnPropertySymbols(item).length) throw Error('Invalid keys');
+    seen.add(item);
+    let result: unknown;
+    if (Array.isArray(item)) {
+      if (item.length > 100_000 || Object.keys(item).length !== item.length) throw Error('Invalid array');
+      result = item.map(child => visit(child, depth + 1));
+    } else {
+      const copy: Record<string, unknown> = {};
+      for (const key of Object.keys(item).sort()) {
+        if (!safeKey(key)) throw Error('Invalid key');
+        const descriptor = Object.getOwnPropertyDescriptor(item, key)!;
+        if (!('value' in descriptor)) throw Error('Invalid accessor');
+        copy[key] = visit(descriptor.value, depth + 1);
+      }
+      result = copy;
+    }
+    seen.delete(item);
+    return result;
+  }
+  const encoded = JSON.stringify(visit(value, 0));
+  if (encoded.length > MAX_SESSION_BYTES) throw Error('Session too large');
+  return encoded;
+}
+
+function decodeSessions(value: unknown): StoredGameSessions {
+  const sessions: StoredGameSessions = {};
+  if (!record(value)) return sessions;
+  for (const [id, envelope] of Object.entries(value).slice(0, 64)) {
+    if (!sessionId(id) || !record(envelope) || !Number.isSafeInteger(envelope.version) || (envelope.version as number) < 1) continue;
+    try { sessions[id] = { version: envelope.version as number, state: JSON.parse(canonicalJSON(envelope.state)) }; }
+    catch { /* A corrupt module must not erase other sessions or legacy data. */ }
+  }
+  return sessions;
+}
+
+/** Upgrade additively to v5; retain the original v1–v3 Campaign retirement. */
 export function decode(raw: string | null): Data {
   if (raw === null) return emptyData();
   const data: unknown = JSON.parse(raw);
   if (!record(data)) throw Error('Invalid save');
   const base = decodeBase(data);
-  if (data.version === 1) return { version: 4, ...base, kaleidrift: cloneSettings(), kaleidriftCampaign: createCampaignProgress() };
-  if ((data.version === 2 || data.version === 3) && validSettings(data.kaleidrift)) return { version: 4, ...base, kaleidrift: cloneSettings(data.kaleidrift), kaleidriftCampaign: createCampaignProgress() };
-  if (data.version === 4 && validSettings(data.kaleidrift) && isCampaignProgress(data.kaleidriftCampaign)) {
-    return { version: 4, ...base, kaleidrift: cloneSettings(data.kaleidrift), kaleidriftCampaign: cloneCampaignProgress(data.kaleidriftCampaign) };
+  if (data.version === 1) return { version: 5, sessions: {}, ...base, kaleidrift: cloneSettings(), kaleidriftCampaign: createCampaignProgress() };
+  if ((data.version === 2 || data.version === 3) && validSettings(data.kaleidrift)) return { version: 5, sessions: {}, ...base, kaleidrift: cloneSettings(data.kaleidrift), kaleidriftCampaign: createCampaignProgress() };
+  if ((data.version === 4 || data.version === 5) && validSettings(data.kaleidrift) && isCampaignProgress(data.kaleidriftCampaign)) {
+    return { version: 5, sessions: data.version === 5 ? decodeSessions(data.sessions) : {}, ...base, kaleidrift: cloneSettings(data.kaleidrift), kaleidriftCampaign: cloneCampaignProgress(data.kaleidriftCampaign) };
   }
   throw Error('Invalid save');
 }
@@ -78,21 +138,43 @@ export function createStore(driver: Driver) {
   let snapshot: Snapshot = { ready: false, saving: false, data: emptyData(), error: null };
   const listeners = new Set<() => void>();
   let hydration: Promise<void> | undefined;
-  let queue = Promise.resolve();
-  let pending = 0;
-  function publish(patch: Partial<Snapshot>) {
-    snapshot = { ...snapshot, ...patch };
+  let queue: Promise<void> | undefined;
+  let pending: { encoded: string; revision: number } | null = null;
+  let revision = 0;
+  const validated = new Map<string, { codec: GameSessionCodec<unknown>; candidate: string; canonical: string }>();
+  // Writing accepted data cannot recover a module's rejected latest snapshot.
+  const invalidSessions = new Set<string>();
+  let storageError: string | null = null;
+  function publish(patch: Partial<Omit<Snapshot, 'error'>>) {
+    snapshot = {
+      ...snapshot, ...patch,
+      error: invalidSessions.size ? 'Progress not saved. This game snapshot is invalid or too large.' : storageError,
+    };
     listeners.forEach(listener => listener());
   }
   function persist(data: Data) {
-    pending++;
-    publish({ data, saving: true });
     const encoded = JSON.stringify(data);
-    queue = queue.then(async () => {
-      try { await driver.setItem(STORAGE_KEY, encoded); publish({ error: null }); }
-      catch { publish({ error: 'Progress not saved. You can still play; storage may be full.' }); }
-      finally { pending--; publish({ saving: pending > 0 }); }
+    // One active write + one replaceable latest snapshot, never an unbounded chain.
+    pending = { encoded, revision: ++revision };
+    if (!queue) queue = Promise.resolve().then(async () => {
+      while (pending) {
+        const next = pending;
+        pending = null;
+        try {
+          await driver.setItem(STORAGE_KEY, next.encoded);
+          if (next.revision === revision) {
+            storageError = null;
+            publish({});
+          }
+        } catch {
+          storageError = 'Progress not saved. You can still play; storage may be full.';
+          publish({});
+        }
+      }
+      queue = undefined;
+      publish({ saving: false });
     });
+    publish({ data, saving: true });
   }
   return {
     getSnapshot: () => snapshot,
@@ -106,9 +188,50 @@ export function createStore(driver: Driver) {
           if (raw !== null && JSON.parse(raw).version !== data.version) persist(data);
           publish({ data: snapshot.saving ? snapshot.data : data, ready: true });
         }
-        catch { publish({ ready: true, error: 'Previous progress could not be loaded. You can start fresh.' }); }
+        catch {
+          storageError = 'Previous progress could not be loaded. You can start fresh.';
+          publish({ ready: true });
+        }
       })();
       return hydration;
+    },
+    /** Reports synchronous validation/acceptance, not completion of the driver write. */
+    saveSession<T>(codec: GameSessionCodec<T>, value: T, campaign?: CampaignProgress): boolean {
+      if (!snapshot.ready) return false;
+      try {
+        if (!sessionId(codec.id) || !Number.isSafeInteger(codec.version) || codec.version < 1) throw Error('Invalid codec');
+        if (campaign !== undefined && (codec.id !== 'kaleidrift' || !isCampaignProgress(campaign))) throw Error('Invalid Campaign');
+        if (!Object.hasOwn(snapshot.data.sessions, codec.id) && Object.keys(snapshot.data.sessions).length >= 64) throw Error('Too many sessions');
+        const candidate = canonicalJSON(value);
+        const previous = validated.get(codec.id);
+        const current = snapshot.data.sessions[codec.id];
+        let canonical: string;
+        // Skip expensive module replay only for a candidate validated by this decoder.
+        if (previous?.codec === codec && previous.candidate === candidate && current?.version === codec.version) {
+          canonical = previous.canonical;
+        } else {
+          const decoded = codec.decode(JSON.parse(candidate));
+          if (decoded === null) throw Error('Invalid session');
+          canonical = canonicalJSON(decoded);
+        }
+        validated.set(codec.id, { codec, candidate, canonical });
+        const recovered = invalidSessions.delete(codec.id);
+        const campaignChanged = campaign !== undefined && canonicalJSON(campaign) !== canonicalJSON(snapshot.data.kaleidriftCampaign);
+        if (current?.version === codec.version && canonicalJSON(current.state) === canonical && !campaignChanged) {
+          if (recovered) publish({});
+          return true;
+        }
+        // One publication and queued snapshot: reentrant subscribers cannot see
+        // or retry a new Campaign bank paired with an old collectible world.
+        persist({ ...snapshot.data,
+          kaleidriftCampaign: campaign === undefined ? snapshot.data.kaleidriftCampaign : cloneCampaignProgress(campaign),
+          sessions: { ...snapshot.data.sessions, [codec.id]: { version: codec.version, state: JSON.parse(canonical) } } });
+        return true;
+      } catch {
+        invalidSessions.add(codec.id);
+        publish({});
+        return false;
+      }
     },
     saveProgress(progress2048: State2048) {
       if (!snapshot.ready) return;
@@ -127,7 +250,7 @@ export function createStore(driver: Driver) {
       persist({ ...snapshot.data, kaleidriftCampaign: cloneCampaignProgress(progress) });
     },
     retrySave() { if (snapshot.ready) persist(snapshot.data); },
-    flush: () => queue,
+    async flush() { while (queue) await queue; },
   };
 }
 export type GameStore = ReturnType<typeof createStore>;

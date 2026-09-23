@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { AppState, BackHandler, Modal, Platform, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import App from './App';
 import { createStore, emptyData } from './storage/store';
@@ -23,10 +23,42 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); jest.runOnlyPendingTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });
 
-test('registry contains four uniquely identified real modular games', () => {
-  expect(gameModules.map(g => g.id)).toEqual(['2048','snake','breakout','kaleidrift']);
-  gameModules.forEach(g => { expect(typeof g.Screen).toBe('function'); expect(typeof g.Preview).toBe('function'); });
+test('registry contains six uniquely identified real modular games', () => {
+  expect(gameModules.map(g => g.id)).toEqual(['2048','snake','breakout','kaleidrift','chess','checkers']);
+  gameModules.forEach(g => { expect(typeof g.Screen).toBe('function'); expect(typeof g.Preview).toBe('function'); expect(g.session.id).toBe(g.id); expect(g.session.version).toBeGreaterThan(0); expect(typeof g.session.decode).toBe('function'); });
 });
+test.each([['Chess','chess','e2','e4'],['Checkers','checkers','c3','d4']])('hub opens %s, keeps its move on exit without changing unrelated saves', async (title,id,from,to) => {
+  const {store,driver}=setup(); const view=render(<App store={store}/>);
+  await press(await view.findByRole('button',{name:`Play ${title}`}));
+  const {sessions:beforeSessions,...before}=store.getSnapshot().data;
+  driver.setItem.mockClear();
+  await press(view.getByTestId(`${id}-square-${from}`));
+  await press(view.getByTestId(`${id}-square-${to}`));
+  expect(view.getByTestId(`${id}-square-${from}`).props.accessibilityLabel).toMatch(/empty/i);
+  expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
+  await press(view.getByRole('button',{name:'All games'}));
+  await press(view.getByRole('button',{name:`Play ${title}`}));
+  expect(view.getByTestId(`${id}-square-${from}`).props.accessibilityLabel).toMatch(/empty/i);
+  const {sessions,...after}=store.getSnapshot().data;
+  expect(after).toEqual(before);
+  expect(sessions[id]).toBeDefined();
+  expect(Object.fromEntries(Object.entries(sessions).filter(([key])=>key!==id))).toEqual(beforeSessions);
+  expect(driver.setItem).toHaveBeenCalled();
+});
+
+test('non-scoring modules show their description without a fictional best score', async () => {
+  const module: GameModule = {session:{id:'local-board',version:1,decode:()=>null},id:'local-board',title:'Local board',accent:'#fff',description:'2 players · Same device',showBest:false,Screen:()=>null,Preview:()=>null};
+  (gameModules as GameModule[]).push(module);
+  try {
+    const view=render(<App store={setup().store}/>);
+    await view.findByRole('button',{name:'Play Local board'});
+    const card=view.getByTestId('game-card-local-board');
+    expect(within(card).getByText('2 players · Same device')).toBeTruthy();
+    expect(within(card).queryByText('Best')).toBeNull();
+    expect(within(view.getByTestId('game-card-2048')).getByText('Best')).toBeTruthy();
+  } finally { (gameModules as GameModule[]).pop(); }
+});
+
 test('hydration gates gameplay and hub opens both games with actual controls', async () => {
   const {store}=setup(); const view=render(<App store={store}/>);
   expect(view.queryByRole('button',{name:'Play 2048'})).toBeNull();
@@ -123,7 +155,7 @@ test('Android hardware Back returns to the library and consumes game navigation'
   jest.spyOn(BackHandler,'addEventListener').mockImplementation((_event,callback)=>{back=callback as ()=>boolean; return {remove:jest.fn()};});
   const view=render(<App store={setup().store}/>);
   await press(await view.findByRole('button',{name:'Play Snake'}));
-  act(()=>{expect(back()).toBe(true);});
+  await act(async()=>{expect(back()).toBe(true);});
   expect(view.getByRole('button',{name:'Play 2048'})).toBeTruthy();
   expect(back()).toBe(false);
 });

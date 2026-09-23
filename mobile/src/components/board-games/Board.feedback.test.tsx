@@ -1,0 +1,32 @@
+import React from 'react';
+import { render } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+import { Board, type BoardCell } from './Board';
+const cells:BoardCell[]=Array.from({length:64},(_,i)=>({id:`${'abcdefgh'[i%8]}${8-Math.floor(i/8)}`,label:`Square ${i}`,dark:i%2===1}));
+const hidden={includeHiddenElements:true};
+test('last-move and mandatory-jump shapes coexist with selection and legal dots',()=>{
+  const marked=cells.map((cell,i)=>({...cell,lastMove:i===0?['from','to'] as const:undefined,forcedOrigin:i===0,forcedDestination:i===1,selected:i===0,legal:i===1}));
+  const view=render(<Board gameId="test" size={240} cells={marked} flipped={false} onPress={()=>{}}/>);
+  expect(view.getByTestId('test-square-a8').props.accessibilityLabel).toMatch(/last move from.*last move to.*required capture piece/i);
+  expect(view.getByTestId('test-square-b8').props.accessibilityLabel).toMatch(/required jump destination/i);
+  const last=StyleSheet.flatten(view.getByTestId('test-last-move-a8',hidden).props.style);
+  const forced=StyleSheet.flatten(view.getByTestId('test-forced-origin-a8',hidden).props.style);
+  const selection=StyleSheet.flatten(view.getByTestId('test-selection-a8',hidden).props.style);
+  expect(last.borderWidth).toBeGreaterThanOrEqual(2);
+  expect(last.borderColor).not.toBe(selection.borderColor);
+  expect(forced.borderColor).not.toBe(last.borderColor);
+  expect(forced.borderRadius).toBeGreaterThan(0);
+  expect(view.getByTestId('test-forced-destination-b8',hidden)).toBeTruthy();
+  expect(view.getByTestId('test-hint-b8',hidden)).toBeTruthy();
+});
+test.each([160,320,720])('winner spans the board without stealing touches at size %s',size=>{
+  const view=render(<Board gameId="test" size={size} cells={cells} flipped winner="Black wins" onPress={()=>{}}/>);
+  const banner=view.getByTestId('test-winner-banner');
+  expect(banner.props.pointerEvents).toBe('none');
+  expect(StyleSheet.flatten(banner.props.style)).toMatchObject({position:'absolute',left:0,right:0});
+  const title=view.getByRole('header',{name:'Black wins'});
+  expect(title.props.accessibilityLiveRegion).toBe('assertive');
+  expect(title.props.adjustsFontSizeToFit).toBe(true);
+  expect(title.props.numberOfLines).toBe(2);
+  expect(StyleSheet.flatten(title.props.style).fontSize).toBeLessThanOrEqual(size/8);
+});

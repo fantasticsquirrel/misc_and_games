@@ -224,6 +224,9 @@ module.exports = async function polygonPanicSmoke(page, viewport, output) {
   const savedBeforeReset = await page.evaluate(() => JSON.parse(localStorage.getItem('little-game-hub:v1')));
   assert.equal(savedBeforeReset.kaleidriftCampaign.techRanks['trident-count'],1);
   assert.equal(savedBeforeReset.kaleidriftCampaign.techRanks['trident-speed'],1);
+  // A restored run is paused, not discarded. Deliberately replace it via the existing confirmation.
+  await page.getByRole('button', {name:'Restart run',exact:true}).click();
+  await page.getByRole('button', {name:'Start fresh run',exact:true}).click();
   await page.getByRole('button', {name:'Open campaign armory',exact:true}).click();
   await page.getByRole('button', {name:'Campaign options',exact:true}).click();
   await page.getByRole('button', {name:'Reset campaign progress',exact:true}).click();

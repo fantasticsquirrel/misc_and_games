@@ -2,6 +2,9 @@ import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Modal, PanResponder, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Copy, DirectionPad, GameStage, Stats, colors, swipeSurface } from '../../components/ui';
 import type { GameProps } from '../types';
+import { readSavedGame } from '../session';
+import { useGameSession } from '../useGameSession';
+import { breakoutSessionCodec } from './session';
 import { GameModes, ModeButton } from '../../components/GameModes';
 import { breakoutScoreKey, type BreakoutMode } from './engine';
 const modes=[{id:'classic',label:'Classic',detail:'The original brick wall and five catchable powers.'},{id:'arcade',label:'Arcade',detail:'Six layouts, armored bricks (2 hits), explosive chains (✹), and combos up to ×5. Paddle contact resets the combo.'}] as const;
@@ -36,8 +39,8 @@ function activePowers(state: BreakoutState): Array<{type:PowerUpType; label:stri
   if(state.effects.shield) list.push({type:'shield',label:'Safety shield ready',short:'◇'});
   return list;
 }
-export default function BreakoutScreen({ store, data }: GameProps) {
-  const [state,setState] = useState(()=>createBreakout());
+export default function BreakoutScreen({ store, data, registerSession }: GameProps) {
+  const [state,setState] = useState(()=>readSavedGame(data.sessions,breakoutSessionCodec)?.state??createBreakout());
   const [options,setOptions]=useState(false);
   const current = useRef(state);
   const foreground = useRef(!AppState.currentState || AppState.currentState === 'active');
@@ -48,10 +51,13 @@ export default function BreakoutScreen({ store, data }: GameProps) {
   const dragStart = useRef<number | null>(null);
   function publish(next: BreakoutState) {
     if(!alive.current || next===current.current) return;
-    const previousScore=current.current.score;
+    const previous=current.current;
     current.current=next;setState(next);
-    if(next.score>previousScore) store.recordBest(breakoutScoreKey(next.mode),next.score);
+    if(next.score>previous.score) store.recordBest(breakoutScoreKey(next.mode),next.score);
+    if(next.status!==previous.status)checkpoint();
   }
+  const {checkpoint}=useGameSession({store,codec:breakoutSessionCodec,registerSession,getSnapshot:()=>({state:current.current}),
+    suspend:()=>{generation.current++;dragStart.current=null;publish(setPaused(current.current,true));}});
   const publishRef=useRef(publish);publishRef.current=publish;
   useEffect(()=>{
     alive.current=true;
@@ -95,6 +101,7 @@ export default function BreakoutScreen({ store, data }: GameProps) {
     else if(s.status==='paused') publish(setPaused(s,false));
     else if(s.status==='levelCleared') publish(nextLevel(s));
     else publish(createBreakout(s.mode));
+    checkpoint();
   }
   const action={ready:'Launch',playing:'Pause',paused:'Resume',levelCleared:'Next level',lost:'Play again'}[state.status];
   const moving=state.status==='ready'||state.status==='playing';
@@ -125,7 +132,7 @@ export default function BreakoutScreen({ store, data }: GameProps) {
         </View>
       </>}
     </GameStage>
-    {options && <GameModes title="Breakout modes" modes={modes} value={state.mode} onClose={()=>setOptions(false)} onStart={(mode:BreakoutMode)=>{generation.current++;publish(createBreakout(mode));setOptions(false);}}/>}
+    {options && <GameModes title="Breakout modes" modes={modes} value={state.mode} onClose={()=>setOptions(false)} onStart={(mode:BreakoutMode)=>{generation.current++;publish(createBreakout(mode));setOptions(false);checkpoint();}}/>}
     {legend && <Modal transparent animationType="none" visible onRequestClose={()=>setLegend(false)}>
       <View style={local.scrim}><View testID="power-legend" accessibilityViewIsModal style={local.dialog}>
         <ScrollView contentContainerStyle={{padding:16,gap:12}}>

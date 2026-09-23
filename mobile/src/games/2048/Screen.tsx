@@ -4,14 +4,17 @@ import { Button, Copy, DirectionPad, GameStage, Stats, colors, styles, useSwipe 
 import { createGame, isStuck, slide, spawn, type Direction, type State2048 } from './engine';
 import Board2048, { palette, type BoardTransition } from './Board';
 import type { GameProps } from '../types';
+import { readSavedGame } from '../session';
+import { useGameSession } from '../useGameSession';
+import { codec2048 } from './session';
 
 export function Preview2048() {
   return <View accessible={false} importantForAccessibility="no-hide-descendants" style={local.preview}>
     {[2,4,8,16].map((n, i) => <View key={n} style={[local.previewTile, { backgroundColor: palette[n], transform: [{ rotate: i === 0 ? '-6deg' : i === 3 ? '6deg' : '0deg' }] }]}><Copy style={{ fontSize: 30, lineHeight: 40, fontWeight: '800' }}>{n}</Copy></View>)}
   </View>;
 }
-export default function Game2048({ store, data }: GameProps) {
-  const [state, setState] = useState<State2048>(() => data.progress2048 ?? createGame());
+export default function Game2048({ store, data, registerSession }: GameProps) {
+  const [state, setState] = useState<State2048>(() => readSavedGame(data.sessions,codec2048) ?? data.progress2048 ?? createGame());
   const current = useRef(state);
   const serial = useRef(0);
   const pending = useRef<number | null>(null);
@@ -19,11 +22,13 @@ export default function Game2048({ store, data }: GameProps) {
   const [confirm, setConfirm] = useState(false);
   const won = state.board.some(n => n >= 2048) && !state.continued;
   const stuck = isStuck(state.board);
-  useEffect(() => { store.saveProgress(current.current); }, [store]);
+  const { checkpoint } = useGameSession({store,codec:codec2048,registerSession,intervalMs:0,
+    getSnapshot:()=>current.current, suspend:()=>{pending.current=null;setTransition(null);setState(current.current);setConfirm(false);}});
+  useEffect(() => { store.saveProgress(current.current);checkpoint(); }, [store,checkpoint]);
   useEffect(() => () => { pending.current = null; }, []);
   function commit(next: State2048) {
     pending.current = null; setTransition(null);
-    current.current = next; setState(next); store.saveProgress(next);
+    current.current = next; setState(next); store.saveProgress(next);checkpoint();
   }
   function finishMove(id: number) {
     if (pending.current !== id) return;
@@ -41,7 +46,7 @@ export default function Game2048({ store, data }: GameProps) {
     current.current = next;
     setTransition({id, movements: result.movements});
     // Persist accepted input now; visual completion alone must not own durability.
-    store.saveProgress(next);
+    store.saveProgress(next);checkpoint();
   }
   const swipe = useSwipe(onMove, !transition && !confirm && !won && !stuck);
   return <>
