@@ -18,11 +18,12 @@ module.exports=async function boardAiSmoke(page,viewport,output,gameFits){
   const button=name=>page.getByRole('button',{name,exact:true});
   const radio=name=>page.getByRole('radio',{name,exact:true});
   const status=()=>page.getByTestId('board-game-status').innerText();
-  const labels=game=>page.locator(`[data-testid^="${game}-square-"]`).evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.testid,n.getAttribute('aria-label')])));
+  const labels=game=>page.locator(`[data-testid^="${game}-square-"]`).evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.testid,n.getAttribute('aria-label').split(', ').slice(0,2).join(', ')])));
   const square=(game,id)=>page.getByTestId(`${game}-square-${id}`);
   const move=async(game,from,to)=>{await square(game,from).click();await square(game,to).click();};
   const waitHuman=side=>page.waitForFunction(side=>document.querySelector('[data-testid="board-game-status"]').textContent.includes(`${side} to move`),side,{timeout:5000});
-  const savedBefore=await page.evaluate(()=>localStorage.getItem('little-game-hub:v1'));
+  const unrelated=raw=>{const{sessions={},...data}=JSON.parse(raw);const{chess,checkers,...others}=sessions;return{...data,sessions:others};};
+  const savedBefore=unrelated(await page.evaluate(()=>localStorage.getItem('little-game-hub:v1')));
   const results=[];
   // The entire matrix uses the installed export offline, not an AI network service.
   await context.setOffline(true);
@@ -31,6 +32,8 @@ module.exports=async function boardAiSmoke(page,viewport,output,gameFits){
       ['checkers','Checkers','Black','Red','c3','d4','b6','a5'],
     ]){
       await button(`Play ${title}`).click();
+      await button('New game').click();await radio('Two players').click();await button('Start new game').click();
+      await page.getByTestId('board-game-dialog').waitFor({state:'hidden'});
       const opening=await labels(game);
       for(const [index,level] of levels.entries())for(const human of [first,second]){
         await button('New game').click();await radio('Play computer').click();await radio(level).click();await radio(`Play ${human}`).click();
@@ -71,9 +74,10 @@ module.exports=async function boardAiSmoke(page,viewport,output,gameFits){
         results.push({game,viewport:viewport.name,level:index+1,human,passed:true,offline:true,reply:true,noUndo:true,...timing});
         fs.writeFileSync(path.join(output,`board-ai-${viewport.name}.json`),JSON.stringify(results,null,2));
       }
+      const savedAi=await labels(game);
       await button('All games').click();await button(`Play ${title}`).click();
-      assert.deepEqual(await labels(game),opening,'leaving an AI board discards the position');
-      assert.doesNotMatch(await status(),/Computer/,'leaving AI mode resets opponent options');
+      assert.deepEqual(await labels(game),savedAi,'leaving an AI board saves the position');
+      assert.match(await status(),/Computer.*Expert/,'AI opponent and level survive exit');
       // Start an Expert reply, then cancel via confirmed New game while it owns input.
       await button('New game').click();await radio('Play computer').click();await radio(levels[4]).click();await radio(`Play ${first}`).click();await button('Start new game').click();
       await page.getByTestId('board-game-dialog').waitFor({state:'hidden'});
@@ -94,12 +98,13 @@ module.exports=async function boardAiSmoke(page,viewport,output,gameFits){
       await page.waitForTimeout(250);assert.deepEqual(await labels(game),opening,'cancelled search cannot change the new match');
       await move(game,from,to);
       assert.match(await status(),new RegExp(`${second} to move`));assert.doesNotMatch(await status(),/Computer/);
+      const savedHuman=await labels(game);
       await button('All games').click();await button(`Play ${title}`).click();
-      assert.deepEqual(await labels(game),opening,'leaving a progressed board really discards the session');
-      assert.doesNotMatch(await status(),/Computer/,'opponent setup is session-only');await button('All games').click();
+      assert.deepEqual(await labels(game),savedHuman,'leaving a progressed board preserves the session');
+      assert.doesNotMatch(await status(),/Computer/,'pass-and-play setup survives exit');await button('All games').click();
     }
     assert.equal(new Set(results.map(r=>`${r.game}:${r.level}:${r.human}`)).size,20);
-    assert.equal(await page.evaluate(()=>localStorage.getItem('little-game-hub:v1')),savedBefore,'AI never changes shared saved data');
+    assert.deepEqual(unrelated(await page.evaluate(()=>localStorage.getItem('little-game-hub:v1'))),savedBefore,'AI saves never change unrelated saved data');
     assert.deepEqual(errors,[],'no browser errors in the independent AI context');
     return results;
   }finally{await context.close();}

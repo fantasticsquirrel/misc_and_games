@@ -9,6 +9,7 @@ const polygonPanicSmoke = require('./kaleidrift-smoke.cjs');
 const armorySmoke = require('./armory-smoke.cjs');
 const boardGamesSmoke = require('./board-games-smoke.cjs');
 const boardAiSmoke = require('./board-ai-smoke.cjs');
+const sessionsSmoke = require('./sessions-smoke.cjs');
 
 const output = path.resolve(process.env.GAME_HUB_EVIDENCE || 'evidence/tablet');
 const url = process.env.GAME_HUB_URL || 'http://127.0.0.1:8127';
@@ -166,6 +167,9 @@ async function assertLibraryFits(page, viewport) {
       await page.reload();
       await page.getByRole('button',{name:'Play 2048',exact:true}).click();
       assert.equal(Number(await page.getByTestId('score').innerText()),score,'2048 survives reload');
+      // Leave and flush before seeding; pagehide must not overwrite the fixture.
+      await page.getByRole('button',{name:'All games',exact:true}).click();
+      await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
       // Actual pointer gesture through the production PanResponder, not a direct engine call.
       await page.evaluate(data=>localStorage.setItem('little-game-hub:v1',JSON.stringify(data)),seed);
       await page.reload();
@@ -244,8 +248,9 @@ async function assertLibraryFits(page, viewport) {
       const armory=await armorySmoke(page,viewport,output);
       const boardGames=await boardGamesSmoke(page,viewport,output,gameFits);
       const boardAi=await boardAiSmoke(page,viewport,output,gameFits);
+      const sessions=await sessionsSmoke(page,viewport,output);
       assert.deepEqual(errors,[],'no browser errors');
-      results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,breakout,modes,polygonPanic,armory,boardGames,boardAi,errors});
+      results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,breakout,modes,polygonPanic,armory,boardGames,boardAi,sessions,errors});
       fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(results,null,2));
       await context.close();
     }

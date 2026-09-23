@@ -17,7 +17,7 @@ test.each(['All games', 'hardware Back', 'onExit'])('%s suspends once and awaits
   const driver = { getItem: async () => null, setItem: jest.fn(() => new Promise<void>(resolve => { events.push('write'); release = resolve; })) };
   const store = createStore(driver);
   const suspend = jest.fn(() => { events.push('suspend'); store.saveSession(codec, { count: 7 }); });
-  const module: GameModule = { id: codec.id, title: 'Navigation test', accent: '#fff', immersive: path === 'onExit', Preview: () => null,
+  const module: GameModule = { id: codec.id, session: codec, title: 'Navigation test', accent: '#fff', immersive: path === 'onExit', Preview: () => null,
     Screen: ({ registerSession, onExit }: GameProps) => {
       useEffect(() => { const unregister = registerSession?.({ suspendAndSave: suspend }); return () => { events.push('unmount'); unregister?.(); }; }, [registerSession]);
       return <Pressable testID="test-game" onPress={onExit}><Text>Exit registered</Text></Pressable>;
@@ -47,7 +47,7 @@ test('old registration cleanup and old exit callback cannot unregister or exit a
   const store = createStore({ getItem: async () => null, setItem: async () => {} });
   let register!: SessionRegistrar; let oldExit!: () => void;
   const old = jest.fn(); const current = jest.fn();
-  const module: GameModule = { id: codec.id, title: 'Navigation test', accent: '#fff', Preview: () => null,
+  const module: GameModule = { id: codec.id, session: codec, title: 'Navigation test', accent: '#fff', Preview: () => null,
     Screen: (props: GameProps) => { register = props.registerSession!; oldExit = props.onExit!; return <Text testID="test-game">Mounted</Text>; },
   };
   modules.push(module);

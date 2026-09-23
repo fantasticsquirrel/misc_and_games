@@ -10,7 +10,12 @@ test('board-game journeys are wired into the existing CI browser runner',()=>{
   assert.match(runner,/await boardGamesSmoke\(page,viewport,output,gameFits\)/);
   assert.match(runner,/require\('\.\/board-ai-smoke\.cjs'\)/);
   assert.match(runner,/await boardAiSmoke\(page,viewport,output,gameFits\)/);
-  assert.match(runner,/boardGames,boardAi,errors/);
+  assert.match(runner,/boardGames,boardAi,sessions,errors/);
+  assert.match(runner,/await sessionsSmoke\(page,viewport,output\)/);
+  const sessions=text('qa/sessions-smoke.cjs');
+  for(const id of ['2048','snake','breakout','kaleidrift','chess','checkers']) assert.ok(sessions.includes(`'${id}'`));
+  for(const lifecycle of ['All games','mounted reload','page close/new page','browser visibility']) assert.ok(sessions.includes(`'${lifecycle}'`));
+  assert.match(sessions,/context\.close\(\)/);
 });
 test('both board cards advertise the five-level computer and two-player modes',()=>{
   const registry=text('mobile/src/games/registry.ts');

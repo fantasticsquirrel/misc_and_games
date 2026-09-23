@@ -14,6 +14,22 @@ const setup = async (raw: string | null = null) => {
   return { store, driver, raw: () => raw };
 };
 
+test('session acceptance reports rejection, new saves and both deduplication paths', async () => {
+  const driver = {getItem:async () => null, setItem:jest.fn(async () => {})};
+  const store = createStore(driver);
+  const normalizing: typeof codec = {...codec, decode:(value:unknown) => {
+    const valid = codec.decode(value); return valid ? {count:valid.count} : null;
+  }};
+  expect(store.saveSession(normalizing, {count:1})).toBe(false);
+  await store.hydrate();
+  expect(store.saveSession(normalizing, {count:-1})).toBe(false);
+  expect(store.saveSession(normalizing, {count:1})).toBe(true);
+  expect(store.saveSession(normalizing, {count:1})).toBe(true);
+  expect(store.saveSession(normalizing, {count:1, nested:{value:2}})).toBe(true);
+  await store.flush();
+  expect(driver.setItem).toHaveBeenCalledTimes(1);
+});
+
 test('v4 migrates additively to v5, retaining earned Campaign and every legacy field', async () => {
   const legacy = { ...emptyData(), version: 4, best: { '2048': 12, snake: 5, other: 99 }, kaleidriftCampaign: { ...emptyData().kaleidriftCampaign, credits: 90, highestUnlocked: 8 } };
   const { store, driver, raw } = await setup(JSON.stringify(legacy));

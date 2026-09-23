@@ -509,9 +509,17 @@ test('clearing level 999 persists level 1000 rather than the retired 100-level c
   const data={...emptyData(),kaleidriftCampaign:{...emptyData().kaleidriftCampaign,highestUnlocked:999}};
   const {view,store}=await setup({data});
   fireEvent.press(view.getByRole('button',{name:'Start Campaign level 999'}));
-  jest.spyOn(engine,'advance').mockImplementationOnce(state=>({...state,phase:'levelComplete'}));
+  const realAdvance = engine.advance;
+  // Finish a valid exhausted wave through the engine; merely changing phase
+  // leaves outstanding spawns and is correctly rejected by session validation.
+  jest.spyOn(engine,'advance').mockImplementationOnce((state, ...args) =>
+    realAdvance({...state,spawnRemaining:0,enemies:[],creditDrops:[]}, ...args));
   frame(0); frame(16);
   await act(async()=>{await store.flush();});
+  expect(store.getSnapshot().error).toBeNull();
+  expect(store.getSnapshot().data.sessions.kaleidrift?.state).toMatchObject({
+    state:{phase:'levelComplete',campaignLevel:999,spawnRemaining:0,enemies:[],creditDrops:[]},
+  });
   expect(store.getSnapshot().data.kaleidriftCampaign.highestUnlocked).toBe(1000);
   expect(view.getByRole('button',{name:'Start Campaign level 1000'})).toBeTruthy();
 });

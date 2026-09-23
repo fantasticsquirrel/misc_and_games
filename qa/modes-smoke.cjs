@@ -8,6 +8,12 @@ async function choose(page,name,pace){
  await page.getByTestId('game-modes').waitFor({state:'hidden'});
 }
 module.exports=async function modesSmoke(page,viewport,output,gameFits){
+ if(await page.getByTestId('polygon-panic-screen').count()){
+  if(!await page.getByRole('button',{name:'Exit to library',exact:true}).isVisible())await page.getByRole('button',{name:'Pause Polygon Panic',exact:true}).click();
+  await page.getByRole('button',{name:'Exit to library',exact:true}).click();
+  await page.getByRole('button',{name:'Exit to library',exact:true}).click();
+ }
+ await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
  await page.evaluate(()=>{const data=JSON.parse(localStorage.getItem('little-game-hub:v1'));Object.assign(data.best,{snake:11,'snake:power':21,'snake:survival':31,'snake:rival':7,breakout:123,'breakout:arcade':17});localStorage.setItem('little-game-hub:v1',JSON.stringify(data));});
  await page.reload();
  if(viewport.name!=='short-with-insets')await page.clock.install();

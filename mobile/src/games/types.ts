@@ -1,5 +1,5 @@
 import type React from 'react';
-import type { SessionRegistrar } from './session';
+import type { GameSessionCodec, SessionRegistrar } from './session';
 import type { Data, GameStore } from '../storage/store';
 export interface GameProps {
   store: GameStore;
@@ -14,6 +14,7 @@ export interface GameModule {
   accent: string;
   Screen: React.ComponentType<GameProps>;
   Preview: React.ComponentType;
+  session: GameSessionCodec<unknown>;
   immersive?: boolean;
   description?: string;
   showBest?: boolean;

@@ -5,6 +5,7 @@ import PolygonPanicScreen from './Screen';
 import TwinStick from './TwinStick';
 import { advance, createKaleidrift, pauseRun, startCampaignLevel, startRun, type KaleidriftState } from './engine';
 import { kaleidriftSessionCodec } from './session';
+import { CAMPAIGN_ATTACKS, CAMPAIGN_TECH_TREE } from './campaign';
 import { readSavedGame, type SessionParticipant } from '../session';
 import { createStore, emptyData, type Data } from '../../storage/store';
 
@@ -47,6 +48,68 @@ beforeEach(()=>{
   });
 });
 afterEach(()=>{cleanup();jest.clearAllTimers();jest.useRealTimers();jest.restoreAllMocks();});
+
+test.each(['arcade','campaign'] as const)('Polygon Panic retains held Move and Aim across live %s firing checkpoints',async mode=>{
+  const data=emptyData();
+  if(mode==='campaign') data.kaleidriftCampaign={...progress,unlockedAttacks:[...CAMPAIGN_ATTACKS],
+    techRanks:Object.fromEntries(CAMPAIGN_TECH_TREE.map(node=>[node.id,node.costs.length]))};
+  const db=disk(data),store=db.store();await store.hydrate();
+  function ConnectedScreen() {
+    const snapshot=React.useSyncExternalStore(store.subscribe,store.getSnapshot,store.getSnapshot);
+    return <PolygonPanicScreen store={store} data={snapshot.data}/>;
+  }
+  const view=render(<ConnectedScreen/>);
+  press(view,mode==='arcade'?'Start Arcade':'Start Campaign level 12');
+  const surface=view.getByTestId('polygon-panic-touch-surface');
+  fireEvent(surface,'layout',{nativeEvent:{layout:{width:400,height:300,x:0,y:0}}});
+  type Touch={identifier:number;locationX:number;locationY:number};
+  let time=0;
+  function gesture(changedTouches:Touch[],touches:Touch[]) {
+    const now=++time;
+    return {nativeEvent:{changedTouches,touches},touchHistory:{
+      numberActiveTouches:touches.length,indexOfSingleActiveTouch:touches.length===1?touches[0]!.identifier:-1,
+      mostRecentTimeStamp:now,touchBank:[0,1].map(identifier=>{
+        const touch=touches.find(point=>point.identifier===identifier);
+        return {touchActive:!!touch,currentPageX:touch?.locationX??0,currentPageY:touch?.locationY??0,
+          previousPageX:touch?.locationX??0,previousPageY:touch?.locationY??0,currentTimeStamp:now,previousTimeStamp:now-1};
+      }),
+    }};
+  }
+  const left={identifier:0,locationX:50,locationY:200},right={identifier:1,locationX:280,locationY:200};
+  const move={...left,locationX:118},aim={...right,locationY:132};
+  fireEvent(surface,'responderGrant',gesture([left],[left]));
+  fireEvent(surface,'responderStart',gesture([right],[left,right]));
+  fireEvent(surface,'responderMove',gesture([move,aim],[move,aim]));
+  frame(0);for(let i=0;i<8;i++) frame();
+  await act(async()=>{jest.advanceTimersByTime(500);await store.flush();});
+  expect(store.getSnapshot().error).toBeNull();
+  const first=saved(store)!;
+  expect(first.shots.length).toBeGreaterThan(0);
+  expect(view.getByTestId('polygon-panic-move-state')).toHaveTextContent('right');
+  expect(view.getByTestId('polygon-panic-aim-state')).toHaveTextContent('up');
+  expect(view.UNSAFE_getByType(TwinStick).props.disabled).toBe(false);
+  frame();frame();
+  await act(async()=>{jest.advanceTimersByTime(500);await store.flush();});
+  const second=saved(store)!;
+  expect(second.player.x).toBeGreaterThan(first.player.x);
+  // Ending Move must leave Aim held and firing through the next checkpoint.
+  fireEvent(surface,'responderEnd',gesture([move],[aim]));
+  for(let i=0;i<8;i++) frame();
+  await act(async()=>{jest.advanceTimersByTime(500);await store.flush();});
+  const third=saved(store)!;
+  expect(third.player).toEqual(second.player);
+  expect(third.nextId).toBeGreaterThan(second.nextId);
+  expect(view.getByTestId('polygon-panic-move-state')).toHaveTextContent('Idle');
+  expect(view.getByTestId('polygon-panic-aim-state')).toHaveTextContent('up');
+  expect(store.getSnapshot().error).toBeNull();
+  await act(async()=>{view.unmount();await store.flush();});
+  const cold=db.store();await cold.hydrate();
+  expect(saved(cold)).toEqual(third);
+  const restored=render(<PolygonPanicScreen store={cold} data={cold.getSnapshot().data}/>);
+  expect(restored.getByRole('button',{name:'Resume'})).toBeTruthy();
+  expect(restored.getByTestId('polygon-panic-aim-state')).toHaveTextContent('Idle');
+  expect(restored.getByTestId('polygon-panic-move-state')).toHaveTextContent('Idle');
+});
 
 test.each(['arcade','campaign'] as const)('Polygon Panic cold-restores exact %s combat paused, then roundtrips current frames without stale input',async mode=>{
   const initial=combat(mode), db=disk(seeded(initial)), store=db.store();await store.hydrate();

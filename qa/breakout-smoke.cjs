@@ -67,9 +67,14 @@ module.exports = async function breakoutSmoke(page, viewport, output, gameFits) 
   await page.reload();
   await page.getByRole('button',{name:'Play Breakout',exact:true}).click();
   assert.equal(Number(await page.getByTestId('best').innerText()),score,'best survives reload');
-  assert.equal(Number(await page.getByTestId('score').innerText()),0,'new visit starts fresh run');
+  assert.equal(Number(await page.getByTestId('score').innerText()),score,'current run survives reload');
+  await page.getByRole('button',{name:'Resume',exact:true}).waitFor();
   if(viewport.name==='short-with-insets') {
-    // Advance the real screen animation clock; only legal paddle/button input.
+    // Start a confirmed new run for the separate life-loss journey.
+    await page.getByRole('button',{name:'Modes',exact:true}).click();
+    await page.getByRole('radio',{name:'Classic',exact:true}).click();
+    await page.getByRole('button',{name:'Start new game',exact:true}).click();
+    await page.getByTestId('game-modes').waitFor({state:'hidden'});
     await page.clock.install();
     for(let life=0;life<3;life++) {
       for(let i=0;i<15;i++) await page.getByRole('button',{name:'Move left',exact:true}).click();

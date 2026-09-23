@@ -25,12 +25,12 @@ afterEach(() => { cleanup(); jest.runOnlyPendingTimers(); jest.useRealTimers(); 
 
 test('registry contains six uniquely identified real modular games', () => {
   expect(gameModules.map(g => g.id)).toEqual(['2048','snake','breakout','kaleidrift','chess','checkers']);
-  gameModules.forEach(g => { expect(typeof g.Screen).toBe('function'); expect(typeof g.Preview).toBe('function'); });
+  gameModules.forEach(g => { expect(typeof g.Screen).toBe('function'); expect(typeof g.Preview).toBe('function'); expect(g.session.id).toBe(g.id); expect(g.session.version).toBeGreaterThan(0); expect(typeof g.session.decode).toBe('function'); });
 });
-test.each([['Chess','chess','e2','e4'],['Checkers','checkers','c3','d4']])('hub opens %s, plays a move and exits without writing scores or saves', async (title,id,from,to) => {
+test.each([['Chess','chess','e2','e4'],['Checkers','checkers','c3','d4']])('hub opens %s, keeps its move on exit without changing unrelated saves', async (title,id,from,to) => {
   const {store,driver}=setup(); const view=render(<App store={store}/>);
   await press(await view.findByRole('button',{name:`Play ${title}`}));
-  const before=JSON.stringify(store.getSnapshot().data);
+  const {sessions:beforeSessions,...before}=store.getSnapshot().data;
   driver.setItem.mockClear();
   await press(view.getByTestId(`${id}-square-${from}`));
   await press(view.getByTestId(`${id}-square-${to}`));
@@ -38,13 +38,16 @@ test.each([['Chess','chess','e2','e4'],['Checkers','checkers','c3','d4']])('hub 
   expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
   await press(view.getByRole('button',{name:'All games'}));
   await press(view.getByRole('button',{name:`Play ${title}`}));
-  expect(view.getByTestId(`${id}-square-${from}`).props.accessibilityLabel).not.toMatch(/empty/i);
-  expect(JSON.stringify(store.getSnapshot().data)).toBe(before);
-  expect(driver.setItem).not.toHaveBeenCalled();
+  expect(view.getByTestId(`${id}-square-${from}`).props.accessibilityLabel).toMatch(/empty/i);
+  const {sessions,...after}=store.getSnapshot().data;
+  expect(after).toEqual(before);
+  expect(sessions[id]).toBeDefined();
+  expect(Object.fromEntries(Object.entries(sessions).filter(([key])=>key!==id))).toEqual(beforeSessions);
+  expect(driver.setItem).toHaveBeenCalled();
 });
 
 test('non-scoring modules show their description without a fictional best score', async () => {
-  const module: GameModule = {id:'local-board',title:'Local board',accent:'#fff',description:'2 players · Same device',showBest:false,Screen:()=>null,Preview:()=>null};
+  const module: GameModule = {session:{id:'local-board',version:1,decode:()=>null},id:'local-board',title:'Local board',accent:'#fff',description:'2 players · Same device',showBest:false,Screen:()=>null,Preview:()=>null};
   (gameModules as GameModule[]).push(module);
   try {
     const view=render(<App store={setup().store}/>);

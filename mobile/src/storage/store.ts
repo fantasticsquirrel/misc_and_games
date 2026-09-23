@@ -195,32 +195,42 @@ export function createStore(driver: Driver) {
       })();
       return hydration;
     },
-    saveSession<T>(codec: GameSessionCodec<T>, value: T) {
-      if (!snapshot.ready) return;
+    /** Reports synchronous validation/acceptance, not completion of the driver write. */
+    saveSession<T>(codec: GameSessionCodec<T>, value: T, campaign?: CampaignProgress): boolean {
+      if (!snapshot.ready) return false;
       try {
         if (!sessionId(codec.id) || !Number.isSafeInteger(codec.version) || codec.version < 1) throw Error('Invalid codec');
+        if (campaign !== undefined && (codec.id !== 'kaleidrift' || !isCampaignProgress(campaign))) throw Error('Invalid Campaign');
         if (!Object.hasOwn(snapshot.data.sessions, codec.id) && Object.keys(snapshot.data.sessions).length >= 64) throw Error('Too many sessions');
         const candidate = canonicalJSON(value);
         const previous = validated.get(codec.id);
         const current = snapshot.data.sessions[codec.id];
+        let canonical: string;
         // Skip expensive module replay only for a candidate validated by this decoder.
         if (previous?.codec === codec && previous.candidate === candidate && current?.version === codec.version) {
-          if (invalidSessions.delete(codec.id)) publish({});
-          return;
+          canonical = previous.canonical;
+        } else {
+          const decoded = codec.decode(JSON.parse(candidate));
+          if (decoded === null) throw Error('Invalid session');
+          canonical = canonicalJSON(decoded);
         }
-        const decoded = codec.decode(JSON.parse(candidate));
-        if (decoded === null) throw Error('Invalid session');
-        const canonical = canonicalJSON(decoded);
         validated.set(codec.id, { codec, candidate, canonical });
         const recovered = invalidSessions.delete(codec.id);
-        if (current?.version === codec.version && canonicalJSON(current.state) === canonical) {
+        const campaignChanged = campaign !== undefined && canonicalJSON(campaign) !== canonicalJSON(snapshot.data.kaleidriftCampaign);
+        if (current?.version === codec.version && canonicalJSON(current.state) === canonical && !campaignChanged) {
           if (recovered) publish({});
-          return;
+          return true;
         }
-        persist({ ...snapshot.data, sessions: { ...snapshot.data.sessions, [codec.id]: { version: codec.version, state: JSON.parse(canonical) } } });
+        // One publication and queued snapshot: reentrant subscribers cannot see
+        // or retry a new Campaign bank paired with an old collectible world.
+        persist({ ...snapshot.data,
+          kaleidriftCampaign: campaign === undefined ? snapshot.data.kaleidriftCampaign : cloneCampaignProgress(campaign),
+          sessions: { ...snapshot.data.sessions, [codec.id]: { version: codec.version, state: JSON.parse(canonical) } } });
+        return true;
       } catch {
         invalidSessions.add(codec.id);
         publish({});
+        return false;
       }
     },
     saveProgress(progress2048: State2048) {

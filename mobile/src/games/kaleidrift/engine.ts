@@ -363,8 +363,14 @@ function addShot(world: World, angle: number, options: Partial<Shot> = {}) {
     id: world.nextId++, x, y, radius, kind, angle,
     vx: options.vx ?? Math.cos(angle) * speed,
     vy: options.vy ?? Math.sin(angle) * speed,
-    damage: options.damage, pierces: options.pierces, explosionRadius: options.explosionRadius,
-    lifeMs: options.lifeMs, laserLength: options.laserLength, hitIds: options.hitIds, weapon:options.weapon,
+    // Absent optional fields must stay absent in live JSON session snapshots.
+    ...(options.damage !== undefined ? { damage: options.damage } : {}),
+    ...(options.pierces !== undefined ? { pierces: options.pierces } : {}),
+    ...(options.explosionRadius !== undefined ? { explosionRadius: options.explosionRadius } : {}),
+    ...(options.lifeMs !== undefined ? { lifeMs: options.lifeMs } : {}),
+    ...(options.laserLength !== undefined ? { laserLength: options.laserLength } : {}),
+    ...(options.hitIds !== undefined ? { hitIds: options.hitIds } : {}),
+    ...(options.weapon !== undefined ? { weapon: options.weapon } : {}),
   });
 }
 function fireArc(world: World, rng: () => number, damage = 1, links = 3) {

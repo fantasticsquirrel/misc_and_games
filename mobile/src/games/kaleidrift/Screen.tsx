@@ -135,10 +135,15 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     if (node != null) AccessibilityInfo.setAccessibilityFocus(node);
   }
   function persistCampaign(next: CampaignProgress) {
-    if (next === campaignRef.current) return;
+    if (next === campaignRef.current) return true;
+    const world = current.current.mode === 'campaign'
+      ? {...current.current, campaignCredits:next.credits} : current.current;
+    // Accept the world and bank together, including spending and reset retirement.
+    // Rejection leaves both durable halves and the local bank unchanged for retry.
+    if (!store.saveSession(kaleidriftSessionCodec, {state:world}, next)) return false;
     campaignRef.current = next;
     setCampaign(next);
-    store.saveKaleidriftCampaign(next);
+    return true;
   }
   function publish(next: KaleidriftState) {
     if (next === current.current) return;
@@ -323,8 +328,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   }
   function buyCampaignTech(id: string) {
     const next = purchaseTech(campaignRef.current, id);
-    if (next !== campaignRef.current) {
-      persistCampaign(next);
+    if (next !== campaignRef.current && persistCampaign(next)) {
       if (current.current.mode === 'campaign') {
         current.current = {...current.current, campaignCredits:next.credits};
         setState(current.current);

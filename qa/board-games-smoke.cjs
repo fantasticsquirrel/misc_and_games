@@ -7,11 +7,15 @@ module.exports = async function boardGamesSmoke(page, viewport, output, gameFits
   const status = () => page.getByTestId('board-game-status').innerText();
   const move = async (game,from,to) => { await square(game,from).click(); await square(game,to).click(); };
   const labels = game => page.locator(`[data-testid^="${game}-square-"]`).evaluateAll(nodes => Object.fromEntries(nodes.map(n=>[n.dataset.testid,n.getAttribute('aria-label')])));
-  const savedBefore = await page.evaluate(()=>localStorage.getItem('little-game-hub:v1'));
+  const unrelated = raw => {const {sessions={},...data}=JSON.parse(raw);const {chess,checkers,...others}=sessions;return {...data,sessions:others};};
+  const savedBefore = unrelated(await page.evaluate(()=>localStorage.getItem('little-game-hub:v1')));
   const results=[];
 
   for (const [game,title] of [['chess','Chess'],['checkers','Checkers']]) {
     await button(`Play ${title}`).click();
+    await button('New game').click();await page.getByRole('radio',{name:'Two players',exact:true}).click();await button('Start new game').click();
+    await page.getByTestId('board-game-dialog').waitFor({state:'hidden'});
+    if(await page.locator(`[data-testid^="${game}-square-"]`).first().getAttribute('data-testid')!==`${game}-square-a8`)await button('Flip board').click();
     assert.match(await status(), game==='chess'?/White.*move/i:/Black.*move/i);
     const initial=await labels(game);
     assert.equal(Object.keys(initial).length,64);
@@ -35,6 +39,8 @@ module.exports = async function boardGamesSmoke(page, viewport, output, gameFits
     await page.waitForFunction(({game,from})=>/empty/i.test(document.querySelector(`[data-testid="${game}-square-${from}"]`).getAttribute('aria-label')),{game,from});
     assert.match(await status(),game==='chess'?/Black.*move/i:/Red.*move/i);
     const afterMove=await labels(game);
+    assert.equal(await page.getByTestId(`${game}-last-move-${from}`).count(),1,'last origin is highlighted');
+    assert.equal(await page.getByTestId(`${game}-last-move-${to}`).count(),1,'last destination is highlighted');
     await button('Flip board').click();
     assert.deepEqual(await labels(game),afterMove,'flip changes no board state');
     const order=await page.locator(`[data-testid^="${game}-square-"]`).evaluateAll(nodes=>nodes.map(n=>n.dataset.testid));
@@ -55,6 +61,9 @@ module.exports = async function boardGamesSmoke(page, viewport, output, gameFits
     if(game==='chess') {
       for(const [a,b] of [['f2','f3'],['e7','e5'],['g2','g4'],['d8','h4']]) await move(game,a,b);
       assert.match(await status(),/checkmate.*Black.*wins/i);
+      assert.match(await page.getByTestId('chess-winner-banner').innerText(),/Black wins/);
+      const winBox=await page.getByTestId('chess-winner-banner').boundingBox(),boardBox=await page.getByTestId('chess-board').boundingBox();
+      assert(winBox&&boardBox&&Math.abs(winBox.width-boardBox.width)<2,'winner banner spans the board');
       assert.equal(await square(game,'e1').isDisabled(),true);
       await gameFits(page,'chess-board',viewport);
       await page.screenshot({path:path.join(output,`chess-result-${viewport.name}.png`)});
@@ -63,6 +72,9 @@ module.exports = async function boardGamesSmoke(page, viewport, output, gameFits
     } else {
       for(const [a,b] of [['c3','d4'],['b6','a5'],['e3','f4'],['d6','c5']]) await move(game,a,b);
       assert.match(await status(),/capture/i);
+      assert.equal(await page.getByTestId('checkers-forced-origin-d4').count(),1,'forced capturer visible before selection');
+      assert.equal(await page.getByTestId('checkers-forced-destination-b6').count(),1,'forced landing visible before selection');
+      await page.screenshot({path:path.join(output,`checkers-forced-jump-${viewport.name}.png`)});
       const beforeCapture=await labels(game);
       await move(game,'f4','e5');
       assert.deepEqual(await labels(game),beforeCapture,'cannot bypass a mandatory jump');
@@ -79,14 +91,17 @@ module.exports = async function boardGamesSmoke(page, viewport, output, gameFits
     await gameFits(page,`${game}-board`,viewport);
     await page.screenshot({path:path.join(output,`${game}-${viewport.name}.png`)});
     await move(game,from,to);
+    const savedBoard=await labels(game);
     await button('All games').click();
     const card=page.getByTestId(`game-card-${game}`);
     assert.doesNotMatch(await card.innerText(),/Best/,'local board games do not invent high scores');
     await button(`Play ${title}`).click();
-    assert.deepEqual(await labels(game),initial,'reentering a session-only game starts fresh');
+    assert.deepEqual(await labels(game),savedBoard,'All games preserves the complete board and last-move highlights');
+    await button('All games').click();await page.reload();await button(`Play ${title}`).click();
+    assert.deepEqual(await labels(game),savedBoard,'cold reload restores the board and last-move highlights');
     await button('All games').click();
-    results.push({game,viewport:viewport.name,passed:true,touch:true,keyboard:true,noUndo:true,flip:true,restart:true});
+    results.push({game,viewport:viewport.name,passed:true,touch:true,keyboard:true,noUndo:true,flip:true,restart:true,saveResume:true,coldRestore:true,lastMove:true});
   }
-  assert.equal(await page.evaluate(()=>localStorage.getItem('little-game-hub:v1')),savedBefore,'board games do not alter any existing save');
+  assert.deepEqual(unrelated(await page.evaluate(()=>localStorage.getItem('little-game-hub:v1'))),savedBefore,'board saves preserve all unrelated data');
   return results;
 };
