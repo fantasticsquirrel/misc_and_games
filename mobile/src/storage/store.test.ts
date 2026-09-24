@@ -62,6 +62,15 @@ test('v4 settings and campaign progress validate, round trip, and preserve a mig
   expect(JSON.parse(raw).progress2048).toEqual(saved.progress2048);
   expect(JSON.parse(raw).best).toEqual(saved.best);
 });
+test('Rival best scores cap at the displayed ten-point target on read and write', async () => {
+  const legacyRival = {...migrated,best:{...saved.best,'snake:rival':11}};
+  expect(decode(JSON.stringify(legacyRival))).toEqual({...legacyRival,best:{...legacyRival.best,'snake:rival':10}});
+  let raw=JSON.stringify({...migrated,best:{...saved.best,'snake:rival':9}});
+  const driver={getItem:async()=>raw,setItem:async(_key:string,value:string)=>{raw=value;}};
+  const store=createStore(driver); await store.hydrate();
+  store.recordBest('snake:rival',11); await store.flush();
+  expect(JSON.parse(raw).best['snake:rival']).toBe(10);
+});
 test('does not write before hydration; preserves existing saved progress', async () => {
   let resolve!: (v:string)=>void;
   const driver={getItem:jest.fn(()=>new Promise<string>(r=>resolve=r)),setItem:jest.fn(async()=>{})};

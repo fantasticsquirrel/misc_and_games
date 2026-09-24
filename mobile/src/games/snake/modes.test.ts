@@ -1,5 +1,5 @@
 import { createSnake, tick, turn, type Cell } from './engine';
-import { createSession, turnSession, tickSession, snakeScoreKey, getTickMs, type Session, type SnakeMode, type SnakePower } from './modes';
+import { createSession, turnSession, tickSession, snakeScoreKey, getTickMs, RIVAL_TARGET, type Session, type SnakeMode, type SnakePower } from './modes';
 const c = (x: number, y: number): Cell => ({ x, y });
 const s = (patch: Partial<Session> = {}): Session => ({ ...createSession('power', () => 0), size: 8, body: [c(3,3), c(2,3), c(1,3)], direction: 'right', pending: null, food: c(7,7), pickup: null, ...patch });
 const obstacle = (x: number, y: number, activeAt = 0, expiresAt = 100) => ({ x, y, activeAt, expiresAt });
@@ -214,6 +214,11 @@ describe('rival simultaneous grid rules', () => {
   test('player race ends at ten with double points and normal growth', () => {
     const next = tickSession(s({mode:'rival',score:8,food:c(4,3),rival:rival(),effects:{slow:0,shield:false,double:3}}));
     expect(next.status).toBe('won'); expect(next.outcome).toBe('player-race'); expect(next.score).toBe(10); expect(next.body).toHaveLength(4);
+  });
+  test('Double score caps at the Rival target instead of displaying an overshoot', () => {
+    const next = tickSession(s({mode:'rival',score:9,food:c(4,3),rival:rival(),effects:{slow:0,shield:false,double:3}}));
+    expect(next.status).toBe('won'); expect(next.outcome).toBe('player-race');
+    expect(next.score).toBe(RIVAL_TARGET); expect(next.body).toHaveLength(4);
   });
   test('rival reaching ten ends the race', () => {
     const next = tickSession(s({mode:'rival',ticks:1,rival:rival(undefined,'left',9),food:c(4,1)}));

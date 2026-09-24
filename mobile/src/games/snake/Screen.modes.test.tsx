@@ -24,6 +24,15 @@ test('Trim preserves a nonzero visible score and never writes a lower best score
  expect(view.getByTestId('snake-board').props.accessibilityLabel).toContain('Length 3');
  expect(record).not.toHaveBeenCalled();
 });
+test('Rival caps a Double-score finish at the visible ten-point target',async()=>{
+ const engine=require('./modes');const fresh=engine.createSession('rival',()=>0);
+ const state={...fresh,body:Array.from({length:5},(_,i)=>({x:9-i,y:9})),score:9,mode:'rival',ticks:0,effects:{slow:0,shield:false,double:3},obstacles:[],outcome:null,food:{x:10,y:9},pickup:null};
+ jest.spyOn(engine,'createSession').mockReturnValueOnce(state);
+ const {view,store}=await setup();const record=jest.spyOn(store,'recordBest');
+ fireEvent.press(view.getByRole('button',{name:'Start'}));act(()=>jest.advanceTimersByTime(260));
+ expect(view.getByTestId('score')).toHaveTextContent('10');
+ expect(record).toHaveBeenCalledWith(engine.snakeScoreKey('rival'),10);
+});
 test('warnings and solid obstacles have distinct visible symbols',async()=>{
  const core=require('./engine');jest.spyOn(require('./modes'),'createSession').mockReturnValueOnce({...core.createSnake(18,()=>0),mode:'survival',ticks:4,effects:{slow:0,shield:false,double:0},pickup:null,rival:null,outcome:null,obstacles:[{x:2,y:2,activeAt:8,expiresAt:32},{x:3,y:3,activeAt:1,expiresAt:32}]});
  const {view}=await setup();expect(view.getAllByTestId(/^snake-warning-/)).toHaveLength(1);expect(view.getAllByTestId(/^snake-obstacle-/)).toHaveLength(1);

@@ -164,7 +164,8 @@ export function tickSession(state: Session, rng = Math.random): Session {
   }
   if (!rejected) {
     next.body = grow(state.body, head, eating);
-    next.score += eating ? (state.effects.double > 0 ? 2 : 1) : 0;
+    const scoreGain = eating ? (state.effects.double > 0 ? 2 : 1) : 0;
+    next.score = state.mode === 'rival' ? Math.min(RIVAL_TARGET, next.score + scoreGain) : next.score + scoreGain;
     if (next.pickup && equal(head, next.pickup)) {
       const type = next.pickup.type;
       if (type === 'shield') next.effects.shield = true;
