@@ -1,7 +1,7 @@
 import type { GameSessionCodec, StoredGameSessions } from '../games/session';
 import type { State2048 } from '../games/2048/engine';
 import { cloneCampaignProgress, createCampaignProgress, isCampaignProgress, type CampaignProgress } from '../games/kaleidrift/campaign';
-import { RIVAL_TARGET } from '../games/snake/modes';
+import { RIVAL_TARGET, SNAKE_MODES, isSnakeRivalScoreKey, snakeLegacyScoreKey, snakeScoreKey } from '../games/snake/modes';
 
 export const STORAGE_KEY = 'little-game-hub:v1';
 export type StickLayout = 'move-left' | 'aim-left';
@@ -37,9 +37,21 @@ export const emptyData = (): Data => ({
   kaleidriftCampaign: createCampaignProgress(),
 });
 const score = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-const normalizeBestScore = (id: string, value: number) => id === 'snake:rival' ? Math.min(value, RIVAL_TARGET) : value;
+const normalizeBestScore = (id: string, value: number) => isSnakeRivalScoreKey(id) ? Math.min(value, RIVAL_TARGET) : value;
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const cloneSettings = (settings: KaleidriftSettings = defaultKaleidriftSettings): KaleidriftSettings => ({ ...settings });
+
+function migrateSnakeDifficultyBests(best: Record<string, number>): Record<string, number> {
+  const migrated = { ...best };
+  for (const mode of SNAKE_MODES) {
+    const legacy = migrated[snakeLegacyScoreKey(mode)];
+    if (legacy !== undefined) {
+      const easy = snakeScoreKey(mode,'easy');
+      migrated[easy] = Math.max(migrated[easy] ?? 0, legacy);
+    }
+  }
+  return migrated;
+}
 
 function validSettings(value: unknown): value is KaleidriftSettings {
   return record(value)
@@ -51,7 +63,7 @@ function validSettings(value: unknown): value is KaleidriftSettings {
 function decodeBase(data: Record<string, unknown>): Pick<Data, 'best' | 'progress2048'> {
   const best = data.best;
   if (!record(best) || !score(best['2048']) || !score(best.snake) || !Object.values(best).every(score)) throw Error('Invalid save');
-  const normalizedBest = Object.fromEntries(Object.entries(best).map(([id, value]) => [id, normalizeBestScore(id, value as number)])) as Record<string, number>;
+  const normalizedBest = migrateSnakeDifficultyBests(Object.fromEntries(Object.entries(best).map(([id, value]) => [id, normalizeBestScore(id, value as number)])) as Record<string, number>);
   const progress = data.progress2048;
   if (progress === null) return { best: normalizedBest, progress2048: null };
   if (!record(progress) || !Array.isArray(progress.board) || progress.board.length !== 16 || !score(progress.score) || typeof progress.continued !== 'boolean') throw Error('Invalid progress');

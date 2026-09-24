@@ -81,6 +81,12 @@ test('legacy save opens Breakout without losing 2048 progress or Snake best', as
   expect(store.getSnapshot().data.progress2048).toEqual(saved.progress2048);
   expect(store.getSnapshot().data.best.snake).toBe(12);
 });
+test('hub Snake best aggregates records across modes and difficulties', async () => {
+  const data={...saved,best:{'2048':0,snake:3,'snake:classic:easy':6,'snake:power:normal':17}};
+  const view=render(<App store={setup(data).store}/>);
+  await view.findByRole('button',{name:'Play Snake'});
+  expect(view.getByText('17')).toBeTruthy();
+});
 
 test('Polygon Panic enters the immersive shell and its explicit Exit returns to the hub', async () => {
   const view = render(<App store={setup().store}/>);

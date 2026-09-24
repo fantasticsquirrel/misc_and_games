@@ -25,8 +25,13 @@ describe('classic compatibility and session contract', () => {
     expect(tickSession(session).ticks).toBe(1);
     expect(session.pickup).toBeNull(); expect(session.rival).toBeNull(); expect(session.obstacles).toEqual([]);
   });
-  test.each<SnakeMode>(['classic','power','survival','rival'])('separate score key: %s', mode => {
-    expect(snakeScoreKey(mode)).toBe(mode === 'classic' ? 'snake' : `snake:${mode}`);
+  test.each([
+    ['classic','easy','snake:classic:easy'],['classic','normal','snake:classic:normal'],['classic','quick','snake:classic:quick'],
+    ['power','easy','snake:power:easy'],['power','normal','snake:power:normal'],['power','quick','snake:power:quick'],
+    ['survival','easy','snake:survival:easy'],['survival','normal','snake:survival:normal'],['survival','quick','snake:survival:quick'],
+    ['rival','easy','snake:rival:easy'],['rival','normal','snake:rival:normal'],['rival','quick','snake:rival:quick'],
+  ] as const)('separate score key: %s at %s', (mode,difficulty,scoreKey) => {
+    expect(snakeScoreKey(mode,difficulty)).toBe(scoreKey);
   });
   test('turn queue prevents reversal and more than one turn', () => {
     const state = s(); expect(turnSession(state,'left')).toBe(state);
