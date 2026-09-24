@@ -14,6 +14,16 @@ test.each(['slow','shield','double','trim'])('%s pickup is visible and collected
  const {view}=await setup();expect(view.getByTestId('snake-pickup')).toBeTruthy();fireEvent.press(view.getByRole('button',{name:'Start'}));act(()=>jest.advanceTimersByTime(260));expect(view.queryByTestId('snake-pickup')).toBeNull();
  if(type!=='trim')expect(view.getByTestId(`snake-effect-${type}`)).toBeTruthy();else expect(view.getByTestId('snake-board').props.accessibilityLabel).toContain('Length 3');
 });
+test('Trim preserves a nonzero visible score and never writes a lower best score',async()=>{
+ const core=require('./engine');const fresh=core.createSnake(18,()=>0);
+ const state={...fresh,body:Array.from({length:5},(_,i)=>({x:9-i,y:9})),score:7,mode:'power',ticks:0,effects:{slow:0,shield:false,double:0},obstacles:[],rival:null,outcome:null,pickup:{x:10,y:9,type:'trim',expiresAt:32}};
+ jest.spyOn(require('./modes'),'createSession').mockReturnValueOnce(state);
+ const {view,store}=await setup();const record=jest.spyOn(store,'recordBest');
+ fireEvent.press(view.getByRole('button',{name:'Start'}));act(()=>jest.advanceTimersByTime(260));
+ expect(view.getByTestId('score')).toHaveTextContent('7');
+ expect(view.getByTestId('snake-board').props.accessibilityLabel).toContain('Length 3');
+ expect(record).not.toHaveBeenCalled();
+});
 test('warnings and solid obstacles have distinct visible symbols',async()=>{
  const core=require('./engine');jest.spyOn(require('./modes'),'createSession').mockReturnValueOnce({...core.createSnake(18,()=>0),mode:'survival',ticks:4,effects:{slow:0,shield:false,double:0},pickup:null,rival:null,outcome:null,obstacles:[{x:2,y:2,activeAt:8,expiresAt:32},{x:3,y:3,activeAt:1,expiresAt:32}]});
  const {view}=await setup();expect(view.getAllByTestId(/^snake-warning-/)).toHaveLength(1);expect(view.getAllByTestId(/^snake-obstacle-/)).toHaveLength(1);

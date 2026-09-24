@@ -85,6 +85,15 @@ describe('power pickups', () => {
     expect(collect('trim').body).toHaveLength(3);
     expect(collect('trim',{body:[c(3,3),c(2,3),c(1,3),c(0,3),c(0,4),c(0,5)]}).body).toHaveLength(4);
   });
+  test.each<SnakePower>(['slow','shield','double','trim'])('%s pickup preserves an accumulated score', type => {
+    const next = tickSession(s({
+      score: 7,
+      body: [c(3,3),c(2,3),c(1,3),c(0,3),c(0,4)],
+      pickup: { ...c(4,3), type, expiresAt: 10 },
+    }));
+    expect(next.score).toBe(7);
+    if (type === 'trim') expect(next.body).toHaveLength(3);
+  });
   test('expired pickup cannot be collected', () => {
     const next = collect('double',{ticks:9}); expect(next.effects.double).toBe(0); expect(next.pickup).toBeNull();
   });
