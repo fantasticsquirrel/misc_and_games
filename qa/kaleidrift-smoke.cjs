@@ -158,6 +158,8 @@ module.exports = async function polygonPanicSmoke(page, viewport, output) {
     await page.reload();
     await page.getByRole('button', { name: 'Play Polygon Panic', exact: true }).click();
     screen = page.getByTestId('polygon-panic-screen');
+    await page.getByRole('button',{name:'Restart run',exact:true}).click();
+    await page.getByRole('button',{name:'Start fresh run',exact:true}).click();
   }
   await page.getByRole('button', { name: 'Open campaign armory', exact: true }).click();
   await page.getByRole('heading', { name: 'Campaign armory', exact: true }).waitFor();
