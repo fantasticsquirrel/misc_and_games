@@ -43,7 +43,11 @@ export const POWER_UP_KINDS = ['trident', 'rapid', 'seeker', 'rocket', 'spinLase
 export type PowerUpKind = typeof POWER_UP_KINDS[number];
 
 type ShotKind = 'pulse' | 'seeker' | 'rocket' | 'piercer' | 'laser';
-export type GameMode = 'arcade' | 'campaign' | 'debug';
+export const KALEIDRIFT_MODES = ['arcade', 'campaign'] as const;
+export type KaleidriftScoreMode = typeof KALEIDRIFT_MODES[number];
+export type GameMode = KaleidriftScoreMode | 'debug';
+export function kaleidriftScoreKey(mode: KaleidriftScoreMode): string { return `kaleidrift:${mode}`; }
+export function isKaleidriftScoreKey(id: string): boolean { return KALEIDRIFT_MODES.some(mode => kaleidriftScoreKey(mode) === id); }
 export type GamePhase = 'intro' | 'playing' | 'paused' | 'gameOver' | 'levelComplete' | 'campaignComplete';
 
 export interface Vec { x: number; y: number }

@@ -33,7 +33,7 @@ test('session acceptance reports rejection, new saves and both deduplication pat
 test('v4 migrates additively to v5, retaining earned Campaign and every legacy field', async () => {
   const legacy = { ...emptyData(), version: 4, best: { '2048': 12, snake: 5, other: 99 }, kaleidriftCampaign: { ...emptyData().kaleidriftCampaign, credits: 90, highestUnlocked: 8 } };
   const { store, driver, raw } = await setup(JSON.stringify(legacy));
-  expect(store.getSnapshot().data).toEqual({ ...legacy, version: 5, sessions: {} });
+  expect(store.getSnapshot().data).toEqual({ ...legacy, version: 5, sessions: {}, best:{...legacy.best,'snake:classic:easy':5} });
   expect(JSON.parse(raw()!)).toEqual(store.getSnapshot().data);
   expect(driver.setItem).toHaveBeenCalledTimes(1);
 });
@@ -41,7 +41,7 @@ test('v4 migrates additively to v5, retaining earned Campaign and every legacy f
 test('malformed individual sessions never discard unrelated data; unknown versions survive', () => {
   const data = { ...emptyData(), version: 5, best: { '2048': 12, snake: 5 }, sessions: { good: { version: 1, state: { a: 1 } }, future: { version: 999, state: ['future'] }, bad: { version: -1, state: {} }, missing: { version: 1 } } };
   const result = decode(JSON.stringify(data));
-  expect(result.best).toEqual(data.best);
+  expect(result.best).toEqual({...data.best,'snake:classic:easy':5});
   expect(result.sessions).toEqual({ good: data.sessions.good, future: data.sessions.future });
   expect(readSavedGame(result.sessions, { ...codec, id: 'future' })).toBeNull();
 });

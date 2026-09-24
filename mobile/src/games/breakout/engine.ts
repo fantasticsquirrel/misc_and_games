@@ -6,8 +6,10 @@ export const PICKUP_RADIUS = 7;
 export const FIXED_STEP_MS = 8;
 export const MAX_FRAME_MS = 64;
 export const MAX_BALLS = 3;
-export type BreakoutMode = 'classic' | 'arcade';
+export const BREAKOUT_MODES = ['classic', 'arcade'] as const;
+export type BreakoutMode = typeof BREAKOUT_MODES[number];
 export function breakoutScoreKey(mode: BreakoutMode): string { return mode === 'arcade' ? 'breakout:arcade' : 'breakout'; }
+export function isBreakoutScoreKey(id: string): boolean { return BREAKOUT_MODES.some(mode => breakoutScoreKey(mode) === id); }
 export const POWER_UP_TYPES = ['wide', 'multiball', 'slow', 'fireball', 'shield'] as const;
 export type PowerUpType = typeof POWER_UP_TYPES[number];
 export const EFFECT_DURATION_MS = { wide: 12000, slow: 10000, fireball: 8000 } as const;

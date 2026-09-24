@@ -7,7 +7,7 @@ import { useGameSession } from '../useGameSession';
 import { kaleidriftSessionCodec } from './session';
 import type { KaleidriftSettings } from '../../storage/store';
 import { CAMPAIGN_LEVEL_COUNT, campaignWeaponSpecFromRanks, createCampaignProgress, displayCampaignAttack, purchaseTech, type CampaignProgress } from './campaign';
-import { advance, BOARD_SIZE, BOARD_WIDTH, createKaleidrift, pauseRun, restartRun, resumeRun, startCampaignLevel, startDebugRun, startRun, type EnemyKind, type KaleidriftState, type PowerUpKind } from './engine';
+import { advance, BOARD_SIZE, BOARD_WIDTH, createKaleidrift, kaleidriftScoreKey, pauseRun, restartRun, resumeRun, startCampaignLevel, startDebugRun, startRun, type EnemyKind, type KaleidriftState, type PowerUpKind } from './engine';
 import CampaignArmory from './CampaignArmory';
 import DebugMenu from './DebugMenu';
 import DebugHud from './DebugHud';
@@ -151,7 +151,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
     const previousScore = current.current.score;
     current.current = next;
     setState(next);
-    if (next.mode !== 'debug' && next.score > previousScore) store.recordBest('kaleidrift', next.score);
+    if (next.mode !== 'debug' && next.score > previousScore) store.recordBest(kaleidriftScoreKey(next.mode), next.score);
     if (next.mode === 'campaign') {
       const unlocked = next.phase === 'levelComplete' || next.phase === 'campaignComplete'
         ? Math.max(campaignRef.current.highestUnlocked, Math.min(CAMPAIGN_LEVEL_COUNT, next.campaignLevel + 1))
@@ -370,7 +370,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
   function requestClose() {
     if (pauseView !== 'root') setPauseView('root');
   }
-  const best = Math.max(data.best.kaleidrift ?? 0, state.score);
+  const best = Math.max(state.mode === 'debug' ? 0 : data.best[kaleidriftScoreKey(state.mode)] ?? 0, state.score);
   const landscape = stage.width > stage.height;
   const isDebug = state.mode === 'debug';
   const isCampaign = state.mode === 'campaign' || isDebug;

@@ -1,5 +1,5 @@
 import { createSnake, tick, turn, type Cell } from './engine';
-import { createSession, turnSession, tickSession, snakeScoreKey, getTickMs, type Session, type SnakeMode, type SnakePower } from './modes';
+import { createSession, turnSession, tickSession, snakeScoreKey, getTickMs, RIVAL_TARGET, type Session, type SnakeMode, type SnakePower } from './modes';
 const c = (x: number, y: number): Cell => ({ x, y });
 const s = (patch: Partial<Session> = {}): Session => ({ ...createSession('power', () => 0), size: 8, body: [c(3,3), c(2,3), c(1,3)], direction: 'right', pending: null, food: c(7,7), pickup: null, ...patch });
 const obstacle = (x: number, y: number, activeAt = 0, expiresAt = 100) => ({ x, y, activeAt, expiresAt });
@@ -25,8 +25,13 @@ describe('classic compatibility and session contract', () => {
     expect(tickSession(session).ticks).toBe(1);
     expect(session.pickup).toBeNull(); expect(session.rival).toBeNull(); expect(session.obstacles).toEqual([]);
   });
-  test.each<SnakeMode>(['classic','power','survival','rival'])('separate score key: %s', mode => {
-    expect(snakeScoreKey(mode)).toBe(mode === 'classic' ? 'snake' : `snake:${mode}`);
+  test.each([
+    ['classic','easy','snake:classic:easy'],['classic','normal','snake:classic:normal'],['classic','quick','snake:classic:quick'],
+    ['power','easy','snake:power:easy'],['power','normal','snake:power:normal'],['power','quick','snake:power:quick'],
+    ['survival','easy','snake:survival:easy'],['survival','normal','snake:survival:normal'],['survival','quick','snake:survival:quick'],
+    ['rival','easy','snake:rival:easy'],['rival','normal','snake:rival:normal'],['rival','quick','snake:rival:quick'],
+  ] as const)('separate score key: %s at %s', (mode,difficulty,scoreKey) => {
+    expect(snakeScoreKey(mode,difficulty)).toBe(scoreKey);
   });
   test('turn queue prevents reversal and more than one turn', () => {
     const state = s(); expect(turnSession(state,'left')).toBe(state);
@@ -84,6 +89,15 @@ describe('power pickups', () => {
   test('trim removes two tail cells but never shrinks below three', () => {
     expect(collect('trim').body).toHaveLength(3);
     expect(collect('trim',{body:[c(3,3),c(2,3),c(1,3),c(0,3),c(0,4),c(0,5)]}).body).toHaveLength(4);
+  });
+  test.each<SnakePower>(['slow','shield','double','trim'])('%s pickup preserves an accumulated score', type => {
+    const next = tickSession(s({
+      score: 7,
+      body: [c(3,3),c(2,3),c(1,3),c(0,3),c(0,4)],
+      pickup: { ...c(4,3), type, expiresAt: 10 },
+    }));
+    expect(next.score).toBe(7);
+    if (type === 'trim') expect(next.body).toHaveLength(3);
   });
   test('expired pickup cannot be collected', () => {
     const next = collect('double',{ticks:9}); expect(next.effects.double).toBe(0); expect(next.pickup).toBeNull();
@@ -205,6 +219,11 @@ describe('rival simultaneous grid rules', () => {
   test('player race ends at ten with double points and normal growth', () => {
     const next = tickSession(s({mode:'rival',score:8,food:c(4,3),rival:rival(),effects:{slow:0,shield:false,double:3}}));
     expect(next.status).toBe('won'); expect(next.outcome).toBe('player-race'); expect(next.score).toBe(10); expect(next.body).toHaveLength(4);
+  });
+  test('Double score caps at the Rival target instead of displaying an overshoot', () => {
+    const next = tickSession(s({mode:'rival',score:9,food:c(4,3),rival:rival(),effects:{slow:0,shield:false,double:3}}));
+    expect(next.status).toBe('won'); expect(next.outcome).toBe('player-race');
+    expect(next.score).toBe(RIVAL_TARGET); expect(next.body).toHaveLength(4);
   });
   test('rival reaching ten ends the race', () => {
     const next = tickSession(s({mode:'rival',ticks:1,rival:rival(undefined,'left',9),food:c(4,1)}));

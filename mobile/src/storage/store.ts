@@ -1,6 +1,8 @@
 import type { GameSessionCodec, StoredGameSessions } from '../games/session';
 import type { State2048 } from '../games/2048/engine';
 import { cloneCampaignProgress, createCampaignProgress, isCampaignProgress, type CampaignProgress } from '../games/kaleidrift/campaign';
+import { kaleidriftScoreKey } from '../games/kaleidrift/engine';
+import { RIVAL_TARGET, SNAKE_MODES, isSnakeRivalScoreKey, snakeLegacyScoreKey, snakeScoreKey } from '../games/snake/modes';
 
 export const STORAGE_KEY = 'little-game-hub:v1';
 export type StickLayout = 'move-left' | 'aim-left';
@@ -36,8 +38,31 @@ export const emptyData = (): Data => ({
   kaleidriftCampaign: createCampaignProgress(),
 });
 const score = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+const normalizeBestScore = (id: string, value: number) => isSnakeRivalScoreKey(id) ? Math.min(value, RIVAL_TARGET) : value;
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const cloneSettings = (settings: KaleidriftSettings = defaultKaleidriftSettings): KaleidriftSettings => ({ ...settings });
+
+function migrateSnakeDifficultyBests(best: Record<string, number>): Record<string, number> {
+  const migrated = { ...best };
+  for (const mode of SNAKE_MODES) {
+    const legacy = migrated[snakeLegacyScoreKey(mode)];
+    if (legacy !== undefined) {
+      const easy = snakeScoreKey(mode,'easy');
+      migrated[easy] = Math.max(migrated[easy] ?? 0, legacy);
+    }
+  }
+  return migrated;
+}
+
+function migrateKaleidriftModeBest(best: Record<string, number>): Record<string, number> {
+  const migrated = { ...best };
+  const legacy = migrated.kaleidrift;
+  if (legacy !== undefined) {
+    const arcade = kaleidriftScoreKey('arcade');
+    migrated[arcade] = Math.max(migrated[arcade] ?? 0, legacy);
+  }
+  return migrated;
+}
 
 function validSettings(value: unknown): value is KaleidriftSettings {
   return record(value)
@@ -49,12 +74,13 @@ function validSettings(value: unknown): value is KaleidriftSettings {
 function decodeBase(data: Record<string, unknown>): Pick<Data, 'best' | 'progress2048'> {
   const best = data.best;
   if (!record(best) || !score(best['2048']) || !score(best.snake) || !Object.values(best).every(score)) throw Error('Invalid save');
+  const normalizedBest = migrateKaleidriftModeBest(migrateSnakeDifficultyBests(Object.fromEntries(Object.entries(best).map(([id, value]) => [id, normalizeBestScore(id, value as number)])) as Record<string, number>));
   const progress = data.progress2048;
-  if (progress === null) return { best: { ...best } as Record<string, number>, progress2048: null };
+  if (progress === null) return { best: normalizedBest, progress2048: null };
   if (!record(progress) || !Array.isArray(progress.board) || progress.board.length !== 16 || !score(progress.score) || typeof progress.continued !== 'boolean') throw Error('Invalid progress');
   if (!progress.board.every((n: unknown) => typeof n === 'number' && (n === 0 || (n >= 2 && n <= 131072 && Number.isInteger(Math.log2(n))))) || progress.board.filter(Boolean).length < 2) throw Error('Invalid board');
   return {
-    best: { ...best } as Record<string, number>,
+    best: normalizedBest,
     progress2048: {
       board: [...(progress as unknown as State2048).board],
       score: (progress as unknown as State2048).score,
@@ -238,8 +264,10 @@ export function createStore(driver: Driver) {
       persist({ ...snapshot.data, progress2048, best: { ...snapshot.data.best, '2048': Math.max(snapshot.data.best['2048'] ?? 0, progress2048.score) } });
     },
     recordBest(id: string, value: number) {
-      if (!snapshot.ready || !score(value) || value <= (snapshot.data.best[id] ?? 0)) return;
-      persist({ ...snapshot.data, best: { ...snapshot.data.best, [id]: value } });
+      if (!snapshot.ready || !score(value)) return;
+      const normalizedValue = normalizeBestScore(id, value);
+      if (normalizedValue <= (snapshot.data.best[id] ?? 0)) return;
+      persist({ ...snapshot.data, best: { ...snapshot.data.best, [id]: normalizedValue } });
     },
     saveKaleidriftSettings(settings: KaleidriftSettings) {
       if (!snapshot.ready || !validSettings(settings)) return;

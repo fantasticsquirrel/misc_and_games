@@ -1,6 +1,9 @@
 import { createSnake, tick, turn, type Cell, type Direction, type SnakeState } from './engine';
 
-export type SnakeMode = 'classic' | 'power' | 'survival' | 'rival';
+export const SNAKE_MODES = ['classic','power','survival','rival'] as const;
+export type SnakeMode = typeof SNAKE_MODES[number];
+export const SNAKE_DIFFICULTIES = ['easy','normal','quick'] as const;
+export type SnakeDifficulty = typeof SNAKE_DIFFICULTIES[number];
 export type SnakePower = 'slow' | 'shield' | 'double' | 'trim';
 export interface Session extends SnakeState {
   mode: SnakeMode;
@@ -101,7 +104,14 @@ export function createSession(mode: SnakeMode = 'classic', rng = Math.random): S
 export function turnSession(state: Session, direction: Direction): Session {
   return turn(state, direction) as Session;
 }
-export function snakeScoreKey(mode: SnakeMode): string { return mode === 'classic' ? 'snake' : `snake:${mode}`; }
+export function snakeScoreKey(mode: SnakeMode, difficulty: SnakeDifficulty): string { return `snake:${mode}:${difficulty}`; }
+export function snakeLegacyScoreKey(mode: SnakeMode): string { return mode === 'classic' ? 'snake' : `snake:${mode}`; }
+export function isSnakeDifficultyScoreKey(id: string): boolean {
+  return SNAKE_MODES.some(mode => SNAKE_DIFFICULTIES.some(difficulty => id === snakeScoreKey(mode,difficulty)));
+}
+export function isSnakeRivalScoreKey(id: string): boolean {
+  return id === snakeLegacyScoreKey('rival') || SNAKE_DIFFICULTIES.some(difficulty => id === snakeScoreKey('rival',difficulty));
+}
 export function getTickMs(state: Session, basePace: number): number {
   return state.mode !== 'classic' && state.effects.slow > 0 ? basePace * 1.5 : basePace;
 }
@@ -164,7 +174,8 @@ export function tickSession(state: Session, rng = Math.random): Session {
   }
   if (!rejected) {
     next.body = grow(state.body, head, eating);
-    next.score += eating ? (state.effects.double > 0 ? 2 : 1) : 0;
+    const scoreGain = eating ? (state.effects.double > 0 ? 2 : 1) : 0;
+    next.score = state.mode === 'rival' ? Math.min(RIVAL_TARGET, next.score + scoreGain) : next.score + scoreGain;
     if (next.pickup && equal(head, next.pickup)) {
       const type = next.pickup.type;
       if (type === 'shield') next.effects.shield = true;
