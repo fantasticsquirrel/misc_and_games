@@ -87,6 +87,18 @@ test('hub Snake best aggregates records across modes and difficulties', async ()
   await view.findByRole('button',{name:'Play Snake'});
   expect(view.getByText('17')).toBeTruthy();
 });
+test('hub best aggregates every Breakout mode', async () => {
+  const data={...saved,best:{'2048':0,snake:0,breakout:10,'breakout:arcade':99}};
+  const view=render(<App store={setup(data).store}/>);
+  await view.findByRole('button',{name:'Play Breakout'});
+  expect(view.getByTestId('game-card-breakout')).toHaveTextContent(/99/);
+});
+test('hub best aggregates every Polygon Panic mode', async () => {
+  const data={...saved,best:{'2048':0,snake:0,kaleidrift:7,'kaleidrift:arcade':42,'kaleidrift:campaign':101}};
+  const view=render(<App store={setup(data).store}/>);
+  await view.findByRole('button',{name:'Play Polygon Panic'});
+  expect(view.getByTestId('game-card-kaleidrift')).toHaveTextContent(/101/);
+});
 
 test('Polygon Panic enters the immersive shell and its explicit Exit returns to the hub', async () => {
   const view = render(<App store={setup().store}/>);

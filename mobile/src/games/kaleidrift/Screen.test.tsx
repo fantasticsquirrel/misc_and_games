@@ -14,7 +14,8 @@ function frame(ms = 16) {
   act(() => pending.forEach(callback => callback(clock)));
 }
 
-async function setup({onExit, data = emptyData()}: {onExit?: () => void; data?: ReturnType<typeof emptyData>} = {}) {
+async function setup({onExit, data = emptyData(), state}: {onExit?: () => void; data?: ReturnType<typeof emptyData>; state?: engine.KaleidriftState} = {}) {
+  if (state) jest.spyOn(engine,'createKaleidrift').mockReturnValueOnce(state);
   const store = createStore({getItem:async()=>null,setItem:jest.fn(async()=>{})});
   await store.hydrate();
   const initialData = data;
@@ -66,6 +67,29 @@ test('renders an original full-screen Glassfield with persistent dual sticks and
   for (const name of ['Resume','Restart run','Settings','How to play','Exit to library']) expect(view.getByRole('button',{name})).toBeEnabled();
   expect(view.queryByText(/The polygon field is frozen\./i)).toBeNull();
   expect(modal).toBeTruthy();
+});
+
+test('Polygon Panic displays a separate best for each mode', async () => {
+  jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width:900,height:600,scale:1,fontScale:1});
+  const data={...emptyData(),best:{...emptyData().best,'kaleidrift:arcade':40,'kaleidrift:campaign':90}};
+  const {view}=await setup({data});
+  fireEvent(view.getByTestId('polygon-panic-glassfield'),'layout',{nativeEvent:{layout:{width:900,height:600}}});
+  expect(view.getByTestId('best')).toHaveTextContent('40');
+  fireEvent.press(view.getByRole('button',{name:'Start Campaign level 1'}));
+  expect(view.getByTestId('best')).toHaveTextContent('90');
+});
+
+test.each(['arcade','campaign'] as const)('Polygon Panic %s scores persist only to its own best key', async mode => {
+  const fresh=engine.startRun(engine.createKaleidrift({mode}));
+  const state={...fresh,spawnRemaining:0,spawnRemainderMs:0,
+    enemies:[{id:1,kind:'glint' as const,x:330,y:270,radius:11,hp:1,speed:0,score:100}],
+    shots:[{id:2,x:310,y:270,vx:3000,vy:0,radius:engine.SHOT_RADIUS}],nextId:3};
+  const {view,store}=await setup({state});
+  const save=jest.spyOn(store,'recordBest');
+  frame(0); frame(64);
+  expect(view.getByTestId('score')).toHaveTextContent('100');
+  expect(save).toHaveBeenCalledWith(`kaleidrift:${mode}`,100);
+  expect(save).not.toHaveBeenCalledWith('kaleidrift',expect.anything());
 });
 
 test('Polygon Panic renders timed pickups, weapon effects, and a centered landscape world that clears its HUD grid', async () => {
@@ -529,6 +553,7 @@ test('confirmed Campaign reset returns to fresh intro, persists and rejects stal
   let raw=JSON.stringify(data);
   const driver={getItem:async()=>raw,setItem:async(_key:string,value:string)=>{raw=value;}};
   const store=createStore(driver); await store.hydrate();
+  const expectedBest=store.getSnapshot().data.best;
   const view=render(<PolygonPanicScreen store={store} data={store.getSnapshot().data}/>);
   fireEvent.press(view.getByRole('button',{name:'Start Campaign level 20'}));
   const stale=[...callbacks.values()][0]!;
@@ -546,7 +571,7 @@ test('confirmed Campaign reset returns to fresh intro, persists and rejects stal
   expect(callbacks.size).toBe(0);
   const reloaded=createStore(driver); await reloaded.hydrate();
   expect(reloaded.getSnapshot().data.kaleidriftCampaign).toEqual(emptyData().kaleidriftCampaign);
-  expect(reloaded.getSnapshot().data.best).toEqual(data.best);
+  expect(reloaded.getSnapshot().data.best).toEqual(expectedBest);
 });
 
 test('Campaign Armory exposes its upgradeable defensive shield path', async () => {

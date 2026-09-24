@@ -4,14 +4,21 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Button, Copy, colors, styles } from './components/ui';
+import { isBreakoutScoreKey } from './games/breakout/engine';
+import { isKaleidriftScoreKey } from './games/kaleidrift/engine';
 import { gameModules } from './games/registry';
 import type { SessionParticipant, SessionRegistrar } from './games/session';
 import { isSnakeDifficultyScoreKey } from './games/snake/modes';
 import { createStore, type GameStore } from './storage/store';
 
 const localStore = createStore(AsyncStorage);
+function highestModeBest(best: Record<string, number>, legacyKey: string, isModeScoreKey: (id: string) => boolean) {
+  return Math.max(0,...Object.entries(best).filter(([id]) => id === legacyKey || isModeScoreKey(id)).map(([,value]) => value));
+}
 function libraryBest(gameId: string, best: Record<string, number>) {
-  if (gameId === 'snake') return Math.max(0, ...Object.entries(best).filter(([id]) => id === 'snake' || isSnakeDifficultyScoreKey(id)).map(([,value]) => value));
+  if (gameId === 'snake') return highestModeBest(best,'snake',isSnakeDifficultyScoreKey);
+  if (gameId === 'breakout') return highestModeBest(best,'breakout',isBreakoutScoreKey);
+  if (gameId === 'kaleidrift') return highestModeBest(best,'kaleidrift',isKaleidriftScoreKey);
   return best[gameId] ?? 0;
 }
 export default function App({ store = localStore }: { store?: GameStore }) {

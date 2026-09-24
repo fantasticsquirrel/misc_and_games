@@ -134,20 +134,31 @@ module.exports = async function polygonPanicSmoke(page, viewport, output) {
     const current = JSON.parse(localStorage.getItem('little-game-hub:v1') || '{}');
     localStorage.setItem('little-game-hub:v1', JSON.stringify({
       ...current,
-      version: 4,
+      version: 5,
+      best: { ...(current.best || {}), kaleidrift:5, 'kaleidrift:arcade':40, 'kaleidrift:campaign':90 },
       kaleidrift: { stickLayout:'move-left', effects:'full', controlOpacity:'standard' },
       kaleidriftCampaign: { credits:90, highestUnlocked:12, unlockedAttacks:['pulse','trident'], equippedAttack:'pulse', techRanks:{'trident-unlock':1} },
     }));
   });
   await page.reload();
   await page.getByRole('button', { name: 'Play Polygon Panic', exact: true }).click();
-  const screen = page.getByTestId('polygon-panic-screen');
+  let screen = page.getByTestId('polygon-panic-screen');
   assertInViewport(await screen.boundingBox(), viewport, 'Polygon Panic immersive screen');
   assert.equal(await page.getByTestId('game-header').count(), 0, 'immersive game has no library header');
   assert.equal(await page.getByRole('button', { name: 'All games', exact: true }).count(), 0, 'immersive game has no library exit button');
   assert.equal(await page.getByRole('button', { name: 'Pause Polygon Panic', exact: true }).innerText(), 'Pause', 'Pause keeps a whole-word top-right target');
   for (const label of ['Pause Polygon Panic', 'Start Arcade', 'Start Campaign level 12', 'Open campaign armory']) assertInViewport(await page.getByRole('button', { name: label, exact: true }).boundingBox(), viewport, label);
   await assertLandscapeLayout(page, viewport);
+  if (viewport.name === 'landscape') {
+    assert.equal(Number(await page.getByTestId('best').innerText()),40,'Arcade uses its own best');
+    await page.getByRole('button', { name: 'Start Campaign level 12', exact: true }).click();
+    await page.getByLabel(/Polygon Panic glassfield\. playing\./).waitFor();
+    assert.equal(Number(await page.getByTestId('best').innerText()),90,'Campaign uses its own best');
+    await page.screenshot({ path: path.join(output, 'polygon-panic-campaign-best-landscape.png') });
+    await page.reload();
+    await page.getByRole('button', { name: 'Play Polygon Panic', exact: true }).click();
+    screen = page.getByTestId('polygon-panic-screen');
+  }
   await page.getByRole('button', { name: 'Open campaign armory', exact: true }).click();
   await page.getByRole('heading', { name: 'Campaign armory', exact: true }).waitFor();
   await assertVisibleActionsFit(page, viewport);
@@ -244,5 +255,5 @@ module.exports = async function polygonPanicSmoke(page, viewport, output) {
   assert.deepEqual(savedAfterReset.kaleidriftCampaign,{credits:0,highestUnlocked:1,unlockedAttacks:['pulse'],equippedAttack:'pulse',techRanks:{}});
   for(const field of ['best','progress2048','kaleidrift']) assert.deepEqual(savedAfterReset[field],savedBeforeReset[field],`${field} survives Campaign reset`);
   await page.getByRole('button', {name:'Play Polygon Panic',exact:true}).click();
-  return { immersive: true, dualTouch: true, pauseJourney: true, settingsPersist: true, additiveUpgrades:true, campaignResetPersists:true };
+  return { immersive: true, dualTouch: true, pauseJourney: true, settingsPersist: true, additiveUpgrades:true, campaignResetPersists:true, modeBests:true };
 };

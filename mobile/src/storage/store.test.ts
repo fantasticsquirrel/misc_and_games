@@ -10,7 +10,7 @@ test('v3 campaign is reset exactly once on upgrade and persisted while unrelated
   let raw=JSON.stringify(legacy);
   const driver={getItem:async()=>raw,setItem:jest.fn(async (_key:string,value:string)=>{raw=value;})};
   const store=createStore(driver); await store.hydrate(); await store.flush();
-  expect(store.getSnapshot().data).toEqual({...legacy,version:5,kaleidriftCampaign:campaignDefault});
+  expect(store.getSnapshot().data).toEqual({...legacy,version:5,best:{...legacy.best,'snake:classic:easy':3,'kaleidrift:arcade':8400},kaleidriftCampaign:campaignDefault});
   expect(JSON.parse(raw)).toEqual(store.getSnapshot().data);
   expect(driver.setItem).toHaveBeenCalledTimes(1);
   store.saveKaleidriftCampaign(campaign); await store.flush();
@@ -60,16 +60,34 @@ test('v4 settings and campaign progress validate, round trip, and preserve a mig
   expect(driver.setItem).toHaveBeenCalledWith(STORAGE_KEY,expect.any(String));
   expect(JSON.parse(raw)).toEqual(valid);
   expect(JSON.parse(raw).progress2048).toEqual(saved.progress2048);
-  expect(JSON.parse(raw).best).toEqual(saved.best);
+  expect(JSON.parse(raw).best).toEqual(migrated.best);
 });
 test('Rival best scores cap at the displayed ten-point target on read and write', async () => {
-  const legacyRival = {...migrated,best:{...saved.best,'snake:rival':11}};
-  expect(decode(JSON.stringify(legacyRival))).toEqual({...legacyRival,best:{...legacyRival.best,'snake:rival':10}});
-  let raw=JSON.stringify({...migrated,best:{...saved.best,'snake:rival':9}});
+  const legacyRival = {...migrated,best:{...migrated.best,'snake:rival':11}};
+  expect(decode(JSON.stringify(legacyRival))).toEqual({...legacyRival,best:{...legacyRival.best,'snake:rival':10,'snake:rival:easy':10}});
+  let raw=JSON.stringify({...migrated,best:{...migrated.best,'snake:rival:easy':9}});
   const driver={getItem:async()=>raw,setItem:async(_key:string,value:string)=>{raw=value;}};
   const store=createStore(driver); await store.hydrate();
-  store.recordBest('snake:rival',11); await store.flush();
-  expect(JSON.parse(raw).best['snake:rival']).toBe(10);
+  store.recordBest('snake:rival:easy',11); await store.flush();
+  expect(JSON.parse(raw).best['snake:rival:easy']).toBe(10);
+});
+test('legacy Snake mode bests become Easy-specific records while later difficulties remain separate', async () => {
+  const legacy = {...migrated,best:{...migrated.best,'snake:power':7,'snake:survival':9}};
+  const decoded=decode(JSON.stringify(legacy));
+  expect(decoded.best).toMatchObject({'snake:classic:easy':3,'snake:power:easy':7,'snake:survival:easy':9});
+  expect(decoded.best['snake:power:normal']).toBeUndefined();
+  let raw=JSON.stringify(migrated);
+  const driver={getItem:async()=>raw,setItem:async(_key:string,value:string)=>{raw=value;}};
+  const store=createStore(driver); await store.hydrate();
+  store.recordBest('snake:power:easy',6); store.recordBest('snake:power:normal',4); await store.flush();
+  const best=JSON.parse(raw).best;
+  expect(best['snake:power:easy']).toBe(6); expect(best['snake:power:normal']).toBe(4); expect(best.snake).toBe(3);
+});
+test('legacy Polygon Panic best becomes an Arcade-only record', () => {
+  const legacy={...migrated,best:{...migrated.best,kaleidrift:77}};
+  const decoded=decode(JSON.stringify(legacy));
+  expect(decoded.best).toMatchObject({kaleidrift:77,'kaleidrift:arcade':77});
+  expect(decoded.best['kaleidrift:campaign']).toBeUndefined();
 });
 test('does not write before hydration; preserves existing saved progress', async () => {
   let resolve!: (v:string)=>void;
@@ -94,7 +112,7 @@ test('a newly registered game best round trips without migrating or discarding l
   expect(store.getSnapshot().data.best.breakout ?? 0).toBe(0);
   store.recordBest('breakout',120); store.recordBest('breakout',80); await store.flush();
   const reloaded=createStore(driver); await reloaded.hydrate();
-  expect(reloaded.getSnapshot().data).toEqual({...migrated,best:{...saved.best,breakout:120}});
+  expect(reloaded.getSnapshot().data).toEqual({...migrated,best:{...migrated.best,breakout:120}});
 });
 
 test('storage failures keep play available and expose truthful unsaved status', async () => {

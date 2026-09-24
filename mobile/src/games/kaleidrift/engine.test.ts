@@ -28,6 +28,14 @@ test('scales Polygon Panic into a 50% larger logical arena with ten timed weapon
   expect(api.ENEMY_KINDS).toEqual(expect.arrayContaining(['glint','prism','splinter','hex','dart','orbit','bastion']));
 });
 
+test('Polygon Panic score namespaces isolate Arcade and Campaign', () => {
+  expect(engine.kaleidriftScoreKey('arcade')).toBe('kaleidrift:arcade');
+  expect(engine.kaleidriftScoreKey('campaign')).toBe('kaleidrift:campaign');
+  expect(engine.isKaleidriftScoreKey('kaleidrift:arcade')).toBe(true);
+  expect(engine.isKaleidriftScoreKey('kaleidrift:campaign')).toBe(true);
+  expect(engine.isKaleidriftScoreKey('kaleidrift')).toBe(false);
+});
+
 test('destroyed enemies can drop a bounded timed weapon pickup that activates and expires', () => {
   const started = startRun(createKaleidrift());
   const target = {id:1,kind:'glint' as const,x:330,y:270,radius:11,hp:1,speed:0,score:100};

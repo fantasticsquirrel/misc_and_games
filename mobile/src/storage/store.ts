@@ -1,6 +1,7 @@
 import type { GameSessionCodec, StoredGameSessions } from '../games/session';
 import type { State2048 } from '../games/2048/engine';
 import { cloneCampaignProgress, createCampaignProgress, isCampaignProgress, type CampaignProgress } from '../games/kaleidrift/campaign';
+import { kaleidriftScoreKey } from '../games/kaleidrift/engine';
 import { RIVAL_TARGET, SNAKE_MODES, isSnakeRivalScoreKey, snakeLegacyScoreKey, snakeScoreKey } from '../games/snake/modes';
 
 export const STORAGE_KEY = 'little-game-hub:v1';
@@ -53,6 +54,16 @@ function migrateSnakeDifficultyBests(best: Record<string, number>): Record<strin
   return migrated;
 }
 
+function migrateKaleidriftModeBest(best: Record<string, number>): Record<string, number> {
+  const migrated = { ...best };
+  const legacy = migrated.kaleidrift;
+  if (legacy !== undefined) {
+    const arcade = kaleidriftScoreKey('arcade');
+    migrated[arcade] = Math.max(migrated[arcade] ?? 0, legacy);
+  }
+  return migrated;
+}
+
 function validSettings(value: unknown): value is KaleidriftSettings {
   return record(value)
     && (value.stickLayout === 'move-left' || value.stickLayout === 'aim-left')
@@ -63,7 +74,7 @@ function validSettings(value: unknown): value is KaleidriftSettings {
 function decodeBase(data: Record<string, unknown>): Pick<Data, 'best' | 'progress2048'> {
   const best = data.best;
   if (!record(best) || !score(best['2048']) || !score(best.snake) || !Object.values(best).every(score)) throw Error('Invalid save');
-  const normalizedBest = migrateSnakeDifficultyBests(Object.fromEntries(Object.entries(best).map(([id, value]) => [id, normalizeBestScore(id, value as number)])) as Record<string, number>);
+  const normalizedBest = migrateKaleidriftModeBest(migrateSnakeDifficultyBests(Object.fromEntries(Object.entries(best).map(([id, value]) => [id, normalizeBestScore(id, value as number)])) as Record<string, number>));
   const progress = data.progress2048;
   if (progress === null) return { best: normalizedBest, progress2048: null };
   if (!record(progress) || !Array.isArray(progress.board) || progress.board.length !== 16 || !score(progress.score) || typeof progress.continued !== 'boolean') throw Error('Invalid progress');

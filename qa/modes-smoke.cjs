@@ -14,7 +14,7 @@ module.exports=async function modesSmoke(page,viewport,output,gameFits){
   await page.getByRole('button',{name:'Exit to library',exact:true}).click();
  }
  await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
- await page.evaluate(()=>{const data=JSON.parse(localStorage.getItem('little-game-hub:v1'));Object.assign(data.best,{snake:11,'snake:classic:easy':11,'snake:classic:normal':12,'snake:classic:quick':13,'snake:power':21,'snake:survival':31,'snake:rival':7,breakout:123,'breakout:arcade':17});localStorage.setItem('little-game-hub:v1',JSON.stringify(data));});
+ await page.evaluate(()=>{const data=JSON.parse(localStorage.getItem('little-game-hub:v1'));Object.assign(data.best,{snake:11,'snake:classic:easy':11,'snake:classic:normal':12,'snake:classic:quick':13,'snake:power':21,'snake:survival':31,'snake:rival':7,breakout:17,'breakout:arcade':123});localStorage.setItem('little-game-hub:v1',JSON.stringify(data));});
  await page.reload();
  if(viewport.name!=='short-with-insets')await page.clock.install();
  await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));
@@ -26,7 +26,7 @@ module.exports=async function modesSmoke(page,viewport,output,gameFits){
   await choose(page,mode,'Easy');
   assert.equal(Number(await page.getByTestId('best').innerText()),best,`${mode} independent best`);
   assert.equal(Number(await page.getByTestId('score').innerText()),0);
-  assert.equal(await page.getByTestId('snake-mode').innerText(),mode);
+  assert.equal(await page.getByTestId('snake-mode').innerText(),`${mode} · Easy`);
   if(mode==='Survival'||mode==='Rival')await page.getByRole('button',{name:'Move up',exact:true}).click();
   const before=await page.getByTestId('snake-body-0').boundingBox();
   const rivalBefore=mode==='Rival'?await page.getByTestId('snake-rival-0').boundingBox():null;
@@ -50,13 +50,19 @@ module.exports=async function modesSmoke(page,viewport,output,gameFits){
   await page.screenshot({path:path.join(output,`snake-mode-${mode.toLowerCase().replaceAll(' ','-')}-${viewport.name}.png`)});
   seen.push(`Snake:${mode}`);
  }
+ await choose(page,'Classic','Normal');
+ assert.equal(Number(await page.getByTestId('best').innerText()),12,'Classic Normal has its own best');
+ assert.equal(await page.getByTestId('snake-mode').innerText(),'Classic · Normal');
+ await choose(page,'Classic','Quick');
+ assert.equal(Number(await page.getByTestId('best').innerText()),13,'Classic Quick has its own best');
+ assert.equal(await page.getByTestId('snake-mode').innerText(),'Classic · Quick');
  await page.getByRole('button',{name:'Modes',exact:true}).click();
  await page.getByRole('radio',{name:'Classic',exact:true}).click();
  await page.getByRole('button',{name:'Cancel',exact:true}).click();
- assert.equal(await page.getByTestId('snake-mode').innerText(),'Rival','cancel preserves run');
+ assert.equal(await page.getByTestId('snake-mode').innerText(),'Classic · Quick','cancel preserves run');
  await page.getByRole('button',{name:'All games',exact:true}).click();
  await page.getByRole('button',{name:'Play Breakout',exact:true}).click();
- for(const [mode,best] of [['Classic',123],['Arcade',17]]){
+ for(const [mode,best] of [['Classic',17],['Arcade',123]]){
   await choose(page,mode);
   assert.equal(Number(await page.getByTestId('best').innerText()),best,`${mode} independent best`);
   assert.equal(await page.getByTestId('breakout-mode').innerText(),mode);
@@ -77,5 +83,6 @@ module.exports=async function modesSmoke(page,viewport,output,gameFits){
  }
  assert.equal(new Set(seen).size,6);
  await page.getByRole('button',{name:'All games',exact:true}).click();
- return {modes:seen,warningActivation:true,rivalMovement:true,slowPickup:true,independentBests:true};
+ assert.match(await page.getByTestId('game-card-breakout').innerText(),/123/,'Breakout card uses the best across Classic and Arcade');
+ return {modes:seen,warningActivation:true,rivalMovement:true,slowPickup:true,independentBests:true,difficultyBests:true};
 };

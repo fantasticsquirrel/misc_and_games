@@ -30,6 +30,9 @@ test('Classic remains the default and score namespaces are isolated', () => {
   expect(typeof engine.breakoutScoreKey).toBe('function');
   expect(engine.breakoutScoreKey('classic')).toBe('breakout');
   expect(engine.breakoutScoreKey('arcade')).toBe('breakout:arcade');
+  expect(engine.isBreakoutScoreKey('breakout')).toBe(true);
+  expect(engine.isBreakoutScoreKey('breakout:arcade')).toBe(true);
+  expect(engine.isBreakoutScoreKey('breakout:campaign')).toBe(false);
 });
 
 test('Arcade cycles six distinct bounded layouts, each with exactly five original power bricks', () => {
