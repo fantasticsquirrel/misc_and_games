@@ -29,6 +29,12 @@ class ProjectContract(unittest.TestCase):
         self.assertNotIn('godotkartmetrics', preset)
         self.assertNotIn('package/unique_name="com.fantasticsquirrel.miscandgames"', preset)
 
+    def test_logical_portrait_design_width_keeps_mobile_text_and_touch_large(self):
+        project = (ROOT / "project.godot").read_text()
+        self.assertIn("window/size/viewport_width=540", project)
+        self.assertIn("window/size/viewport_height=960", project)
+        self.assertIn('window/stretch/mode="canvas_items"', project)
+
     def test_generated_godot_cache_and_signed_build_stay_out_of_source(self):
         ignore_path = ROOT / ".gitignore"
         self.assertTrue(ignore_path.is_file())
