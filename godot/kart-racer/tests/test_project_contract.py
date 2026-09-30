@@ -1,0 +1,41 @@
+"""A standalone playable racer must not replace any Hub or diagnostic app."""
+from pathlib import Path
+import hashlib
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+TRACK_SHA256 = "cfc2e20bd9eb38cc1edfe4159ab9e91da39038a118ccbd9c90bfaccbbec91daf"
+
+
+class ProjectContract(unittest.TestCase):
+    def test_exact_existing_figure_eight_and_mobile_import(self):
+        track = ROOT / "assets/stress-track.glb"
+        self.assertTrue(track.is_file())
+        self.assertEqual(hashlib.sha256(track.read_bytes()).hexdigest(), TRACK_SHA256)
+        project = (ROOT / "project.godot").read_text()
+        self.assertIn('renderer/rendering_method.mobile="gl_compatibility"', project)
+        self.assertIn('textures/vram_compression/import_etc2_astc=true', project)
+
+    def test_side_by_side_playable_identity_not_probe_or_hub(self):
+        preset_path = ROOT / "export_presets.cfg"
+        self.assertTrue(preset_path.is_file())
+        preset = preset_path.read_text()
+        self.assertIn('package/unique_name="com.fantasticsquirrel.miscandgames.godotkartrace"', preset)
+        self.assertIn('package/name="Kart Racer Alpha"', preset)
+        self.assertIn('version/code=1', preset)
+        self.assertIn('architectures/arm64-v8a=true', preset)
+        self.assertIn('permissions/internet=false', preset)
+        self.assertIn('exclude_filter="tests/*"', preset)
+        self.assertNotIn('godotkartmetrics', preset)
+        self.assertNotIn('package/unique_name="com.fantasticsquirrel.miscandgames"', preset)
+
+    def test_generated_godot_cache_and_signed_build_stay_out_of_source(self):
+        ignore_path = ROOT / ".gitignore"
+        self.assertTrue(ignore_path.is_file())
+        lines = set(ignore_path.read_text().splitlines())
+        for entry in (".godot/", "build/", "__pycache__/"):
+            self.assertIn(entry, lines)
+
+
+if __name__ == "__main__":
+    unittest.main()
