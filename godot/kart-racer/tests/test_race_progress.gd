@@ -74,6 +74,14 @@ func _initialize() -> void:
 		var forward: Vector3 = TrackMath.tangent(RaceProgress.gate_t(gate))
 		var velocity: Vector3 = forward * 12.0
 		var ahead: Vector3 = middle + forward * 0.2
+		var slow_from: Vector3 = middle - forward * 0.004
+		var slow_to: Vector3 = middle + forward * 0.004
+		var slow_velocity: Vector3 = forward * 0.48
+		_check(slow_from.distance_to(slow_to) < 0.01, "gate %d slow crossing travels less than 0.01m" % gate)
+		_check(RaceProgress.advance(awaiting, slow_from, slow_to, slow_velocity) == expected, "gate %d counts a slow positive-travel forward crossing" % gate)
+		_check(RaceProgress.advance(awaiting, slow_from, slow_from, slow_velocity) == awaiting, "gate %d rejects zero travel" % gate)
+		_check(RaceProgress.advance(awaiting, slow_to, slow_from, -slow_velocity) == awaiting, "gate %d rejects a slow wrong-way crossing" % gate)
+		_check(RaceProgress.advance(awaiting, middle - forward * 20.0, middle + forward * 20.0, slow_velocity) == awaiting, "gate %d rejects a very large forward teleport" % gate)
 		_check(RaceProgress.advance(awaiting, middle - forward * 0.005, ahead, velocity) == expected, "gate %d counts a forward crossing from 0.005m before its plane" % gate)
 		_check(RaceProgress.advance(awaiting, middle - forward * 0.02, middle, velocity) == expected, "gate %d counts arrival exactly on its plane" % gate)
 		_check(RaceProgress.advance(awaiting, middle, ahead, velocity) == awaiting, "gate %d does not count a start exactly on its plane" % gate)

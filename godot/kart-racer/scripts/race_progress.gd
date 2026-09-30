@@ -32,7 +32,7 @@ static func _crosses_gate(gate: int, from_pos: Vector3, to_pos: Vector3, velocit
 	var middle: Vector3 = TrackMath.center(t)
 	var forward: Vector3 = TrackMath.tangent(t)
 	var travel := to_pos - from_pos
-	if travel.length_squared() < 0.0001 or travel.length() > MAX_CROSSING_DISTANCE:
+	if travel.length_squared() == 0.0 or travel.length() > MAX_CROSSING_DISTANCE:
 		return false
 	if velocity.dot(forward) <= 0.05 or velocity.normalized().dot(forward) <= 0.25:
 		return false
