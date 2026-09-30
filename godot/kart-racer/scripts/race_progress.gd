@@ -40,7 +40,7 @@ static func _crosses_gate(gate: int, from_pos: Vector3, to_pos: Vector3, velocit
 		return false
 	var before := (from_pos - middle).dot(forward)
 	var after := (to_pos - middle).dot(forward)
-	if before >= -0.01 or after < 0.0 or before < -MAX_GATE_REACH or after > MAX_GATE_REACH:
+	if before >= 0.0 or after < 0.0 or before < -MAX_GATE_REACH or after > MAX_GATE_REACH:
 		return false
 	var sideways := Vector3(-forward.z, 0.0, forward.x)
 	var width := TrackMath.half_width(t) + GATE_WIDTH_MARGIN

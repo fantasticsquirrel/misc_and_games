@@ -65,6 +65,19 @@ func _initialize() -> void:
 	var wrong_finish: Dictionary = RaceProgress.advance(before_finish, upper_from, upper_to, TrackMath.tangent(PI) * 12.0)
 	_check(wrong_finish.next_gate == 4 and wrong_finish.lap == 0, "upper overpass cannot trigger lower finish")
 	_check(finish_segment[0].y < 2.0 and half[0].y > 5.0, "gate centers respect source overpass elevations")
+	for gate in range(1, 5):
+		var awaiting: Dictionary = RaceProgress.start_state(1)
+		for previous_gate in range(1, gate):
+			awaiting = _cross(awaiting, previous_gate)
+		var expected: Dictionary = _cross(awaiting, gate)
+		var middle: Vector3 = TrackMath.center(RaceProgress.gate_t(gate))
+		var forward: Vector3 = TrackMath.tangent(RaceProgress.gate_t(gate))
+		var velocity: Vector3 = forward * 12.0
+		var ahead: Vector3 = middle + forward * 0.2
+		_check(RaceProgress.advance(awaiting, middle - forward * 0.005, ahead, velocity) == expected, "gate %d counts a forward crossing from 0.005m before its plane" % gate)
+		_check(RaceProgress.advance(awaiting, middle - forward * 0.02, middle, velocity) == expected, "gate %d counts arrival exactly on its plane" % gate)
+		_check(RaceProgress.advance(awaiting, middle, ahead, velocity) == awaiting, "gate %d does not count a start exactly on its plane" % gate)
+		_check(RaceProgress.advance(awaiting, middle + forward * 0.005, ahead, velocity) == awaiting, "gate %d does not count a start after its plane" % gate)
 	var progress: Dictionary = initial
 	for lap_number in range(1, 4):
 		for gate in range(1, 5):
@@ -81,5 +94,24 @@ func _initialize() -> void:
 	for gate in range(1, 5):
 		short_race = _cross(short_race, gate)
 	_check(short_race.finished and short_race.lap == 1, "custom one-lap target finishes on first valid circuit")
+	var continuous: Dictionary = RaceProgress.start_state()
+	var continuous_t := 0.04
+	var continuous_pos: Vector3 = TrackMath.center(continuous_t)
+	var crossings: Array[int] = []
+	var longest_step := 0.0
+	while continuous_t < 3.0 * TAU + 0.04:
+		continuous_t = minf(continuous_t + 0.005, 3.0 * TAU + 0.04)
+		var next_pos: Vector3 = TrackMath.center(continuous_t)
+		var travel: Vector3 = next_pos - continuous_pos
+		longest_step = maxf(longest_step, travel.length())
+		var advanced: Dictionary = RaceProgress.advance(continuous, continuous_pos, next_pos, travel.normalized() * 12.0)
+		if advanced != continuous:
+			crossings.append(int(continuous.next_gate))
+		continuous = advanced
+		continuous_pos = next_pos
+	_check(longest_step < 0.25, "continuous road traversal never teleports across a gate")
+	_check(crossings == [1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4], "continuous three-lap road traversal crosses all gates once per lap")
+	_check(continuous.lap == 3 and continuous.finished, "continuous three-lap road traversal finishes the race")
+	print("continuous_race: %d ordered crossings, %d laps, finished=%s" % [crossings.size(), continuous.lap, continuous.finished])
 	print("test_race_progress: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
