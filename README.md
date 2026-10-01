@@ -4,6 +4,8 @@ An offline, tablet-first Android game shelf. Six games: **2048**, **Snake**, **B
 
 Built with native React Native views through Expo SDK 56 — not a WebView. Both portrait and landscape work. Gameplay fits the viewport without scrolling; the library may scroll on narrow phones. The header keeps All games beside the app name, without banners or flavor copy. The browser build is a development/QA preview, not a substitute for native-device testing.
 
+**Kart Racer** is a separate Godot 4.7.2 Android alpha under [`godot/kart-racer/`](godot/kart-racer/), **not** a seventh registered Hub game yet. Its player-driven three-lap proof of concept was tested on a phone and reached a Finish screen; the user reported no crash but pointed out the folded/occluding course, placeholder graphics and missing gravity. The [active Godot Kart Racer roadmap](docs/plans/kart-racer-godot-roadmap.md) tracks the complete game in larger playable slices and keeps phone/artifact/release gates distinct. Existing Hub identity, games and saves must not be changed to run the standalone alpha.
+
 ## Play
 
 - **2048:** swipe or tap the arrows to merge equal tiles. Tiles slide to their destinations before merges and new tiles appear. Static tile numbers are unmounted during slides, so no duplicate source number is left behind. Reduced-motion settings skip the animation. Your board and best score are saved as soon as a move is accepted. Reach 2048 and keep going, or confirm a fresh start without losing your best.
@@ -54,6 +56,7 @@ The tablet smoke runner starts its own local preview server. If one is already r
 - [Android build and verification](docs/android-build.md)
 - [Privacy and dependency notes](docs/privacy.md)
 - [Implementation plan and sibling-app research](docs/implementation-plan.md)
+- [Godot Kart Racer: active full-game slices and phone-prototype lessons](docs/plans/kart-racer-godot-roadmap.md)
 
 ## Structure
 
