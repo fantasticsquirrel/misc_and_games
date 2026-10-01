@@ -16,7 +16,8 @@ from qa import verify_apk
 
 ROOT = Path(__file__).resolve().parents[1]
 VERIFIER = ROOT / "qa/verify_apk.py"
-CURRENT = ROOT / "build/Kart-Racer-Alpha-v1-arm64.apk"
+CURRENT = ROOT / "build/Kart-Racer-Alpha-v2-arm64.apk"
+FAKE_TEMPLATE_CLASS = b"\xca\xfe\xba\xbe" + b"synthetic Kotlin probe classfile".ljust(1734, b"\x00")
 PRIOR_LAB = Path("/root/archives/little-game-hub/2026-09-30/Godot-KartLab-v5-jni-arm64.apk")
 
 
@@ -98,8 +99,54 @@ class PlayableArtifactControls(unittest.TestCase):
         production_uids = {
             "game.gd.uid", "touch_controls.gd.uid", "race_save.gd.uid",
             "scripts/track_math.gd.uid", "scripts/kart_sim.gd.uid", "scripts/race_progress.gd.uid",
+            "course_builder.gd.uid",
         }
         self.assertTrue(production_uids <= set(verify_apk.SOURCES), "production UID drift must invalidate source approval")
+
+    def test_runtime_course_builder_is_bound_to_approved_source_and_bytecode(self):
+        self.assertIn("course_builder.gd", verify_apk.SOURCES)
+        self.assertIn("assets/course_builder.gdc", verify_apk.SCRIPTS)
+        self.assertTrue((ROOT / "course_builder.gd").is_file())
+        self.assertTrue((ROOT / "course_builder.gd.uid").is_file())
+
+    def test_missing_template_jvm_classfile_rejected_even_with_approved_apk_hash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "synthetic.apk"
+            approval, _ = self.synthetic_approved_apk(apk, missing={"DebugProbesKt.bin"})
+            with self.assertRaisesRegex(ValueError, "template classfile"):
+                self.verify_synthetic(apk, approval)
+
+    def test_reapproved_tampered_template_jvm_classfile_still_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "tampered.apk"
+            replacement = b"\xca\xfe\xba\xbeunapproved bytecode"
+            approval, _ = self.synthetic_approved_apk(apk, changes={"DebugProbesKt.bin": replacement})
+            hashes = approval.get("resource_sha256")
+            self.assertIsInstance(hashes, dict)
+            if isinstance(hashes, dict):
+                hashes["DebugProbesKt.bin"] = hashlib.sha256(replacement).hexdigest()
+            with self.assertRaisesRegex(ValueError, "template classfile"):
+                self.verify_synthetic(apk, approval)
+
+    def test_same_length_reapproved_template_classfile_change_rejected_by_pinned_hash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "same-length-tamper.apk"
+            replacement = FAKE_TEMPLATE_CLASS[:-1] + bytes([FAKE_TEMPLATE_CLASS[-1] ^ 1])
+            self.assertEqual(len(replacement), 1738)
+            approval, _ = self.synthetic_approved_apk(apk, changes={"DebugProbesKt.bin": replacement})
+            hashes = approval.get("resource_sha256")
+            self.assertIsInstance(hashes, dict)
+            if isinstance(hashes, dict):
+                hashes["DebugProbesKt.bin"] = hashlib.sha256(replacement).hexdigest()
+            with self.assertRaisesRegex(ValueError, "unexpected template classfile"):
+                self.verify_synthetic(apk, approval)
+
+    def test_reapproved_extra_jvm_classfile_bin_still_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "extra.apk"
+            approval, _ = self.synthetic_approved_apk(apk, changes={"other/Surprise.bin": b"\xca\xfe\xba\xbeextra bytecode"})
+            with self.assertRaisesRegex(ValueError, "template classfile"):
+                self.verify_synthetic(apk, approval)
 
     def sparse_index(self, resources: dict[str, bytes]) -> bytes:
         """Minimal Godot 4.7.2 v4 sparse-pack directory, not a signed-artifact fixture."""
@@ -142,6 +189,7 @@ class PlayableArtifactControls(unittest.TestCase):
             resources[remap] = f'[remap]\n\npath="res://{script.removeprefix("assets/")}"\n'.encode()
         for name in ["classes.dex", *(f"classes{i}.dex" for i in range(2, 14))]:
             resources[name] = b"synthetic template dex: " + name.encode()
+        resources["DebugProbesKt.bin"] = FAKE_TEMPLATE_CLASS
         resources["assets/assets.sparsepck"] = self.sparse_index(resources)
         resources["assets/_cl_"] = b"synthetic Godot command-line arguments"
         with zipfile.ZipFile(apk, "w", zipfile.ZIP_DEFLATED) as output:
@@ -159,7 +207,7 @@ class PlayableArtifactControls(unittest.TestCase):
 
     def verify_synthetic(self, apk: Path, approval: dict[str, object], *, with_import_cache: bool = True,
                          signer_count: int = 1) -> dict[str, object]:
-        badging = (f"package: name='{verify_apk.PACKAGE}' versionCode='1' versionName='0.1.0'\n"
+        badging = (f"package: name='{verify_apk.PACKAGE}' versionCode='2' versionName='0.2.0'\n"
                    "application-label:'Kart Racer Alpha'\n"
                    "sdkVersion:'24'\ntargetSdkVersion:'36'\nnative-code: 'arm64-v8a'\n")
 
@@ -188,6 +236,7 @@ class PlayableArtifactControls(unittest.TestCase):
                   mock.patch.object(verify_apk, "run", side_effect=fake_run),
                   mock.patch.object(verify_apk, "load_approval", return_value=approval),
                   mock.patch.object(verify_apk, "decode_gdsc", return_value=markers),
+                  mock.patch.object(verify_apk, "TEMPLATE_CLASS_SHA256", hashlib.sha256(FAKE_TEMPLATE_CLASS).hexdigest()),
                   mock.patch.object(verify_apk, "inspect_elf", return_value={"relro_end_mod_16k": [0]})):
                 return verify_apk.verify(apk)
 
@@ -335,8 +384,8 @@ class PlayableArtifactControls(unittest.TestCase):
             apk = Path(directory) / "approved.apk"
             approval, _ = self.synthetic_approved_apk(apk)
             report = self.verify_synthetic(apk, approval)
-            self.assertEqual(report["versionCode"], "1")
-            self.assertEqual(json.loads(json.dumps(report))["versionCode"], "1")
+            self.assertEqual(report["versionCode"], "2")
+            self.assertEqual(json.loads(json.dumps(report))["versionCode"], "2")
 
     def test_signed_artifact_rejects_ten_signers_even_if_first_certificate_is_approved(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -421,7 +470,7 @@ class PlayableArtifactControls(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bad ELF RELRO alignment"):
             verify_apk.inspect_elf(bad_lib, "lib/arm64-v8a/libc++_shared.so")
 
-    @unittest.skipUnless((ROOT / "qa/approved-v1.json").is_file(), "no approved 16-KiB-safe APK: release gate pending")
+    @unittest.skipUnless((ROOT / "qa/approved-v2.json").is_file(), "no approved 16-KiB-safe APK: release gate pending")
     def test_new_signed_apk_contains_playable_game_not_tests(self):
         self.assertTrue(CURRENT.is_file(), "build the new APK before claiming artifact proof")
         response = self.invoke(CURRENT)

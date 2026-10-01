@@ -11,8 +11,11 @@ const BRAKE_DECEL := 20.0
 const REVERSE_ACCEL := 8.0
 const COAST_DECEL := 1.8
 const OFFROAD_DECEL := 12.0
+const OFFROAD_DRIVEN_DECEL := 4.0
 const STEER_RATE := 2.5
-const ROAD_HEIGHT_TOLERANCE := 2.5
+const ROAD_HEIGHT_TOLERANCE := 0.16
+const GRAVITY := 22.0
+const MAX_FALL_SPEED := 30.0
 
 static func start_state(t: float = 0.04) -> Dictionary:
 	var road_t := fposmod(t, TAU)
@@ -23,6 +26,8 @@ static func start_state(t: float = 0.04) -> Dictionary:
 		"speed": 0.0,
 		"nearest_t": road_t,
 		"on_road": true,
+		"vertical_speed": 0.0,
+		"grounded": true,
 	}
 
 static func _is_on_road(position: Vector3, match_info: Dictionary) -> bool:
@@ -35,7 +40,7 @@ static func step(state: Dictionary, throttle: float, brake: float, steer: float,
 		return result
 	var position: Vector3 = state.position
 	var prior_road: Dictionary = TrackMath.nearest(position, float(state.get("nearest_t", -1.0)))
-	var on_road := _is_on_road(position, prior_road)
+	var on_road := bool(state.get("grounded", true)) and _is_on_road(position, prior_road)
 	var gas := clampf(throttle, 0.0, 1.0)
 	var stopping := clampf(brake, 0.0, 1.0)
 	var speed := float(state.speed)
@@ -49,7 +54,8 @@ static func step(state: Dictionary, throttle: float, brake: float, steer: float,
 	else:
 		speed = move_toward(speed, 0.0, COAST_DECEL * dt)
 	if not on_road:
-		speed = move_toward(speed, 0.0, OFFROAD_DECEL * dt)
+		var drag := OFFROAD_DRIVEN_DECEL if gas > 0.0 or stopping > 0.0 else OFFROAD_DECEL
+		speed = move_toward(speed, 0.0, drag * dt)
 		speed = clampf(speed, -REVERSE_LIMIT, OFFROAD_LIMIT)
 	else:
 		speed = clampf(speed, -REVERSE_LIMIT, FORWARD_LIMIT)
@@ -60,12 +66,36 @@ static func step(state: Dictionary, throttle: float, brake: float, steer: float,
 	var heading := Vector3(sin(yaw), 0.0, -cos(yaw))
 	var candidate := position + heading * speed * dt
 	var road: Dictionary = TrackMath.nearest(candidate, float(prior_road.t))
-	var road_status := _is_on_road(candidate, road)
-	# No collision mesh exists yet: project vertically onto the analytical ground.
-	candidate.y = road.center.y
+	var old_ground := TrackMath.surface_height(position)
+	var new_ground := TrackMath.surface_height(candidate)
+	var vertical_speed := float(state.get("vertical_speed", 0.0))
+	var grounded := false
+	# Follow only reachable upward/downward grade while in actual contact.
+	# A kart below the road cannot snap through the raised surface.
+	var attached := bool(state.get("grounded", true)) and absf(position.y - old_ground) <= 0.06
+	var reachable_grade := 0.08 + absf(speed) * dt * 0.7
+	if attached and absf(new_ground - position.y) <= reachable_grade:
+		candidate.y = new_ground
+		vertical_speed = 0.0
+		grounded = true
+	else:
+		vertical_speed = maxf(vertical_speed - GRAVITY * dt, -MAX_FALL_SPEED)
+		candidate.y = position.y + vertical_speed * dt
+		if position.y >= new_ground - 0.001 and candidate.y <= new_ground:
+			candidate.y = new_ground
+			vertical_speed = 0.0
+			grounded = true
+		elif candidate.y <= 0.0:
+			# Terrain remains solid even where a raised road spans overhead.
+			candidate.y = 0.0
+			vertical_speed = 0.0
+			grounded = true
+	var road_status := grounded and _is_on_road(candidate, road)
 	result.position = candidate
 	result.yaw = yaw
 	result.speed = speed
 	result.nearest_t = road.t
 	result.on_road = road_status
+	result.vertical_speed = vertical_speed
+	result.grounded = grounded
 	return result

@@ -1,6 +1,7 @@
 """A standalone playable racer must not replace any Hub or diagnostic app."""
 from pathlib import Path
 import hashlib
+import inspect
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +23,9 @@ class ProjectContract(unittest.TestCase):
         preset = preset_path.read_text()
         self.assertIn('package/unique_name="com.fantasticsquirrel.miscandgames.godotkartrace"', preset)
         self.assertIn('package/name="Kart Racer Alpha"', preset)
-        self.assertIn('version/code=1', preset)
+        self.assertIn('version/code=2', preset)
+        self.assertIn('version/name="0.2.0"', preset)
+        self.assertIn('export_path="build/Kart-Racer-Alpha-v2-arm64.apk"', preset)
         self.assertIn('architectures/arm64-v8a=true', preset)
         self.assertIn('permissions/internet=false', preset)
         self.assertIn('exclude_filter="tests/*"', preset)
@@ -34,6 +37,14 @@ class ProjectContract(unittest.TestCase):
         self.assertIn("window/size/viewport_width=540", project)
         self.assertIn("window/size/viewport_height=960", project)
         self.assertIn('window/stretch/mode="canvas_items"', project)
+
+    def test_pending_approved_binary_gate_targets_v2_not_phone_tested_v1(self):
+        from qa.verify_apk import load_approval
+
+        self.assertEqual(inspect.signature(load_approval).parameters["path"].default, ROOT / "qa/approved-v2.json")
+        acceptance = (ROOT / "tests/test_verify_apk.py").read_text()
+        self.assertIn('CURRENT = ROOT / "build/Kart-Racer-Alpha-v2-arm64.apk"', acceptance)
+        self.assertIn('ROOT / "qa/approved-v2.json"', acceptance)
 
     def test_generated_godot_cache_and_signed_build_stay_out_of_source(self):
         ignore_path = ROOT / ".gitignore"

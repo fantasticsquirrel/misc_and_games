@@ -5,7 +5,7 @@ const TrackMath = preload("res://scripts/track_math.gd")
 const MAX_CROSSING_DISTANCE := 4.0
 const MAX_GATE_REACH := 2.0
 const GATE_WIDTH_MARGIN := 0.5
-const GATE_HEIGHT_TOLERANCE := 2.25
+const GATE_HEIGHT_TOLERANCE := 0.16
 const RESET_PAST_FINISH_T := 0.04
 
 static func start_state(laps: int = 3) -> Dictionary:
@@ -34,7 +34,7 @@ static func _crosses_gate(gate: int, from_pos: Vector3, to_pos: Vector3, velocit
 	var travel := to_pos - from_pos
 	if travel.length_squared() == 0.0 or travel.length() > MAX_CROSSING_DISTANCE:
 		return false
-	if velocity.dot(forward) <= 0.05 or velocity.normalized().dot(forward) <= 0.25:
+	if velocity.normalized().dot(forward) <= 0.25:
 		return false
 	if travel.normalized().dot(forward) <= 0.25:
 		return false
@@ -51,9 +51,9 @@ static func _crosses_gate(gate: int, from_pos: Vector3, to_pos: Vector3, velocit
 			return false
 	return true
 
-static func advance(state: Dictionary, from_pos: Vector3, to_pos: Vector3, velocity: Vector3) -> Dictionary:
+static func advance(state: Dictionary, from_pos: Vector3, to_pos: Vector3, velocity: Vector3, from_contact: bool, to_contact: bool) -> Dictionary:
 	var result := state.duplicate()
-	if result.finished or not _crosses_gate(int(result.next_gate), from_pos, to_pos, velocity):
+	if result.finished or not from_contact or not to_contact or not _crosses_gate(int(result.next_gate), from_pos, to_pos, velocity):
 		return result
 	var gate := int(result.next_gate)
 	if gate == 4:

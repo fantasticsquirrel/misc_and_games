@@ -2,8 +2,8 @@ extends Control
 
 # Standalone arcade racer. The player kart is input-driven; the rivals are
 # paced route followers until collision/AI steering lands in a later slice.
-const TRACK_PATH := "res://assets/stress-track.glb"
 const TRACK := preload("res://scripts/track_math.gd")
+const COURSE := preload("res://course_builder.gd")
 const DRIVE := preload("res://scripts/kart_sim.gd")
 const RULES := preload("res://scripts/race_progress.gd")
 const TOUCH := preload("res://touch_controls.gd")
@@ -76,9 +76,9 @@ func _make_ui() -> void:
     var menu := _column(menu_panel)
     var title := _label("KART RACER", 52, menu)
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    var subtitle := _label("FIGURE-EIGHT TIME TRIAL", 27, menu)
+    var subtitle := _label("COAST LOOP TIME TRIAL", 27, menu)
     subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    var description := _label("Steer, accelerate, and brake. Cross gates 1-3 in order, then the LOWER start/finish line. Race three laps against three rivals.", 25, menu)
+    var description := _label("Steer, accelerate, and brake. Cross gates 1-3 in order, then the start/finish line. Race three laps against three rivals.", 25, menu)
     description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     status_label = _label("", 24, menu)
     status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -286,34 +286,19 @@ func _request_race(saved: Dictionary) -> bool:
     phase = "loading"
     pending_load = true
     _refresh_ui()
-    if ResourceLoader.load_threaded_request(TRACK_PATH) != OK:
-        pending_load = false
-        pending_resume = {}
-        last_error = "Course could not load. Try reopening this standalone app."
-        phase = "menu"
-        _refresh_ui()
-        return false
     return true
 
 func _process(_delta: float) -> void:
-    if phase == "loading":
-        var status := ResourceLoader.load_threaded_get_status(TRACK_PATH)
-        if status == ResourceLoader.THREAD_LOAD_LOADED:
-            pending_load = false
-            var packed := ResourceLoader.load_threaded_get(TRACK_PATH) as PackedScene
-            if packed == null:
-                pending_resume = {}
-                last_error = "Course unavailable."
-                phase = "menu"
-                _refresh_ui()
-            else:
-                _mount_world(packed)
-        elif status == ResourceLoader.THREAD_LOAD_FAILED or status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-            pending_load = false
+    if phase == "loading" and pending_load:
+        pending_load = false
+        var course: Node3D = COURSE.build()
+        if course == null:
             pending_resume = {}
             last_error = "Course unavailable."
             phase = "menu"
             _refresh_ui()
+        else:
+            _mount_world(course)
     elif phase == "stopping":
         _settle_exit()
 
@@ -349,17 +334,13 @@ func _enable_track_colors(track: Node3D) -> int:
             colored_count += 1
     return colored_count
 
-func _mount_world(packed: PackedScene) -> void:
-    var candidate := packed.instantiate()
-    if not candidate is Node3D:
-        if candidate != null:
-            candidate.free()
+func _mount_world(track: Node3D) -> void:
+    if track == null:
         last_error = "Course scene is invalid."
         pending_resume = {}
         phase = "menu"
         _refresh_ui()
         return
-    var track := candidate as Node3D
     if _enable_track_colors(track) < 6:
         track.free()
         last_error = "Course materials are invalid."
@@ -370,6 +351,15 @@ func _mount_world(packed: PackedScene) -> void:
     var new_world := Node3D.new()
     new_world.name = "RaceWorld"
     new_world.add_child(track)
+    var atmosphere := WorldEnvironment.new()
+    var sky := Environment.new()
+    sky.background_mode = Environment.BG_COLOR
+    sky.background_color = Color(0.57, 0.76, 0.87)
+    sky.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    sky.ambient_light_color = Color(0.72, 0.80, 0.77)
+    sky.ambient_light_energy = 0.9
+    atmosphere.environment = sky
+    new_world.add_child(atmosphere)
     var sun := DirectionalLight3D.new()
     sun.light_energy = 2.2
     sun.shadow_enabled = false
@@ -553,9 +543,11 @@ func _physics_process(delta: float) -> void:
     var brake := 1.0 if controls.held("brake") or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_SPACE) else 0.0
     var steer := (1.0 if controls.held("right") or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if controls.held("left") or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) else 0.0)
     var before: Vector3 = player_state.position
+    var before_contact := bool(player_state.get("grounded", false)) and bool(player_state.get("on_road", false))
     player_state = DRIVE.step(player_state, throttle, brake, steer, step)
     var after: Vector3 = player_state.position
-    progress = RULES.advance(progress, before, after, (after - before) / step)
+    var after_contact := bool(player_state.get("grounded", false)) and bool(player_state.get("on_road", false))
+    progress = RULES.advance(progress, before, after, (after - before) / step, before_contact, after_contact)
     elapsed += step
     save_elapsed += step
     if save_elapsed >= 5.0:
@@ -585,14 +577,19 @@ func _apply_world(delta: float, snap: bool = false) -> void:
     if not is_instance_valid(player_node) or not is_instance_valid(camera):
         return
     var position: Vector3 = player_state.position
+    # The collision terrain has no edge; keep its untextured visual tile under
+    # the player even after driving far away from the fixed road meshes.
+    var terrain := world.get_node_or_null("RaceCourse/Terrain") if is_instance_valid(world) else null
+    if terrain is MeshInstance3D:
+        terrain.position = Vector3(position.x, 0.0, position.z)
     var yaw: float = player_state.yaw
     var heading := Vector3(sin(yaw), 0.0, -cos(yaw))
     var visual_position := position + Vector3.UP * 0.86
     player_node.position = visual_position
     player_node.look_at(visual_position + heading, Vector3.UP)
-    var desired := visual_position - heading * 9.0 + Vector3.UP * 3.5
+    var desired := visual_position - heading * 9.5 + Vector3.UP * 4.0
     camera.position = desired if snap else camera.position.lerp(desired, clampf(delta * 5.5, 0.0, 1.0))
-    camera.look_at(visual_position + heading * 5.2 + Vector3.UP * 1.3, Vector3.UP)
+    camera.look_at(visual_position + heading * 5.8 + Vector3.UP * 0.85, Vector3.UP)
     for i in range(mini(rivals.size(), rival_nodes.size())):
         var t: float = fposmod(float(rivals[i].t_abs), TAU)
         var point: Vector3 = TRACK.center(t)
@@ -668,11 +665,6 @@ func exit_to_menu() -> void:
 
 func _settle_exit() -> void:
     if pending_load:
-        var status := ResourceLoader.load_threaded_get_status(TRACK_PATH)
-        if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-            return
-        if status == ResourceLoader.THREAD_LOAD_LOADED:
-            ResourceLoader.load_threaded_get(TRACK_PATH) # Do not mount a cancelled result.
         pending_load = false
         pending_resume = {}
     if is_instance_valid(retiring_world):

@@ -22,9 +22,11 @@ func _initialize() -> void:
         var gas := 1.0 if float(kart.speed) < 13.0 else 0.0
         var brake := 0.3 if float(kart.speed) > 15.0 else 0.0
         var before: Vector3 = kart.position
+        var before_contact := bool(kart.get("grounded", false)) and bool(kart.get("on_road", false))
         var next: Dictionary = DRIVE.step(kart, gas, brake, steer, 1.0 / 60.0)
         var after: Vector3 = next.position
-        var updated: Dictionary = RULES.advance(race, before, after, (after - before) * 60.0)
+        var after_contact := bool(next.get("grounded", false)) and bool(next.get("on_road", false))
+        var updated: Dictionary = RULES.advance(race, before, after, (after - before) * 60.0, before_contact, after_contact)
         if updated.next_gate != race.next_gate or updated.lap != race.lap:
             crossed += 1
         if not bool(next.on_road):

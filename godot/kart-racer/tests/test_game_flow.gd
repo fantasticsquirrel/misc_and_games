@@ -1,6 +1,7 @@
 extends SceneTree
 
 const TRACK = preload("res://scripts/track_math.gd")
+const DRIVE = preload("res://scripts/kart_sim.gd")
 const RULES = preload("res://scripts/race_progress.gd")
 const SAVE = preload("res://race_save.gd")
 const TEST_SAVE := "user://kart-racer-game-flow-test-v1.json"
@@ -37,6 +38,8 @@ func _run() -> void:
             break
     check(game.phase == "countdown" or game.phase == "playing", "track loads into race without a 23-second auto-Stop")
     check(is_instance_valid(game.world) and is_instance_valid(game.player_node), "world and drivable kart exist")
+    var new_course = game.world.get_node_or_null("RaceCourse") if is_instance_valid(game.world) else null
+    check(new_course != null and new_course.get_node_or_null("Road") is MeshInstance3D, "actual race mounts the non-folding colored course instead of A3 stress art")
     check(game.rival_nodes.size() == 3, "three visible rivals are present")
     check(game.controls.visible and game.hud_label.visible, "race controls and HUD are visible")
     check(game.hud_label.text.contains("LAP 1/3"), "new three-lap race displays lap one (not zero)")
@@ -46,7 +49,7 @@ func _run() -> void:
     var rendered_heading: Vector3 = -game.player_node.global_transform.basis.z
     check(rendered_heading.dot(initial_heading) > 0.98, "kart nose points in simulated direction")
     check((game.camera.global_position - game.player_node.global_position).dot(initial_heading) < -2.0, "camera follows BEHIND kart travel")
-    check(game.camera.global_position.y < TRACK.center(PI).y - 0.5, "lower-grid chase camera stays below upper bridge instead of sightline crossing its deck")
+    check(game.camera.global_position.y > game.player_node.global_position.y + 1.0, "follow camera sees over grounded kart without a bridge above it")
     var frame_size: Vector2 = game.get_viewport_rect().size
     var player_screen: Vector2 = game.camera.unproject_position(game.player_node.global_position)
     check(player_screen.x > frame_size.x * 0.18 and player_screen.x < frame_size.x * 0.82 and player_screen.y > frame_size.y * 0.22 and player_screen.y < frame_size.y * 0.84, "player kart projects within race view above pedals")
@@ -62,6 +65,47 @@ func _run() -> void:
         if game.phase == "playing":
             break
     check(game.phase == "playing", "three-second countdown enters play")
+    var original_player: Dictionary = game.player_state.duplicate(true)
+    var gate_center: Vector3 = TRACK.center(RULES.gate_t(1))
+    var gate_forward: Vector3 = TRACK.tangent(RULES.gate_t(1))
+    for invalid_contact in ["below_road", "airborne"]:
+        game.player_state = DRIVE.start_state(RULES.gate_t(1))
+        game.player_state.position = gate_center - gate_forward * 0.12
+        game.player_state.yaw = atan2(gate_forward.x, -gate_forward.z)
+        game.player_state.speed = 7.0
+        if invalid_contact == "below_road":
+            game.player_state.position.y = 0.0
+            game.player_state.grounded = true
+        else:
+            game.player_state.position.y += 0.10
+            game.player_state.grounded = false
+        game.player_state.on_road = false
+        var crossing_start: Vector3 = game.player_state.position
+        var unchanged: Dictionary = game.progress.duplicate(true)
+        game._physics_process(0.05)
+        check((game.player_state.position - crossing_start).dot(gate_forward) > 0.12 and not game.player_state.on_road, "%s game player crosses gate 1 without contact" % invalid_contact)
+        check(game.progress == unchanged and game.phase == "playing", "%s game crossing leaves lap and gate unchanged" % invalid_contact)
+    game.player_state = original_player
+    game._apply_world(0.0, true)
+    game._refresh_hud()
+    var terrain: MeshInstance3D = new_course.get_node("Terrain")
+    var elapsed_before_boundary: float = game.elapsed
+    game.player_state = DRIVE.start_state()
+    game.player_state.position = Vector3(67.0, 0.0, 0.0)
+    game.player_state.yaw = PI * 0.5
+    game.player_state.grounded = true
+    game.player_state.on_road = false
+    game.controls.press_local(43, game.controls.regions["gas"].get_center())
+    for _step in range(40):
+        game._physics_process(0.05)
+    game.controls.release(43)
+    check(game.player_state.position.x > 68.5 and game.player_state.grounded, "grounded kart can drive beyond the old fixed terrain edge")
+    var terrain_local: Vector3 = terrain.to_local(game.player_state.position)
+    check(absf(terrain_local.x) < 67.0 and absf(terrain_local.z) < 67.0, "rendered terrain still extends under a kart beyond the old edge")
+    game.player_state = original_player
+    game.elapsed = elapsed_before_boundary
+    game._apply_world(0.0, true)
+    game._refresh_hud()
     var before: Vector3 = game.player_state.position
     var initial_yaw: float = game.player_state.yaw
     var gas: Rect2 = game.controls.regions["gas"]

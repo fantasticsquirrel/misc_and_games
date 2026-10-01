@@ -1,10 +1,11 @@
 extends RefCounted
 
 # Offline, versioned, bounded save state. The game always restores it PAUSED.
-const SCHEMA := 1
+const SCHEMA := 2
 const DEFAULT_PATH := "user://kart-racer-state-v1.json"
 const MAX_BYTES := 65536
 const MAX_SECONDS := 86400.0
+const TrackMath = preload("res://scripts/track_math.gd")
 
 static func _number(value: Variant, lower: float, upper: float) -> bool:
     return (value is float or value is int) and is_finite(float(value)) and float(value) >= lower and float(value) <= upper
@@ -39,6 +40,7 @@ static func encode(state: Dictionary) -> Dictionary:
             "position": [position.x, position.y, position.z],
             "yaw": player.get("yaw"), "speed": player.get("speed"),
             "nearest_t": player.get("nearest_t"), "on_road": player.get("on_road"),
+            "vertical_speed": player.get("vertical_speed"), "grounded": player.get("grounded"),
         },
         "progress": {
             "lap": progress.get("lap"), "next_gate": progress.get("next_gate"),
@@ -52,8 +54,9 @@ static func encode(state: Dictionary) -> Dictionary:
     return snapshot if not decode(snapshot).is_empty() else {}
 
 static func decode(snapshot: Variant) -> Dictionary:
-    if not snapshot is Dictionary or snapshot.get("schema") != SCHEMA:
+    if not snapshot is Dictionary or (snapshot.get("schema") != SCHEMA and snapshot.get("schema") != 1):
         return {}
+    var legacy: bool = snapshot.schema == 1
     var player = snapshot.get("player")
     var progress = snapshot.get("progress")
     var rivals = snapshot.get("rivals")
@@ -68,6 +71,11 @@ static func decode(snapshot: Variant) -> Dictionary:
     if not _number(player.get("yaw"), -10000.0, 10000.0) or not _number(player.get("speed"), -9.0, 40.0):
         return {}
     if not _number(player.get("nearest_t"), -0.5, TAU + 0.5) or not player.get("on_road") is bool:
+        return {}
+    if legacy:
+        if player.has("vertical_speed") or player.has("grounded"):
+            return {}
+    elif not _number(player.get("vertical_speed"), -30.0, 10.0) or not player.get("grounded") is bool:
         return {}
     if not _integer(progress.get("lap"), 0, 3) or not _integer(progress.get("next_gate"), 1, 4):
         return {}
@@ -101,11 +109,21 @@ static func decode(snapshot: Variant) -> Dictionary:
             "t_abs": float(item.t_abs), "speed": float(item.speed),
             "lane": float(item.lane), "finished_at": float(item.finished_at),
         })
+    # Old figure-eight coordinates cannot map one-to-one onto the new oval.
+    # Preserve race progress and records, but put its kart safely on the new
+    # centerline at the same route parameter. This is a deliberate migration.
+    var t: float = fposmod(float(player.nearest_t), TAU)
+    var direction: Vector3 = TrackMath.tangent(t)
+    var restored_position := TrackMath.center(t) if legacy else Vector3(float(xyz[0]), float(xyz[1]), float(xyz[2]))
+    var restored_yaw := atan2(direction.x, -direction.z) if legacy else float(player.yaw)
     return {
         "player": {
-            "position": Vector3(float(xyz[0]), float(xyz[1]), float(xyz[2])),
-            "yaw": float(player.yaw), "speed": float(player.speed),
-            "nearest_t": float(player.nearest_t), "on_road": bool(player.on_road),
+            "position": restored_position,
+            "yaw": restored_yaw, "speed": float(player.speed),
+            "nearest_t": t if legacy else float(player.nearest_t),
+            "on_road": true if legacy else bool(player.on_road),
+            "vertical_speed": 0.0 if legacy else float(player.vertical_speed),
+            "grounded": true if legacy else bool(player.grounded),
         },
         "progress": {
             "lap": int(progress.lap), "next_gate": int(progress.next_gate),

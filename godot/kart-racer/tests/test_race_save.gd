@@ -1,9 +1,10 @@
 extends SceneTree
 
-# Real user:// save, strict v1 schema and crash-safe rejection of corrupt state.
+# Real user:// save, v2 bounds, v1 migration, and crash-safe corrupt-state rejection.
 var failed := false
 const PATH := "user://kart-racer-test-save-v1.json"
 const DRIVE = preload("res://scripts/kart_sim.gd")
+const TRACK = preload("res://scripts/track_math.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -16,7 +17,7 @@ func check(ok: bool, why: String) -> void:
 func _sample() -> Dictionary:
     return {
         "player": {"position": Vector3(3.0, 1.4, 4.0), "yaw": 0.5, "speed": 12.0,
-            "nearest_t": 0.2, "on_road": true},
+            "nearest_t": 0.2, "on_road": false, "vertical_speed": -3.5, "grounded": false},
         "progress": {"lap": 2, "next_gate": 3, "laps": 3, "finished": false,
             "last_safe_t": PI * 0.5 + 0.04},
         "rivals": [
@@ -43,12 +44,36 @@ func _run() -> void:
     new_run["elapsed"] = 0.0
     check(not save.encode(new_run).is_empty(), "zero completed laps is valid at the start of lap one")
     var encoded: Dictionary = save.encode(state)
-    check(encoded.get("schema", 0) == 1, "snapshot is explicitly versioned")
+    check(encoded.get("schema", 0) == 2, "snapshot is version two for vertical physics")
     var decoded: Dictionary = save.decode(encoded)
     check(not decoded.is_empty(), "valid snapshot restores")
     check(decoded.player.position == state.player.position and decoded.player.speed == 12.0, "kart vector and speed survive codec")
+    check(decoded.player.has_all(["vertical_speed", "grounded"]) and is_equal_approx(float(decoded.player.get("vertical_speed", 0.0)), -3.5) and not bool(decoded.player.get("grounded", true)), "airborne vertical velocity and contact survive codec")
     check(decoded.progress.next_gate == 3 and decoded.progress.lap == 2, "ordered checkpoint state survives")
     check(decoded.rivals.size() == 3 and decoded.elapsed == 43.75, "rivals and clock survive")
+    var legacy := encoded.duplicate(true)
+    legacy["schema"] = 1
+    legacy["player"].erase("vertical_speed")
+    legacy["player"].erase("grounded")
+    legacy["player"]["position"] = [0.0, 6.6, 0.0]
+    legacy["player"]["nearest_t"] = PI
+    legacy["player"]["on_road"] = true
+    var migrated: Dictionary = save.decode(legacy)
+    check(not migrated.is_empty(), "the installed alpha's schema-one race remains readable")
+    if not migrated.is_empty():
+        check(migrated.player.position.distance_to(TRACK.center(PI)) < 0.01 and migrated.player.grounded, "old crossing repositions safely to new route instead of spawning in empty space")
+        check(migrated.progress.lap == state.progress.lap and migrated.progress.next_gate == state.progress.next_gate and migrated.best_time == state.best_time, "legacy lap, gate, and best time survive migration")
+    var legacy_file := FileAccess.open(PATH, FileAccess.WRITE)
+    check(legacy_file != null, "legacy alpha snapshot can be written to the isolated test save path")
+    if legacy_file != null:
+        legacy_file.store_string(JSON.stringify(legacy))
+        legacy_file.close()
+        var migrated_cold: Dictionary = save.read_state(PATH)
+        check(not migrated_cold.is_empty(), "real disk read accepts the alpha's schema-one JSON")
+        if not migrated_cold.is_empty():
+            check(migrated_cold.player.position.distance_to(TRACK.center(PI)) < 0.01 and migrated_cold.player.grounded, "disk-migrated kart starts safely on the new route")
+            check(migrated_cold.progress.lap == state.progress.lap and migrated_cold.progress.next_gate == state.progress.next_gate, "disk-migrated lap and next gate survive")
+            check(is_equal_approx(float(migrated_cold.elapsed), 43.75) and is_equal_approx(float(migrated_cold.best_time), 51.0), "disk-migrated alpha clock and best time survive")
     var before_start := _sample()
     before_start["progress"]["lap"] = 0
     before_start["progress"]["next_gate"] = 1
@@ -76,6 +101,12 @@ func _run() -> void:
     var wrong_schema := encoded.duplicate(true)
     wrong_schema["schema"] = 999
     check(save.decode(wrong_schema).is_empty(), "future/unknown schema fails closed")
+    var bad_vertical := encoded.duplicate(true)
+    bad_vertical["player"]["vertical_speed"] = -100000.0
+    check(save.decode(bad_vertical).is_empty(), "unbounded falling speed is rejected")
+    var bad_contact := encoded.duplicate(true)
+    bad_contact["player"]["grounded"] = "yes"
+    check(save.decode(bad_contact).is_empty(), "ground contact must be boolean")
     var wrong_checkpoint := encoded.duplicate(true)
     wrong_checkpoint["progress"]["next_gate"] = 9
     check(save.decode(wrong_checkpoint).is_empty(), "corrupt gate cannot skip lap progression")
@@ -113,5 +144,5 @@ func _run() -> void:
     if failed:
         quit(1)
     else:
-        print("RACE_SAVE_PASS v1 disk roundtrip, strict schema, failed overwrite preservation, user:// scope")
+        print("RACE_SAVE_PASS v2 disk roundtrip, v1 migration, bounded vertical physics, failed overwrite preservation, user:// scope")
         quit(0)

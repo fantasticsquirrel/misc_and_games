@@ -23,9 +23,13 @@ TOOLS = Path("/opt/android-sdk/build-tools/36.0.0")
 PACKAGE = "com.fantasticsquirrel.miscandgames.godotkartrace"
 SIGNER_SHA256 = "0b1c6d40a0365f20c04847d84d1040bfd7433a2eab39cc4524bc6899399ffb79"
 TRACK_SHA256 = "cfc2e20bd9eb38cc1edfe4159ab9e91da39038a118ccbd9c90bfaccbbec91daf"
+# Kotlin coroutine probe classfile shipped by the pinned Godot 4.7.2 Android
+# debug template; it is a root .bin, not a Godot resource or a DEX entry.
+TEMPLATE_CLASS_SHA256 = "158a19eb94aa2f3e2f459db69ee10276c73b945dd6c5f8fc223cf2d85e2b5e33"
 EXPECTED_LIBS = {"lib/arm64-v8a/libc++_shared.so", "lib/arm64-v8a/libgodot_android.so"}
 SCRIPTS = {
     "assets/game.gdc": (b"KART RACER", b"RaceWorld", b"PlayerKart", b"RACE AGAIN", b"FINISH!"),
+    "assets/course_builder.gdc": (b"RaceCourse", b"Road", b"Terrain"),
     "assets/touch_controls.gdc": (b"gas", b"brake", b"left", b"right"),
     "assets/race_save.gdc": (b"kart-racer-state-v1.json",),
     "assets/scripts/track_math.gdc": (),
@@ -33,8 +37,8 @@ SCRIPTS = {
     "assets/scripts/race_progress.gdc": (),
 }
 SOURCES = (
-    "game.gd", "touch_controls.gd", "race_save.gd", "main.tscn", "project.godot",
-    "game.gd.uid", "touch_controls.gd.uid", "race_save.gd.uid",
+    "game.gd", "course_builder.gd", "touch_controls.gd", "race_save.gd", "main.tscn", "project.godot",
+    "game.gd.uid", "course_builder.gd.uid", "touch_controls.gd.uid", "race_save.gd.uid",
     "export_presets.cfg", "scripts/track_math.gd", "scripts/kart_sim.gd",
     "scripts/race_progress.gd", "scripts/track_math.gd.uid", "scripts/kart_sim.gd.uid",
     "scripts/race_progress.gd.uid", "assets/stress-track.glb", "assets/stress-track.glb.import",
@@ -74,7 +78,7 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def load_approval(path: Path = ROOT / "qa/approved-v1.json") -> dict[str, object]:
+def load_approval(path: Path = ROOT / "qa/approved-v2.json") -> dict[str, object]:
     require(path.is_file(), "approved manifest missing")
     require(path.stat().st_size <= 20_000, "approved manifest oversized")
     try:
@@ -206,6 +210,16 @@ def validate_code_inventory(archive: zipfile.ZipFile, names: set[str]) -> set[st
     return allowed
 
 
+def validate_template_classfile(archive: zipfile.ZipFile, names: set[str]) -> None:
+    binary_members = {name for name in names if name.endswith(".bin")}
+    require(binary_members == {"DebugProbesKt.bin", "assets/.godot/uid_cache.bin"},
+            f"unexpected or missing template classfile .bin set: {sorted(binary_members)}")
+    template_class = archive.read("DebugProbesKt.bin")
+    require(len(template_class) == 1738 and template_class.startswith(b"\xca\xfe\xba\xbe")
+            and hashlib.sha256(template_class).hexdigest() == TEMPLATE_CLASS_SHA256,
+            "unexpected template classfile")
+
+
 def decode_gdsc(script: bytes) -> bytes:
     """Check Godot 4.7.2 compiled script header and bounded zstd payload."""
     require(len(script) >= 16 and script[:4] == b"GDSC", "missing Godot script header")
@@ -254,7 +268,7 @@ def verify(apk: Path) -> dict[str, object]:
     package = field(badging, r"^package: name='([^']+)'", "package")
     code = field(badging, r"^package:.*versionCode='([^']+)'", "versionCode")
     version = field(badging, r"^package:.*versionName='([^']+)'", "versionName")
-    require((package, code, version) == (PACKAGE, "1", "0.1.0"), f"wrong package/version: {(package, code, version)}")
+    require((package, code, version) == (PACKAGE, "2", "0.2.0"), f"wrong package/version: {(package, code, version)}")
     approval = load_approval()
     validate_source_and_binary(apk, approval)
     require(field(badging, r"^application-label:'([^']+)'", "label") == "Kart Racer Alpha", "wrong label")
@@ -276,6 +290,7 @@ def verify(apk: Path) -> dict[str, object]:
         require("assets/project.binary" in names, "missing Godot project")
         require(not any(name.startswith("assets/tests/") for name in names), "test script leaked into APK")
         runtime_resources = validate_code_inventory(archive, names)
+        validate_template_classfile(archive, names)
         for name, markers in SCRIPTS.items():
             require(name in names, f"missing game script: {name}")
             payload = decode_gdsc(archive.read(name))
@@ -294,7 +309,7 @@ def verify(apk: Path) -> dict[str, object]:
             "assets/.godot/uid_cache.bin",
         }
         validate_compiled_resources(archive, approval, expected_project_resources | EXPECTED_DEX |
-                                    {"assets/assets.sparsepck", "assets/_cl_"})
+                                    {"assets/assets.sparsepck", "assets/_cl_", "DebugProbesKt.bin"})
         require(archive.read("assets/main.tscn.remap") == expected_main_remap, "wrong exported main scene remap")
         require(validate_sparse_index(archive, names) == expected_project_resources,
                 "unexpected sparse pack project resource")
