@@ -4,6 +4,8 @@ An offline, tablet-first Android game shelf. Six games: **2048**, **Snake**, **B
 
 Built with native React Native views through Expo SDK 56 — not a WebView. Both portrait and landscape work. Gameplay fits the viewport without scrolling; the library may scroll on narrow phones. The header keeps All games beside the app name, without banners or flavor copy. The browser build is a development/QA preview, not a substitute for native-device testing.
 
+**Kart Racer** is a separate Godot 4.7.2 game under [`godot/kart-racer/`](godot/kart-racer/), **not** a seventh registered Hub game. The original player-driven alpha was phone-tested; feedback exposed a folded course, placeholder art and weak gravity. V2 corrected the route/contact source. The locally reviewed v3 predecessor (`5e6f166`) has four physical racers, credited standings, checkpoint-safe contact and truthful legacy difficulty migration. The independently reviewed v4 source checkpoint (`0db20c0`) adds three interchangeable Blender vehicle families, a Blender course, garage, race-specific handling, saved garage choices and explicit corrupt-race backup/recovery. A distinct **Kart Racer QA** arm64 debug export has its own package ID and signing/verification gates; a built APK, GitHub asset or host screenshot never establishes Android gameplay, device performance, or 16-KiB compatibility. The [active roadmap](docs/plans/kart-racer-godot-roadmap.md) tracks remaining game, artifact, device and protected Hub gates.
+
 ## Play
 
 - **2048:** swipe or tap the arrows to merge equal tiles. Tiles slide to their destinations before merges and new tiles appear. Static tile numbers are unmounted during slides, so no duplicate source number is left behind. Reduced-motion settings skip the animation. Your board and best score are saved as soon as a move is accepted. Reach 2048 and keep going, or confirm a fresh start without losing your best.
@@ -54,6 +56,7 @@ The tablet smoke runner starts its own local preview server. If one is already r
 - [Android build and verification](docs/android-build.md)
 - [Privacy and dependency notes](docs/privacy.md)
 - [Implementation plan and sibling-app research](docs/implementation-plan.md)
+- [Godot Kart Racer: active full-game slices and phone-prototype lessons](docs/plans/kart-racer-godot-roadmap.md)
 
 ## Structure
 

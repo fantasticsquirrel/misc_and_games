@@ -1,0 +1,284 @@
+{
+  "accessories": {
+    "air_intake": {
+      "compatible": [
+        "race"
+      ],
+      "slot": "utility"
+    },
+    "bash_guard": {
+      "compatible": [
+        "dune",
+        "quad"
+      ],
+      "slot": "front"
+    },
+    "cargo_rack": {
+      "compatible": [
+        "dune",
+        "quad"
+      ],
+      "slot": "rear"
+    },
+    "lightbar": {
+      "compatible": [
+        "dune",
+        "quad"
+      ],
+      "slot": "utility"
+    },
+    "number_plate": {
+      "compatible": [
+        "race",
+        "dune",
+        "quad"
+      ],
+      "slot": "utility"
+    },
+    "splitter": {
+      "compatible": [
+        "race"
+      ],
+      "slot": "front"
+    },
+    "wing": {
+      "compatible": [
+        "race"
+      ],
+      "slot": "rear"
+    }
+  },
+  "axis": "Godot +Y up, -Z forward",
+  "chassis": {
+    "dune": {
+      "accessories": {
+        "front": [
+          "bash_guard"
+        ],
+        "rear": [
+          "cargo_rack"
+        ],
+        "utility": [
+          "lightbar",
+          "number_plate"
+        ]
+      },
+      "sockets": {
+        "DriverSeat": [
+          0,
+          0.79,
+          0.25
+        ],
+        "FrontDirection": [
+          0,
+          0.04,
+          -1.9
+        ],
+        "FrontMount": [
+          0,
+          -0.06,
+          -1.64
+        ],
+        "RearMount": [
+          0,
+          0.62,
+          1.18
+        ],
+        "UtilityMount": [
+          0,
+          1.3,
+          -0.45
+        ],
+        "Wheel_FL": [
+          -1.19,
+          -0.34,
+          -1.12
+        ],
+        "Wheel_FR": [
+          1.19,
+          -0.34,
+          -1.12
+        ],
+        "Wheel_RL": [
+          -1.19,
+          -0.34,
+          1.1
+        ],
+        "Wheel_RR": [
+          1.19,
+          -0.34,
+          1.1
+        ]
+      },
+      "wheels": [
+        "knobby",
+        "sand_paddle"
+      ]
+    },
+    "quad": {
+      "accessories": {
+        "front": [
+          "bash_guard"
+        ],
+        "rear": [
+          "cargo_rack"
+        ],
+        "utility": [
+          "lightbar",
+          "number_plate"
+        ]
+      },
+      "sockets": {
+        "DriverSeat": [
+          0,
+          0.65,
+          0.28
+        ],
+        "FrontDirection": [
+          0,
+          0.04,
+          -1.39
+        ],
+        "FrontMount": [
+          0,
+          -0.07,
+          -1.24
+        ],
+        "RearMount": [
+          0,
+          0.59,
+          0.88
+        ],
+        "UtilityMount": [
+          0,
+          0.82,
+          -0.46
+        ],
+        "Wheel_FL": [
+          -1.09,
+          -0.34,
+          -0.95
+        ],
+        "Wheel_FR": [
+          1.09,
+          -0.34,
+          -0.95
+        ],
+        "Wheel_RL": [
+          -1.09,
+          -0.34,
+          0.94
+        ],
+        "Wheel_RR": [
+          1.09,
+          -0.34,
+          0.94
+        ]
+      },
+      "wheels": [
+        "trail",
+        "knobby"
+      ]
+    },
+    "race": {
+      "accessories": {
+        "front": [
+          "splitter"
+        ],
+        "rear": [
+          "wing"
+        ],
+        "utility": [
+          "number_plate",
+          "air_intake"
+        ]
+      },
+      "sockets": {
+        "DriverSeat": [
+          0,
+          0.67,
+          0.27
+        ],
+        "FrontDirection": [
+          0,
+          0.03,
+          -1.93
+        ],
+        "FrontMount": [
+          0,
+          -0.17,
+          -1.62
+        ],
+        "RearMount": [
+          0,
+          0.48,
+          1.3
+        ],
+        "UtilityMount": [
+          0,
+          0.48,
+          -0.86
+        ],
+        "Wheel_FL": [
+          -1.08,
+          -0.4,
+          -1.15
+        ],
+        "Wheel_FR": [
+          1.08,
+          -0.4,
+          -1.15
+        ],
+        "Wheel_RL": [
+          -1.08,
+          -0.4,
+          1.13
+        ],
+        "Wheel_RR": [
+          1.08,
+          -0.4,
+          1.13
+        ]
+      },
+      "wheels": [
+        "slick",
+        "grooved"
+      ]
+    }
+  },
+  "pivot_above_road_m": 0.86,
+  "schema": 1,
+  "wheels": {
+    "grooved": {
+      "compatible": [
+        "race"
+      ],
+      "radius_m": 0.46
+    },
+    "knobby": {
+      "compatible": [
+        "dune",
+        "quad"
+      ],
+      "radius_m": 0.52
+    },
+    "sand_paddle": {
+      "compatible": [
+        "dune"
+      ],
+      "radius_m": 0.52
+    },
+    "slick": {
+      "compatible": [
+        "race"
+      ],
+      "radius_m": 0.46
+    },
+    "trail": {
+      "compatible": [
+        "quad"
+      ],
+      "radius_m": 0.52
+    }
+  }
+}

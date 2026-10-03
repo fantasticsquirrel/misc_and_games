@@ -1,12 +1,26 @@
-# Tablet Game Hub Implementation Plan
+# Little Game Hub implementation plan — Expo foundation and Godot Kart Racer
 
 > **For Hermes:** Use subagent-driven-development skill to implement this plan task-by-task.
 
-**Goal:** Deliver a private, offline Android tablet app with a modular game library, a complete 2048 clone, and a complete Snake clone, with friendly restrained artwork.
+**Goal:** Maintain the private, offline Little Game Hub and its six existing games while building a complete original Godot Kart Racer as a separate, playable Android game before any protected Hub integration.
 
-**Architecture:** Native Expo/React Native application in `mobile/`. A typed game registry owns metadata and screen registration; each `mobile/src/games/<id>/` owns its pure engine, native screen and tests. Shared shell/components and versioned local persistence provide navigation, accessibility and scores without accounts, ads, analytics, network services or downloadable code.
+**Architecture:** The existing native Expo/React Native Hub stays in `mobile/`. Its typed registry, individual game engines/screens, shell and versioned local persistence remain authoritative for 2048, Snake, Breakout, Polygon Panic, Chess and Checkers. The racer lives in `godot/kart-racer/`, with independent deterministic GDScript rules, rendering, tests, save schema and standalone Android identity. A future Hub launcher/native integration requires its own compatibility and save-isolation proof; it must not replace the current app or rewrite its six games.
 
-**Tech Stack:** Expo SDK 56 / React Native 0.85 / React 19.2, TypeScript, AsyncStorage, Jest + jest-expo + React Native Testing Library, Expo Web for browser tablet checks, EAS or local Gradle for Android APK.
+**Tech Stack:** Existing Hub: Expo SDK 56 / React Native 0.85 / React 19.2, TypeScript, AsyncStorage, Jest + React Native Testing Library, Expo Web and Android native build. Kart Racer: the pinned Godot 4.7.2 prototype, GDScript/headless tests, Python artifact checks and a separate arm64 Android APK.
+
+## Living direction and current evidence
+
+This was originally the two-game Hub launch checklist (sections 1–6 below). It remains useful **historical foundation**, not an assertion that 2048/Snake are the whole current product or that historical browser/source checks approve a new APK. The six games and current player features are described in [`../README.md`](../README.md); the **one active Kart Racer tracker** is [`plans/kart-racer-godot-roadmap.md`](plans/kart-racer-godot-roadmap.md).
+
+- [x] Six existing Expo game modules remain in the Hub; do not uninstall, replace their application identity, or mix Kart Racer saves into their slots.
+- [x] A separate Godot three-lap Kart Racer Alpha source prototype at `588aee5b9006abc104fce49c71c35663837a76f0` has player-driven steering, simultaneous touch, ordered gates, pause and cold paused restore. The user's Android photo shows the Finish screen at `0:28.0`, rank `3 / 4`; the user reports no crash in their trial. This is a **phone-tested prototype**, not completed game, release, performance proof or 16-KiB compatibility.
+- [x] The trial exposed three clear product gaps: stress-test figure-eight geometry obscures/folds over itself, simple box/flat placeholder graphics need original visual design, and the alpha kart snapped to road height instead of simulating grounded/falling contact. The alpha rivals followed timed visual routes. Isolated v2 source addresses the course/contact defects; isolated v3 source adds physical rivals and contact, with **no** new installed-phone proof.
+- [ ] Execute large, player-complete Godot slices in order: course + grounded handling; actual four-kart race; arcade driving loop; three courses/cup/progression; polish/accessibility/performance; protected Hub integration. Exact file targets, RED/GREEN tests and independent source/APK/device gates are in the active tracker.
+- [ ] Review exact current source, commit/push incrementally, open a PR when GitHub access allows, confirm exact-head CI, then obtain explicit approval before any merge. Signed APK static approval, phone trials, 16-KiB and publication are **separate unchecked gates**.
+
+**Strategy learned:** the Godot rendering and complete alpha race worked better than spending more cycles on native renderer probes. Keep the Expo Hub where it is strong, build the 3D racing game in Godot, and batch meaningful playable increments instead of one diagnostic or tester approval at a time. Preserve the original A3 track and Filament artifacts as reference/probe history, not production-grade course or engine choices.
+
+**Current dependent source slice:** the v3 four-racer predecessor received finding-specific independent review and a local source checkpoint `5e6f166`; its exact tree passed 22 Godot host scripts and 44 Python passes with one intentional approved-APK skip. A separate v4 source lane combines reviewed Blender modular art and course with a selectable garage, three family handling profiles, schema-4 race saves, independent persistent garage preferences and confirmed backup/reset of a corrupt race save. Full-product asset fit and measured family contact bounds are tested against all 72 valid loadouts. The combined source, exported package and native device remain separate review gates; neither the phone-tested alpha nor v2 APK approves v4. See the active roadmap for open gates.
 
 ## Reference research
 
@@ -18,7 +32,7 @@ GitHub default-branch trees scanned for Android/Expo/Flutter/Capacitor build mar
 
 Reuse architecture/tooling patterns, NOT identities, project IDs, permissions, secrets or domain code. Pick SDK 56 to match the two established native/test stacks. Improve tablet support: orientation `default`, safe areas, landscape split layout and portrait stacked layout, scaled square boards and large controls. No unnecessary API/auth or product navigation framework.
 
-## Acceptance and execution
+## Historical foundation acceptance and execution (original two-game Hub launch)
 
 ### 1. Repository and tooling
 - Private GitHub `fantasticsquirrel/misc_and_games`; implementation on `feat/tablet-game-hub`; do not merge main without explicit approval.
@@ -65,3 +79,5 @@ Google Play publication, iOS release, social/multiplayer, accounts, ads, purchas
 
 ## Proof boundaries
 Source tests, browser interaction evidence, APK static verification, device install and native journeys are separate gates. Never represent a pending EAS build as a completed APK or a web screenshot as a native tablet screenshot.
+
+For Kart Racer specifically, the source at `588aee5` and its debug test APK SHA-256 `9ddc0ccf27ff06acf9034c67dee965719f8709ab9ed863a18208e86b5a2e81e7` have different approval boundaries. Independent checks permitted **only a supervised 4096-byte-page test** of that exact build. The user supplied a real Android Finish screenshot and reported a stable alpha trial; the phone's page size, heat, FPS, lifecycle, and 16-KiB safety remain unmeasured. Never convert that report into full-artifact or release approval. The active tracker defines the next measurable game and Android gates.

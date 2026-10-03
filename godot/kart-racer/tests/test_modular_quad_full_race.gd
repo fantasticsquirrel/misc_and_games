@@ -1,0 +1,72 @@
+extends SceneTree
+## An equipped quad completes the exact scene's legal gates and writes its loadout.
+const SAVE = preload("res://race_save.gd")
+const TRACK = preload("res://scripts/track_math.gd")
+const PATH := "user://kart-racer-quad-full-race-test.json"
+const PREF_PATH := "user://kart-racer-quad-full-race-test.garage.json"
+var failures := 0
+var checks := 0
+func check(ok: bool, why: String) -> void:
+    checks += 1
+    if not ok:
+        failures += 1
+        push_error(why)
+func _initialize() -> void:
+    call_deferred("_run")
+func _run() -> void:
+    SAVE.clear(PATH)
+    DirAccess.remove_absolute(PREF_PATH)
+    var game = load("res://game.gd").new()
+    game.save_path = PATH
+    root.add_child(game)
+    await process_frame
+    check(game.choose_chassis("quad") and game.choose_part("rear", "none") and game.choose_racer("racer_bravo"), "garage equips quad without rack and selects independent racer")
+    check(game.start_race(), "quad enters actual physical race")
+    for i in range(300):
+        await process_frame
+        if game.phase == "countdown":
+            break
+    if game.phase != "countdown":
+        check(false, "quad scene actually mounted")
+        quit(1)
+        return
+    check(game.player_node.get_node_or_null("ChassisGLB") != null, "quad model is Blender GLB")
+    game.countdown = .01
+    game._physics_process(1.0 / 60.0)
+    var gates := 0
+    var steps := 0
+    for i in range(7200):
+        var kart: Dictionary = game.player_state
+        var target: Vector3 = TRACK.center(float(kart.nearest_t) + .18)
+        var toward: Vector3 = target - (kart.position as Vector3)
+        var steer := wrapf(atan2(toward.x, -toward.z) - float(kart.yaw), -PI, PI)
+        game.controls.fingers[0] = "gas" if float(kart.speed) < 13.0 else "brake" if float(kart.speed) > 15.0 else ""
+        if steer > .045:
+            game.controls.fingers[1] = "right"
+        elif steer < -.045:
+            game.controls.fingers[1] = "left"
+        else:
+            game.controls.fingers.erase(1)
+        var previous_lap: int = game.progress.lap
+        var previous_gate: int = game.progress.next_gate
+        game._physics_process(1.0 / 60.0)
+        if previous_lap != game.progress.lap or previous_gate != game.progress.next_gate:
+            gates += 1
+        steps = i + 1
+        if game.phase == "finished":
+            break
+    check(game.phase == "finished" and game.progress.finished and gates == 12, "physical quad earns all 12 gates continuously and reaches result")
+    var disk: Dictionary = SAVE.read_state(PATH)
+    check(not disk.is_empty() and disk.loadout.chassis == "quad" and disk.loadout.racer == "racer_bravo" and disk.loadout.accessories.rear == "none", "whole race result persists exact player garage loadout")
+    check(not disk.is_empty() and disk.progress.finished and disk.best_time > 0, "actual finished race and best time persist")
+    game.exit_to_menu()
+    for i in range(30):
+        await process_frame
+        if game.phase == "menu":
+            break
+    game.queue_free()
+    await process_frame
+    SAVE.clear(PATH)
+    DirAccess.remove_absolute(PREF_PATH)
+    print("MODULAR_QUAD_FULL_RACE_%s %d checks %d failures, %d steps, %d legal crossings" % ["PASS" if failures == 0 else "FAIL", checks, failures, steps, gates])
+    quit(1 if failures else 0)
