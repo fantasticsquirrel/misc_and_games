@@ -1,5 +1,6 @@
 """A standalone playable racer must not replace any Hub or diagnostic app."""
 from pathlib import Path
+import configparser
 import hashlib
 import inspect
 import unittest
@@ -37,6 +38,33 @@ class ProjectContract(unittest.TestCase):
         self.assertIn("window/size/viewport_width=540", project)
         self.assertIn("window/size/viewport_height=960", project)
         self.assertIn('window/stretch/mode="canvas_items"', project)
+
+    def test_qa_android_preset_cannot_replace_the_v2_install(self):
+        parser = configparser.ConfigParser(interpolation=None)
+        self.assertEqual(parser.read(ROOT / "export_presets.cfg"), [str(ROOT / "export_presets.cfg")])
+        self.assertIn("preset.1", parser)
+        self.assertIn("preset.1.options", parser)
+        preset = parser["preset.1"]
+        options = parser["preset.1.options"]
+        plain = lambda key: options[key].strip('"')
+        self.assertEqual(preset["name"], '"Android QA"')
+        self.assertEqual(preset["platform"], '"Android"')
+        self.assertEqual(preset["export_path"], '"build/Kart-Racer-QA-vc3-arm64.apk"')
+        excluded = {item.strip() for item in preset["exclude_filter"].strip('"').split(',')}
+        self.assertEqual(excluded, {"tests/*", "qa/*", "art/modular_karts/previews/*", "art/blender_course/*.png"})
+        self.assertEqual(plain("package/unique_name"), "com.fantasticsquirrel.miscandgames.godotkartrace.qa")
+        self.assertEqual(plain("package/name"), "Kart Racer QA")
+        self.assertEqual(plain("version/code"), "3")
+        self.assertEqual(plain("version/name"), "0.3.0-qa.1")
+        self.assertEqual(plain("custom_template/debug"), "")
+        self.assertEqual(plain("architectures/arm64-v8a"), "true")
+        self.assertEqual(plain("architectures/armeabi-v7a"), "false")
+        self.assertEqual(plain("architectures/x86_64"), "false")
+        self.assertEqual(plain("permissions/internet"), "false")
+        self.assertEqual(plain("package/signed"), "true")
+        for name in ("keystore/debug", "keystore/debug_user", "keystore/debug_password", "keystore/release", "keystore/release_user", "keystore/release_password"):
+            self.assertFalse(plain(name), f"Do not commit a signing credential: {name}")
+        self.assertNotIn("qa/templates/", (ROOT / ".gitignore").read_text().splitlines())
 
     def test_pending_approved_binary_gate_targets_v2_not_phone_tested_v1(self):
         from qa.verify_apk import load_approval
