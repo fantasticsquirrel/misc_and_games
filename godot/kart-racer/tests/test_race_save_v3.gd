@@ -54,7 +54,7 @@ func _initialize() -> void:
 	SAVE.clear(PATH)
 	var state: Dictionary = _sample()
 	var encoded: Dictionary = SAVE.encode(state)
-	_check(encoded.get("schema", -1) == 3, "new real-rival snapshot uses schema three")
+	_check(encoded.get("schema", -1) == 4, "new physical-rival snapshot upgrades to modular schema four")
 	if encoded.is_empty():
 		print("test_race_save_v3: %d checks, %d failures" % [checks, failures])
 		quit(1)

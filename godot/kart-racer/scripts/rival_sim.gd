@@ -14,7 +14,8 @@ static func start_state(t: float = 0.04, cruise_speed: float = 13.0, laps: int =
 		"finished_at": -1.0,
 	}
 
-static func step(state: Dictionary, delta: float) -> Dictionary:
+static func step(state: Dictionary, delta: float, chassis_id: String = "") -> Dictionary:
+	var family: String = chassis_id if chassis_id != "" else String(state.get("chassis", "standard"))
 	var dt := clampf(delta, 0.0, KartSim.MAX_DELTA)
 	if dt <= 0.0 or bool(state.progress.finished):
 		return state.duplicate(true)
@@ -35,7 +36,7 @@ static func step(state: Dictionary, delta: float) -> Dictionary:
 		desired_speed = minf(desired_speed, 8.0)
 	var throttle := clampf((desired_speed - float(kart.speed)) * 1.5, 0.0, 1.0)
 	var brake := clampf((float(kart.speed) - desired_speed) * 0.7, 0.0, 1.0)
-	var next_kart: Dictionary = KartSim.step(kart, throttle, brake, steer, dt)
+	var next_kart: Dictionary = KartSim.step(kart, throttle, brake, steer, dt, family)
 	var from_pos: Vector3 = kart.position
 	var to_pos: Vector3 = next_kart.position
 	var next_contact := bool(next_kart.grounded) and bool(next_kart.on_road)

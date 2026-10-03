@@ -1,14 +1,24 @@
 extends RefCounted
 
 # Offline, versioned, bounded save state. The game always restores it PAUSED.
-const SCHEMA := 3
+const SCHEMA := 4
 const DEFAULT_PATH := "user://kart-racer-state-v1.json"
 const MAX_BYTES := 65536
+const MAX_RECOVERY_BYTES := 1048576
 const MAX_SECONDS := 86400.0
 const TrackMath = preload("res://scripts/track_math.gd")
 const RaceProgress = preload("res://scripts/race_progress.gd")
 const RivalSim = preload("res://scripts/rival_sim.gd")
 const RaceDifficulty = preload("res://scripts/race_difficulty.gd")
+const Catalog = preload("res://scripts/vehicle_catalog.gd")
+
+static func _default_rivals() -> Array[Dictionary]:
+    return [Catalog.default_loadout("race", "racer_alpha"),
+        Catalog.default_loadout("dune", "racer_charlie"),
+        Catalog.default_loadout("quad", "racer_bravo")]
+
+static func _exact_keys(value: Variant, keys: Array) -> bool:
+    return value is Dictionary and value.size() == keys.size() and value.has_all(keys)
 
 static func _number(value: Variant, lower: float, upper: float) -> bool:
     return (value is float or value is int) and is_finite(float(value)) and float(value) >= lower and float(value) <= upper
@@ -56,7 +66,9 @@ static func encode(state: Dictionary) -> Dictionary:
     var snapshot := {"schema": SCHEMA, "difficulty": state.get("difficulty"), "player": player, "progress": progress,
         "rivals": serialized_rivals, "elapsed": state.get("elapsed"),
         "best_time": state.get("best_time"), "resume_phase": state.get("resume_phase"),
-        "countdown": state.get("countdown")}
+        "countdown": state.get("countdown"),
+        "loadout": state.get("loadout", Catalog.default_loadout("race", "racer_alpha")),
+        "rival_loadouts": state.get("rival_loadouts", _default_rivals())}
     return snapshot if not decode(snapshot).is_empty() else {}
 
 static func _decode_kart(value: Variant, legacy_alpha: bool) -> Dictionary:
@@ -140,7 +152,27 @@ static func decode(snapshot: Variant) -> Dictionary:
         return {}
     var schema := int(snapshot.schema)
     var difficulty := RaceDifficulty.DEFAULT
-    if schema == SCHEMA:
+    var player_loadout: Dictionary = Catalog.default_loadout("race", "racer_alpha")
+    var rival_loadouts: Array[Dictionary] = _default_rivals()
+    if schema == 4:
+        if not _exact_keys(snapshot, ["schema", "difficulty", "player", "progress", "rivals", "elapsed", "best_time", "resume_phase", "countdown", "loadout", "rival_loadouts"]):
+            return {}
+        if not _exact_keys(snapshot.player, ["position", "yaw", "speed", "nearest_t", "on_road", "vertical_speed", "grounded"]):
+            return {}
+        if not _exact_keys(snapshot.progress, ["lap", "next_gate", "laps", "finished", "last_safe_t"]):
+            return {}
+        if not Catalog.valid_loadout(snapshot.get("loadout")):
+            return {}
+        player_loadout = snapshot.loadout.duplicate(true)
+        var saved_loadouts = snapshot.get("rival_loadouts")
+        if not saved_loadouts is Array or saved_loadouts.size() != 3:
+            return {}
+        rival_loadouts.clear()
+        for saved_loadout in saved_loadouts:
+            if not Catalog.valid_loadout(saved_loadout):
+                return {}
+            rival_loadouts.append(saved_loadout.duplicate(true))
+    if schema >= 3:
         if not _integer(snapshot.get("difficulty"), 0, 2):
             return {}
         difficulty = int(snapshot.difficulty)
@@ -169,6 +201,10 @@ static func decode(snapshot: Variant) -> Dictionary:
         else:
             if not item is Dictionary:
                 return {}
+            if schema == 4 and (not _exact_keys(item, ["kart", "progress", "cruise_speed", "elapsed", "finished_at"])
+                or not _exact_keys(item.get("kart"), ["position", "yaw", "speed", "nearest_t", "on_road", "vertical_speed", "grounded"])
+                or not _exact_keys(item.get("progress"), ["lap", "next_gate", "laps", "finished", "last_safe_t"])):
+                return {}
             var opponent_kart: Dictionary = _decode_kart(item.get("kart"), false)
             var opponent_progress: Dictionary = _decode_progress(item.get("progress"))
             if opponent_kart.is_empty() or opponent_progress.is_empty():
@@ -190,7 +226,7 @@ static func decode(snapshot: Variant) -> Dictionary:
             return {}
         clean_rivals.append(rival)
     return {"player": player, "progress": progress, "rivals": clean_rivals,
-        "difficulty": difficulty,
+        "difficulty": difficulty, "loadout": player_loadout, "rival_loadouts": rival_loadouts,
         "elapsed": overall_elapsed, "best_time": float(snapshot.best_time),
         "resume_phase": String(resume), "countdown": float(countdown_left)}
 
@@ -228,9 +264,55 @@ static func read_state(path: String = DEFAULT_PATH) -> Dictionary:
     if file.get_length() > MAX_BYTES:
         file.close()
         return {}
-    var parsed = JSON.parse_string(file.get_as_text())
+    var text := file.get_as_text()
     file.close()
-    return decode(parsed)
+    var json := JSON.new()
+    if json.parse(text) != OK:
+        return {}
+    return decode(json.data)
+
+static func backup_and_reset_invalid(path: String = DEFAULT_PATH) -> Dictionary:
+    if not _save_path(path) or not FileAccess.file_exists(path) or not read_state(path).is_empty():
+        return {"ok": false, "error": "Only an invalid game race save can be reset."}
+    var source := FileAccess.open(path, FileAccess.READ)
+    if source == null:
+        return {"ok": false, "error": "Cannot read original race save for backup."}
+    var length := source.get_length()
+    if length > MAX_RECOVERY_BYTES:
+        source.close()
+        return {"ok": false, "error": "Race save exceeds the safe backup size; original preserved."}
+    var bytes := source.get_buffer(length)
+    var complete := source.get_error() == OK and bytes.size() == length
+    source.close()
+    if not complete:
+        return {"ok": false, "error": "Cannot verify original race bytes; original preserved."}
+    var backup := ""
+    for suffix in range(1000):
+        var candidate := "%s.corrupt-%d-%03d.bak" % [path, int(Time.get_unix_time_from_system()), suffix]
+        if not FileAccess.file_exists(candidate) and not DirAccess.dir_exists_absolute(candidate) and not FileAccess.file_exists(candidate + ".tmp"):
+            backup = candidate
+            break
+    if backup.is_empty():
+        return {"ok": false, "error": "Cannot find a unique backup name; original preserved."}
+    var temporary := backup + ".tmp"
+    var target := FileAccess.open(temporary, FileAccess.WRITE)
+    if target == null:
+        return {"ok": false, "error": "Cannot create backup; original preserved."}
+    target.store_buffer(bytes)
+    target.flush()
+    var written := target.get_error() == OK
+    target.close()
+    if not written or FileAccess.get_file_as_bytes(temporary) != bytes:
+        DirAccess.remove_absolute(temporary)
+        return {"ok": false, "error": "Backup write verification failed; original preserved."}
+    if DirAccess.rename_absolute(temporary, backup) != OK:
+        DirAccess.remove_absolute(temporary)
+        return {"ok": false, "error": "Backup rename failed; original preserved."}
+    if FileAccess.get_file_as_bytes(backup) != bytes:
+        return {"ok": false, "error": "Final backup verification failed; original preserved."}
+    if DirAccess.remove_absolute(path) != OK:
+        return {"ok": false, "error": "Original could not be removed; backup retained.", "backup": backup}
+    return {"ok": true, "backup": backup}
 
 static func clear(path: String = DEFAULT_PATH) -> bool:
     if not _save_path(path):

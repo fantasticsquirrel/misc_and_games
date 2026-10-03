@@ -2,6 +2,7 @@ extends SceneTree
 
 const SAVE = preload("res://race_save.gd")
 const CAPTURE_SAVE := "user://kart-racer-host-capture-v1.json"
+const CAPTURE_PREF := "user://kart-racer-host-capture-v1.garage.json"
 
 # Xvfb/Mesa captures ONLY: visual/menu geometry, never phone FPS or touch proof.
 func _initialize() -> void:
@@ -33,10 +34,18 @@ func _capture() -> void:
         quit(1)
         return
     SAVE.clear(CAPTURE_SAVE)
+    DirAccess.remove_absolute(CAPTURE_PREF)
     var game = scene.instantiate()
     game.save_path = CAPTURE_SAVE
     root.add_child(game)
-    if not await _shot(destination, "menu") or not game.start_race():
+    if not await _shot(destination, "menu"):
+        quit(1)
+        return
+    if not game.choose_part("rear", "none") or not game.choose_racer("racer_bravo") or not game.choose_chassis("quad") or not game.choose_part("wheels", "knobby"):
+        push_error("Garage loadout selection failed")
+        quit(1)
+        return
+    if not await _shot(destination, "garage-quad") or not game.start_race():
         quit(1)
         return
     for i in range(300):
@@ -100,5 +109,6 @@ func _capture() -> void:
         quit(1)
         return
     SAVE.clear(CAPTURE_SAVE)
+    DirAccess.remove_absolute(CAPTURE_PREF)
     print("KART_PLAYABLE_HOST_CAPTURE_PASS menu, input-driven kart, pause, result, menu return; NOT native phone evidence")
     quit(0)

@@ -46,7 +46,7 @@ func _run() -> void:
     new_run["elapsed"] = 0.0
     check(not save.encode(new_run).is_empty(), "zero completed laps is valid at the start of lap one")
     var encoded: Dictionary = save.encode(state)
-    check(encoded.get("schema", 0) == 3, "snapshot is version three for physical rivals")
+    check(encoded.get("schema", 0) == 4, "snapshot is version four for modular physical rivals")
     var decoded: Dictionary = save.decode(encoded)
     check(not decoded.is_empty(), "valid snapshot restores")
     check(decoded.player.position == state.player.position and decoded.player.speed == 12.0, "kart vector and speed survive codec")

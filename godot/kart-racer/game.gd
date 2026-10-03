@@ -11,6 +11,10 @@ const RIVAL := preload("res://scripts/rival_sim.gd")
 const STANDINGS := preload("res://scripts/race_standings.gd")
 const COLLISION := preload("res://scripts/race_collision.gd")
 const DIFFICULTY := preload("res://scripts/race_difficulty.gd")
+const CATALOG := preload("res://scripts/vehicle_catalog.gd")
+const ASSEMBLER := preload("res://scripts/vehicle_assembler.gd")
+const GARAGE := preload("res://scripts/garage_preferences.gd")
+const COURSE_GLB := "res://art/blender_course/kart_course.glb"
 const RIVAL_COLORS := [Color(0.10, 0.82, 0.95), Color(1.0, 0.78, 0.12), Color(0.72, 0.38, 0.98)]
 
 var phase := "menu"
@@ -50,6 +54,23 @@ var status_label: Label
 var difficulty_picker: OptionButton
 var play_button: Button
 var resume_button: Button
+var recovery_button: Button
+var recovery_dialog: ConfirmationDialog
+var recovery_armed := false
+var race_backup_path := ""
+var garage_error := ""
+var loadout: Dictionary = CATALOG.default_loadout("race", "racer_alpha")
+var garage_loadout: Dictionary = CATALOG.default_loadout("race", "racer_alpha")
+var rival_loadouts: Array[Dictionary] = SAVE._default_rivals()
+var chassis_picker: OptionButton
+var racer_picker: OptionButton
+var part_pickers: Dictionary = {}
+var unequipped_label: Label
+var garage_view: SubViewport
+var preview_model: Node3D
+var garage_summary: Label
+var family_dialog: ConfirmationDialog
+var _updating_pickers := false
 
 func _ready() -> void:
     get_tree().quit_on_go_back = false
@@ -61,8 +82,23 @@ func _ready() -> void:
         best_time = float(saved.best_time)
         difficulty = int(saved.difficulty)
         difficulty_picker.select(difficulty)
+        rival_loadouts.clear()
+        for opponent_loadout in saved.rival_loadouts:
+            rival_loadouts.append(opponent_loadout.duplicate(true))
         if not bool(saved.progress.finished):
             available_save = saved
+    var preference: Dictionary = GARAGE.read_loadout(save_path)
+    if not preference.is_empty():
+        loadout = preference
+    elif FileAccess.file_exists(GARAGE.path_for(save_path)):
+        garage_error = "Garage preference is invalid; file preserved. Changes disabled until repaired."
+    elif not saved.is_empty():
+        # Legacy race snapshots predate independent preferences.
+        loadout = saved.loadout.duplicate(true)
+    garage_loadout = loadout.duplicate(true)
+    _sync_garage()
+    if _race_save_invalid():
+        last_error = "Saved vehicle/race is invalid. File preserved; PLAY disabled until confirmed recovery."
     _apply_safe_layout()
     get_viewport().size_changed.connect(_apply_safe_layout)
     _refresh_ui()
@@ -84,16 +120,20 @@ func _make_ui() -> void:
     menu_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     menu_panel.add_child(menu_scroll)
     var menu := _column(menu_scroll)
+    menu.add_theme_constant_override("separation", 6)
     menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    var title := _label("KART RACER", 36, menu)
+    var title := _label("KART RACER", 30, menu)
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    var subtitle := _label("COAST LOOP • FOUR-KART RACE", 19, menu)
+    var subtitle := _label("COAST LOOP • GARAGE / RACE", 16, menu)
     subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    var description := _label("Steer, accelerate, and brake. Cross gates 1-3 in order, then the start/finish line. Race three laps against three rivals.", 19, menu)
-    description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    status_label = _label("", 19, menu)
+    status_label = _label("", 15, menu)
     status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    _label("DIFFICULTY", 19, menu)
+    recovery_button = _button("RecoverRace", "BACK UP + RESET RACE…", menu)
+    recovery_button.custom_minimum_size.y = 54.0
+    recovery_button.add_theme_font_size_override("font_size", 18)
+    recovery_button.pressed.connect(_show_race_recovery)
+    _make_garage(menu)
+    _label("RIVAL DIFFICULTY", 16, menu)
     difficulty_picker = OptionButton.new()
     difficulty_picker.name = "Difficulty"
     difficulty_picker.custom_minimum_size = Vector2(0.0, 52.0)
@@ -119,6 +159,16 @@ func _make_ui() -> void:
     resume_button.custom_minimum_size.y = 54.0
     resume_button.add_theme_font_size_override("font_size", 20)
     resume_button.pressed.connect(resume_saved_race)
+    recovery_dialog = ConfirmationDialog.new()
+    recovery_dialog.name = "RaceRecoveryDialog"
+    recovery_dialog.title = "Recover invalid race?"
+    recovery_dialog.ok_button_text = "BACK UP + RESET"
+    recovery_dialog.dialog_text = "Make a verified backup of this invalid race, then delete ONLY its save? Cancel or Back keeps it. Garage preferences stay."
+    recovery_dialog.get_label().autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    recovery_dialog.get_label().custom_minimum_size.x = 252.0
+    recovery_dialog.confirmed.connect(_confirm_race_recovery)
+    recovery_dialog.canceled.connect(func() -> void: recovery_armed = false)
+    add_child(recovery_dialog)
 
     hud_panel = _panel("RaceHUD", ui, 0.0, 1.0, 0.0, 0.0)
     var hud := _column(hud_panel)
@@ -189,6 +239,179 @@ func _make_ui() -> void:
     controls.name = "TouchControls"
     ui.add_child(controls)
 
+func _make_garage(menu: VBoxContainer) -> void:
+    var preview := SubViewportContainer.new()
+    preview.name = "GaragePreview"
+    preview.stretch = true
+    preview.custom_minimum_size = Vector2(0, 178)
+    preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    menu.add_child(preview)
+    garage_view = SubViewport.new()
+    garage_view.size = Vector2i(360, 178)
+    garage_view.own_world_3d = true
+    garage_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+    preview.add_child(garage_view)
+    var environment := WorldEnvironment.new()
+    environment.environment = Environment.new()
+    environment.environment.background_mode = Environment.BG_COLOR
+    environment.environment.background_color = Color(.13, .21, .28)
+    environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    environment.environment.ambient_light_color = Color(.82, .85, .88)
+    environment.environment.ambient_light_energy = .95
+    garage_view.add_child(environment)
+    var light := DirectionalLight3D.new()
+    light.rotation_degrees = Vector3(-45, -35, 0)
+    light.light_energy = 2.1
+    garage_view.add_child(light)
+    var floor := MeshInstance3D.new()
+    var ground := PlaneMesh.new()
+    ground.size = Vector2(24, 24)
+    floor.mesh = ground
+    floor.position.y = -.025
+    var floor_paint := StandardMaterial3D.new()
+    floor_paint.albedo_color = Color(.23, .32, .35)
+    floor.material_override = floor_paint
+    garage_view.add_child(floor)
+    var preview_camera := Camera3D.new()
+    garage_view.add_child(preview_camera)
+    preview_camera.position = Vector3(2.8, 2.6, -4.6)
+    preview_camera.fov = 45
+    preview_camera.look_at(Vector3(0, .70, 0))
+    preview_camera.current = true
+    garage_summary = _label("", 14, menu)
+    chassis_picker = _garage_picker("CHASSIS", "ChassisPicker", menu)
+    chassis_picker.item_selected.connect(_on_family_picked)
+    racer_picker = _garage_picker("RACER", "RacerPicker", menu)
+    racer_picker.item_selected.connect(func(index: int) -> void: choose_racer(String(racer_picker.get_item_metadata(index))))
+    for slot in ["wheels", "front", "rear", "utility"]:
+        var picker := _garage_picker(slot.to_upper(), slot.capitalize() + "Picker", menu)
+        part_pickers[slot] = picker
+        picker.item_selected.connect(_on_part_picked.bind(slot))
+    unequipped_label = _label("All starter parts unlocked • incompatible parts stay owned.", 14, menu)
+    unequipped_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    family_dialog = ConfirmationDialog.new()
+    family_dialog.title = "Switch chassis?"
+    family_dialog.ok_button_text = "EQUIP"
+    family_dialog.confirmed.connect(func() -> void: choose_chassis(String(family_dialog.get_meta("target"))))
+    family_dialog.canceled.connect(_sync_garage)
+    add_child(family_dialog)
+    _sync_garage()
+
+func _garage_picker(caption: String, node_name: String, parent: VBoxContainer) -> OptionButton:
+    var row := HBoxContainer.new()
+    parent.add_child(row)
+    var label := _label(caption, 15, row)
+    label.custom_minimum_size.x = 145
+    var picker := OptionButton.new()
+    picker.name = node_name
+    picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    picker.custom_minimum_size.y = 42
+    picker.add_theme_font_size_override("font_size", 17)
+    row.add_child(picker)
+    return picker
+
+func _fill_picker(picker: OptionButton, choices: Array, selected: String) -> void:
+    picker.clear()
+    for choice in choices:
+        var id: String = choice
+        picker.add_item(id.replace("_", " ").to_upper())
+        var index := picker.item_count - 1
+        picker.set_item_metadata(index, id)
+        if id == selected:
+            picker.select(index)
+
+func _sync_garage() -> void:
+    if not is_instance_valid(chassis_picker):
+        return
+    _updating_pickers = true
+    _fill_picker(chassis_picker, CATALOG.chassis_ids(), String(loadout.chassis))
+    _fill_picker(racer_picker, CATALOG.RACERS, String(loadout.racer))
+    for slot in part_pickers:
+        var selected: String = loadout.wheels if slot == "wheels" else loadout.accessories[slot]
+        _fill_picker(part_pickers[slot], CATALOG.CHASSIS[loadout.chassis][slot], selected)
+    garage_summary.text = "%s • %s • %s" % [String(loadout.chassis).to_upper(), String(loadout.wheels).to_upper(), String(loadout.racer).replace("racer_", "DRIVER ").to_upper()]
+    _updating_pickers = false
+    _refresh_preview()
+
+func _refresh_preview() -> void:
+    if not is_instance_valid(garage_view):
+        return
+    var assembled: Node3D = ASSEMBLER.assemble(loadout)
+    if assembled == null:
+        garage_summary.text = "Vehicle GLBs unavailable; race cannot start."
+        return
+    if is_instance_valid(preview_model):
+        preview_model.free()
+    assembled.name = "PreviewModel"
+    assembled.position.y = .86
+    garage_view.add_child(assembled)
+    preview_model = assembled
+
+func choose_part(slot: String, id: String) -> bool:
+    if phase != "menu":
+        return false
+    var change: Dictionary = CATALOG.equip(loadout, slot, id)
+    if not bool(change.ok):
+        _sync_garage()
+        return false
+    return _accept_garage_change(change.loadout)
+
+func choose_racer(id: String) -> bool:
+    if phase != "menu":
+        return false
+    var change: Dictionary = CATALOG.select_racer(loadout, id)
+    if not bool(change.ok):
+        _sync_garage()
+        return false
+    return _accept_garage_change(change.loadout)
+
+func choose_chassis(id: String) -> bool:
+    if phase != "menu":
+        return false
+    var change: Dictionary = CATALOG.switch_chassis(loadout, id)
+    if not bool(change.ok):
+        _sync_garage()
+        return false
+    if not _accept_garage_change(change.loadout):
+        return false
+    var removed: Array = []
+    for item in change.unequipped:
+        removed.append("%s: %s" % [item.slot, item.part])
+    unequipped_label.text = "Unequipped (still owned): %s" % ", ".join(removed) if not removed.is_empty() else "No incompatible parts; all starter parts remain owned."
+    return true
+
+func _accept_garage_change(next: Dictionary) -> bool:
+    if not GARAGE.write_loadout(next, save_path):
+        garage_error = "Garage preference could not be saved; original file preserved. Choice not applied."
+        _sync_garage()
+        _refresh_ui()
+        return false
+    garage_error = ""
+    loadout = next.duplicate(true)
+    garage_loadout = loadout.duplicate(true)
+    _sync_garage()
+    _refresh_ui()
+    return true
+
+func _on_family_picked(index: int) -> void:
+    if _updating_pickers:
+        return
+    var id := String(chassis_picker.get_item_metadata(index))
+    var change: Dictionary = CATALOG.switch_chassis(loadout, id)
+    if not bool(change.ok):
+        _sync_garage()
+        return
+    var removed: Array = []
+    for part in change.unequipped:
+        removed.append("%s: %s" % [part.slot, part.part])
+    family_dialog.dialog_text = "Change to %s?\nUnequipped (still owned): %s" % [id.to_upper(), ", ".join(removed) if not removed.is_empty() else "none"]
+    family_dialog.set_meta("target", id)
+    family_dialog.popup_centered()
+
+func _on_part_picked(index: int, slot: String) -> void:
+    if not _updating_pickers:
+        choose_part(slot, String((part_pickers[slot] as OptionButton).get_item_metadata(index)))
+
 func _panel(node_name: String, parent: Node, left: float, right: float, top: float, bottom: float) -> PanelContainer:
     var result := PanelContainer.new()
     result.name = node_name
@@ -249,12 +472,43 @@ func _choose_difficulty(index: int) -> void:
     if phase == "menu" and index >= 0 and index < 3:
         difficulty = index
 
+func _race_save_invalid() -> bool:
+    return FileAccess.file_exists(save_path) and SAVE.read_state(save_path).is_empty()
+
+func _show_race_recovery() -> void:
+    if phase != "menu" or not _race_save_invalid():
+        return
+    recovery_armed = true
+    recovery_dialog.popup_centered(Vector2i(mini(360, int(get_viewport_rect().size.x) - 24), 180))
+
+func _confirm_race_recovery() -> void:
+    if not recovery_armed or phase != "menu" or not _race_save_invalid():
+        recovery_armed = false
+        return
+    recovery_armed = false
+    var result: Dictionary = SAVE.backup_and_reset_invalid(save_path)
+    if not bool(result.ok):
+        last_error = "Race backup failed: %s" % result.error
+    else:
+        race_backup_path = result.backup
+        available_save = {}
+        last_error = "Race original backed up to %s. PLAY is available; garage unchanged." % race_backup_path
+    _refresh_ui()
+
 func _refresh_ui() -> void:
     var menu_visible := phase == "menu" or phase == "loading" or phase == "stopping"
     menu_cover.visible = menu_visible
     menu_panel.visible = menu_visible
-    play_button.disabled = phase != "menu" or is_instance_valid(retiring_world) or pending_load
+    var invalid_race := _race_save_invalid()
+    play_button.disabled = phase != "menu" or is_instance_valid(retiring_world) or pending_load or invalid_race or not is_instance_valid(preview_model)
+    recovery_button.visible = phase == "menu" and invalid_race
+    recovery_button.disabled = pending_load or is_instance_valid(retiring_world)
     difficulty_picker.disabled = phase != "menu" or is_instance_valid(retiring_world) or pending_load
+    chassis_picker.disabled = phase != "menu" or pending_load
+    racer_picker.disabled = phase != "menu" or pending_load
+    for picker in part_pickers.values():
+        (picker as OptionButton).disabled = phase != "menu" or pending_load
+    garage_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if menu_visible else SubViewport.UPDATE_DISABLED
     resume_button.visible = phase == "menu" and not available_save.is_empty()
     resume_button.disabled = phase != "menu" or pending_load or is_instance_valid(retiring_world)
     hud_panel.visible = phase == "countdown" or phase == "playing" or phase == "paused"
@@ -266,8 +520,8 @@ func _refresh_ui() -> void:
     controls.visible = phase == "countdown" or phase == "playing"
     controls.set_enabled(phase == "countdown" or phase == "playing")
     if phase == "menu":
-        if last_error != "":
-            status_label.text = last_error
+        if last_error != "" or garage_error != "":
+            status_label.text = last_error + ("\n" if last_error != "" and garage_error != "" else "") + garage_error
         elif not available_save.is_empty():
             status_label.text = "Saved LAP %d/%d at %s. Continue loads PAUSED; only Resume restarts." % [mini(int(available_save.progress.lap) + 1, 3), 3, _format_time(float(available_save.elapsed))]
         elif best_time > 0.0:
@@ -300,6 +554,8 @@ func _format_time(seconds: float) -> String:
     return "%d:%04.1f" % [int(seconds / 60.0), fposmod(seconds, 60.0)]
 
 func start_race() -> bool:
+    if _race_save_invalid() or not CATALOG.valid_loadout(loadout) or not is_instance_valid(preview_model):
+        return false
     return _request_race({})
 
 func resume_saved_race() -> bool:
@@ -383,9 +639,36 @@ func _mount_world(track: Node3D) -> void:
         phase = "menu"
         _refresh_ui()
         return
+    var starting_loadout: Dictionary = loadout if pending_resume.is_empty() else pending_resume.loadout
+    var starting_rivals: Array = rival_loadouts if pending_resume.is_empty() else pending_resume.rival_loadouts
+    var assembled_player: Node3D = ASSEMBLER.assemble(starting_loadout)
+    var assembled_rivals: Array[Node3D] = []
+    if assembled_player != null:
+        for opponent_loadout in starting_rivals:
+            var assembled: Node3D = ASSEMBLER.assemble(opponent_loadout)
+            if assembled == null:
+                break
+            assembled_rivals.append(assembled)
+    var blender_course := _import_blender_course()
+    if assembled_player == null or assembled_rivals.size() != 3 or blender_course == null:
+        track.free()
+        if assembled_player != null:
+            assembled_player.free()
+        for assembled in assembled_rivals:
+            assembled.free()
+        if blender_course != null:
+            blender_course.free()
+        last_error = "Vehicle or course GLB unavailable; saved race preserved."
+        pending_resume = {}
+        phase = "menu"
+        _refresh_ui()
+        return
+    for band in ["Road", "ShoulderLeft", "ShoulderRight", "CurbLeft", "CurbRight", "Centerline"]:
+        (track.get_node(band) as MeshInstance3D).visible = false
     var new_world := Node3D.new()
     new_world.name = "RaceWorld"
     new_world.add_child(track)
+    new_world.add_child(blender_course)
     var atmosphere := WorldEnvironment.new()
     var sky := Environment.new()
     sky.background_mode = Environment.BG_COLOR
@@ -404,15 +687,15 @@ func _mount_world(track: Node3D) -> void:
     camera.name = "FollowCamera"
     camera.near = 0.5
     camera.far = 330.0
-    camera.fov = 68.0
+    camera.fov = 84.0
     new_world.add_child(camera)
     camera.current = true
-    player_node = _make_kart(Color(1.0, 0.27, 0.14))
+    player_node = assembled_player
     player_node.name = "PlayerKart"
     new_world.add_child(player_node)
     rival_nodes.clear()
     for i in range(3):
-        var rival := _make_kart(RIVAL_COLORS[i])
+        var rival: Node3D = assembled_rivals[i]
         rival.name = "Rival%d" % (i + 1)
         new_world.add_child(rival)
         rival_nodes.append(rival)
@@ -425,50 +708,19 @@ func _mount_world(track: Node3D) -> void:
         _restore_session(pending_resume)
         pending_resume = {}
 
-func _make_kart(color: Color) -> Node3D:
-    var kart := Node3D.new()
-    var paint := StandardMaterial3D.new()
-    paint.albedo_color = color
-    var dark := StandardMaterial3D.new()
-    dark.albedo_color = Color(0.025, 0.035, 0.05)
-    var chassis := MeshInstance3D.new()
-    chassis.name = "Chassis"
-    var body := BoxMesh.new()
-    body.size = Vector3(2.1, 0.62, 3.3)
-    chassis.mesh = body
-    chassis.material_override = paint
-    chassis.position.y = 0.17
-    kart.add_child(chassis)
-    var cockpit := MeshInstance3D.new()
-    cockpit.name = "Cockpit"
-    var cabin := BoxMesh.new()
-    cabin.size = Vector3(1.15, 0.46, 1.4)
-    cockpit.mesh = cabin
-    cockpit.material_override = dark
-    cockpit.position = Vector3(0.0, 0.67, 0.1)
-    kart.add_child(cockpit)
-    var nose := MeshInstance3D.new()
-    nose.name = "Nose"
-    var wedge := BoxMesh.new()
-    wedge.size = Vector3(1.1, 0.10, 0.28)
-    nose.mesh = wedge
-    nose.material_override = dark
-    nose.position = Vector3(0.0, 0.44, -1.37)
-    kart.add_child(nose)
-    var tire_mesh := CylinderMesh.new()
-    tire_mesh.top_radius = 0.44
-    tire_mesh.bottom_radius = 0.44
-    tire_mesh.height = 0.33
-    for x in [-1.0, 1.0]:
-        for z in [-1.13, 1.13]:
-            var wheel := MeshInstance3D.new()
-            wheel.name = "Wheel"
-            wheel.mesh = tire_mesh
-            wheel.material_override = dark
-            wheel.rotation_degrees.z = 90.0
-            wheel.position = Vector3(x, -0.24, z)
-            kart.add_child(wheel)
-    return kart
+func _import_blender_course() -> Node3D:
+    if not ResourceLoader.exists(COURSE_GLB, "PackedScene"):
+        return null
+    var packed := ResourceLoader.load(COURSE_GLB, "PackedScene") as PackedScene
+    if packed == null:
+        return null
+    var imported := packed.instantiate()
+    if imported == null or not imported is Node3D:
+        if imported != null:
+            imported.free()
+        return null
+    imported.name = "BlenderCourse"
+    return imported
 
 func _mount_gates(parent: Node3D) -> void:
     var group := Node3D.new()
@@ -516,12 +768,14 @@ func _reset_session() -> void:
     ui_elapsed = 0.0
     save_elapsed = 0.0
     rivals.clear()
+    # Two visible grid rows: four full-width Blender vehicles must not spawn
+    # with their tires/bodywork intersecting before the countdown finishes.
     for i in range(3):
-        var t := 0.18 + float(i) * 0.08
+        var t: float = [0.10, 0.28, 0.28][i]
         var opponent: Dictionary = RIVAL.start_state(t, DIFFICULTY.speeds(difficulty)[i])
         var direction: Vector3 = TRACK.tangent(t)
         var lateral := Vector3(direction.z, 0.0, -direction.x)
-        var lane: float = [-1.35, 1.35, 0.0][i]
+        var lane: float = [3.6, -2.2, 2.2][i]
         var kart: Dictionary = opponent.kart
         kart.position = kart.position + lateral * lane
         opponent.kart = kart
@@ -534,6 +788,11 @@ func _reset_session() -> void:
 func _restore_session(saved: Dictionary) -> void:
     difficulty = int(saved.difficulty)
     difficulty_picker.select(difficulty)
+    loadout = saved.loadout.duplicate(true)
+    rival_loadouts.clear()
+    for opponent_loadout in saved.rival_loadouts:
+        rival_loadouts.append(opponent_loadout.duplicate(true))
+    _sync_garage()
     player_state = saved.player.duplicate(true)
     progress = saved.progress.duplicate(true)
     rivals.clear()
@@ -553,7 +812,7 @@ func _save_current_run() -> bool:
         return false
     var resume_target: String = resume_phase if phase == "paused" else ("countdown" if phase == "countdown" else "playing")
     var state := {"player": player_state, "progress": progress, "rivals": rivals,
-        "difficulty": difficulty,
+        "difficulty": difficulty, "loadout": loadout, "rival_loadouts": rival_loadouts,
         "elapsed": elapsed, "best_time": best_time,
         "resume_phase": resume_target, "countdown": maxf(countdown, 0.0) if resume_target == "countdown" else 0.0}
     if not SAVE.write_state(state, save_path):
@@ -588,7 +847,7 @@ func _physics_process(delta: float) -> void:
     var steer := (1.0 if controls.held("right") or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if controls.held("left") or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) else 0.0)
     var before: Vector3 = player_state.position
     var before_contact := bool(player_state.get("grounded", false)) and bool(player_state.get("on_road", false))
-    player_state = DRIVE.step(player_state, throttle, brake, steer, step)
+    player_state = DRIVE.step(player_state, throttle, brake, steer, step, String(loadout.chassis))
     var after: Vector3 = player_state.position
     var after_contact := bool(player_state.get("grounded", false)) and bool(player_state.get("on_road", false))
     progress = RULES.advance(progress, before, after, (after - before) / step, before_contact, after_contact)
@@ -597,7 +856,10 @@ func _physics_process(delta: float) -> void:
     _advance_rivals(step)
     # Resolve physical contact only after both entrants' real motion has been
     # scored. A collision-only correction must never count as a gate crossing.
-    var resolved: Dictionary = COLLISION.resolve(player_state, progress, rivals)
+    var opponent_families: Array[String] = []
+    for opponent_loadout in rival_loadouts:
+        opponent_families.append(String(opponent_loadout.chassis))
+    var resolved: Dictionary = COLLISION.resolve(player_state, progress, rivals, String(loadout.chassis), opponent_families)
     player_state = resolved.player
     rivals.clear()
     for opponent in resolved.rivals:
@@ -615,7 +877,7 @@ func _physics_process(delta: float) -> void:
 
 func _advance_rivals(delta: float) -> void:
     for i in range(rivals.size()):
-        rivals[i] = RIVAL.step(rivals[i], delta)
+        rivals[i] = RIVAL.step(rivals[i], delta, String(rival_loadouts[i].chassis))
 
 func _apply_world(delta: float, snap: bool = false) -> void:
     if not is_instance_valid(player_node) or not is_instance_valid(camera):
@@ -712,6 +974,8 @@ func _settle_exit() -> void:
     if is_instance_valid(retiring_world):
         return
     retiring_world = null
+    loadout = garage_loadout.duplicate(true)
+    _sync_garage()
     phase = "menu"
     _refresh_ui()
 
@@ -737,7 +1001,10 @@ func _notification(what: int) -> void:
         if is_instance_valid(controls):
             controls.reset()
     elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
-        if phase == "loading":
+        if recovery_dialog != null and recovery_dialog.visible:
+            recovery_armed = false
+            recovery_dialog.hide()
+        elif phase == "loading":
             exit_to_menu()
         elif phase == "countdown" or phase == "playing":
             pause_race()

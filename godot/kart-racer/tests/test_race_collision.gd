@@ -107,18 +107,18 @@ func _initialize() -> void:
 		for plane_side in [-1.0, 1.0]:
 			_check_gate_contact(gate, plane_side, false)
 			_check_gate_contact(gate, plane_side, true)
-	var visual_game = load("res://game.gd").new()
-	var mesh_kart: Node3D = visual_game._make_kart(Color.WHITE)
-	var chassis: BoxMesh = mesh_kart.get_node("Chassis").mesh
+	# Every actual modular GLB envelope is checked in test_modular_collision_footprint.
+	var body_length: float = collision.HALF_EXTENTS.race.y * 2.0
+	var body_width: float = collision.HALF_EXTENTS.race.x * 2.0
 	var aligned_player: Dictionary = DRIVE.start_state(0.30)
 	var aligned_rival: Dictionary = RIVAL.start_state(0.30, 13.0)
 	var heading: Vector3 = TRACK.tangent(0.30)
 	var across := Vector3(heading.z, 0.0, -heading.x)
-	aligned_rival.kart.position = aligned_player.position + heading * (chassis.size.z - 0.8)
+	aligned_rival.kart.position = aligned_player.position + heading * (body_length - 0.8)
 	var aligned: Dictionary = collision.resolve(aligned_player, _pending(), _one(aligned_rival))
 	var difference: Vector3 = aligned.rivals[0].kart.position - aligned.player.position
-	_check(absf(difference.dot(heading)) >= chassis.size.z - 0.001 or absf(difference.dot(across)) >= chassis.size.x - 0.001,
-		"two aligned karts 2.5m apart must no longer overlap their rendered 3.3m by 2.1m chassis")
+	_check(absf(difference.dot(heading)) >= body_length - 0.001 or absf(difference.dot(across)) >= body_width - 0.001,
+		"two aligned karts must not overlap their measured Blender race footprint")
 	_check(aligned.player.position.distance_to(aligned_player.position) <= 0.91 and aligned.rivals[0].kart.position.distance_to(aligned_rival.kart.position) <= 0.91,
 		"footprint correction is bounded per entrant")
 	var gate_t := TAU * 0.25
@@ -126,16 +126,25 @@ func _initialize() -> void:
 	var stuck: Dictionary = DRIVE.start_state(gate_t)
 	var trailing: Dictionary = RIVAL.start_state(gate_t, 13.0)
 	stuck.position = TRACK.center(gate_t) - gate_heading * 0.01
-	trailing.kart.position = stuck.position - gate_heading * (chassis.size.z - 0.8)
+	trailing.kart.position = stuck.position - gate_heading * (body_length - 0.8)
 	var alternate: Dictionary = collision.resolve(stuck, _pending(1), _one(trailing))
-	_check((alternate.player.position - TRACK.center(gate_t)).dot(gate_heading) < 0.0 and (alternate.player.position - alternate.rivals[0].kart.position).dot(gate_heading) >= chassis.size.z - 0.001,
+	_check((alternate.player.position - TRACK.center(gate_t)).dot(gate_heading) < 0.0 and (alternate.player.position - alternate.rivals[0].kart.position).dot(gate_heading) >= body_length - 0.001,
 		"if a pending gate blocks one correction, the other racer clears longitudinal chassis overlap when safe")
 	var beside: Dictionary = RIVAL.start_state(0.30, 13.0)
-	beside.kart.position = aligned_player.position + across * (chassis.size.x + 0.40)
+	beside.kart.position = aligned_player.position + across * (body_width + 0.40)
 	var already_clear: Dictionary = collision.resolve(aligned_player, _pending(), _one(beside))
 	_check(already_clear.player == aligned_player and already_clear.rivals[0] == beside, "non-overlapping side-by-side chassis do not bounce merely for being nearby")
-	mesh_kart.free()
-	visual_game.free()
+	var follower: Dictionary = DRIVE.start_state(0.30)
+	var leader: Dictionary = RIVAL.start_state(0.30, 13.0)
+	follower.speed = 12.0
+	leader.kart.speed = 12.0
+	leader.kart.position = follower.position + heading * (body_length - 0.05)
+	var grazing: Dictionary = collision.resolve(follower, _pending(), _one(leader))
+	_check(grazing.player.position != follower.position or grazing.rivals[0].kart.position != leader.kart.position,
+		"a shallow contact still separates the two measured Blender footprints")
+	_check(is_equal_approx(float(grazing.player.speed), 12.0) and is_equal_approx(float(grazing.rivals[0].kart.speed), 12.0),
+		"equal-speed shallow contact must not apply repeated 20-percent slowdown every frame")
+
 	var edge_player: Dictionary = DRIVE.start_state(0.30)
 	var edge_rival: Dictionary = RIVAL.start_state(0.30, 13.0)
 	var unreachable: Vector3 = TRACK.center(0.30) + across * (TRACK.half_width(0.30) + 1.2)
