@@ -27,7 +27,10 @@ test('root forwarding, pinned stack and legitimate Android profiles', () => {
   for (const manifest of [p, m, lock, lock.packages[''], lock.packages.mobile]) assert.equal(manifest.version,'0.1.14');
   for(const script of ['typecheck','test','check:expo','export:android','export:web']) assert.ok(p.scripts[script].includes('mobile'));
   assert.equal(e.cli.version,'21.4.0');
-  assert.equal(m.dependencies.expo,'~56.0.22'); assert.equal(m.dependencies['react-native'],'0.85.3');
+  assert.equal(m.dependencies.expo,'~56.0.23');
+  assert.equal(lock.packages.mobile.dependencies.expo,'~56.0.23');
+  assert.equal(lock.packages['node_modules/expo'].version,'56.0.23');
+  assert.equal(m.dependencies['react-native'],'0.85.3');
   assert.equal(m.dependencies.react,'19.2.3'); assert.equal(m.devDependencies.typescript,'6.0.3');
   assert.equal(e.build.preview.distribution,'internal'); assert.equal(e.build.preview.android.buildType,'apk');
   assert.equal(e.build.production.android.buildType,'app-bundle');
