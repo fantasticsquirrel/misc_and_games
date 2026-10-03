@@ -5,6 +5,7 @@ var failed := false
 const PATH := "user://kart-racer-test-save-v1.json"
 const DRIVE = preload("res://scripts/kart_sim.gd")
 const TRACK = preload("res://scripts/track_math.gd")
+const RIVAL = preload("res://scripts/rival_sim.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -16,14 +17,15 @@ func check(ok: bool, why: String) -> void:
 
 func _sample() -> Dictionary:
     return {
+        "difficulty": 1,
         "player": {"position": Vector3(3.0, 1.4, 4.0), "yaw": 0.5, "speed": 12.0,
             "nearest_t": 0.2, "on_road": false, "vertical_speed": -3.5, "grounded": false},
         "progress": {"lap": 2, "next_gate": 3, "laps": 3, "finished": false,
             "last_safe_t": PI * 0.5 + 0.04},
         "rivals": [
-            {"t_abs": 5.1, "speed": 20.0, "lane": -1.35, "finished_at": -1.0},
-            {"t_abs": 4.9, "speed": 18.0, "lane": 1.35, "finished_at": -1.0},
-            {"t_abs": 4.8, "speed": 16.0, "lane": 0.0, "finished_at": -1.0},
+            RIVAL.start_state(0.18, 13.0),
+            RIVAL.start_state(0.26, 12.0),
+            RIVAL.start_state(0.34, 11.0),
         ],
         "elapsed": 43.75, "best_time": 51.0,
         "resume_phase": "playing", "countdown": 0.0,
@@ -44,14 +46,24 @@ func _run() -> void:
     new_run["elapsed"] = 0.0
     check(not save.encode(new_run).is_empty(), "zero completed laps is valid at the start of lap one")
     var encoded: Dictionary = save.encode(state)
-    check(encoded.get("schema", 0) == 2, "snapshot is version two for vertical physics")
+    check(encoded.get("schema", 0) == 3, "snapshot is version three for physical rivals")
     var decoded: Dictionary = save.decode(encoded)
     check(not decoded.is_empty(), "valid snapshot restores")
     check(decoded.player.position == state.player.position and decoded.player.speed == 12.0, "kart vector and speed survive codec")
     check(decoded.player.has_all(["vertical_speed", "grounded"]) and is_equal_approx(float(decoded.player.get("vertical_speed", 0.0)), -3.5) and not bool(decoded.player.get("grounded", true)), "airborne vertical velocity and contact survive codec")
     check(decoded.progress.next_gate == 3 and decoded.progress.lap == 2, "ordered checkpoint state survives")
     check(decoded.rivals.size() == 3 and decoded.elapsed == 43.75, "rivals and clock survive")
-    var legacy := encoded.duplicate(true)
+    var legacy_v2 := encoded.duplicate(true)
+    legacy_v2["schema"] = 2
+    legacy_v2.erase("difficulty")
+    legacy_v2["rivals"] = [
+        {"t_abs": 5.1, "speed": 20.0, "lane": -1.35, "finished_at": -1.0},
+        {"t_abs": 4.9, "speed": 18.0, "lane": 1.35, "finished_at": -1.0},
+        {"t_abs": 4.8, "speed": 16.0, "lane": 0.0, "finished_at": -1.0},
+    ]
+    var migrated_v2: Dictionary = save.decode(legacy_v2)
+    check(not migrated_v2.is_empty() and migrated_v2.rivals[0].has("kart") and migrated_v2.progress.lap == 2, "schema-two player progress and three old rivals migrate")
+    var legacy := legacy_v2.duplicate(true)
     legacy["schema"] = 1
     legacy["player"].erase("vertical_speed")
     legacy["player"].erase("grounded")
@@ -144,5 +156,5 @@ func _run() -> void:
     if failed:
         quit(1)
     else:
-        print("RACE_SAVE_PASS v2 disk roundtrip, v1 migration, bounded vertical physics, failed overwrite preservation, user:// scope")
+        print("RACE_SAVE_PASS v3 physical-rival disk roundtrip, v1/v2 migration, bounded vertical physics, failed overwrite preservation, user:// scope")
         quit(0)

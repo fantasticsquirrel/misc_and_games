@@ -1,13 +1,16 @@
 extends Control
 
-# Standalone arcade racer. The player kart is input-driven; the rivals are
-# paced route followers until collision/AI steering lands in a later slice.
+# Standalone arcade racer. All four karts use the same physical road and gates.
 const TRACK := preload("res://scripts/track_math.gd")
 const COURSE := preload("res://course_builder.gd")
 const DRIVE := preload("res://scripts/kart_sim.gd")
 const RULES := preload("res://scripts/race_progress.gd")
 const TOUCH := preload("res://touch_controls.gd")
 const SAVE := preload("res://race_save.gd")
+const RIVAL := preload("res://scripts/rival_sim.gd")
+const STANDINGS := preload("res://scripts/race_standings.gd")
+const COLLISION := preload("res://scripts/race_collision.gd")
+const DIFFICULTY := preload("res://scripts/race_difficulty.gd")
 const RIVAL_COLORS := [Color(0.10, 0.82, 0.95), Color(1.0, 0.78, 0.12), Color(0.72, 0.38, 0.98)]
 
 var phase := "menu"
@@ -29,6 +32,7 @@ var elapsed := 0.0
 var countdown := 3.0
 var ui_elapsed := 0.0
 var best_time := 0.0
+var difficulty := DIFFICULTY.DEFAULT
 var last_error := ""
 var controls
 var menu_cover: ColorRect
@@ -43,6 +47,7 @@ var countdown_label: Label
 var result_label: Label
 var result_warning_label: Label
 var status_label: Label
+var difficulty_picker: OptionButton
 var play_button: Button
 var resume_button: Button
 
@@ -54,6 +59,8 @@ func _ready() -> void:
     var saved: Dictionary = SAVE.read_state(save_path)
     if not saved.is_empty():
         best_time = float(saved.best_time)
+        difficulty = int(saved.difficulty)
+        difficulty_picker.select(difficulty)
         if not bool(saved.progress.finished):
             available_save = saved
     _apply_safe_layout()
@@ -72,24 +79,45 @@ func _make_ui() -> void:
     ui.layer = 1
     add_child(ui)
 
-    menu_panel = _panel("Menu", ui, 0.05, 0.95, 0.14, 0.66)
-    var menu := _column(menu_panel)
-    var title := _label("KART RACER", 52, menu)
+    menu_panel = _panel("Menu", ui, 0.05, 0.95, 0.04, 0.94)
+    var menu_scroll := ScrollContainer.new()
+    menu_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    menu_panel.add_child(menu_scroll)
+    var menu := _column(menu_scroll)
+    menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    var title := _label("KART RACER", 36, menu)
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    var subtitle := _label("COAST LOOP TIME TRIAL", 27, menu)
+    var subtitle := _label("COAST LOOP • FOUR-KART RACE", 19, menu)
     subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    var description := _label("Steer, accelerate, and brake. Cross gates 1-3 in order, then the start/finish line. Race three laps against three rivals.", 25, menu)
+    var description := _label("Steer, accelerate, and brake. Cross gates 1-3 in order, then the start/finish line. Race three laps against three rivals.", 19, menu)
     description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    status_label = _label("", 24, menu)
+    status_label = _label("", 19, menu)
     status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    _label("DIFFICULTY", 19, menu)
+    difficulty_picker = OptionButton.new()
+    difficulty_picker.name = "Difficulty"
+    difficulty_picker.custom_minimum_size = Vector2(0.0, 52.0)
+    difficulty_picker.add_theme_font_size_override("font_size", 21)
+    difficulty_picker.tooltip_text = "Set the three rival karts' pace for the next race"
+    for choice in range(3):
+        difficulty_picker.add_item(DIFFICULTY.label(choice), choice)
+    difficulty_picker.select(difficulty)
+    difficulty_picker.item_selected.connect(_choose_difficulty)
+    menu.add_child(difficulty_picker)
     var menu_actions := HBoxContainer.new()
     menu_actions.add_theme_constant_override("separation", 12)
     menu.add_child(menu_actions)
     play_button = _button("Play", "PLAY", menu_actions)
+    play_button.custom_minimum_size.y = 54.0
+    play_button.add_theme_font_size_override("font_size", 20)
     play_button.pressed.connect(start_race)
     var exit_button := _button("ExitApp", "EXIT APP", menu_actions)
+    exit_button.custom_minimum_size.y = 54.0
+    exit_button.add_theme_font_size_override("font_size", 20)
     exit_button.pressed.connect(func() -> void: get_tree().quit())
     resume_button = _button("Continue", "CONTINUE SAVED RACE", menu)
+    resume_button.custom_minimum_size.y = 54.0
+    resume_button.add_theme_font_size_override("font_size", 20)
     resume_button.pressed.connect(resume_saved_race)
 
     hud_panel = _panel("RaceHUD", ui, 0.0, 1.0, 0.0, 0.0)
@@ -97,7 +125,7 @@ func _make_ui() -> void:
     var top_row := HBoxContainer.new()
     top_row.add_theme_constant_override("separation", 8)
     hud.add_child(top_row)
-    hud_label = _label("", 29, top_row)
+    hud_label = _label("", 22, top_row)
     hud_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     var pause_button := _button("Pause", "PAUSE", top_row)
     pause_button.custom_minimum_size = Vector2(92.0, 61.0)
@@ -105,7 +133,7 @@ func _make_ui() -> void:
     var second_row := HBoxContainer.new()
     second_row.add_theme_constant_override("separation", 8)
     hud.add_child(second_row)
-    detail_label = _label("", 24, second_row)
+    detail_label = _label("", 20, second_row)
     detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     var reset_button := _button("ResetKart", "RESET", second_row)
     reset_button.custom_minimum_size = Vector2(92.0, 61.0)
@@ -217,11 +245,16 @@ func _apply_safe_layout() -> void:
     hud_panel.offset_bottom = safe.x + (232.0 if last_error != "" else 192.0)
     controls.configure(get_viewport_rect().size, safe.y)
 
+func _choose_difficulty(index: int) -> void:
+    if phase == "menu" and index >= 0 and index < 3:
+        difficulty = index
+
 func _refresh_ui() -> void:
     var menu_visible := phase == "menu" or phase == "loading" or phase == "stopping"
     menu_cover.visible = menu_visible
     menu_panel.visible = menu_visible
     play_button.disabled = phase != "menu" or is_instance_valid(retiring_world) or pending_load
+    difficulty_picker.disabled = phase != "menu" or is_instance_valid(retiring_world) or pending_load
     resume_button.visible = phase == "menu" and not available_save.is_empty()
     resume_button.disabled = phase != "menu" or pending_load or is_instance_valid(retiring_world)
     hud_panel.visible = phase == "countdown" or phase == "playing" or phase == "paused"
@@ -253,10 +286,12 @@ func _refresh_ui() -> void:
 func _refresh_hud() -> void:
     if progress.is_empty():
         return
-    hud_label.text = "LAP %d/%d  •  %s" % [mini(int(progress.lap) + 1, int(progress.laps)), int(progress.laps), _format_time(elapsed)]
+    var player_rank := STANDINGS.position({"kart": player_state, "progress": progress,
+        "finished_at": elapsed if bool(progress.finished) else -1.0}, rivals)
+    hud_label.text = "LAP %d/%d • POS %d/4\n%s" % [mini(int(progress.lap) + 1, int(progress.laps)), int(progress.laps), player_rank, _format_time(elapsed)]
     var gate_name := "FINISH" if int(progress.next_gate) == 4 else "GATE %d" % int(progress.next_gate)
     var road := "OFF ROAD • RESET" if not bool(player_state.get("on_road", true)) else gate_name
-    detail_label.text = "%d km/h  •  %s" % [int(roundf(absf(float(player_state.speed)) * 3.6)), road]
+    detail_label.text = "%d km/h • %s" % [int(roundf(absf(float(player_state.speed)) * 3.6)), road]
     save_warning_label.visible = last_error != ""
     save_warning_label.text = "SAVE FAILED • RUN MAY NOT RESUME" if last_error != "" else ""
     hud_panel.offset_bottom = hud_panel.offset_top + (224.0 if last_error != "" else 184.0)
@@ -480,17 +515,25 @@ func _reset_session() -> void:
     countdown = 3.0
     ui_elapsed = 0.0
     save_elapsed = 0.0
-    rivals = [
-        {"t_abs": 0.18, "speed": 20.0, "lane": -1.35, "finished_at": -1.0},
-        {"t_abs": 0.26, "speed": 18.0, "lane": 1.35, "finished_at": -1.0},
-        {"t_abs": 0.34, "speed": 16.0, "lane": 0.0, "finished_at": -1.0},
-    ]
+    rivals.clear()
+    for i in range(3):
+        var t := 0.18 + float(i) * 0.08
+        var opponent: Dictionary = RIVAL.start_state(t, DIFFICULTY.speeds(difficulty)[i])
+        var direction: Vector3 = TRACK.tangent(t)
+        var lateral := Vector3(direction.z, 0.0, -direction.x)
+        var lane: float = [-1.35, 1.35, 0.0][i]
+        var kart: Dictionary = opponent.kart
+        kart.position = kart.position + lateral * lane
+        opponent.kart = kart
+        rivals.append(opponent)
     _apply_world(0.0, true)
     phase = "countdown"
     _refresh_ui()
     _save_current_run()
 
 func _restore_session(saved: Dictionary) -> void:
+    difficulty = int(saved.difficulty)
+    difficulty_picker.select(difficulty)
     player_state = saved.player.duplicate(true)
     progress = saved.progress.duplicate(true)
     rivals.clear()
@@ -510,6 +553,7 @@ func _save_current_run() -> bool:
         return false
     var resume_target: String = resume_phase if phase == "paused" else ("countdown" if phase == "countdown" else "playing")
     var state := {"player": player_state, "progress": progress, "rivals": rivals,
+        "difficulty": difficulty,
         "elapsed": elapsed, "best_time": best_time,
         "resume_phase": resume_target, "countdown": maxf(countdown, 0.0) if resume_target == "countdown" else 0.0}
     if not SAVE.write_state(state, save_path):
@@ -550,10 +594,17 @@ func _physics_process(delta: float) -> void:
     progress = RULES.advance(progress, before, after, (after - before) / step, before_contact, after_contact)
     elapsed += step
     save_elapsed += step
+    _advance_rivals(step)
+    # Resolve physical contact only after both entrants' real motion has been
+    # scored. A collision-only correction must never count as a gate crossing.
+    var resolved: Dictionary = COLLISION.resolve(player_state, progress, rivals)
+    player_state = resolved.player
+    rivals.clear()
+    for opponent in resolved.rivals:
+        rivals.append(opponent)
     if save_elapsed >= 5.0:
         save_elapsed = 0.0
         _save_current_run()
-    _advance_rivals(step)
     _apply_world(step)
     ui_elapsed += step
     if ui_elapsed >= 0.1:
@@ -563,15 +614,8 @@ func _physics_process(delta: float) -> void:
         _on_player_finished()
 
 func _advance_rivals(delta: float) -> void:
-    for rival in rivals:
-        if float(rival.finished_at) >= 0.0:
-            continue
-        var t: float = fposmod(float(rival.t_abs), TAU)
-        var length_per_radian: float = TRACK.center(t + 0.002).distance_to(TRACK.center(t - 0.002)) / 0.004
-        rival.t_abs = float(rival.t_abs) + float(rival.speed) * delta / maxf(length_per_radian, 0.1)
-        if float(rival.t_abs) >= 3.0 * TAU:
-            rival.t_abs = 3.0 * TAU
-            rival.finished_at = elapsed
+    for i in range(rivals.size()):
+        rivals[i] = RIVAL.step(rivals[i], delta)
 
 func _apply_world(delta: float, snap: bool = false) -> void:
     if not is_instance_valid(player_node) or not is_instance_valid(camera):
@@ -591,25 +635,23 @@ func _apply_world(delta: float, snap: bool = false) -> void:
     camera.position = desired if snap else camera.position.lerp(desired, clampf(delta * 5.5, 0.0, 1.0))
     camera.look_at(visual_position + heading * 5.8 + Vector3.UP * 0.85, Vector3.UP)
     for i in range(mini(rivals.size(), rival_nodes.size())):
-        var t: float = fposmod(float(rivals[i].t_abs), TAU)
-        var point: Vector3 = TRACK.center(t)
-        var tangent: Vector3 = TRACK.tangent(t)
-        var lateral := Vector3(tangent.z, 0.0, -tangent.x)
+        var opponent_kart: Dictionary = rivals[i].kart
+        var point: Vector3 = opponent_kart.position
+        var opponent_yaw: float = float(opponent_kart.yaw)
+        var tangent := Vector3(sin(opponent_yaw), 0.0, -cos(opponent_yaw))
         var kart := rival_nodes[i]
-        kart.position = point + lateral * float(rivals[i].lane) + Vector3.UP * 0.86
+        kart.position = point + Vector3.UP * 0.86
         kart.look_at(kart.position + tangent, Vector3.UP)
 
 func _on_player_finished() -> void:
     if phase != "playing":
         return
     phase = "finished"
-    var ahead := 0
-    for rival in rivals:
-        if float(rival.finished_at) >= 0.0 and float(rival.finished_at) <= elapsed:
-            ahead += 1
+    var player_rank := STANDINGS.position({"kart": player_state, "progress": progress,
+        "finished_at": elapsed}, rivals)
     if best_time <= 0.0 or elapsed < best_time:
         best_time = elapsed
-    result_label.text = "%s  •  %d / 4\nBest: %s" % [_format_time(elapsed), ahead + 1, _format_time(best_time)]
+    result_label.text = "%s  •  %d / 4\nBest: %s" % [_format_time(elapsed), player_rank, _format_time(best_time)]
     _save_current_run()
     _refresh_ui()
 
