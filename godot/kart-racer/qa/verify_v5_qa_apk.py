@@ -62,6 +62,18 @@ APPROVAL_FIELDS = frozenset((
     "zip_member_sha256", "signer_sha256",
 ))
 MAX_APK_BYTES = 200_000_000
+# Exporter-produced command line for this non-immersive, XR-disabled debug preset.
+EXPECTED_LAUNCHER_ARGS = ("--xr_mode_regular", "--xr-mode", "off", "--background_color", "#000000")
+# Pinned ECFG setting names from the reviewed project.godot; extra settings can execute at startup.
+EXPECTED_PROJECT_KEYS = frozenset((
+    "application/config/name", "application/run/main_scene", "application/config/features",
+    "application/config/icon", "display/window/size/viewport_width",
+    "display/window/size/viewport_height", "display/window/stretch/mode",
+    "display/window/handheld/orientation", "filesystem/import/blender/enabled",
+    "rendering/renderer/rendering_method", "rendering/renderer/rendering_method.mobile",
+    "rendering/textures/vram_compression/import_etc2_astc",
+    "rendering/environment/defaults/default_clear_color",
+))
 
 
 def require(ok: bool, reason: str) -> None:
@@ -296,6 +308,24 @@ def validate_import_descriptors(archive: zipfile.ZipFile, names: set[str], impor
     return len(resolved)
 
 
+def validate_launcher_args(archive: zipfile.ZipFile) -> None:
+    """Require the exact bounded engine argument vector emitted by this QA preset."""
+    data = archive.read("assets/_cl_")
+    require(4 <= len(data) <= 1024, "wrong engine launcher arguments")
+    count = struct.unpack_from("<I", data)[0]
+    require(count == len(EXPECTED_LAUNCHER_ARGS), "wrong engine launcher arguments")
+    offset = 4
+    for expected in EXPECTED_LAUNCHER_ARGS:
+        require(offset + 4 <= len(data), "wrong engine launcher arguments")
+        length = struct.unpack_from("<I", data, offset)[0]
+        offset += 4
+        require(length == len(expected.encode()) and offset + length <= len(data),
+                "wrong engine launcher arguments")
+        require(data[offset:offset + length] == expected.encode(), "wrong engine launcher arguments")
+        offset += length
+    require(offset == len(data), "wrong engine launcher arguments")
+
+
 def validate_project_main_scene(archive: zipfile.ZipFile) -> bool:
     """Parse Godot ECFG setting records, not matching arbitrary raw value bytes."""
     source = (ROOT / "project.godot").read_text()
@@ -321,7 +351,8 @@ def validate_project_main_scene(archive: zipfile.ZipFile) -> bool:
                 name not in settings and "\x00" not in name, "wrong compiled startup scene")
         settings[name] = data[offset:offset + value_length]
         offset += value_length
-    require(offset == len(data), "wrong compiled startup scene")
+    require(offset == len(data) and set(settings) == EXPECTED_PROJECT_KEYS,
+            "wrong compiled startup scene")
     value = b"res://main.tscn"
     require(settings.get("application/run/main_scene") ==
             struct.pack("<II", 4, len(value)) + value + b"\x00", "wrong compiled startup scene")
@@ -392,6 +423,24 @@ def inspect_qa_elf(payload: bytes, name: str) -> dict[str, object]:
     return {"min_load_alignment": min(loads), "relro_end_mod_16k": relro}
 
 
+def validate_manifest_no_backup(xmltree: str) -> None:
+    """Read the snapshot's application attribute, not the export preset's promise."""
+    lines = xmltree.splitlines()
+    apps = [(index, len(line) - len(line.lstrip(" "))) for index, line in enumerate(lines)
+            if re.fullmatch(r"\s*E: application \(line=\d+\)", line)]
+    require(len(apps) == 1, "Android application allowBackup must be false")
+    start, depth = apps[0]
+    attributes = []
+    for line in lines[start + 1:]:
+        indent = len(line) - len(line.lstrip(" "))
+        if indent <= depth:
+            break
+        if indent == depth + 2 and line.lstrip().startswith("A: android:allowBackup"):
+            attributes.append(line.strip())
+    require(attributes == ["A: android:allowBackup(0x01010280)=(type 0x12)0x0"],
+            "Android application allowBackup must be false")
+
+
 def _inspect(snapshot: Path, template: Path, expected: dict[str, str] | None = None) -> dict[str, object]:
     """All CLI, ZIP, and ELF work uses only the one private APK snapshot."""
     badging = run([str(TOOLS / "aapt"), "dump", "badging", str(snapshot)])
@@ -407,6 +456,8 @@ def _inspect(snapshot: Path, template: Path, expected: dict[str, str] | None = N
             "wrong Android SDK/ABI")
     require("uses-permission" not in run([str(TOOLS / "aapt"), "dump", "permissions", str(snapshot)]),
             "unexpected Android permission")
+    validate_manifest_no_backup(run([str(TOOLS / "aapt"), "dump", "xmltree", str(snapshot),
+                                     "AndroidManifest.xml"]))
     run([str(TOOLS / "zipalign"), "-c", "-P", "16", "4", str(snapshot)])
     signed = run([str(TOOLS / "apksigner"), "verify", "--verbose", "--print-certs", str(snapshot)])
     require(re.findall(r"^Number of signers: ([0-9]+)$", signed, re.MULTILINE) == ["1"],
@@ -423,6 +474,7 @@ def _inspect(snapshot: Path, template: Path, expected: dict[str, str] | None = N
             for name in sorted(names):
                 require(expected[name] == hashes[name], f"ZIP resource differs from approval: {name}")
         validate_resources(archive, names)
+        validate_launcher_args(archive)
         for name in sorted(EXPECTED_LIBS | EXPECTED_DEX | {"DebugProbesKt.bin"}):
             require(archive.read(name) == official.read(name), f"unreviewed template executable: {name}")
         elf = {name: inspect_qa_elf(archive.read(name), name) for name in sorted(EXPECTED_LIBS)}

@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import struct
 import tempfile
 import unittest
 from unittest import mock
@@ -15,6 +16,14 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def launcher_args(*args: str) -> bytes:
+    return struct.pack("<I", len(args)) + b"".join(
+        struct.pack("<I", len(arg.encode())) + arg.encode() for arg in args)
+
+
+NORMAL_LAUNCHER_ARGS = ("--xr_mode_regular", "--xr-mode", "off", "--background_color", "#000000")
+
+
 def fixture(folder: Path, *, apk_members=None, approved_members=None, source_hashes=None,
             package=None, signer="a" * 64):
     apk, template, manifest = folder / "test.apk", folder / "template.apk", folder / "approval.json"
@@ -22,6 +31,7 @@ def fixture(folder: Path, *, apk_members=None, approved_members=None, source_has
     members = apk_members or {name: b"test:" + name.encode() for name in
                               set(qa.EXPECTED_LIBS) | set(qa.EXPECTED_DEX) |
                               {"DebugProbesKt.bin", "assets/project.binary"}}
+    members = {"assets/_cl_": launcher_args(*NORMAL_LAUNCHER_ARGS), **members}
     for target, data in ((apk, members), (template, {name: members[name] for name in
                                                     set(qa.EXPECTED_LIBS) | set(qa.EXPECTED_DEX) | {"DebugProbesKt.bin"}
                                                     if name in members})):
@@ -59,7 +69,46 @@ def fake_commands(args, **_kwargs):
                 "native-code: 'arm64-v8a'\n")
     if "--print-certs" in args:
         return "Number of signers: 1\nSigner #1 certificate SHA-256 digest: " + "a" * 64 + "\n"
+    if "xmltree" in args:
+        return ("N: android=http://schemas.android.com/apk/res/android\n"
+                "  E: manifest (line=2)\n"
+                "    E: application (line=22)\n"
+                "      A: android:allowBackup(0x01010280)=(type 0x12)0x0\n")
     return ""
+
+
+def test_reapproved_launcher_quit_argument_still_fails_structural_gate():
+    with tempfile.TemporaryDirectory() as directory:
+        folder = Path(directory)
+        apk, _, _, _, _ = fixture(folder)
+        with zipfile.ZipFile(apk) as archive:
+            members = {name: archive.read(name) for name in archive.namelist()}
+        members["assets/_cl_"] = launcher_args(*NORMAL_LAUNCHER_ARGS, "--quit")
+        apk, template, manifest, public, _ = fixture(folder, apk_members=members)
+        try:
+            verify_synthetic(apk, template, manifest, public)
+            assert False, "a fresh signed approval must not waive unsafe launcher arguments"
+        except ValueError as error:
+            assert "launcher arguments" in str(error)
+
+
+def test_reapproved_manifest_must_explicitly_disable_backup_on_application():
+    with tempfile.TemporaryDirectory() as directory:
+        apk, template, manifest, public, _ = fixture(Path(directory))
+        for wrong in ("      A: android:allowBackup(0x01010280)=(type 0x12)0xffffffff\n",
+                      "", "      E: activity (line=23)\n"
+                      "        A: android:allowBackup(0x01010280)=(type 0x12)0x0\n"):
+            def bad_manifest(args, **kwargs):
+                result = fake_commands(args, **kwargs)
+                if "xmltree" in args:
+                    return result.replace("      A: android:allowBackup(0x01010280)=(type 0x12)0x0\n",
+                                          wrong)
+                return result
+            try:
+                verify_synthetic(apk, template, manifest, public, commands=bad_manifest)
+                assert False, "missing/true/nested allowBackup cannot be approved"
+            except ValueError as error:
+                assert "allowBackup" in str(error)
 
 
 def verify_synthetic(apk, template, manifest, public, *, commands=fake_commands, sources=None,
@@ -203,7 +252,7 @@ def test_original_apk_path_swap_after_first_cli_uses_one_private_snapshot_throug
         paths = []
         def swap_original(args, **kwargs):
             if args[0] != "git" and "-hW" not in args:
-                paths.append(Path(args[-1]))
+                paths.append(Path(args[-2] if "xmltree" in args else args[-1]))
                 if "badging" in args:
                     replacement = Path(directory) / "replacement.apk"
                     replacement.write_bytes(b"bad: swapped after snapshot")

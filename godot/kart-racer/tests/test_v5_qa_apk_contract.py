@@ -14,6 +14,25 @@ import zipfile
 from qa import verify_v5_qa_apk as qa
 
 ROOT = Path(__file__).resolve().parents[1]
+EXPECTED_PROJECT_KEYS = frozenset((
+    "application/config/name", "application/run/main_scene", "application/config/features",
+    "application/config/icon", "display/window/size/viewport_width",
+    "display/window/size/viewport_height", "display/window/stretch/mode",
+    "display/window/handheld/orientation", "filesystem/import/blender/enabled",
+    "rendering/renderer/rendering_method", "rendering/renderer/rendering_method.mobile",
+    "rendering/textures/vram_compression/import_etc2_astc",
+    "rendering/environment/defaults/default_clear_color",
+))
+
+
+def compiled_project(extra: dict[str, bytes] | None = None) -> bytes:
+    values = {key: b"\x02\x00\x00\x00\x00\x00\x00\x00" for key in EXPECTED_PROJECT_KEYS}
+    scene = b"res://main.tscn"
+    values["application/run/main_scene"] = struct.pack("<II", 4, len(scene)) + scene + b"\x00"
+    values.update(extra or {})
+    return b"ECFG" + struct.pack("<I", len(values)) + b"".join(
+        struct.pack("<I", len(key.encode())) + key.encode() +
+        struct.pack("<I", len(value)) + value for key, value in sorted(values.items()))
 
 
 def digest(data: bytes) -> str:
@@ -229,7 +248,7 @@ class V5QAContract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "project.zip"
             with zipfile.ZipFile(path, "w") as out:
-                out.writestr("assets/project.binary", b"ECFG" + struct.pack("<I", 1) + record)
+                out.writestr("assets/project.binary", compiled_project())
             with zipfile.ZipFile(path) as archive:
                 self.assertTrue(qa.validate_project_main_scene(archive))
             for evil in (record.replace(b"main.tscn", b"evil.tscn"),
@@ -238,6 +257,17 @@ class V5QAContract(unittest.TestCase):
                     out.writestr("assets/project.binary", b"ECFG" + struct.pack("<I", 1) + evil)
                 with zipfile.ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "startup scene"):
                     qa.validate_project_main_scene(archive)
+
+    def test_reapproved_project_rejects_extra_autoload_and_startup_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "project.zip"
+            for name in ("autoload/Injected", "application/run/main_loop_type"):
+                with self.subTest(name=name):
+                    with zipfile.ZipFile(path, "w") as out:
+                        out.writestr("assets/project.binary", compiled_project({
+                            name: b"\x04\x00\x00\x00\x0d\x00\x00\x00*res://game.gd\x00"}))
+                    with zipfile.ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "startup scene"):
+                        qa.validate_project_main_scene(archive)
 
     def test_main_scene_remap_must_bind_unique_exported_scene(self):
         with tempfile.TemporaryDirectory() as directory:
