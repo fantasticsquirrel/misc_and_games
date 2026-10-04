@@ -12,6 +12,8 @@ func _initialize() -> void:
     var frame_count := 0
     var offroad_frames := 0
     var crossed := 0
+    var crossing_sequence: Array[int] = []
+    var distance_m := 0.0
     var initial: Vector3 = kart.position
     for frame in range(9000):
         var target: Vector3 = TRACK.center(float(kart.nearest_t) + 0.18)
@@ -27,7 +29,13 @@ func _initialize() -> void:
         var after: Vector3 = next.position
         var after_contact := bool(next.get("grounded", false)) and bool(next.get("on_road", false))
         var updated: Dictionary = RULES.advance(race, before, after, (after - before) * 60.0, before_contact, after_contact)
+        distance_m += Vector2(after.x - before.x, after.z - before.z).length()
         if updated.next_gate != race.next_gate or updated.lap != race.lap:
+            if not before_contact or not after_contact:
+                push_error("A gate was credited without pavement contact")
+                quit(1)
+                return
+            crossing_sequence.append(int(race.next_gate))
             crossed += 1
         if not bool(next.on_road):
             offroad_frames += 1
@@ -36,13 +44,14 @@ func _initialize() -> void:
         frame_count = frame + 1
         if race.finished:
             break
-    if not race.finished or race.lap != 3 or crossed != 12:
-        push_error("REAL_CONTINUOUS_RACE_FAILED finished=%s lap=%s gates=%d frames=%d offroad=%d position=%s" % [race.finished, race.lap, crossed, frame_count, offroad_frames, kart.position])
+    var expected_sequence: Array[int] = [1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4]
+    if not race.finished or race.lap != 3 or crossed != 12 or crossing_sequence != expected_sequence or distance_m < 900.0:
+        push_error("REAL_CONTINUOUS_RACE_FAILED finished=%s lap=%s gates=%s frames=%d distance_m=%.2f offroad=%d position=%s" % [race.finished, race.lap, crossing_sequence, frame_count, distance_m, offroad_frames, kart.position])
         quit(1)
         return
     if (kart.position as Vector3).distance_to(initial) > 15.0 or offroad_frames > frame_count / 3:
         push_error("Continuous completion must end near start without spending a third of race off road")
         quit(1)
         return
-    print("REAL_CONTINUOUS_RACE_PASS 3 laps, 12 ordered gates, frames=", frame_count, " offroad=", offroad_frames, " sim_seconds=", float(frame_count) / 60.0)
+    print("REAL_CONTINUOUS_RACE_PASS 3 laps, 12 ordered gates, distance_m=%.2f frames=%d offroad=%d sim_seconds=%.2f" % [distance_m, frame_count, offroad_frames, float(frame_count) / 60.0])
     quit(0)

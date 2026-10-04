@@ -158,7 +158,7 @@ func _initialize() -> void:
 	var crossings: Array[int] = []
 	var longest_step := 0.0
 	while continuous_t < 3.0 * TAU + 0.04:
-		continuous_t = minf(continuous_t + 0.005, 3.0 * TAU + 0.04)
+		continuous_t = minf(continuous_t + 0.003, 3.0 * TAU + 0.04)
 		var next_pos: Vector3 = TrackMath.center(continuous_t)
 		var travel: Vector3 = next_pos - continuous_pos
 		longest_step = maxf(longest_step, travel.length())

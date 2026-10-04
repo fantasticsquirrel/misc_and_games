@@ -40,12 +40,29 @@ func _initialize() -> void:
     var road_node = course.get_node_or_null("Road")
     if road_node is MeshInstance3D and road_node.mesh != null:
         var road_vertices: PackedVector3Array = road_node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-        for t in [0.0, PI * 0.5, PI, PI * 1.5]:
+        for index in range(0, 192, 8):
+            var t := TAU * float(index) / 192.0
             var center: Vector3 = TRACK.center(t)
-            var nearest := INF
-            for vertex in road_vertices:
-                nearest = minf(nearest, Vector2(vertex.x - center.x, vertex.z - center.z).length())
-            check(nearest < TRACK.half_width(t) + 0.3, "road mesh follows centerline at quarter turn %f" % t)
+            var direction: Vector3 = TRACK.tangent(t)
+            var sideways := Vector3(-direction.z, 0.0, direction.x)
+            for sign_side in [-1.0, 1.0]:
+                var edge: Vector3 = center + sideways * sign_side * TRACK.half_width(t)
+                edge.y += 0.012
+                var nearest := INF
+                for vertex in road_vertices:
+                    nearest = minf(nearest, vertex.distance_to(edge))
+                check(nearest < 0.02, "procedural road edge follows exact center/tangent at t=%f" % t)
+    var ground := course.get_node_or_null("Terrain") as MeshInstance3D
+    if ground != null and ground.mesh != null:
+        var bounds := ground.mesh.get_aabb()
+        for index in range(0, 192, 8):
+            var t := TAU * float(index) / 192.0
+            var center: Vector3 = TRACK.center(t)
+            check(center.x - TRACK.half_width(t) - TRACK.SHOULDER_WIDTH >= bounds.position.x + 5.0
+                and center.x + TRACK.half_width(t) + TRACK.SHOULDER_WIDTH <= bounds.end.x - 5.0
+                and center.z - TRACK.half_width(t) - TRACK.SHOULDER_WIDTH >= bounds.position.z + 5.0
+                and center.z + TRACK.half_width(t) + TRACK.SHOULDER_WIDTH <= bounds.end.z - 5.0,
+                "terrain covers route/shoulder plus a 5m margin at t=%f" % t)
     course.free()
     print("COURSE_BUILDER_", "FAIL" if failed else "PASS", " road/shoulders/curbs/terrain, no overhead crossing")
     quit(1 if failed else 0)

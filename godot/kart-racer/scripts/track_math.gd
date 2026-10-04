@@ -4,12 +4,52 @@ extends RefCounted
 const NEAREST_SAMPLES := 256
 const HINT_TIE_WEIGHT := 0.005
 const SHOULDER_WIDTH := 2.0
+# A 110m side and a 35m-radius semicircle each span one quarter turn in t.
+# Their endpoint speeds are equal (70m/radian), so both joins and the seam
+# have continuous first derivatives. Each side has 50m of actual straight road
+# followed by a shallow S before its wide, same-direction outer turn.
+const SIDE_HALF := 55.0
+const TURN_RADIUS := 35.0
+const STRAIGHT_LENGTH := 50.0
+const WAVE_LENGTH := 60.0
+const WAVE_HEIGHT := 10.5
+const QUARTER := PI * 0.5
 
 static func center(t: float) -> Vector3:
-	return Vector3(22.0 * sin(t), 0.85 + 0.35 * (1.0 - cos(2.0 * t)), -18.0 * cos(t))
+	var quarter := fposmod(t, TAU) / QUARTER
+	var part := mini(int(quarter), 3)
+	var u := quarter - float(part)
+	var x := 0.0
+	var z := 0.0
+	if part == 0 or part == 2:
+		x = (-SIDE_HALF + 2.0 * SIDE_HALF * u) if part == 0 else (SIDE_HALF - 2.0 * SIDE_HALF * u)
+		z = -TURN_RADIUS if part == 0 else TURN_RADIUS
+		var wave_u := maxf(0.0, (2.0 * SIDE_HALF * u - STRAIGHT_LENGTH) / WAVE_LENGTH)
+		if wave_u > 0.0:
+			var wave := sin(PI * wave_u)
+			var bend := WAVE_HEIGHT * wave * wave
+			z += bend if part == 0 else -bend
+	else:
+		var angle := (-PI * 0.5 + PI * u) if part == 1 else (PI * 0.5 + PI * u)
+		x = (SIDE_HALF if part == 1 else -SIDE_HALF) + TURN_RADIUS * cos(angle)
+		z = TURN_RADIUS * sin(angle)
+	return Vector3(x, 0.85 + 0.35 * (1.0 - cos(2.0 * t)), z)
 
 static func tangent(t: float) -> Vector3:
-	return Vector3(22.0 * cos(t), 0.0, 18.0 * sin(t)).normalized()
+	var quarter := fposmod(t, TAU) / QUARTER
+	var part := mini(int(quarter), 3)
+	var u := quarter - float(part)
+	if part == 0 or part == 2:
+		var dx := 2.0 * SIDE_HALF if part == 0 else -2.0 * SIDE_HALF
+		var dz := 0.0
+		var wave_u := (2.0 * SIDE_HALF * u - STRAIGHT_LENGTH) / WAVE_LENGTH
+		if wave_u > 0.0:
+			dz = WAVE_HEIGHT * PI * sin(2.0 * PI * wave_u) * 2.0 * SIDE_HALF / WAVE_LENGTH
+			if part == 2:
+				dz = -dz
+		return Vector3(dx, 0.0, dz).normalized()
+	var angle := (-PI * 0.5 + PI * u) if part == 1 else (PI * 0.5 + PI * u)
+	return Vector3(-sin(angle), 0.0, cos(angle)).normalized()
 
 static func half_width(t: float) -> float:
 	return 5.6 + 0.3 * sin(2.0 * t)
