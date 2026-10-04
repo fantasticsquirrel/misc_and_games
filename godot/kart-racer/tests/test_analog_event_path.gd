@@ -71,6 +71,18 @@ func _run() -> void:
     touch(1, center, false)
     await process_frame
     check(game.controls.held("gas") and absf(float(game.controls.steer_amount())) < .001, "releasing slider does not release gas")
+    game.controls.position = Vector2(13.0, 9.0)
+    game.controls.scale = Vector2(.8, 1.2)
+    var transform: Transform2D = game.controls.get_global_transform_with_canvas()
+    touch(1, transform * center, true)
+    drag(1, transform * (center - Vector2(slider.size.x * .25, 0.0)))
+    await process_frame
+    check(game.controls.held("gas") and absf(float(game.controls.steer_amount()) + .5) < .01, "scaled and translated canvas converts screen drag into proportional local steering")
+    touch(1, transform * center, false)
+    await process_frame
+    check(absf(float(game.controls.steer_amount())) < .001 and game.controls.held("gas"), "screen contact cancellation recenters only its own slider")
+    game.controls.position = Vector2.ZERO
+    game.controls.scale = Vector2.ONE
     touch(1, center - Vector2(slider.size.x * .4, 0.0), true)
     await process_frame
     game.pause_race()
