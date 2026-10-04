@@ -228,6 +228,16 @@ def source_revision() -> tuple[str, str]:
     return commit, tree
 
 
+def validate_official_template_classfile(archive: zipfile.ZipFile, names: set[str]) -> None:
+    """The official template has one root classfile; the exported APK adds uid_cache.bin."""
+    require({name for name in names if name.endswith(".bin")} == {"DebugProbesKt.bin"},
+            "unexpected official template .bin set")
+    classfile = archive.read("DebugProbesKt.bin")
+    require(len(classfile) == 1738 and classfile.startswith(b"\xca\xfe\xba\xbe") and
+            hashlib.sha256(classfile).hexdigest() == legacy.TEMPLATE_CLASS_SHA256,
+            "unexpected official template classfile")
+
+
 def validate_template(template: Path) -> zipfile.ZipFile:
     """Authenticate and parse one bounded regular-file snapshot of the template."""
     try:
@@ -247,7 +257,7 @@ def validate_template(template: Path) -> zipfile.ZipFile:
         names = legacy.validate_archive_members(archive, max_member=100_000_000, max_total=400_000_000)
         require(EXPECTED_LIBS | EXPECTED_DEX | {"DebugProbesKt.bin"} <= names,
                 "missing official template executable")
-        legacy.validate_template_classfile(archive, names)
+        validate_official_template_classfile(archive, names)
         return archive
     except Exception:
         if archive is not None:

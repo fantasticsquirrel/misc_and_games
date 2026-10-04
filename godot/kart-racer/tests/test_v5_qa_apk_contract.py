@@ -195,9 +195,11 @@ class V5QAContract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
             template = folder / "official.apk"
+            classfile = b"\xca\xfe\xba\xbe" + b"synthetic classfile".ljust(1734, b"\x00")
             with zipfile.ZipFile(template, "w") as out:
                 for name in qa.EXPECTED_DEX | qa.EXPECTED_LIBS | {"DebugProbesKt.bin"}:
-                    out.writestr(name, b"official:" + name.encode())
+                    out.writestr(name, classfile if name == "DebugProbesKt.bin" else
+                                 b"official:" + name.encode())
             pinned_digest = qa.sha256(template)
             original_zip = zipfile.ZipFile
 
@@ -207,10 +209,29 @@ class V5QAContract(unittest.TestCase):
                 return original_zip(file, *args, **kwargs)
 
             with (mock.patch.object(qa, "TEMPLATE_SHA256", pinned_digest),
-                  mock.patch.object(qa.legacy, "validate_template_classfile"),
+                  mock.patch.object(qa.legacy, "TEMPLATE_CLASS_SHA256", digest(classfile)),
                   mock.patch.object(qa.zipfile, "ZipFile", side_effect=no_path_reopen)):
                 with qa.validate_template(template) as archive:
                     self.assertEqual(archive.read("classes.dex"), b"official:classes.dex")
+                    self.assertEqual(archive.read("DebugProbesKt.bin"), classfile)
+
+    def test_reapproved_template_still_rejects_extra_bin_and_modified_classfile(self):
+        with tempfile.TemporaryDirectory() as directory:
+            template = Path(directory) / "template.apk"
+            classfile = b"\xca\xfe\xba\xbe" + b"synthetic classfile".ljust(1734, b"\x00")
+            base = {name: (classfile if name == "DebugProbesKt.bin" else b"fixture:" + name.encode())
+                    for name in qa.EXPECTED_DEX | qa.EXPECTED_LIBS | {"DebugProbesKt.bin"}}
+            for changed, expected_error in ((
+                    {**base, "assets/.godot/uid_cache.bin": b"generated in export"}, ".bin set"),
+                    ({**base, "DebugProbesKt.bin": classfile[:-1] + b"x"}, "template classfile")):
+                with self.subTest(expected_error=expected_error):
+                    with zipfile.ZipFile(template, "w") as out:
+                        for name, payload in changed.items():
+                            out.writestr(name, payload)
+                    with (mock.patch.object(qa, "TEMPLATE_SHA256", qa.sha256(template)),
+                          mock.patch.object(qa.legacy, "TEMPLATE_CLASS_SHA256", digest(classfile)),
+                          self.assertRaisesRegex(ValueError, expected_error)):
+                        qa.validate_template(template)
 
     def test_reapproved_script_redirect_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
