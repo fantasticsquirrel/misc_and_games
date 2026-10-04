@@ -14,6 +14,14 @@ static func start_state(t: float = 0.04, cruise_speed: float = 13.0, laps: int =
 		"finished_at": -1.0,
 	}
 
+static func steer_input(kart: Dictionary) -> float:
+	var t := float(kart.nearest_t)
+	var contact := bool(kart.grounded) and bool(kart.on_road)
+	var target: Vector3 = TrackMath.center(t + (0.18 if contact else 0.06))
+	var towards: Vector3 = target - (kart.position as Vector3)
+	var desired_yaw := atan2(towards.x, -towards.z)
+	return clampf(wrapf(desired_yaw - float(kart.yaw), -PI, PI) * 1.8, -1.0, 1.0)
+
 static func step(state: Dictionary, delta: float, chassis_id: String = "") -> Dictionary:
 	var family: String = chassis_id if chassis_id != "" else String(state.get("chassis", "standard"))
 	var dt := clampf(delta, 0.0, KartSim.MAX_DELTA)
@@ -23,12 +31,8 @@ static func step(state: Dictionary, delta: float, chassis_id: String = "") -> Di
 	var kart: Dictionary = state.kart
 	var t := float(kart.nearest_t)
 	var contact := bool(kart.grounded) and bool(kart.on_road)
-	# Aim ahead on the road. Offroad, aim nearer the center to regain contact;
-	# the same steering and graded-surface physics apply on both surfaces.
-	var target: Vector3 = TrackMath.center(t + (0.18 if contact else 0.06))
-	var towards: Vector3 = target - (kart.position as Vector3)
-	var desired_yaw := atan2(towards.x, -towards.z)
-	var steer := clampf(wrapf(desired_yaw - float(kart.yaw), -PI, PI) * 1.8, -1.0, 1.0)
+	# The same steering input drives the wheels and the shared kart physics.
+	var steer := steer_input(kart)
 	var bend := acos(clampf(TrackMath.tangent(t).dot(TrackMath.tangent(t + 0.22)), -1.0, 1.0))
 	var corner_speed := clampf(17.0 - 16.0 * bend, 9.0, 16.0)
 	var desired_speed := minf(float(state.cruise_speed), corner_speed)

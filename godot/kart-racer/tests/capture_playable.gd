@@ -68,14 +68,14 @@ func _capture() -> void:
         quit(1)
         return
     var gas: Rect2 = game.controls.regions["gas"]
-    var steer: Rect2 = game.controls.regions["right"]
+    var steer: Rect2 = game.controls.regions["steer"]
     game.controls.press_local(10, gas.get_center())
     for i in range(45):
         await physics_frame
     if not await _shot(destination, "straight"):
         quit(1)
         return
-    game.controls.press_local(11, steer.get_center())
+    game.controls.press_local(11, steer.get_center() + Vector2(steer.size.x * .3, 0.0))
     for i in range(25):
         await physics_frame
     game.controls.release(10)

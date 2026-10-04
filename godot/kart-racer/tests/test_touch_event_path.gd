@@ -53,29 +53,30 @@ func _run() -> void:
     var before: Vector3 = game.player_state.position
     var yaw: float = game.player_state.yaw
     var gas: Rect2 = game.controls.regions["gas"]
-    var left: Rect2 = game.controls.regions["left"]
-    var right: Rect2 = game.controls.regions["right"]
+    var slider: Rect2 = game.controls.regions["steer"]
     touch(0, gas.get_center(), true)
-    touch(1, left.get_center(), true)
+    var left := slider.get_center() - Vector2(slider.size.x * .3, 0.0)
+    var right := slider.get_center() + Vector2(slider.size.x * .3, 0.0)
+    touch(1, left, true)
     await process_frame
-    check(game.controls.held("gas") and game.controls.held("left"), "viewport dispatch owns gas and left on separate fingers")
+    check(game.controls.held("gas") and game.controls.steer_amount() < -.5, "viewport dispatch owns gas and analog left on separate fingers")
     for i in range(45):
         await physics_frame
     check(game.player_state.position.distance_to(before) > 0.2, "touch events accelerate player")
     check(absf(wrapf(game.player_state.yaw - yaw, -PI, PI)) > 0.05, "touch events steer player")
-    drag(0, right.get_center())
+    drag(0, right)
     await process_frame
-    check(game.controls.held("gas") and not game.controls.held("right"), "pedal keeps its role across drag")
-    touch(1, left.get_center(), false)
+    check(game.controls.held("gas") and game.controls.steer_amount() < -.5, "pedal keeps its role across drag")
+    touch(1, left, false)
     await process_frame
-    check(not game.controls.held("left") and game.controls.held("gas"), "one finger release does not drop gas")
-    touch(2, right.get_center(), true)
+    check(is_zero_approx(game.controls.steer_amount()) and game.controls.held("gas"), "one steering release does not drop gas")
+    touch(2, right, true)
     await process_frame
-    check(game.controls.held("right") and game.controls.held("gas"), "right steering can join held gas")
+    check(game.controls.steer_amount() > .5 and game.controls.held("gas"), "analog right steering can join held gas")
     game.pause_race()
-    check(game.phase == "paused" and not game.controls.held("gas") and not game.controls.held("right"), "pause clears all active fingers")
+    check(game.phase == "paused" and not game.controls.held("gas") and is_zero_approx(game.controls.steer_amount()), "pause clears all active fingers")
     touch(0, gas.get_center(), false)
-    touch(2, right.get_center(), false)
+    touch(2, right, false)
     game.queue_free()
     await process_frame
     SAVE.clear(PATH)

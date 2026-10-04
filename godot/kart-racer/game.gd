@@ -124,8 +124,6 @@ func _make_ui() -> void:
     menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     var title := _label("KART RACER", 30, menu)
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    var subtitle := _label("COAST LOOP • GARAGE / RACE", 16, menu)
-    subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     status_label = _label("", 15, menu)
     status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     recovery_button = _button("RecoverRace", "BACK UP + RESET RACE…", menu)
@@ -210,7 +208,6 @@ func _make_ui() -> void:
     var pause_column := _column(pause_panel)
     var pause_title := _label("PAUSED", 44, pause_column)
     pause_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    _label("No input or race time advances while paused. Android Back stays here; choose an action.", 23, pause_column).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     var pause_actions := HBoxContainer.new()
     pause_actions.add_theme_constant_override("separation", 8)
     pause_column.add_child(pause_actions)
@@ -287,7 +284,7 @@ func _make_garage(menu: VBoxContainer) -> void:
         var picker := _garage_picker(slot.to_upper(), slot.capitalize() + "Picker", menu)
         part_pickers[slot] = picker
         picker.item_selected.connect(_on_part_picked.bind(slot))
-    unequipped_label = _label("All starter parts unlocked • incompatible parts stay owned.", 14, menu)
+    unequipped_label = _label("", 14, menu)
     unequipped_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     family_dialog = ConfirmationDialog.new()
     family_dialog.title = "Switch chassis?"
@@ -329,7 +326,8 @@ func _sync_garage() -> void:
     for slot in part_pickers:
         var selected: String = loadout.wheels if slot == "wheels" else loadout.accessories[slot]
         _fill_picker(part_pickers[slot], CATALOG.CHASSIS[loadout.chassis][slot], selected)
-    garage_summary.text = "%s • %s • %s" % [String(loadout.chassis).to_upper(), String(loadout.wheels).to_upper(), String(loadout.racer).replace("racer_", "DRIVER ").to_upper()]
+    garage_summary.text = ""
+    unequipped_label.text = ""
     _updating_pickers = false
     _refresh_preview()
 
@@ -377,7 +375,7 @@ func choose_chassis(id: String) -> bool:
     var removed: Array = []
     for item in change.unequipped:
         removed.append("%s: %s" % [item.slot, item.part])
-    unequipped_label.text = "Unequipped (still owned): %s" % ", ".join(removed) if not removed.is_empty() else "No incompatible parts; all starter parts remain owned."
+    unequipped_label.text = "Unequipped: %s" % ", ".join(removed) if not removed.is_empty() else ""
     return true
 
 func _accept_garage_change(next: Dictionary) -> bool:
@@ -404,7 +402,9 @@ func _on_family_picked(index: int) -> void:
     var removed: Array = []
     for part in change.unequipped:
         removed.append("%s: %s" % [part.slot, part.part])
-    family_dialog.dialog_text = "Change to %s?\nUnequipped (still owned): %s" % [id.to_upper(), ", ".join(removed) if not removed.is_empty() else "none"]
+    family_dialog.dialog_text = "Change to %s?" % id.to_upper()
+    if not removed.is_empty():
+        family_dialog.dialog_text += "\nUnequipped: %s" % ", ".join(removed)
     family_dialog.set_meta("target", id)
     family_dialog.popup_centered()
 
@@ -523,15 +523,15 @@ func _refresh_ui() -> void:
         if last_error != "" or garage_error != "":
             status_label.text = last_error + ("\n" if last_error != "" and garage_error != "" else "") + garage_error
         elif not available_save.is_empty():
-            status_label.text = "Saved LAP %d/%d at %s. Continue loads PAUSED; only Resume restarts." % [mini(int(available_save.progress.lap) + 1, 3), 3, _format_time(float(available_save.elapsed))]
+            status_label.text = "LAP %d/%d • %s • CONTINUE OPENS PAUSED" % [mini(int(available_save.progress.lap) + 1, 3), 3, _format_time(float(available_save.elapsed))]
         elif best_time > 0.0:
-            status_label.text = "Best: %s • Offline • LEFT/RIGHT + GAS/BRAKE • P pause, R reset" % _format_time(best_time)
+            status_label.text = "Best: %s" % _format_time(best_time)
         else:
-            status_label.text = "Offline • touch: LEFT / RIGHT + GAS / BRAKE • keyboard: WASD / arrows, Space, P, R"
+            status_label.text = ""
     elif phase == "loading":
-        status_label.text = "Loading course… Back/Exit returns safely."
+        status_label.text = "LOADING…"
     elif phase == "stopping":
-        status_label.text = "Closing the race…"
+        status_label.text = "CLOSING…"
     if phase == "countdown":
         countdown_label.text = str(maxi(1, int(ceil(countdown))))
     if phase == "playing" or phase == "paused" or phase == "countdown":
@@ -844,11 +844,15 @@ func _physics_process(delta: float) -> void:
         return
     var throttle := 1.0 if controls.held("gas") or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) else 0.0
     var brake := 1.0 if controls.held("brake") or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_SPACE) else 0.0
-    var steer := (1.0 if controls.held("right") or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if controls.held("left") or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) else 0.0)
+    var keyboard_steer := (1.0 if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) else 0.0)
+    var steer := clampf(controls.steer_amount() + keyboard_steer, -1.0, 1.0)
     var before: Vector3 = player_state.position
     var before_contact := bool(player_state.get("grounded", false)) and bool(player_state.get("on_road", false))
     player_state = DRIVE.step(player_state, throttle, brake, steer, step, String(loadout.chassis))
     var after: Vector3 = player_state.position
+    if is_instance_valid(player_node):
+        var heading := Vector3(sin(float(player_state.yaw)), 0.0, -cos(float(player_state.yaw)))
+        ASSEMBLER.animate_wheels(player_node, String(loadout.wheels), (after - before).dot(heading), steer)
     var after_contact := bool(player_state.get("grounded", false)) and bool(player_state.get("on_road", false))
     progress = RULES.advance(progress, before, after, (after - before) / step, before_contact, after_contact)
     elapsed += step
@@ -877,7 +881,14 @@ func _physics_process(delta: float) -> void:
 
 func _advance_rivals(delta: float) -> void:
     for i in range(rivals.size()):
+        var prior_kart: Dictionary = rivals[i].kart
+        var steering: float = 0.0 if bool(rivals[i].progress.finished) else RIVAL.steer_input(prior_kart)
         rivals[i] = RIVAL.step(rivals[i], delta, String(rival_loadouts[i].chassis))
+        if i < rival_nodes.size() and is_instance_valid(rival_nodes[i]):
+            var next_kart: Dictionary = rivals[i].kart
+            var direction := Vector3(sin(float(next_kart.yaw)), 0.0, -cos(float(next_kart.yaw)))
+            var distance: float = ((next_kart.position as Vector3) - (prior_kart.position as Vector3)).dot(direction)
+            ASSEMBLER.animate_wheels(rival_nodes[i], String(rival_loadouts[i].wheels), distance, steering)
 
 func _apply_world(delta: float, snap: bool = false) -> void:
     if not is_instance_valid(player_node) or not is_instance_valid(camera):

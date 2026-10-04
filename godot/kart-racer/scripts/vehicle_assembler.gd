@@ -4,6 +4,8 @@ extends RefCounted
 const CATALOG = preload("res://scripts/vehicle_catalog.gd")
 const ART := "res://art/modular_karts/"
 const WHEEL_SOCKETS := ["Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"]
+const WHEEL_RADII := {"slick": 0.46, "grooved": 0.46, "knobby": 0.52, "sand_paddle": 0.52, "trail": 0.52}
+const VISUAL_STEER_MAX := 0.52
 const PART_SOCKETS := {"front": "FrontMount", "rear": "RearMount", "utility": "UtilityMount"}
 static var _scenes: Dictionary = {}
 
@@ -48,7 +50,13 @@ static func assemble(loadout: Dictionary) -> Node3D:
             kart.free()
             return null
         wheel.name = "WheelKit_%s" % loadout.wheels
-        socket.add_child(wheel)
+        var steer_pivot := Node3D.new()
+        steer_pivot.name = "SteerPivot"
+        socket.add_child(steer_pivot)
+        var roll_pivot := Node3D.new()
+        roll_pivot.name = "RollPivot"
+        steer_pivot.add_child(roll_pivot)
+        roll_pivot.add_child(wheel)
     for slot in PART_SOCKETS:
         var id: String = loadout.accessories[slot]
         if id == "none":
@@ -64,3 +72,20 @@ static func assemble(loadout: Dictionary) -> Node3D:
         part.name = "Part_%s" % id
         mount.add_child(part)
     return kart
+
+static func animate_wheels(kart: Node3D, wheel_id: String, signed_distance: float, steer: float) -> void:
+    if kart == null or not WHEEL_RADII.has(wheel_id):
+        return
+    var roll_delta: float = -signed_distance / float(WHEEL_RADII[wheel_id])
+    for index in range(WHEEL_SOCKETS.size()):
+        var socket := _locate(kart, WHEEL_SOCKETS[index])
+        if socket == null:
+            continue
+        var steer_pivot := socket.get_node_or_null("SteerPivot") as Node3D
+        if steer_pivot == null:
+            continue
+        var roll_pivot := steer_pivot.get_node_or_null("RollPivot") as Node3D
+        if roll_pivot == null:
+            continue
+        steer_pivot.rotation.y = clampf(steer, -1.0, 1.0) * VISUAL_STEER_MAX if index < 2 else 0.0
+        roll_pivot.rotation.x = wrapf(roll_pivot.rotation.x + roll_delta, -PI, PI)
