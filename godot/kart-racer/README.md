@@ -14,7 +14,7 @@ Open `project.godot` with **Godot 4.7.2**. Start `main.tscn`, choose ROOKIE/CLUB
 
 The old GLB remains the exact pre-existing generated A3 *fixture*, SHA-256 `cfc2e20bd9eb38cc1edfe4159ab9e91da39038a118ccbd9c90bfaccbbec91daf`; the v2 race builds its road from `scripts/track_math.gd` via `course_builder.gd` instead. It is not a new downloaded asset.
 
-**Artifact boundary:** The older alpha and withheld v2 artifacts are historical. The previous, published QA test APK was built from main `5562a08` after PR #15 and reviewed **only for a supervised 4096-byte-page trial**; its released hash is `1a3c214e1c1a8c5a61666e2de415d400b0af69e438fe42a9a770df49f960aee6`. The user reported that demo works; no connected-device trace, page-size readback or 16-KiB clearance was recorded. That approved APK does **not** contain the longer course, analog steering, moving wheels or speed-parity changes. It remains available; any V5 successor needs separately reviewed source, a new package/version and exact artifact approval before publication. Never uninstall or overwrite an installed older app for a test. The bundled C++ RELRO still fails the conservative 16-KiB gate.
+**Artifact boundary:** The older alpha and withheld v2 artifacts are historical. The previous v3 QA APK was published from main `5562a08` after PR #15 for a supervised 4096-byte-page trial; SHA-256 `1a3c214e1c1a8c5a61666e2de415d400b0af69e438fe42a9a770df49f960aee6`. The user reported that demo works. The distinct V5 source checkpoint `4b2dcad` passed host/source review, and its candidate APK SHA-256 `55e0339efafca31826c7394c52524b1bab3b285ab6dc5b7d566f949f8043614f` received separate independent **static** review and detached exact-byte approval for supervised **4-KiB-page QA only**. That approval cannot be reused for a rebuilt binary or different source revision. Neither V5 nor the older QA APK has recorded native device, performance or 16-KiB evidence. Never uninstall or overwrite the prior installed app for a test.
 
 ## Honest alpha boundaries
 
@@ -43,3 +43,16 @@ python3 qa/verify_qa_apk.py build/Kart-Racer-QA-vc3-arm64.apk /path/to/approved-
 ```
 
 The verifier checks the exact signer, package, commit/tree, tracked source hashes, every APK member, each GLB source → import remap → unique compiled scene, compiled entry/startup scene, sparse-PCK index and native libraries against the pinned template. Candidate JSON says `UNREVIEWED`; an independently controlled offline Ed25519 reviewer must approve **the exact binary and source provenance**, then issue its external manifest and detached `<manifest>.sig`. The verifier pins the reviewer's public key; changing the JSON status or hashes without that signature fails. Neither the artifact hash nor a passing host test grants approval. **The official template's `libc++_shared.so` RELRO ends at `0x3000` modulo `0x4000`; despite 16-KiB LOAD and ZIP alignment, this does not pass the conservative 16-KiB gate.** Any signed QA binary must be labeled only for an actual **4096-byte-page supervised trial** and is not a generic Android/Play release. No connected device is available here; native touch, save, Back, lifecycle, frame time, thermal and 16-KiB behavior remain untested.
+
+### V5 side-by-side QA preset
+
+Use **Android QA V5**, not `Android QA`, for the longer-course successor. It builds package `com.fantasticsquirrel.miscandgames.godotkartrace.qa.v5`, label `Kart Racer V5 QA`, versionCode `4` and versionName `0.4.0-qa.1`. Keep the official matching Godot template and protected debug signing material outside Git. From a clean, committed project checkout with imported GLBs, build and generate **UNREVIEWED** evidence:
+
+```sh
+godot --headless --path . --export-debug "Android QA V5" build/Kart-Racer-V5-QA-vc4-arm64.apk
+python3 qa/verify_v5_qa_apk.py --candidate build/Kart-Racer-V5-QA-vc4-arm64.apk /path/to/official/android_debug.apk
+# Only after independent static review and detached exact-byte approval:
+python3 qa/verify_v5_qa_apk.py build/Kart-Racer-V5-QA-vc4-arm64.apk /path/to/approved-v5.json /path/to/official/android_debug.apk
+```
+
+The independently reviewed V5 candidate from `4b2dcad` was approved **only for its own SHA-256** `55e0339efafca31826c7394c52524b1bab3b285ab6dc5b7d566f949f8043614f`. Rebuilding after a source change or merge requires **new** exact-artifact review and detached approval; neither the previous QA approval nor that candidate's approval transfers. The official debug template assigns FileProvider and AndroidX InitializationProvider the same authority, preventing AndroidX ProfileInstaller auto-registration; this is a documented debug-trial caveat to fix before broader release. A V5 APK must not be represented as device-tested, 16-KiB-compatible or a Play-ready release.
