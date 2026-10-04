@@ -1,5 +1,5 @@
 extends SceneTree
-## Validates actual GLTFDocument import against gameplay, not a parallel Python oval.
+## Validates actual GLTFDocument import against gameplay, not a parallel Python curve.
 const TRACK = preload("res://scripts/track_math.gd")
 const PROGRESS = preload("res://scripts/race_progress.gd")
 const ROUTE_PATH := "res://art/blender_course/route.json"
@@ -66,6 +66,9 @@ func verify_import() -> void:
         var middle: Vector3 = TRACK.center(t)
         var center := Vector3(sample.center[0], sample.center[1], sample.center[2])
         check(middle.distance_to(center) < 0.001, "sample center matches TrackMath.center at %f" % t)
+        var forward := Vector3(sample.forward[0], sample.forward[1], sample.forward[2])
+        check(forward.dot(TRACK.tangent(t)) > 0.99999, "sample forward matches playable tangent at %f" % t)
+        check(absf(float(sample.half_width) - TRACK.half_width(t)) < 0.0001, "sample width matches playable road at %f" % t)
         var lateral := Vector3(-TRACK.tangent(t).z, 0.0, TRACK.tangent(t).x)
         for side in ["road_left", "road_right", "shoulder_left", "shoulder_right"]:
             var coords: Array = sample[side]
@@ -92,9 +95,20 @@ func verify_import() -> void:
     var road := find_child_named(scene, "Road") as MeshInstance3D
     var left := find_child_named(scene, "ShoulderLeft") as MeshInstance3D
     var right := find_child_named(scene, "ShoulderRight") as MeshInstance3D
+    var terrain := find_child_named(scene, "Terrain") as MeshInstance3D
     check(road != null and left != null and right != null, "road and both shoulders import as editable mesh nodes")
+    check(terrain != null and terrain.mesh != null, "terrain imports as editable mesh")
+    if terrain != null and terrain.mesh != null:
+        var bounds := terrain.global_transform * terrain.mesh.get_aabb()
+        for sample_index in range(0, 192, 8):
+            var t := TAU * float(sample_index) / 192.0
+            var center: Vector3 = TRACK.center(t)
+            var margin: float = TRACK.half_width(t) + TRACK.SHOULDER_WIDTH + 5.0
+            check(center.x - margin >= bounds.position.x and center.x + margin <= bounds.end.x
+                and center.z - margin >= bounds.position.z and center.z + margin <= bounds.end.z,
+                "Blender terrain contains road + shoulder + 5m at sample %d" % sample_index)
     if road != null and left != null and right != null:
-        for sample_index in [0, 24, 48, 72, 96, 120, 144, 168]:
+        for sample_index in range(0, 192, 8):
             var sample: Dictionary = route.samples[sample_index]
             for edge in ["road_left", "road_right"]:
                 var coords: Array = sample[edge]

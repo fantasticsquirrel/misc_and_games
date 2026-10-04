@@ -59,8 +59,8 @@ func capture() -> void:
     stage.add_child(camera)
     camera.current = true
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-    camera.size = 107.0
-    camera.position = Vector3(65.0, 74.0, 78.0)
+    camera.size = 218.0
+    camera.position = Vector3(125.0, 138.0, 140.0)
     camera.look_at(Vector3.ZERO)
     if not await shot("overview"):
         quit(1)

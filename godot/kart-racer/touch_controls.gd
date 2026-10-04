@@ -1,10 +1,11 @@
 extends Control
 
-# Every finger owns the action where it began until its own release/cancel.
-const ACTIONS := ["left", "right", "brake", "gas"]
+# Each finger keeps its starting role; one thumb owns the steering slider.
+const ACTIONS := ["steer", "brake", "gas"]
 var regions: Dictionary = {}
 var fingers: Dictionary = {}
 var controls_enabled := true
+var steering := 0.0
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -20,8 +21,7 @@ static func layout_for(view_size: Vector2, bottom_safe: float) -> Dictionary:
     var button_height := clampf(view_size.y * 0.11, 72.0, 155.0)
     var y := view_size.y - safe - button_height - 8.0
     return {
-        "left": Rect2(margin, y, button_width, button_height),
-        "right": Rect2(margin + button_width + gap, y, button_width, button_height),
+        "steer": Rect2(margin, y, button_width * 2.0 + gap, button_height),
         "brake": Rect2(width - margin - 2.0 * button_width - gap, y, button_width, button_height),
         "gas": Rect2(width - margin - button_width, y, button_width, button_height),
     }
@@ -38,26 +38,42 @@ func press_local(index: int, local_position: Vector2) -> bool:
         return false
     for action in ACTIONS:
         if (regions.get(action, Rect2()) as Rect2).has_point(local_position):
+            if action == "steer" and held("steer"):
+                return false
             fingers[index] = action
+            if action == "steer":
+                _steer_to(local_position)
             queue_redraw()
             return true
     return false
 
-func finger_moved(index: int, _local_position: Vector2) -> void:
-    # Crossing a visual midpoint never changes a contact's role.
+func finger_moved(index: int, local_position: Vector2) -> void:
+    # A drag can cross center or the pedals without changing its owner's role.
     if fingers.has(index):
+        if fingers[index] == "steer":
+            _steer_to(local_position)
         queue_redraw()
 
 func release(index: int) -> void:
     if fingers.has(index):
+        if fingers[index] == "steer":
+            steering = 0.0
         fingers.erase(index)
         queue_redraw()
 
 func held(action: String) -> bool:
     return controls_enabled and action in fingers.values()
 
+func steer_amount() -> float:
+    return steering if held("steer") else 0.0
+
+func _steer_to(local_position: Vector2) -> void:
+    var slider: Rect2 = regions["steer"]
+    steering = clampf((local_position.x - slider.get_center().x) / (slider.size.x * 0.5), -1.0, 1.0)
+
 func reset() -> void:
     fingers.clear()
+    steering = 0.0
     queue_redraw()
 
 func set_enabled(active: bool) -> void:
@@ -81,7 +97,12 @@ func _input(event: InputEvent) -> void:
     elif event is InputEventScreenDrag:
         var drag := event as InputEventScreenDrag
         if fingers.has(drag.index):
-            finger_moved(drag.index, drag.position)
+            finger_moved(drag.index, get_global_transform_with_canvas().affine_inverse() * drag.position)
+            get_viewport().set_input_as_handled()
+    elif OS.get_name() != "Android" and event is InputEventMouseMotion:
+        if fingers.has(-1):
+            var motion := event as InputEventMouseMotion
+            finger_moved(-1, get_global_transform_with_canvas().affine_inverse() * motion.position)
             get_viewport().set_input_as_handled()
     elif OS.get_name() != "Android" and event is InputEventMouseButton:
         var mouse := event as InputEventMouseButton
@@ -119,4 +140,12 @@ func _draw() -> void:
         var fill := Color(0.94, 0.45, 0.19, 0.95) if pressed else Color(0.08, 0.16, 0.25, 0.91)
         draw_rect(area, fill, true)
         draw_rect(area, Color(0.85, 0.96, 1.0, 0.95), false, 2.0)
-        draw_string(font, area.position + Vector2(0.0, area.size.y * 0.5 + 9.0), action.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 24, Color.WHITE)
+        if action == "steer":
+            var center := area.get_center()
+            var track_y := area.position.y + area.size.y * 0.70
+            draw_line(Vector2(area.position.x + 20.0, track_y), Vector2(area.end.x - 20.0, track_y), Color(0.85, 0.96, 1.0), 4.0)
+            draw_line(Vector2(center.x, track_y - 15.0), Vector2(center.x, track_y + 15.0), Color(0.85, 0.96, 1.0), 2.0)
+            draw_circle(Vector2(center.x + steer_amount() * area.size.x * 0.5, track_y), 12.0, Color(1.0, 0.66, 0.28))
+            draw_string(font, area.position + Vector2(0.0, area.size.y * 0.35), "STEER", HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 23, Color.WHITE)
+        else:
+            draw_string(font, area.position + Vector2(0.0, area.size.y * 0.5 + 9.0), action.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 24, Color.WHITE)

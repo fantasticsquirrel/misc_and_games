@@ -1,5 +1,5 @@
 extends SceneTree
-## Export *runtime Godot* route geometry and gate planes. Never mirror the oval in Python.
+## Export *runtime Godot* route geometry and gate planes. Never mirror TrackMath in Python.
 const TRACK = preload("res://scripts/track_math.gd")
 const PROGRESS = preload("res://scripts/race_progress.gd")
 const SEGMENTS := 192

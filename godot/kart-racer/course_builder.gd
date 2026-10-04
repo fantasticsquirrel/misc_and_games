@@ -87,8 +87,8 @@ static func _band(name: String) -> MeshInstance3D:
 
 static func _terrain() -> MeshInstance3D:
     var vertices := PackedVector3Array([
-        Vector3(-68.0, -0.035, -68.0), Vector3(-68.0, -0.035, 68.0),
-        Vector3(68.0, -0.035, -68.0), Vector3(68.0, -0.035, 68.0),
+        Vector3(-110.0, -0.035, -110.0), Vector3(-110.0, -0.035, 110.0),
+        Vector3(110.0, -0.035, -110.0), Vector3(110.0, -0.035, 110.0),
     ])
     var colors := PackedColorArray([PALETTE.Terrain, PALETTE.Terrain, PALETTE.Terrain, PALETTE.Terrain])
     return _mesh_node("Terrain", vertices, colors, PackedInt32Array([0, 1, 2, 1, 3, 2]))

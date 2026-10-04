@@ -27,7 +27,7 @@ func _sample() -> Dictionary:
 	progress.last_safe_t = PI
 	var rivals: Array[Dictionary] = []
 	for index in range(3):
-		var rival: Dictionary = RIVAL.start_state(1.70 + float(index) * 0.25, 12.0 + float(index), 3)
+		var rival: Dictionary = RIVAL.start_state(1.70 + float(index) * 0.25, DRIVE.FORWARD_LIMIT, 3)
 		rival.progress.next_gate = 2
 		rival.progress.last_safe_t = PI * 0.5
 		rival.elapsed = 43.75
@@ -54,7 +54,7 @@ func _initialize() -> void:
 	SAVE.clear(PATH)
 	var state: Dictionary = _sample()
 	var encoded: Dictionary = SAVE.encode(state)
-	_check(encoded.get("schema", -1) == 4, "new physical-rival snapshot upgrades to modular schema four")
+	_check(encoded.get("schema", -1) == 5, "new physical-rival snapshot upgrades to route-aware schema five")
 	if encoded.is_empty():
 		print("test_race_save_v3: %d checks, %d failures" % [checks, failures])
 		quit(1)
@@ -77,12 +77,14 @@ func _initialize() -> void:
 	_check(not migrated.is_empty(), "schema two paced rivals migrate without clearing saved player")
 	if not migrated.is_empty():
 		_check(migrated.get("difficulty", -1) == 1, "schema-two migration picks default CLUB")
-		_check(migrated.progress == state.progress and migrated.player.position == state.player.position, "schema two preserves exact player and checkpoint state")
-		_check(migrated.best_time == state.best_time and migrated.elapsed == state.elapsed, "schema two clock and best preserved")
+		var new_t: float = float(state.player.nearest_t)
+		var offset: Vector3 = (migrated.player.position as Vector3) - TRACK.center(new_t)
+		_check(migrated.progress == state.progress and Vector2(offset.x, offset.z).length() < TRACK.half_width(new_t), "schema two preserves credited progress while safely reprojecting the player onto the new route")
+		_check(migrated.best_time == 0.0 and migrated.legacy_best_time == state.best_time and migrated.elapsed == state.elapsed, "schema two clock and archived short-course best preserved")
 		_check(migrated.rivals[0].kart.position.distance_to(TRACK.center(1.75)) > 0.8, "schema two rival lane offset is retained physically")
 		_check(migrated.rivals[0].progress.next_gate == 2 and migrated.rivals[1].progress.lap == 1 and migrated.rivals[2].progress.lap == 2, "schema two route positions convert to earned lap and gate boundaries")
 		_check(migrated.rivals[0].has("kart") and not migrated.rivals[0].has("t_abs"), "migrated rivals use real simulation shape")
-		_check(is_equal_approx(migrated.rivals[0].cruise_speed, 13.0) and is_equal_approx(migrated.rivals[1].cruise_speed, 12.0) and is_equal_approx(migrated.rivals[2].cruise_speed, 11.0), "schema-two CLUB label represents the actual three migrated cruise targets, not three clamped 16m/s rivals")
+		_check(migrated.rivals[0].cruise_speed == DRIVE.FORWARD_LIMIT and migrated.rivals[1].cruise_speed == DRIVE.FORWARD_LIMIT and migrated.rivals[2].cruise_speed == DRIVE.FORWARD_LIMIT, "schema-two CLUB label restores actual opponents at the stock player base speed")
 	var legacy_file := FileAccess.open(PATH, FileAccess.WRITE)
 	_check(legacy_file != null, "isolated schema-two disk fixture opens")
 	if legacy_file != null:
@@ -92,8 +94,8 @@ func _initialize() -> void:
 		_check(not from_disk.is_empty(), "schema-two cold disk file remains readable")
 		if not from_disk.is_empty():
 			_check(from_disk.progress.lap == state.progress.lap and from_disk.progress.next_gate == state.progress.next_gate and is_equal_approx(float(from_disk.progress.last_safe_t), float(state.progress.last_safe_t)) and from_disk.rivals[0].has("kart"), "schema two migrates on real cold disk read")
-			_check(is_equal_approx(from_disk.rivals[0].cruise_speed, 13.0) and is_equal_approx(from_disk.rivals[1].cruise_speed, 12.0) and is_equal_approx(from_disk.rivals[2].cruise_speed, 11.0) and from_disk.best_time == state.best_time and from_disk.player.position == state.player.position and from_disk.rivals[0].kart.position.distance_to(migrated.rivals[0].kart.position) < 0.01,
-				"schema-two cold migration retains player, rival lane, best and progress with truthful CLUB pace")
+			_check(from_disk.rivals[0].cruise_speed == DRIVE.FORWARD_LIMIT and from_disk.rivals[1].cruise_speed == DRIVE.FORWARD_LIMIT and from_disk.rivals[2].cruise_speed == DRIVE.FORWARD_LIMIT and from_disk.best_time == 0.0 and from_disk.legacy_best_time == state.best_time and from_disk.player.position.distance_to(migrated.player.position) < 0.01 and from_disk.rivals[0].kart.position.distance_to(migrated.rivals[0].kart.position) < 0.01,
+				"schema-two cold migration retains safe player reprojection, rival lane, archived best and truthful CLUB pace")
 	legacy.schema = 1
 	legacy.player.erase("vertical_speed")
 	legacy.player.erase("grounded")
@@ -102,7 +104,7 @@ func _initialize() -> void:
 	var alpha: Dictionary = SAVE.decode(legacy)
 	_check(not alpha.is_empty(), "schema-one alpha save migrates into schema-three runtime")
 	if not alpha.is_empty():
-		_check(alpha.player.position.distance_to(TRACK.center(PI)) < 0.01 and alpha.progress == state.progress and alpha.best_time == state.best_time, "alpha player route reprojection, lap and best remain intact")
+		_check(alpha.player.position.distance_to(TRACK.center(PI)) < 0.01 and alpha.progress == state.progress and alpha.best_time == 0.0 and alpha.legacy_best_time == state.best_time, "alpha player route reprojection, lap and old record remain intact")
 	var alpha_file := FileAccess.open(PATH, FileAccess.WRITE)
 	_check(alpha_file != null, "isolated schema-one cold migration fixture opens")
 	if alpha_file != null:
@@ -111,10 +113,10 @@ func _initialize() -> void:
 		var alpha_cold: Dictionary = SAVE.read_state(PATH)
 		_check(not alpha_cold.is_empty(), "schema-one cold migration reads original envelope")
 		if not alpha_cold.is_empty():
-			_check(alpha_cold.player.position.distance_to(TRACK.center(PI)) < 0.01 and alpha_cold.progress.lap == state.progress.lap and alpha_cold.progress.next_gate == state.progress.next_gate and is_equal_approx(float(alpha_cold.progress.last_safe_t), float(state.progress.last_safe_t)) and alpha_cold.best_time == state.best_time and alpha_cold.rivals[0].kart.position.distance_to(alpha.rivals[0].kart.position) < 0.01,
-				"schema-one cold migration retains safe reprojection, lane, best and progress")
-			_check(is_equal_approx(alpha_cold.rivals[0].cruise_speed, 13.0) and is_equal_approx(alpha_cold.rivals[1].cruise_speed, 12.0) and is_equal_approx(alpha_cold.rivals[2].cruise_speed, 11.0),
-				"schema-one cold migration uses the CLUB speed profile")
+			_check(alpha_cold.player.position.distance_to(TRACK.center(PI)) < 0.01 and alpha_cold.progress.lap == state.progress.lap and alpha_cold.progress.next_gate == state.progress.next_gate and is_equal_approx(float(alpha_cold.progress.last_safe_t), float(state.progress.last_safe_t)) and alpha_cold.best_time == 0.0 and alpha_cold.legacy_best_time == state.best_time and alpha_cold.rivals[0].kart.position.distance_to(alpha.rivals[0].kart.position) < 0.01,
+				"schema-one cold migration retains safe reprojection, lane, historical record and progress")
+			_check(alpha_cold.rivals[0].cruise_speed == DRIVE.FORWARD_LIMIT and alpha_cold.rivals[1].cruise_speed == DRIVE.FORWARD_LIMIT and alpha_cold.rivals[2].cruise_speed == DRIVE.FORWARD_LIMIT,
+				"schema-one cold migration restores the shared stock speed profile")
 	var invalid: Dictionary = encoded.duplicate(true)
 	invalid.difficulty = 3
 	_check(SAVE.decode(invalid).is_empty(), "invalid difficulty fails closed")

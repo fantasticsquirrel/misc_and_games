@@ -129,7 +129,7 @@ def thin_marks(samples, materials, collection):
 
 def terrain(collection, mats):
     # Continuous ground below physical y=0: no elevated ground sheets over the kart.
-    size, count = 66, 24
+    size, count = 110, 24
     verts = []
     for j in range(count + 1):
         for i in range(count + 1):
@@ -261,10 +261,10 @@ def setup_studio(collection):
     camera_data = bpy.data.cameras.new("Overview_ortho")
     camera = bpy.data.objects.new("STUDIO_Overview", camera_data)
     collection.objects.link(camera)
-    camera.location = (63, -77, 72)
+    camera.location = (115, -125, 112)
     aim(camera, (0, 0, 0))
     camera_data.type = 'ORTHO'
-    camera_data.ortho_scale = 110
+    camera_data.ortho_scale = 218
     scene.camera = camera
     sunlight = bpy.data.lights.new("WarmSun", 'SUN')
     sunlight.energy = 2.5

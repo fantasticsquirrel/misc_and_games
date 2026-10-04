@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -41,6 +42,39 @@ def test_route_is_exported_by_real_godot_track_math(tmp_path: Path) -> None:
         route["samples"][144]["t"], route["samples"][0]["t"],
     ]
     assert destination.read_bytes() == (ART / "route.json").read_bytes(), "Checked-in art route is stale"
+
+
+def test_checked_in_godot_route_is_long_and_has_two_straights_and_both_turns() -> None:
+    """Measure the exported gameplay route; Python never invents a second curve."""
+    route = json.loads((ART / "route.json").read_text())
+    samples = route["samples"]
+    distance = [0.0]
+    left, right = 0.0, 0.0
+    for a, b in zip(samples, samples[1:]):
+        ax, az = a["center"][0], a["center"][2]
+        bx, bz = b["center"][0], b["center"][2]
+        distance.append(distance[-1] + math.hypot(bx - ax, bz - az))
+        af, bf = a["forward"], b["forward"]
+        angle = math.degrees(math.atan2(af[0] * bf[2] - af[2] * bf[0],
+                                        af[0] * bf[0] + af[2] * bf[2]))
+        left += max(0.0, angle)
+        right += max(0.0, -angle)
+    assert distance[-1] >= 300.0
+    assert left >= 45.0 and right >= 45.0
+    qualifying_starts = []
+    for i, a in enumerate(samples[:-1]):
+        j = i + 1
+        while j < len(samples) and distance[j] - distance[i] < 40.0:
+            j += 1
+        if j == len(samples):
+            continue
+        x, z = a["center"][0], a["center"][2]
+        fx, fz = a["forward"][0], a["forward"][2]
+        if all(abs(fx * (s["center"][2] - z) - fz * (s["center"][0] - x)) <= 1.0
+               and fx * s["forward"][0] + fz * s["forward"][2] >= math.cos(math.radians(6.0))
+               for s in samples[i + 1:j + 1]):
+            qualifying_starts.append(distance[i])
+    assert qualifying_starts and qualifying_starts[-1] - qualifying_starts[0] >= 120.0
 
 
 def test_glb_and_editable_blend_are_real_bounded_artifacts() -> None:

@@ -17,11 +17,11 @@ func _close(a: float, b: float, tolerance: float = 0.001) -> bool:
 func _initialize() -> void:
 	var start: Vector3 = TrackMath.center(0.0)
 	var opposite: Vector3 = TrackMath.center(PI)
-	_check(start.distance_to(Vector3(0.0, 0.85, -18.0)) < 0.001, "start sits above terrain at south edge")
-	_check(opposite.distance_to(Vector3(0.0, 0.85, 18.0)) < 0.001, "opposite bend does not fold above start")
+	_check(start.distance_to(Vector3(-55.0, 0.85, -35.0)) < 0.001, "start sits above terrain at west end of the south straight")
+	_check(opposite.distance_to(Vector3(55.0, 0.85, 35.0)) < 0.001, "opposite gate sits at the north straight")
 	_check(start.distance_to(TrackMath.center(TAU)) < 0.001, "centerline closes")
 	var p: Vector3 = TrackMath.center(1.2)
-	_check(_close(p.x, 22.0 * sin(1.2)) and _close(p.z, -18.0 * cos(1.2)), "closed oval centerline follows the rendered course")
+	_check(p.x > 0.0 and p.z > -35.0 and p.z < -24.0, "S bend moves inward from the south straight")
 	var direction: Vector3 = TrackMath.tangent(1.2)
 	var numerical: Vector3 = TrackMath.center(1.201) - TrackMath.center(1.199)
 	numerical.y = 0.0

@@ -11,7 +11,7 @@ GODOT_BIN=/path/to/Godot_v4.x bash tools/blender_course/build.sh
 GODOT_BIN=/path/to/Godot_v4.x GODOT_SILENCE_ROOT_WARNING=1 /usr/bin/python3 -m pytest -v godot/kart-racer/tests/test_blender_course_pipeline.py
 ```
 
-Run commands from the repository root. The build uses Godot to sample 192 route segments and the four `RaceProgress.gate_t` planes into `route.json`, checks hashes of both gameplay source scripts before modeling, creates the `.blend`/`.glb`, then renders two Blender 1280×720 PNGs. `BLENDER_BIN` and `BLENDER_THREADS` are optional overrides (default two threads). No Blender script reimplements the analytical oval; the road and graded shoulders use exported edge positions (road rise +0.012 m; curb/wayfinding are visual overlays). Checkpoints are empty GLB transforms at the real game gate centers, while the corresponding visible pairs of beacons stand outside the full shoulder plus a safety margin.
+Run commands from the repository root. The build uses Godot to sample 192 route segments and the four `RaceProgress.gate_t` planes into `route.json`, checks hashes of both gameplay source scripts before modeling, creates the `.blend`/`.glb`, then renders two Blender 1280×720 PNGs. `BLENDER_BIN` and `BLENDER_THREADS` are optional overrides (default two threads). No Blender script reimplements the 448.5 m analytical closed route; its two 50 m straights, shallow S-bends and wide outer turns are derived from the exported edge positions (road rise +0.012 m; curb/wayfinding are visual overlays). The 220×220 m terrain covers the route and graded shoulders. Checkpoints are empty GLB transforms at the real game gate centers, while the corresponding visible pairs of beacons stand outside the full shoulder plus a safety margin.
 
 Optional repeatable **Godot host GLB import** preview on Linux with Xvfb/Mesa:
 
@@ -22,7 +22,7 @@ xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 GODOT_SILENCE
   --script "$PWD/tools/blender_course/capture_host.gd"
 ```
 
-`test_blender_course_import.gd` imports the **actual GLB** through `GLTFDocument`: checks all 193 sample centers, road/shoulder heights against `TrackMath.surface_height`, vertices at eight spaced positions, all four gate marker transforms against `RaceProgress`, and every vertex of the beacon/landmark/dune props for clearance. Python tests additionally check route freshness, real `.blend`/GLB signatures, camera-free GLB, bounded geometry and two host preview images. The `.blend` can be reopened in Blender and has 192 editable road quads.
+`test_blender_course_import.gd` imports the **actual GLB** through `GLTFDocument`: checks all 193 sample centers, forward tangents, widths and road/shoulder heights against `TrackMath.surface_height`, road and shoulder vertices at 24 spaced positions, terrain bounds, all four gate marker transforms against `RaceProgress`, and every vertex of the beacon/landmark/dune props for clearance. Python tests additionally check route freshness, real `.blend`/GLB signatures, camera-free GLB, bounded geometry and two host preview images. The `.blend` can be reopened in Blender and has 192 editable road quads.
 
 ## Files and art direction
 

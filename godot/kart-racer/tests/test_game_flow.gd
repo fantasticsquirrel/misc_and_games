@@ -109,9 +109,9 @@ func _run() -> void:
     var before: Vector3 = game.player_state.position
     var initial_yaw: float = game.player_state.yaw
     var gas: Rect2 = game.controls.regions["gas"]
-    var left: Rect2 = game.controls.regions["left"]
+    var slider: Rect2 = game.controls.regions["steer"]
     game.controls.press_local(10, gas.get_center())
-    game.controls.press_local(11, left.get_center())
+    game.controls.press_local(11, slider.get_center() - Vector2(slider.size.x * .35, 0.0))
     for i in range(45):
         await physics_frame
     check(game.player_state.position.distance_to(before) > 0.2, "two-thumb input actually moves player")

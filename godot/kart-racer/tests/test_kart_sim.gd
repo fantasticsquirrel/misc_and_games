@@ -48,11 +48,11 @@ func _initialize() -> void:
 	_check(steered.yaw > unsteered.yaw and absf(steered.position.x - unsteered.position.x) > 0.0001, "steer turns actual trajectory")
 	var left: Dictionary = KartSim.step(rolling, 0.0, 0.0, -1.0, 0.05)
 	_check(left.yaw < unsteered.yaw, "opposite steer turns the other direction")
-	var no_rails: Dictionary = KartSim.start_state(1.0)
+	var no_rails: Dictionary = KartSim.start_state(TrackMath.QUARTER * TrackMath.STRAIGHT_LENGTH / (2.0 * TrackMath.SIDE_HALF))
 	no_rails.speed = 12.0
-	for _i in range(32):
+	for _i in range(48):
 		no_rails = KartSim.step(no_rails, 0.0, 0.0, 0.0, 0.05)
-	_check(not no_rails.on_road, "kart does not auto-follow figure-eight bends")
+	_check(not no_rails.on_road, "kart does not auto-follow the S bend after a long straight")
 	var at_edge: Dictionary = KartSim.start_state(1.2)
 	var tangent: Vector3 = TrackMath.tangent(1.2)
 	var lateral := Vector3(-tangent.z, 0.0, tangent.x)
