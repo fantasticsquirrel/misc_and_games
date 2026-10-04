@@ -37,7 +37,7 @@ func _run() -> void:
 			break
 	_check(game.phase == "countdown" and game.rivals.size() == 3, "PRO race enters the three-rival grid")
 	if game.rivals.size() == 3:
-		_check(float(game.rivals[0].cruise_speed) > 15.0, "PRO selects a faster real RivalSim cruise speed")
+		_check(float(game.rivals[0].cruise_speed) == 26.0, "PRO keeps the stock player's cruise target rather than changing rival base speed")
 	game.pause_race()
 	var saved: Dictionary = SAVE.read_state(PATH)
 	_check(not saved.is_empty() and saved.get("difficulty", -1) == 2, "difficulty survives a real paused user:// save")
@@ -58,7 +58,7 @@ func _run() -> void:
 		await process_frame
 		if cold.phase == "paused":
 			break
-	_check(cold.phase == "paused" and cold.rivals.size() == 3 and cold.rivals[0].cruise_speed > 15.0, "saved PRO rivals cold-restore without auto-play")
+	_check(cold.phase == "paused" and cold.rivals.size() == 3 and cold.rivals[0].cruise_speed == 26.0, "saved PRO rivals cold-restore at the shared base speed without auto-play")
 	cold.exit_to_menu()
 	for _i in range(30):
 		await process_frame
@@ -70,6 +70,9 @@ func _run() -> void:
 	_check(not legacy.is_empty(), "valid paused race can seed an actual legacy disk fixture")
 	if not legacy.is_empty():
 		legacy.erase("difficulty")
+		legacy.erase("legacy_best_time")
+		legacy.erase("loadout")
+		legacy.erase("rival_loadouts")
 		legacy.resume_phase = "playing"
 		legacy.countdown = 0.0
 		legacy.elapsed = 43.75
@@ -93,7 +96,10 @@ func _run() -> void:
 				fixture.player.erase("grounded")
 				fixture.player.position = [0.0, 6.6, 0.0]
 				fixture.player.nearest_t = PI
-			var expected_player := TRACK.center(PI) if schema == 1 else Vector3(float(fixture.player.position[0]), float(fixture.player.position[1]), float(fixture.player.position[2]))
+			if schema == 2:
+				fixture.player.position = [0.0, .85, 18.0]
+				fixture.player.nearest_t = PI
+			var expected_player: Vector3 = TRACK.center(PI)
 			var file := FileAccess.open(PATH, FileAccess.WRITE)
 			_check(file != null, "schema-%d cold fixture can be written" % schema)
 			if file == null:
@@ -113,8 +119,8 @@ func _run() -> void:
 					break
 			_check(restored.phase == "paused", "schema-%d cold migration never auto-drives" % schema)
 			if restored.phase == "paused":
-				_check(is_equal_approx(restored.rivals[0].cruise_speed, 13.0) and is_equal_approx(restored.rivals[1].cruise_speed, 12.0) and is_equal_approx(restored.rivals[2].cruise_speed, 11.0), "schema-%d CLUB menu matches actual resumed rival speeds" % schema)
-				_check(restored.player_state.position.distance_to(expected_player) < 0.01 and restored.rivals[0].kart.position.distance_to(expected_rival) < 0.01 and restored.best_time == 51.0 and restored.progress.lap == 1 and restored.progress.next_gate == 3 and is_equal_approx(float(restored.progress.last_safe_t), PI), "schema-%d migration keeps player, rival lane, best and checkpoint" % schema)
+				_check(restored.rivals[0].cruise_speed == 26.0 and restored.rivals[1].cruise_speed == 26.0 and restored.rivals[2].cruise_speed == 26.0, "schema-%d CLUB menu and restored rivals share the player base speed" % schema)
+				_check(restored.player_state.position.distance_to(expected_player) < 0.01 and restored.rivals[0].kart.position.distance_to(expected_rival) < 0.01 and restored.best_time == 0.0 and restored.legacy_best_time == 51.0 and restored.progress.lap == 1 and restored.progress.next_gate == 3 and is_equal_approx(float(restored.progress.last_safe_t), PI), "schema-%d migration keeps player, rival lane, historical best and checkpoint" % schema)
 			restored.exit_to_menu()
 			for _i in range(30):
 				await process_frame

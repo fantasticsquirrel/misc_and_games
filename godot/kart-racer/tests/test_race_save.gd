@@ -23,9 +23,9 @@ func _sample() -> Dictionary:
         "progress": {"lap": 2, "next_gate": 3, "laps": 3, "finished": false,
             "last_safe_t": PI * 0.5 + 0.04},
         "rivals": [
-            RIVAL.start_state(0.18, 13.0),
-            RIVAL.start_state(0.26, 12.0),
-            RIVAL.start_state(0.34, 11.0),
+            RIVAL.start_state(0.18, 26.0),
+            RIVAL.start_state(0.26, 26.0),
+            RIVAL.start_state(0.34, 26.0),
         ],
         "elapsed": 43.75, "best_time": 51.0,
         "resume_phase": "playing", "countdown": 0.0,
@@ -46,7 +46,7 @@ func _run() -> void:
     new_run["elapsed"] = 0.0
     check(not save.encode(new_run).is_empty(), "zero completed laps is valid at the start of lap one")
     var encoded: Dictionary = save.encode(state)
-    check(encoded.get("schema", 0) == 4, "snapshot is version four for modular physical rivals")
+    check(encoded.get("schema", 0) == 5, "snapshot is version five for route-aware modular physical rivals")
     var decoded: Dictionary = save.decode(encoded)
     check(not decoded.is_empty(), "valid snapshot restores")
     check(decoded.player.position == state.player.position and decoded.player.speed == 12.0, "kart vector and speed survive codec")
@@ -56,6 +56,9 @@ func _run() -> void:
     var legacy_v2 := encoded.duplicate(true)
     legacy_v2["schema"] = 2
     legacy_v2.erase("difficulty")
+    legacy_v2.erase("legacy_best_time")
+    legacy_v2.erase("loadout")
+    legacy_v2.erase("rival_loadouts")
     legacy_v2["rivals"] = [
         {"t_abs": 5.1, "speed": 20.0, "lane": -1.35, "finished_at": -1.0},
         {"t_abs": 4.9, "speed": 18.0, "lane": 1.35, "finished_at": -1.0},
@@ -74,7 +77,7 @@ func _run() -> void:
     check(not migrated.is_empty(), "the installed alpha's schema-one race remains readable")
     if not migrated.is_empty():
         check(migrated.player.position.distance_to(TRACK.center(PI)) < 0.01 and migrated.player.grounded, "old crossing repositions safely to new route instead of spawning in empty space")
-        check(migrated.progress.lap == state.progress.lap and migrated.progress.next_gate == state.progress.next_gate and migrated.best_time == state.best_time, "legacy lap, gate, and best time survive migration")
+        check(migrated.progress.lap == state.progress.lap and migrated.progress.next_gate == state.progress.next_gate and migrated.best_time == 0.0 and migrated.legacy_best_time == state.best_time, "legacy lap and gate survive while the short-course record is archived")
     var legacy_file := FileAccess.open(PATH, FileAccess.WRITE)
     check(legacy_file != null, "legacy alpha snapshot can be written to the isolated test save path")
     if legacy_file != null:
@@ -85,7 +88,7 @@ func _run() -> void:
         if not migrated_cold.is_empty():
             check(migrated_cold.player.position.distance_to(TRACK.center(PI)) < 0.01 and migrated_cold.player.grounded, "disk-migrated kart starts safely on the new route")
             check(migrated_cold.progress.lap == state.progress.lap and migrated_cold.progress.next_gate == state.progress.next_gate, "disk-migrated lap and next gate survive")
-            check(is_equal_approx(float(migrated_cold.elapsed), 43.75) and is_equal_approx(float(migrated_cold.best_time), 51.0), "disk-migrated alpha clock and best time survive")
+            check(is_equal_approx(float(migrated_cold.elapsed), 43.75) and is_equal_approx(float(migrated_cold.best_time), 0.0) and is_equal_approx(float(migrated_cold.legacy_best_time), 51.0), "disk-migrated alpha clock and separate old-course record survive")
     var before_start := _sample()
     before_start["progress"]["lap"] = 0
     before_start["progress"]["next_gate"] = 1

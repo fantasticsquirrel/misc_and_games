@@ -1,6 +1,7 @@
 extends SceneTree
 
 const RIVAL = preload("res://scripts/rival_sim.gd")
+const KART = preload("res://scripts/kart_sim.gd")
 var difficulty: Variant
 var checks := 0
 var failures := 0
@@ -26,14 +27,15 @@ func _initialize() -> void:
 	var hard: Array[float] = difficulty.speeds(2)
 	_check(easy.size() == 3 and middle.size() == 3 and hard.size() == 3, "all choices configure all three rivals")
 	for index in range(3):
-		_check(easy[index] >= 8.0 and easy[index] < middle[index] and middle[index] < hard[index] and hard[index] <= 16.0, "preset %d affects a real AI cruise envelope" % index)
-	_check(middle == [13.0, 12.0, 11.0], "default CLUB preserves the familiar race envelope")
-	var rookie: Dictionary = RIVAL.start_state(0.04, easy[0])
-	var pro: Dictionary = RIVAL.start_state(0.04, hard[0])
-	for _frame in range(100):
-		rookie = RIVAL.step(rookie, 0.05)
-		pro = RIVAL.step(pro, 0.05)
-	_check(pro.kart.position.distance_to(rookie.kart.position) > 1.0 and pro.elapsed == rookie.elapsed, "PRO actually travels farther with the same clock and shared physics")
+		_check(easy[index] == KART.FORWARD_LIMIT and middle[index] == KART.FORWARD_LIMIT and hard[index] == KART.FORWARD_LIMIT, "rival %d has the same unmodified cruise speed at every difficulty" % index)
+	_check(difficulty.DEFAULT == 1 and difficulty.corner_penalty(0) > difficulty.corner_penalty(1) and difficulty.corner_penalty(1) > difficulty.corner_penalty(2), "CLUB remains default and harder settings brake less for bends")
+	var rookie: Dictionary = RIVAL.start_state(PI * .75, easy[0])
+	var pro: Dictionary = RIVAL.start_state(PI * .75, hard[0])
+	rookie.kart.speed = 14.0
+	pro.kart.speed = 14.0
+	rookie = RIVAL.step(rookie, .05, "standard", 0)
+	pro = RIVAL.step(pro, .05, "standard", 2)
+	_check(float(pro.kart.speed) > float(rookie.kart.speed) + .3 and pro.elapsed == rookie.elapsed and pro.cruise_speed == rookie.cruise_speed, "PRO actually brakes less in a bend while sharing the same physics and stock cruise")
 	_check(difficulty.speeds(-1).is_empty() and difficulty.speeds(3).is_empty() and difficulty.label(4).is_empty(), "unknown presets fail closed")
 	print("test_race_difficulty: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

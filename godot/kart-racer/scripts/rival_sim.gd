@@ -4,12 +4,13 @@ extends RefCounted
 const TrackMath = preload("res://scripts/track_math.gd")
 const KartSim = preload("res://scripts/kart_sim.gd")
 const RaceProgress = preload("res://scripts/race_progress.gd")
+const RaceDifficulty = preload("res://scripts/race_difficulty.gd")
 
-static func start_state(t: float = 0.04, cruise_speed: float = 13.0, laps: int = 3) -> Dictionary:
+static func start_state(t: float = 0.04, cruise_speed: float = KartSim.FORWARD_LIMIT, laps: int = 3) -> Dictionary:
 	return {
 		"kart": KartSim.start_state(t),
 		"progress": RaceProgress.start_state(laps),
-		"cruise_speed": clampf(cruise_speed, 8.0, 16.0),
+		"cruise_speed": clampf(cruise_speed, 8.0, KartSim.FORWARD_LIMIT),
 		"elapsed": 0.0,
 		"finished_at": -1.0,
 	}
@@ -22,7 +23,7 @@ static func steer_input(kart: Dictionary) -> float:
 	var desired_yaw := atan2(towards.x, -towards.z)
 	return clampf(wrapf(desired_yaw - float(kart.yaw), -PI, PI) * 1.8, -1.0, 1.0)
 
-static func step(state: Dictionary, delta: float, chassis_id: String = "") -> Dictionary:
+static func step(state: Dictionary, delta: float, chassis_id: String = "", difficulty: int = RaceDifficulty.DEFAULT) -> Dictionary:
 	var family: String = chassis_id if chassis_id != "" else String(state.get("chassis", "standard"))
 	var dt := clampf(delta, 0.0, KartSim.MAX_DELTA)
 	if dt <= 0.0 or bool(state.progress.finished):
@@ -34,8 +35,11 @@ static func step(state: Dictionary, delta: float, chassis_id: String = "") -> Di
 	# The same steering input drives the wheels and the shared kart physics.
 	var steer := steer_input(kart)
 	var bend := acos(clampf(TrackMath.tangent(t).dot(TrackMath.tangent(t + 0.22)), -1.0, 1.0))
-	var corner_speed := clampf(17.0 - 16.0 * bend, 9.0, 16.0)
-	var desired_speed := minf(float(state.cruise_speed), corner_speed)
+	var profile: Dictionary = KartSim.PROFILES.get(family, {})
+	var road_limit: float = float(profile.get("road_limit", KartSim.FORWARD_LIMIT))
+	var chassis_delta := road_limit - KartSim.FORWARD_LIMIT
+	var corner_speed := clampf(KartSim.FORWARD_LIMIT - RaceDifficulty.corner_penalty(difficulty) * bend + chassis_delta, 9.0, road_limit)
+	var desired_speed := minf(float(state.cruise_speed) + chassis_delta, corner_speed)
 	if not contact:
 		desired_speed = minf(desired_speed, 8.0)
 	var throttle := clampf((desired_speed - float(kart.speed)) * 1.5, 0.0, 1.0)

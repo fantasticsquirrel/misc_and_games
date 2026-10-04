@@ -36,6 +36,7 @@ var elapsed := 0.0
 var countdown := 3.0
 var ui_elapsed := 0.0
 var best_time := 0.0
+var legacy_best_time := 0.0
 var difficulty := DIFFICULTY.DEFAULT
 var last_error := ""
 var controls
@@ -80,6 +81,7 @@ func _ready() -> void:
     var saved: Dictionary = SAVE.read_state(save_path)
     if not saved.is_empty():
         best_time = float(saved.best_time)
+        legacy_best_time = float(saved.legacy_best_time)
         difficulty = int(saved.difficulty)
         difficulty_picker.select(difficulty)
         rival_loadouts.clear()
@@ -136,7 +138,7 @@ func _make_ui() -> void:
     difficulty_picker.name = "Difficulty"
     difficulty_picker.custom_minimum_size = Vector2(0.0, 52.0)
     difficulty_picker.add_theme_font_size_override("font_size", 21)
-    difficulty_picker.tooltip_text = "Set the three rival karts' pace for the next race"
+    difficulty_picker.tooltip_text = "Rivals brake earlier or later for turns"
     for choice in range(3):
         difficulty_picker.add_item(DIFFICULTY.label(choice), choice)
     difficulty_picker.select(difficulty)
@@ -800,6 +802,7 @@ func _restore_session(saved: Dictionary) -> void:
         rivals.append(rival.duplicate(true))
     elapsed = float(saved.elapsed)
     best_time = float(saved.best_time)
+    legacy_best_time = float(saved.legacy_best_time)
     countdown = float(saved.countdown)
     save_elapsed = 0.0
     resume_phase = String(saved.resume_phase)
@@ -813,7 +816,7 @@ func _save_current_run() -> bool:
     var resume_target: String = resume_phase if phase == "paused" else ("countdown" if phase == "countdown" else "playing")
     var state := {"player": player_state, "progress": progress, "rivals": rivals,
         "difficulty": difficulty, "loadout": loadout, "rival_loadouts": rival_loadouts,
-        "elapsed": elapsed, "best_time": best_time,
+        "elapsed": elapsed, "best_time": best_time, "legacy_best_time": legacy_best_time,
         "resume_phase": resume_target, "countdown": maxf(countdown, 0.0) if resume_target == "countdown" else 0.0}
     if not SAVE.write_state(state, save_path):
         last_error = "Race save failed; this run may not resume."
@@ -883,7 +886,7 @@ func _advance_rivals(delta: float) -> void:
     for i in range(rivals.size()):
         var prior_kart: Dictionary = rivals[i].kart
         var steering: float = 0.0 if bool(rivals[i].progress.finished) else RIVAL.steer_input(prior_kart)
-        rivals[i] = RIVAL.step(rivals[i], delta, String(rival_loadouts[i].chassis))
+        rivals[i] = RIVAL.step(rivals[i], delta, String(rival_loadouts[i].chassis), difficulty)
         if i < rival_nodes.size() and is_instance_valid(rival_nodes[i]):
             var next_kart: Dictionary = rivals[i].kart
             var direction := Vector3(sin(float(next_kart.yaw)), 0.0, -cos(float(next_kart.yaw)))

@@ -15,15 +15,15 @@ func check(value: bool, why: String) -> void:
 func _state() -> Dictionary:
     var rivals: Array[Dictionary] = []
     for i in range(3):
-        rivals.append(RIVAL.start_state(.18 + i * .08, 12.0))
+        rivals.append(RIVAL.start_state(.18 + i * .08, DRIVE.FORWARD_LIMIT))
     return {"player": DRIVE.start_state(), "progress": RULES.start_state(3), "rivals": rivals, "difficulty": 1, "elapsed": 0.0, "best_time": 44.5, "resume_phase": "countdown", "countdown": 2.75, "loadout": CATALOG.default_loadout("quad", "racer_bravo"), "rival_loadouts": [CATALOG.default_loadout("race", "racer_alpha"), CATALOG.default_loadout("dune", "racer_charlie"), CATALOG.default_loadout("quad", "racer_alpha")]}
 func _initialize() -> void:
     SAVE.clear(PATH)
     var original := _state()
     var encoded: Dictionary = SAVE.encode(original)
-    check(encoded.get("schema") == 4, "new save uses strict schema four")
-    if encoded.get("schema") != 4:
-        print("RACE_SAVE_V4_RED schema four absent")
+    check(encoded.get("schema") == 5, "new save uses strict route-aware schema five")
+    if encoded.get("schema") != 5:
+        print("RACE_SAVE_V4_RED schema five absent")
         quit(1)
         return
     check(SAVE.write_state(original, PATH), "write new garage race")
@@ -54,8 +54,12 @@ func _initialize() -> void:
     for schema in [3, 2, 1]:
         var legacy := encoded.duplicate(true)
         legacy.schema = schema
+        legacy.erase("legacy_best_time")
         legacy.erase("loadout")
         legacy.erase("rival_loadouts")
+        if schema == 3:
+            for index in range(3):
+                legacy.rivals[index].cruise_speed = 13.0 - index
         if schema < 3:
             legacy.erase("difficulty")
             legacy.rivals = [{"t_abs": .18, "speed": 12.0, "lane": -1.35, "finished_at": -1.0}, {"t_abs": .26, "speed": 12.0, "lane": 1.35, "finished_at": -1.0}, {"t_abs": .34, "speed": 12.0, "lane": 0.0, "finished_at": -1.0}]
@@ -69,7 +73,7 @@ func _initialize() -> void:
         check(not migrated.is_empty(), "schema %d cold disk migration succeeds" % schema)
         if not migrated.is_empty():
             check(migrated.loadout.chassis == "race" and CATALOG.valid_loadout(migrated.loadout) and migrated.rival_loadouts.size() == 3, "schema %d gains deterministic compatible defaults" % schema)
-            check(migrated.countdown == 2.75 and migrated.best_time == 44.5 and migrated.progress.next_gate == original.progress.next_gate, "schema %d preserves original countdown, best and gates" % schema)
+            check(migrated.countdown == 2.75 and migrated.best_time == 0.0 and migrated.legacy_best_time == 44.5 and migrated.progress.next_gate == original.progress.next_gate, "schema %d preserves countdown and gates while archiving the short-course record" % schema)
     SAVE.clear(PATH)
     print("RACE_SAVE_V4_%s %d checks %d failures" % ["PASS" if failures == 0 else "FAIL", checks, failures])
     quit(1 if failures else 0)

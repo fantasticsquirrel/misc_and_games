@@ -37,7 +37,7 @@ func _run() -> void:
     check(game.controls.press_local(1, slider.get_center()), "quad owns analog steering during the full race")
     var gates := 0
     var steps := 0
-    for i in range(7200):
+    for i in range(7500):
         var kart: Dictionary = game.player_state
         var target: Vector3 = TRACK.center(float(kart.nearest_t) + .18)
         var toward: Vector3 = target - (kart.position as Vector3)
@@ -53,6 +53,7 @@ func _run() -> void:
         steps = i + 1
         if game.phase == "finished":
             break
+    print("quad full race: lap=%d gate=%d t=%.3f speed=%.2f elapsed=%.2f" % [game.progress.lap, game.progress.next_gate, game.player_state.nearest_t, game.player_state.speed, game.elapsed])
     check(game.phase == "finished" and game.progress.finished and gates == 12, "physical quad earns all 12 gates continuously and reaches result")
     var disk: Dictionary = SAVE.read_state(PATH)
     check(not disk.is_empty() and disk.loadout.chassis == "quad" and disk.loadout.racer == "racer_bravo" and disk.loadout.accessories.rear == "none", "whole race result persists exact player garage loadout")

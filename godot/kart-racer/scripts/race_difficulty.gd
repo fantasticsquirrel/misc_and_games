@@ -1,11 +1,8 @@
 extends RefCounted
-## Three fixed, bounded RivalSim cruise targets; the player uses one shared physics model.
+## All stock rivals share the player's cruise speed; difficulty changes corner caution.
+const KartSim = preload("res://scripts/kart_sim.gd")
 const LABELS := ["ROOKIE", "CLUB", "PRO"]
-const PRESETS := [
-	[10.0, 9.0, 8.0],
-	[13.0, 12.0, 11.0],
-	[15.7, 15.0, 14.3],
-]
+const CORNER_PENALTIES := [42.0, 30.0, 20.0]
 const DEFAULT := 1
 
 static func label(index: int) -> String:
@@ -15,8 +12,11 @@ static func label(index: int) -> String:
 
 static func speeds(index: int) -> Array[float]:
 	var result: Array[float] = []
-	if index < 0 or index >= PRESETS.size():
+	if index < 0 or index >= LABELS.size():
 		return result
-	for speed in PRESETS[index]:
-		result.append(float(speed))
+	for _rival in range(3):
+		result.append(KartSim.FORWARD_LIMIT)
 	return result
+
+static func corner_penalty(index: int) -> float:
+	return CORNER_PENALTIES[index] if index >= 0 and index < CORNER_PENALTIES.size() else CORNER_PENALTIES[0]

@@ -1,12 +1,13 @@
 extends RefCounted
 
 # Offline, versioned, bounded save state. The game always restores it PAUSED.
-const SCHEMA := 4
+const SCHEMA := 5
 const DEFAULT_PATH := "user://kart-racer-state-v1.json"
 const MAX_BYTES := 65536
 const MAX_RECOVERY_BYTES := 1048576
 const MAX_SECONDS := 86400.0
 const TrackMath = preload("res://scripts/track_math.gd")
+const KartSim = preload("res://scripts/kart_sim.gd")
 const RaceProgress = preload("res://scripts/race_progress.gd")
 const RivalSim = preload("res://scripts/rival_sim.gd")
 const RaceDifficulty = preload("res://scripts/race_difficulty.gd")
@@ -65,13 +66,20 @@ static func encode(state: Dictionary) -> Dictionary:
             "finished_at": rival.get("finished_at")})
     var snapshot := {"schema": SCHEMA, "difficulty": state.get("difficulty"), "player": player, "progress": progress,
         "rivals": serialized_rivals, "elapsed": state.get("elapsed"),
-        "best_time": state.get("best_time"), "resume_phase": state.get("resume_phase"),
+        "best_time": state.get("best_time"), "legacy_best_time": state.get("legacy_best_time", 0.0),
+        "resume_phase": state.get("resume_phase"),
         "countdown": state.get("countdown"),
         "loadout": state.get("loadout", Catalog.default_loadout("race", "racer_alpha")),
         "rival_loadouts": state.get("rival_loadouts", _default_rivals())}
     return snapshot if not decode(snapshot).is_empty() else {}
 
-static func _decode_kart(value: Variant, legacy_alpha: bool) -> Dictionary:
+static func _old_center(t: float) -> Vector3:
+    return Vector3(22.0 * sin(t), 0.85 + 0.35 * (1.0 - cos(2.0 * t)), -18.0 * cos(t))
+
+static func _old_tangent(t: float) -> Vector3:
+    return Vector3(22.0 * cos(t), 0.0, 18.0 * sin(t)).normalized()
+
+static func _decode_kart(value: Variant, schema: int) -> Dictionary:
     if not value is Dictionary:
         return {}
     var kart: Dictionary = value
@@ -85,19 +93,39 @@ static func _decode_kart(value: Variant, legacy_alpha: bool) -> Dictionary:
         return {}
     if not _number(kart.get("nearest_t"), -0.5, TAU + 0.5) or not kart.get("on_road") is bool:
         return {}
-    if legacy_alpha:
+    if schema == 1:
         if kart.has("vertical_speed") or kart.has("grounded"):
             return {}
     elif not _number(kart.get("vertical_speed"), -30.0, 10.0) or not kart.get("grounded") is bool:
         return {}
     var t: float = fposmod(float(kart.nearest_t), TAU)
-    var direction: Vector3 = TrackMath.tangent(t)
-    return {"position": TrackMath.center(t) if legacy_alpha else Vector3(float(xyz[0]), float(xyz[1]), float(xyz[2])),
-        "yaw": atan2(direction.x, -direction.z) if legacy_alpha else float(kart.yaw),
-        "speed": float(kart.speed), "nearest_t": t if legacy_alpha else float(kart.nearest_t),
-        "on_road": true if legacy_alpha else bool(kart.on_road),
-        "vertical_speed": 0.0 if legacy_alpha else float(kart.vertical_speed),
-        "grounded": true if legacy_alpha else bool(kart.grounded)}
+    var position := Vector3(float(xyz[0]), float(xyz[1]), float(xyz[2]))
+    var yaw := float(kart.yaw)
+    var grounded := true if schema == 1 else bool(kart.grounded)
+    var on_road := true if schema == 1 else bool(kart.on_road)
+    var vertical_speed := 0.0 if schema == 1 else float(kart.vertical_speed)
+    if schema <= 4:
+        var new_direction: Vector3 = TrackMath.tangent(t)
+        var new_yaw := atan2(new_direction.x, -new_direction.z)
+        if schema == 1:
+            position = TrackMath.center(t)
+            yaw = new_yaw
+        else:
+            var prior_direction := _old_tangent(t)
+            var old_lateral := Vector3(prior_direction.z, 0.0, -prior_direction.x)
+            var old_delta := position - _old_center(t)
+            var lane := clampf(old_delta.dot(old_lateral), -TrackMath.half_width(t) + .4, TrackMath.half_width(t) - .4)
+            var new_lateral := Vector3(new_direction.z, 0.0, -new_direction.x)
+            position = TrackMath.center(t) + new_lateral * lane
+            if not grounded:
+                position.y += maxf(old_delta.y, 0.0)
+            yaw = wrapf(new_yaw + wrapf(yaw - atan2(prior_direction.x, -prior_direction.z), -PI, PI), -PI, PI)
+            on_road = grounded
+            if grounded:
+                vertical_speed = 0.0
+    return {"position": position, "yaw": yaw, "speed": float(kart.speed),
+        "nearest_t": t if schema <= 4 else float(kart.nearest_t),
+        "on_road": on_road, "vertical_speed": vertical_speed, "grounded": grounded}
 
 static func _decode_progress(value: Variant) -> Dictionary:
     if not value is Dictionary:
@@ -154,8 +182,11 @@ static func decode(snapshot: Variant) -> Dictionary:
     var difficulty := RaceDifficulty.DEFAULT
     var player_loadout: Dictionary = Catalog.default_loadout("race", "racer_alpha")
     var rival_loadouts: Array[Dictionary] = _default_rivals()
-    if schema == 4:
-        if not _exact_keys(snapshot, ["schema", "difficulty", "player", "progress", "rivals", "elapsed", "best_time", "resume_phase", "countdown", "loadout", "rival_loadouts"]):
+    if schema >= 4:
+        var required := ["schema", "difficulty", "player", "progress", "rivals", "elapsed", "best_time", "resume_phase", "countdown", "loadout", "rival_loadouts"]
+        if schema == 5:
+            required.append("legacy_best_time")
+        if not _exact_keys(snapshot, required):
             return {}
         if not _exact_keys(snapshot.player, ["position", "yaw", "speed", "nearest_t", "on_road", "vertical_speed", "grounded"]):
             return {}
@@ -176,12 +207,14 @@ static func decode(snapshot: Variant) -> Dictionary:
         if not _integer(snapshot.get("difficulty"), 0, 2):
             return {}
         difficulty = int(snapshot.difficulty)
-    var player: Dictionary = _decode_kart(snapshot.get("player"), schema == 1)
+    var player: Dictionary = _decode_kart(snapshot.get("player"), schema)
     var progress: Dictionary = _decode_progress(snapshot.get("progress"))
     var rivals = snapshot.get("rivals")
     if player.is_empty() or progress.is_empty() or not rivals is Array or rivals.size() != 3:
         return {}
     if not _number(snapshot.get("elapsed"), 0.0, MAX_SECONDS) or not _number(snapshot.get("best_time"), 0.0, MAX_SECONDS):
+        return {}
+    if schema == 5 and not _number(snapshot.get("legacy_best_time"), 0.0, MAX_SECONDS):
         return {}
     var overall_elapsed := float(snapshot.elapsed)
     var resume = snapshot.get("resume_phase")
@@ -201,15 +234,16 @@ static func decode(snapshot: Variant) -> Dictionary:
         else:
             if not item is Dictionary:
                 return {}
-            if schema == 4 and (not _exact_keys(item, ["kart", "progress", "cruise_speed", "elapsed", "finished_at"])
+            if schema >= 4 and (not _exact_keys(item, ["kart", "progress", "cruise_speed", "elapsed", "finished_at"])
                 or not _exact_keys(item.get("kart"), ["position", "yaw", "speed", "nearest_t", "on_road", "vertical_speed", "grounded"])
                 or not _exact_keys(item.get("progress"), ["lap", "next_gate", "laps", "finished", "last_safe_t"])):
                 return {}
-            var opponent_kart: Dictionary = _decode_kart(item.get("kart"), false)
+            var opponent_kart: Dictionary = _decode_kart(item.get("kart"), schema)
             var opponent_progress: Dictionary = _decode_progress(item.get("progress"))
             if opponent_kart.is_empty() or opponent_progress.is_empty():
                 return {}
-            if not _number(item.get("cruise_speed"), 8.0, 16.0) or not _number(item.get("elapsed"), 0.0, MAX_SECONDS):
+            var valid_cruise := _number(item.get("cruise_speed"), 8.0, 16.0) if schema < 5 else _number(item.get("cruise_speed"), KartSim.FORWARD_LIMIT, KartSim.FORWARD_LIMIT)
+            if not valid_cruise or not _number(item.get("elapsed"), 0.0, MAX_SECONDS):
                 return {}
             if not _number(item.get("finished_at"), -1.0, MAX_SECONDS):
                 return {}
@@ -218,7 +252,7 @@ static func decode(snapshot: Variant) -> Dictionary:
             if opponent_elapsed > overall_elapsed + 0.1 or (opponent_finish >= 0.0) != bool(opponent_progress.finished) or opponent_finish > opponent_elapsed:
                 return {}
             rival = {"kart": opponent_kart, "progress": opponent_progress,
-                "cruise_speed": float(item.cruise_speed), "elapsed": opponent_elapsed,
+                "cruise_speed": KartSim.FORWARD_LIMIT if schema < 5 else float(item.cruise_speed), "elapsed": opponent_elapsed,
                 "finished_at": opponent_finish}
         if rival.is_empty():
             return {}
@@ -227,7 +261,8 @@ static func decode(snapshot: Variant) -> Dictionary:
         clean_rivals.append(rival)
     return {"player": player, "progress": progress, "rivals": clean_rivals,
         "difficulty": difficulty, "loadout": player_loadout, "rival_loadouts": rival_loadouts,
-        "elapsed": overall_elapsed, "best_time": float(snapshot.best_time),
+        "elapsed": overall_elapsed, "best_time": float(snapshot.best_time) if schema == 5 else 0.0,
+        "legacy_best_time": float(snapshot.legacy_best_time) if schema == 5 else float(snapshot.best_time),
         "resume_phase": String(resume), "countdown": float(countdown_left)}
 
 static func write_state(state: Dictionary, path: String = DEFAULT_PATH) -> bool:

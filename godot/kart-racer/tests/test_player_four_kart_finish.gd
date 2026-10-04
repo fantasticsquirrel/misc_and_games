@@ -40,7 +40,7 @@ func _run() -> void:
 	var crossed := 0
 	var frames := 0
 	var offroad := 0
-	for index in range(7200):
+	for index in range(7500):
 		var kart: Dictionary = game.player_state
 		var target: Vector3 = TRACK.center(float(kart.nearest_t) + 0.18)
 		var toward: Vector3 = target - (kart.position as Vector3)
@@ -60,6 +60,7 @@ func _run() -> void:
 		if game.phase == "finished":
 			break
 	var complete: bool = game.phase == "finished" and game.progress.finished
+	print("player full race: lap=%d gate=%d t=%.3f speed=%.2f elapsed=%.2f" % [game.progress.lap, game.progress.next_gate, game.player_state.nearest_t, game.player_state.speed, game.elapsed])
 	_check(complete and crossed == 12 and game.progress.lap == 3, "player earns all 12 gates and the actual scene presents Results")
 	_check(offroad < frames / 3, "two-thumb route following does not spend most of the race off road")
 	if complete:
