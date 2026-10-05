@@ -29,10 +29,10 @@ func _initialize() -> void:
     var pro_straight: Dictionary = rival.call("step", straight, .05, "standard", 2)
     check(is_equal_approx(float(rookie_straight.kart.speed), float(pro_straight.kart.speed)) and float(rookie_straight.kart.speed) > 14.0, "all difficulty modes accelerate identically on the course's real straight")
     var bend: Dictionary = rival.call("start_state", PI * .75, KART.FORWARD_LIMIT)
-    bend.kart.speed = 14.0
-    var rookie_curve: Dictionary = rival.call("step", bend, .05, "standard", 0)
-    var pro_curve: Dictionary = rival.call("step", bend, .05, "standard", 2)
-    check(float(rookie_curve.kart.speed) + .3 < float(pro_curve.kart.speed), "difficulty changes actual physical corner speed without changing stored base speed")
+    bend.kart.speed = float(KART.PROFILES["race"].road_limit) - .5
+    var rookie_curve: Dictionary = rival.call("step", bend, .05, "race", 0)
+    var pro_curve: Dictionary = rival.call("step", bend, .05, "race", 2)
+    check(float(rookie_curve.kart.speed) + .3 < float(pro_curve.kart.speed), "difficulty changes actual physical corner speed near the player's chassis limit")
     check(rookie_curve.kart.on_road and pro_curve.kart.on_road and rookie_curve.cruise_speed == KART.FORWARD_LIMIT and pro_curve.cruise_speed == KART.FORWARD_LIMIT, "first curve step stays on road with equal stock targets")
     print("CORNER_DIFFICULTY_PARITY %d checks %d failures" % [checks, failures])
     quit(1 if failures else 0)

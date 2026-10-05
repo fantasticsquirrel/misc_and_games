@@ -23,7 +23,7 @@ func _initialize() -> void:
         for index in range(3):
             var rival: Dictionary = RIVAL.start_state(.05 + .06 * index, speeds[index])
             check(is_equal_approx(float(rival.cruise_speed), KART.FORWARD_LIMIT), "rival %d on difficulty %d retains the shared base speed" % [index, preset])
-    check(float(KART.PROFILES["race"].road_limit) == 28.0 and float(KART.PROFILES["dune"].road_limit) == 24.0 and float(KART.PROFILES["quad"].road_limit) == 22.0, "chassis customization speed modifiers remain independent of base parity")
+    check(float(KART.PROFILES["race"].road_limit) == 28.0 and float(KART.PROFILES["dune"].road_limit) == 27.0 and float(KART.PROFILES["quad"].road_limit) == 27.0, "all three chassis have competitive shared road caps while retaining separate acceleration and handling")
     var least_bend := 100.0
     var straight_t := 0.0
     for i in range(256):

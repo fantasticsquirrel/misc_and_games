@@ -87,5 +87,7 @@ static func animate_wheels(kart: Node3D, wheel_id: String, signed_distance: floa
         var roll_pivot := steer_pivot.get_node_or_null("RollPivot") as Node3D
         if roll_pivot == null:
             continue
-        steer_pivot.rotation.y = clampf(steer, -1.0, 1.0) * VISUAL_STEER_MAX if index < 2 else 0.0
+        # Godot's positive Y pivot turns a local -Z wheel toward -X, whereas
+        # KartSim's positive steer turns the kart toward its local +X.
+        steer_pivot.rotation.y = -clampf(steer, -1.0, 1.0) * VISUAL_STEER_MAX if index < 2 else 0.0
         roll_pivot.rotation.x = wrapf(roll_pivot.rotation.x + roll_delta, -PI, PI)
