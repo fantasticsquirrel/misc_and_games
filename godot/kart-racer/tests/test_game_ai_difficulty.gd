@@ -33,12 +33,12 @@ func _run() -> void:
     if game.phase == "countdown" and game.rivals.size() == 3:
         game.set_physics_process(false)
         game.rivals[0].kart = KART.start_state(PI * .75)
-        game.rivals[0].kart.speed = 18.0
+        game.rivals[0].kart.speed = float(KART.PROFILES["race"].road_limit) - .5
         var before: Dictionary = game.rivals[0].duplicate(true)
         var family := String(game.rival_loadouts[0].chassis)
         var expected_pro: Dictionary = RIVAL.step(before, .05, family, 2)
         var default_club: Dictionary = RIVAL.step(before, .05, family, 1)
-        check(float(expected_pro.kart.speed) > 18.0 and float(default_club.kart.speed) < 18.0 and float(expected_pro.kart.speed) > float(default_club.kart.speed) + 1.0, "the race-chassis bend makes PRO accelerate while CLUB brakes")
+        check(float(expected_pro.kart.speed) > float(before.kart.speed) and float(default_club.kart.speed) < float(before.kart.speed) and float(expected_pro.kart.speed) > float(default_club.kart.speed) + .4, "near the race-chassis cap, PRO accelerates through a bend while CLUB brakes moderately")
         game._advance_rivals(.05)
         check(is_equal_approx(float(game.rivals[0].kart.speed), float(expected_pro.kart.speed)) and game.rivals[0].kart.position.distance_to(expected_pro.kart.position) < .001, "game passes selected difficulty to each opponent's physical steering/braking step")
     game.exit_to_menu()

@@ -31,11 +31,11 @@ func _initialize() -> void:
 	_check(difficulty.DEFAULT == 1 and difficulty.corner_penalty(0) > difficulty.corner_penalty(1) and difficulty.corner_penalty(1) > difficulty.corner_penalty(2), "CLUB remains default and harder settings brake less for bends")
 	var rookie: Dictionary = RIVAL.start_state(PI * .75, easy[0])
 	var pro: Dictionary = RIVAL.start_state(PI * .75, hard[0])
-	rookie.kart.speed = 14.0
-	pro.kart.speed = 14.0
-	rookie = RIVAL.step(rookie, .05, "standard", 0)
-	pro = RIVAL.step(pro, .05, "standard", 2)
-	_check(float(pro.kart.speed) > float(rookie.kart.speed) + .3 and pro.elapsed == rookie.elapsed and pro.cruise_speed == rookie.cruise_speed, "PRO actually brakes less in a bend while sharing the same physics and stock cruise")
+	rookie.kart.speed = float(KART.PROFILES["race"].road_limit) - .5
+	pro.kart.speed = rookie.kart.speed
+	rookie = RIVAL.step(rookie, .05, "race", 0)
+	pro = RIVAL.step(pro, .05, "race", 2)
+	_check(float(pro.kart.speed) > float(rookie.kart.speed) + .3 and pro.elapsed == rookie.elapsed and pro.cruise_speed == rookie.cruise_speed, "PRO brakes less near the shared race-kart cap in a real bend")
 	_check(difficulty.speeds(-1).is_empty() and difficulty.speeds(3).is_empty() and difficulty.label(4).is_empty(), "unknown presets fail closed")
 	print("test_race_difficulty: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

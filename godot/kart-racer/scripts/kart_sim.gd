@@ -20,8 +20,8 @@ const MAX_FALL_SPEED := 30.0
 # Blender road paint remains cosmetic. Values stay inside the v3 save envelope.
 const PROFILES := {
     "race": {"accel": 13.0, "brake": 23.0, "road_limit": 28.0, "off_limit": 10.5, "off_drag": 5.5, "steer": 2.5},
-    "dune": {"accel": 11.5, "brake": 19.0, "road_limit": 24.0, "off_limit": 15.0, "off_drag": 1.3, "steer": 2.55},
-    "quad": {"accel": 10.5, "low_accel": 16.0, "brake": 20.0, "road_limit": 22.0, "off_limit": 13.5, "off_drag": 2.0, "steer": 3.35},
+    "dune": {"accel": 11.5, "brake": 19.0, "road_limit": 27.0, "off_limit": 15.0, "off_drag": 1.3, "steer": 2.55},
+    "quad": {"accel": 10.5, "low_accel": 16.0, "brake": 20.0, "road_limit": 27.0, "off_limit": 13.5, "off_drag": 2.0, "steer": 3.35},
 }
 
 static func start_state(t: float = 0.04) -> Dictionary:
