@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERIFIER = ROOT / "qa/verify_apk.py"
 CURRENT = ROOT / "build/Kart-Racer-Alpha-v2-arm64.apk"
 FAKE_TEMPLATE_CLASS = b"\xca\xfe\xba\xbe" + b"synthetic Kotlin probe classfile".ljust(1734, b"\x00")
-PRIOR_LAB = Path("/root/archives/little-game-hub/2026-09-30/Godot-KartLab-v5-jni-arm64.apk")
+PRIOR_LAB = Path.home() / "archives/little-game-hub/2026-09-30/Godot-KartLab-v5-jni-arm64.apk"
 
 
 class PlayableArtifactControls(unittest.TestCase):
