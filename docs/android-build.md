@@ -1,5 +1,17 @@
 # Android builds
 
+## Standalone Kart Racer
+
+Kart Racer is a separate Godot app, not an Expo build or a Hub upgrade. The supported
+source and **Android Realtime Trial** preset are documented in
+[`godot/kart-racer/README.md`](../godot/kart-racer/README.md). Preserve the exact
+user-tested vc6 APK; source cleanup does not approve a replacement. A future APK
+needs a new versionCode and exact-byte verification/review. The provider-authority
+and conservative 16-KiB native gates remain open. Historical v3/V5 verifiers and
+approvals cannot certify the cleaned realtime resource inventory.
+
+The following commands apply only to **Little Game Hub**.
+
 ## App identity
 
 - Package: `com.fantasticsquirrel.miscandgames`

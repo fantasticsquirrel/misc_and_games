@@ -1,176 +1,166 @@
 extends SceneTree
-
-const DRIVE = preload("res://scripts/kart_sim.gd")
+# Exact live contact phase: OBBs, finite correction/impulse, real height and
+# pending gates. No obsolete joint-chain or continuous-edge certificate claims.
+const KART = preload("res://scripts/kart_sim.gd")
 const RIVAL = preload("res://scripts/rival_sim.gd")
 const RULES = preload("res://scripts/race_progress.gd")
 const TRACK = preload("res://scripts/track_math.gd")
-var collision: Variant
+const COLLISION = preload("res://scripts/race_collision.gd")
+const FRAME = preload("res://scripts/realtime_race_frame.gd")
+const SUPPORT = preload("res://tests/realtime_test_support.gd")
 var checks := 0
 var failures := 0
-
-func _check(ok: bool, why: String) -> void:
+func check(ok: bool, why: String) -> void:
 	checks += 1
 	if not ok:
 		failures += 1
 		push_error(why)
+func pending(gate: int = 1) -> Dictionary:
+	var p := RULES.start_state()
+	p.next_gate = gate
+	return p
+func plane(gate: int, point: Vector3) -> float:
+	return (point-TRACK.center(RULES.gate_t(gate))).dot(TRACK.tangent(RULES.gate_t(gate)))
 
-func _one(rival: Dictionary) -> Array[Dictionary]:
-	var result: Array[Dictionary] = [rival]
-	return result
+func _six_pairs() -> void:
+	for a in range(4):
+		for b in range(a+1,4):
+			var families: Array = ["race", "dune", "quad", "race"]
+			var karts: Array = [KART.start_state(.3),KART.start_state(1.0),KART.start_state(2.0),KART.start_state(3.0)]
+			karts[b] = karts[a].duplicate(true)
+			var fw := TRACK.tangent(float(karts[a].nearest_t))
+			var length: float = COLLISION.HALF_EXTENTS[families[a]].y + COLLISION.HALF_EXTENTS[families[b]].y
+			karts[b].position += fw * (length-.14)
+			karts[a].speed = 12.0
+			karts[b].speed = 4.0
+			var p: Array = [pending(),pending(),pending(),pending()]
+			var frozen: Array = karts.duplicate(true)
+			var original_progress := var_to_bytes(p)
+			var work := {"pair_tests":0,"contacts":0}
+			check(not COLLISION._footprint_overlap(karts[a],karts[b],families[a],families[b]).is_empty(), "pair %d/%d starts with real mixed-family contact" % [a,b])
+			FRAME._contacts(karts,p,families,work)
+			check(work.contacts > 0 and work.pair_tests >= 6 and work.pair_tests <= 24, "all six pairs have a bounded live contact phase")
+			check(COLLISION._footprint_overlap(karts[a],karts[b],families[a],families[b]).is_empty(), "shallow mixed-family contact separates")
+			check(is_equal_approx(karts[a].speed,8.0) and is_equal_approx(karts[b].speed,8.0), "equal-mass normal impulse transfers momentum once, not multiplicative damping")
+			for i in range(4):
+				check(karts[i].position.distance_to(frozen[i].position) <= FRAME.MAX_CORRECTION+.00001 and karts[i].position.y == frozen[i].position.y, "correction respects cumulative per-entrant budget and exact height")
+			check(var_to_bytes(p) == original_progress, "collision phase cannot mutate any credited progress")
+			check(SUPPORT.perimeter_edge(karts[a],families[a]) > .10 and SUPPORT.perimeter_edge(karts[b],families[b]) > .10, "center-road resolved bodies have independently sampled paved perimeter")
 
-func _pending(gate: int = 1) -> Dictionary:
-	var progress: Dictionary = RULES.start_state(3)
-	progress.next_gate = gate
-	return progress
+func _obb_and_vertical() -> void:
+	var a := KART.start_state(.3)
+	var b := RIVAL.start_state(.3)
+	var fw := TRACK.tangent(.3)
+	var side := Vector3(-fw.z,0.0,fw.x)
+	b.kart.position += side * 3.1
+	check(COLLISION._footprint_overlap(a,b.kart,"race","race").is_empty(), "nearby aligned but separate rectangles do not collide")
+	b.kart.yaw += PI/2.0
+	check(not COLLISION._footprint_overlap(a,b.kart,"race","race").is_empty(), "rotated long silhouette contacts where aligned width clears")
+	var reverse := COLLISION._footprint_overlap(b.kart,a,"race","race")
+	var forward := COLLISION._footprint_overlap(a,b.kart,"race","race")
+	check(is_equal_approx(reverse.depth,forward.depth) and reverse.direction.is_equal_approx(-forward.direction), "SAT depth is symmetric and its normal reverses")
+	for height in [0.0, COLLISION.MAX_VERTICAL_GAP + .001, 5.0]:
+		b.kart = a.duplicate(true)
+		b.kart.position.y += height
+		var before := var_to_bytes([a,b])
+		var out := SUPPORT.contact_frame(a,pending(),[b])
+		check(out.work.contacts > 0 if height == 0.0 else out.work.contacts == 0, "vertical separation is handled before planar SAT")
+		check(out.player.position.y == a.position.y and out.rivals[0].kart.position.y == b.kart.position.y, "contact never snaps either kart onto a road/bridge")
+		if height > 0.0: check(out.player == a and out.rivals[0] == b, "vertically separated state remains byte-for-byte unchanged")
+		check(var_to_bytes([a,b]) == before, "owned contact fixture preserves source state")
+	var distant := RIVAL.start_state(PI)
+	var clear := SUPPORT.contact_frame(a,pending(),[distant])
+	check(clear.player == a and clear.rivals[0] == distant and clear.work.contacts == 0, "noncontact does no physical work")
 
-func _signed_plane(gate: int, point: Vector3) -> float:
-	var t: float = [0.0, TAU * 0.25, TAU * 0.5, TAU * 0.75, 0.0][gate]
-	return (point - TRACK.center(t)).dot(TRACK.tangent(t))
+func _gate_contact(gate: int, sign_side: float, near_rival: bool) -> void:
+	var t := RULES.gate_t(gate)
+	var fw := TRACK.tangent(t)
+	var lateral := Vector3(fw.z,0.0,-fw.x)
+	var near := TRACK.center(t)+fw*(sign_side*.01)-lateral*.05
+	var far := TRACK.center(t)+fw*sign_side+lateral*.05
+	var a := KART.start_state(t)
+	var b := RIVAL.start_state(t)
+	a.position = far if near_rival else near
+	b.kart.position = near if near_rival else far
+	a.yaw += sign_side*.08
+	b.kart.yaw += sign_side*.08
+	var p := pending(gate if not near_rival else (2 if gate == 1 else 1))
+	b.progress = pending(gate if near_rival else (2 if gate == 1 else 1))
+	var frozen := var_to_bytes([a,p,b])
+	var hit := COLLISION._footprint_overlap(a,b.kart)
+	check(not hit.is_empty(), "gate fixture really overlaps oriented footprints")
+	if hit.is_empty(): return
+	var ungated: Vector3 = hit.direction * minf(FRAME.MAX_CORRECTION,(float(hit.depth)+.0002)*.5) * (-1.0 if near_rival else 1.0)
+	check(plane(gate,near)*plane(gate,near+ungated) < 0.0, "actual bounded unguarded correction would cross pending gate")
+	var out := SUPPORT.contact_frame(a,p,[b])
+	var corrected: Dictionary = out.rivals[0].kart if near_rival else out.player
+	check(plane(gate,near)*plane(gate,corrected.position) > 0.0, "player/rival contact cannot cross either side of gate %d" % gate)
+	check(out.progress == p and out.rivals[0].progress == b.progress and out.rivals[0].finished_at == b.finished_at, "contact cannot mint a gate or finish time")
+	check(out.player.position.distance_to(a.position) <= FRAME.MAX_CORRECTION+.00001 and out.rivals[0].kart.position.distance_to(b.kart.position) <= FRAME.MAX_CORRECTION+.00001, "gate-blocked contact retains bounded displacement")
+	check(var_to_bytes([a,p,b]) == frozen, "gate fixture inputs stay owned")
+	# Feed the corrected pose, not the old uncorrected origin, to the next
+	# real frame. With zero physical travel there can be no delayed gate credit.
+	var next := FRAME.step(SUPPORT.player_snapshot(corrected,"race"),pending(gate),{"throttle":0.0,"brake":0.0,"steer":0.0,"drift":false},1.0/60.0)
+	check(next.work.contacts == 0 and next.player.position == corrected.position and next.progress == pending(gate), "correction has no delayed credit in the following real physical frame")
 
-func _check_gate_contact(gate: int, side: float, near_rival: bool) -> void:
-	var t: float = TAU * 0.25 if gate == 1 else 0.0
-	var forward: Vector3 = TRACK.tangent(t)
-	var lateral := Vector3(forward.z, 0.0, -forward.x)
-	var near: Vector3 = TRACK.center(t) + forward * (side * 0.01) - lateral * 0.05
-	var far: Vector3 = TRACK.center(t) + forward * (side * 1.0) + lateral * 0.05
-	var player: Dictionary = DRIVE.start_state(t)
-	var rival: Dictionary = RIVAL.start_state(t, 13.0)
-	player.position = far if near_rival else near
-	rival.kart.position = near if near_rival else far
-	player.yaw += side * 0.08
-	rival.kart.yaw += side * 0.08
-	var oblique := Vector3(sin(float(player.yaw)), 0.0, -cos(float(player.yaw)))
-	var oblique_side := Vector3(oblique.z, 0.0, -oblique.x)
-	_check(_signed_plane(gate, near) * _signed_plane(gate, near - oblique_side * 0.9) < 0.0,
-		"oblique collision fixture really can cross the curved checkpoint plane")
-	rival.progress = _pending(gate if near_rival else (2 if gate == 1 else 1))
-	var original_player: Dictionary = player.duplicate(true)
-	var original_rival: Dictionary = rival.duplicate(true)
-	var player_progress: Dictionary = _pending(gate if not near_rival else (2 if gate == 1 else 1))
-	var original_progress: Dictionary = player_progress.duplicate(true)
-	var old_near: Vector3 = original_rival.kart.position if near_rival else original_player.position
-	var overlap: Dictionary = collision._footprint_overlap(player, rival.kart)
-	_check(not overlap.is_empty(), "oblique gate fixture overlaps the actual oriented kart footprints")
-	if not overlap.is_empty():
-		var ungated_shift: Vector3 = overlap.direction * minf(0.9, (float(overlap.depth) + 0.02) * 0.5) * (-1.0 if near_rival else 1.0)
-		_check(_signed_plane(gate, old_near) * _signed_plane(gate, old_near + ungated_shift) < 0.0,
-			"the selected contact correction would cross the pending plane without its guard")
-	var result: Dictionary = collision.resolve(player, player_progress, _one(rival))
-	var new_near: Vector3 = result.rivals[0].kart.position if near_rival else result.player.position
-	_check(_signed_plane(gate, old_near) * _signed_plane(gate, new_near) > 0.0,
-		"contact must not carry %s across pending %s from either side (side %s)" % ["rival" if near_rival else "player", "finish" if gate == 4 else "gate 1", side])
-	_check(result.rivals[0].progress == rival.progress and player_progress == original_progress and result.player.position.distance_to(player.position) <= 0.91 and result.rivals[0].kart.position.distance_to(rival.kart.position) <= 0.91,
-		"gate-plane protection cannot credit progress or exceed bounded displacement")
-	_check(player == original_player and rival == original_rival, "gate contact leaves caller-owned state untouched")
+func _one_sided_and_edge() -> void:
+	for swapped in [false,true]:
+		var t := RULES.gate_t(1)
+		var fw := TRACK.tangent(t)
+		var stuck := KART.start_state(t)
+		stuck.position -= fw*.01
+		var trailing := RIVAL.start_state(t)
+		trailing.kart.position = stuck.position-fw*(2.0*COLLISION.HALF_EXTENTS.race.y-.15)
+		trailing.progress = pending(1)
+		var player: Dictionary = trailing.kart if swapped else stuck
+		var rival := RIVAL.start_state(t)
+		rival.kart = stuck if swapped else trailing.kart
+		rival.progress = pending(1)
+		var out := SUPPORT.contact_frame(player,pending(1),[rival])
+		var near: Dictionary = out.rivals[0].kart if swapped else out.player
+		var far: Dictionary = out.player if swapped else out.rivals[0].kart
+		check(plane(1,near.position) < 0.0 and near.position.distance_to(stuck.position) < .01 and far.position != trailing.kart.position, "pending gate refuses crossing shifts while safe one-sided and sub-plane corrections survive")
+		check(COLLISION._footprint_overlap(near,far).is_empty() and far.position.distance_to(trailing.kart.position) <= FRAME.MAX_CORRECTION+.00001, "bounded repeated sweeps separate a shallow gate-blocked pair in either order")
+	var kart := KART.start_state(.3)
+	var fw := TRACK.tangent(.3)
+	var side := Vector3(-fw.z,0.0,fw.x)
+	kart.position += side*(TRACK.half_width(.3)-.11)
+	check(FRAME._shift(kart,pending(),side*.22) == kart.position, "actual road-center edge guard refuses an outward contact shift")
+	check(FRAME._shift(kart,pending(),-side*.10) != kart.position, "safe inward center correction remains available")
+	kart.on_road = false
+	kart.position.y += 3.0
+	check(FRAME._shift(kart,pending(),-side*.10).y == kart.position.y, "offroad contact preserves actual airborne height")
+
+func _grazing_and_pileup() -> void:
+	var a := KART.start_state(.3)
+	a.speed = 12.0
+	var b := RIVAL.start_state(.3)
+	b.kart.speed = 12.0
+	b.kart.position += TRACK.tangent(.3)*(2.0*COLLISION.HALF_EXTENTS.race.y-.05)
+	var out := SUPPORT.contact_frame(a,pending(),[b])
+	check(out.work.contacts > 0 and COLLISION._footprint_overlap(out.player,out.rivals[0].kart).is_empty(), "equal-speed grazing contact still separates")
+	check(out.player.speed == 12.0 and out.rivals[0].kart.speed == 12.0, "equal-speed grazing never applies arbitrary speed damping")
+	var pile: Array = [RIVAL.start_state(.3),RIVAL.start_state(.3),RIVAL.start_state(.3)]
+	var frozen := var_to_bytes([a,pile])
+	out = SUPPORT.contact_frame(a,pending(),pile)
+	check(out == SUPPORT.contact_frame(a,pending(),pile), "infeasible contact pileup replays deterministically")
+	var karts: Array = [out.player,out.rivals[0].kart,out.rivals[1].kart,out.rivals[2].kart]
+	var remaining := 0
+	for i in range(4):
+		check(karts[i].position.distance_to(a.position) <= FRAME.MAX_CORRECTION+.00001, "multi-contact correction is cumulative, not a fresh budget per pair")
+		for j in range(i+1,4):
+			if not COLLISION._footprint_overlap(karts[i],karts[j]).is_empty(): remaining += 1
+	check(remaining > 0 and out.work.pair_tests <= 24, "infeasible pileup honestly retains residual contact under finite work, not a fictitious global certificate")
+	check(var_to_bytes([a,pile]) == frozen and out.rivals.map(func(row): return row.progress) == pile.map(func(row): return row.progress), "pileup owns inputs and does not invent checkpoint progress")
 
 func _initialize() -> void:
-	collision = load("res://scripts/race_collision.gd")
-	if collision == null:
-		push_error("EXPECTED_RED: race_collision.gd not yet implemented")
-		quit(1)
-		return
-	var player: Dictionary = DRIVE.start_state(0.30)
-	player.speed = 13.0
-	var rival: Dictionary = RIVAL.start_state(0.30, 13.0)
-	rival.kart.speed = 12.0
-	var old_player: Dictionary = player.duplicate(true)
-	var old_rival: Dictionary = rival.duplicate(true)
-	var first: Dictionary = collision.resolve(player, _pending(), _one(rival))
-	_check(first.has_all(["player", "rivals"]) and first.rivals.size() == 1, "contact returns one physical player and unchanged entrant inventory")
-	if first.has_all(["player", "rivals"]) and first.rivals.size() == 1:
-		var separation: float = first.player.position.distance_to(first.rivals[0].kart.position)
-		_check(separation >= 0.70 and separation <= 2.6, "same-position karts separate within bounded impulse")
-		_check(first.player.position.distance_to(old_player.position) <= 0.91 and first.rivals[0].kart.position.distance_to(old_rival.kart.position) <= 0.91, "one collision step never teleports a kart")
-		_check(float(first.player.speed) > 0.0 and float(first.player.speed) < float(player.speed), "collision slows player without trapping it at zero")
-		_check(float(first.rivals[0].kart.speed) > 0.0 and float(first.rivals[0].kart.speed) < float(rival.kart.speed), "collision slows rival without freezing AI")
-		_check(first.rivals[0].progress == rival.progress and first.rivals[0].finished_at == rival.finished_at, "collision-only corrections cannot credit gates or fabricate a finish")
-		_check(TRACK.nearest(first.player.position).planar_distance < TRACK.half_width(0.30), "player stays on the road after contact")
-		_check(collision.resolve(player, _pending(), _one(rival)) == first, "identical overlap resolves deterministically")
-		var repeat: Dictionary = first
-		for _step in range(8):
-			repeat = collision.resolve(repeat.player, _pending(), _one(repeat.rivals[0]))
-		_check(repeat.player.position.distance_to(old_player.position) <= 3.0 and repeat.rivals[0].kart.position.distance_to(old_rival.kart.position) <= 3.0, "repeated contact clears without unbounded runaway")
-	_check(player == old_player and rival == old_rival, "pure resolver never aliases or mutates caller states")
-	var distant: Dictionary = RIVAL.start_state(PI, 13.0)
-	var safe: Dictionary = collision.resolve(player, _pending(), _one(distant))
-	_check(safe.player == player and safe.rivals[0] == distant, "non-colliding racers do not move")
-	var airborne: Dictionary = rival.duplicate(true)
-	airborne.kart.position = airborne.kart.position + Vector3.UP * 5.0
-	var separate: Dictionary = collision.resolve(player, _pending(), _one(airborne))
-	_check(separate.player == player and separate.rivals[0] == airborne, "vertically separated racers cannot collide")
-	var side: Dictionary = RIVAL.start_state(0.30, 13.0)
-	side.kart.position = side.kart.position + Vector3(1.0, 0.0, 0.0)
-	var pack: Array[Dictionary] = [rival, side]
-	var collision_pack: Dictionary = collision.resolve(player, _pending(), pack)
-	_check(collision_pack.rivals.size() == 2 and pack[0] == rival and pack[1] == side, "multiple opponent contact preserves identity and input state")
-	for gate in [1, 4]:
-		for plane_side in [-1.0, 1.0]:
-			_check_gate_contact(gate, plane_side, false)
-			_check_gate_contact(gate, plane_side, true)
-	# Every actual modular GLB envelope is checked in test_modular_collision_footprint.
-	var body_length: float = collision.HALF_EXTENTS.race.y * 2.0
-	var body_width: float = collision.HALF_EXTENTS.race.x * 2.0
-	var aligned_player: Dictionary = DRIVE.start_state(0.30)
-	var aligned_rival: Dictionary = RIVAL.start_state(0.30, 13.0)
-	var heading: Vector3 = TRACK.tangent(0.30)
-	var across := Vector3(heading.z, 0.0, -heading.x)
-	aligned_rival.kart.position = aligned_player.position + heading * (body_length - 0.8)
-	var aligned: Dictionary = collision.resolve(aligned_player, _pending(), _one(aligned_rival))
-	var difference: Vector3 = aligned.rivals[0].kart.position - aligned.player.position
-	_check(absf(difference.dot(heading)) >= body_length - 0.001 or absf(difference.dot(across)) >= body_width - 0.001,
-		"two aligned karts must not overlap their measured Blender race footprint")
-	_check(aligned.player.position.distance_to(aligned_player.position) <= 0.91 and aligned.rivals[0].kart.position.distance_to(aligned_rival.kart.position) <= 0.91,
-		"footprint correction is bounded per entrant")
-	var gate_t := TAU * 0.25
-	var gate_heading: Vector3 = TRACK.tangent(gate_t)
-	var stuck: Dictionary = DRIVE.start_state(gate_t)
-	var trailing: Dictionary = RIVAL.start_state(gate_t, 13.0)
-	stuck.position = TRACK.center(gate_t) - gate_heading * 0.01
-	trailing.kart.position = stuck.position - gate_heading * (body_length - 0.8)
-	var alternate: Dictionary = collision.resolve(stuck, _pending(1), _one(trailing))
-	_check((alternate.player.position - TRACK.center(gate_t)).dot(gate_heading) < 0.0 and (alternate.player.position - alternate.rivals[0].kart.position).dot(gate_heading) >= body_length - 0.001,
-		"if a pending gate blocks one correction, the other racer clears longitudinal chassis overlap when safe")
-	var beside: Dictionary = RIVAL.start_state(0.30, 13.0)
-	beside.kart.position = aligned_player.position + across * (body_width + 0.40)
-	var already_clear: Dictionary = collision.resolve(aligned_player, _pending(), _one(beside))
-	_check(already_clear.player == aligned_player and already_clear.rivals[0] == beside, "non-overlapping side-by-side chassis do not bounce merely for being nearby")
-	var follower: Dictionary = DRIVE.start_state(0.30)
-	var leader: Dictionary = RIVAL.start_state(0.30, 13.0)
-	follower.speed = 12.0
-	leader.kart.speed = 12.0
-	leader.kart.position = follower.position + heading * (body_length - 0.05)
-	var grazing: Dictionary = collision.resolve(follower, _pending(), _one(leader))
-	_check(grazing.player.position != follower.position or grazing.rivals[0].kart.position != leader.kart.position,
-		"a shallow contact still separates the two measured Blender footprints")
-	_check(is_equal_approx(float(grazing.player.speed), 12.0) and is_equal_approx(float(grazing.rivals[0].kart.speed), 12.0),
-		"equal-speed shallow contact must not apply repeated 20-percent slowdown every frame")
-
-	var edge_player: Dictionary = DRIVE.start_state(0.30)
-	var edge_rival: Dictionary = RIVAL.start_state(0.30, 13.0)
-	var unreachable: Vector3 = TRACK.center(0.30) + across * (TRACK.half_width(0.30) + 1.2)
-	edge_player.position = unreachable
-	edge_rival.kart.position = unreachable
-	var refused: Dictionary = collision.resolve(edge_player, _pending(), _one(edge_rival))
-	_check(refused.player == edge_player and refused.rivals[0] == edge_rival,
-		"when neither shift can reach safe road, do not force an off-road push")
-	var boundary_player: Dictionary = DRIVE.start_state(gate_t)
-	var boundary_rival: Dictionary = RIVAL.start_state(gate_t, 13.0)
-	var outward := Vector3(gate_heading.z, 0.0, -gate_heading.x)
-	boundary_player.position = TRACK.center(gate_t) + outward * (TRACK.half_width(gate_t) - 0.11) - gate_heading * 0.01
-	boundary_rival.kart.position = boundary_player.position - outward * 0.10
-	boundary_player.yaw -= 0.08
-	boundary_rival.kart.yaw -= 0.08
-	_check(float(TRACK.nearest(boundary_player.position).planar_distance) < TRACK.half_width(gate_t) and float(TRACK.nearest(boundary_rival.kart.position).planar_distance) < TRACK.half_width(gate_t),
-		"blocked-contact fixture really starts on the narrow road edge")
-	var blocked: Dictionary = collision.resolve(boundary_player, _pending(1), _one(boundary_rival))
-	_check(blocked.player == boundary_player and blocked.rivals[0] == boundary_rival,
-		"when the road blocks an outward move and pending gate blocks the inward move, leave both unchanged")
-	var pile: Array[Dictionary] = []
-	for _i in range(3):
-		pile.append(RIVAL.start_state(0.30, 13.0))
-	var crowded: Dictionary = collision.resolve(player, _pending(), pile)
-	_check(crowded.player.position.distance_to(player.position) <= 0.91, "a multi-kart pileup has one bounded player correction per resolve")
-	for index in range(pile.size()):
-		_check(crowded.rivals[index].kart.position.distance_to(pile[index].kart.position) <= 0.91, "a multi-kart pileup bounds each rival's total correction")
-	print("test_race_collision: %d checks, %d failures" % [checks, failures])
+	_six_pairs()
+	_obb_and_vertical()
+	for gate in [1,4]:
+		for side in [-1.0,1.0]:
+			_gate_contact(gate,side,false)
+			_gate_contact(gate,side,true)
+	_one_sided_and_edge()
+	_grazing_and_pileup()
+	print("test_race_collision: %d checks, %d failures" % [checks,failures])
 	quit(1 if failures else 0)

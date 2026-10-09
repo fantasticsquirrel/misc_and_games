@@ -1,5 +1,7 @@
 extends SceneTree
 const DRIVE = preload("res://scripts/kart_sim.gd")
+const AI = preload("res://scripts/spatial_rival_driver.gd")
+const SUPPORT = preload("res://tests/realtime_test_support.gd")
 const RIVAL = preload("res://scripts/rival_sim.gd")
 const TRACK = preload("res://scripts/track_math.gd")
 const RULES = preload("res://scripts/race_progress.gd")
@@ -42,11 +44,9 @@ func _initialize() -> void:
     ai.kart = DRIVE.start_state(.1)
     ai.kart.speed = 2.0
     ai.chassis = "quad"
-    var rival_next: Dictionary = RIVAL.step(ai, .05)
-    var target: Vector3 = TRACK.center(float(ai.kart.nearest_t) + .18)
-    var towards: Vector3 = target - ai.kart.position
-    var steer := clampf(wrapf(atan2(towards.x, -towards.z) - float(ai.kart.yaw), -PI, PI) * 1.8, -1.0, 1.0)
-    var player_equivalent: Dictionary = DRIVE.step(ai.kart, 1.0, 0.0, steer, .05, "quad")
+    var rival_next: Dictionary = SUPPORT.solo_step(ai, .05, "quad", 1)
+    var control := AI.control(0, [ai.kart], ["quad"], false, 1, float(ai.cruise_speed))
+    var player_equivalent: Dictionary = DRIVE.step(ai.kart, control.throttle, control.brake, control.steer, .05, "quad", control.drift)
     check(rival_next.kart.position.distance_to(player_equivalent.position) < .0001 and is_equal_approx(rival_next.kart.speed, player_equivalent.speed), "same family rival and player invoke identical physics step")
     for family in ["race", "dune", "quad"]:
         var kart := DRIVE.start_state()

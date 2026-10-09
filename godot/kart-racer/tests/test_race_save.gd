@@ -46,7 +46,7 @@ func _run() -> void:
     new_run["elapsed"] = 0.0
     check(not save.encode(new_run).is_empty(), "zero completed laps is valid at the start of lap one")
     var encoded: Dictionary = save.encode(state)
-    check(encoded.get("schema", 0) == 5, "snapshot is version five for route-aware modular physical rivals")
+    check(encoded.get("schema", 0) == 6, "snapshot is version six for route-aware modular physical rivals and drift")
     var decoded: Dictionary = save.decode(encoded)
     check(not decoded.is_empty(), "valid snapshot restores")
     check(decoded.player.position == state.player.position and decoded.player.speed == 12.0, "kart vector and speed survive codec")
@@ -59,6 +59,8 @@ func _run() -> void:
     legacy_v2.erase("legacy_best_time")
     legacy_v2.erase("loadout")
     legacy_v2.erase("rival_loadouts")
+    for key in ["drift_charge", "drift_active", "slip", "boost_left"]:
+        legacy_v2["player"].erase(key)
     legacy_v2["rivals"] = [
         {"t_abs": 5.1, "speed": 20.0, "lane": -1.35, "finished_at": -1.0},
         {"t_abs": 4.9, "speed": 18.0, "lane": 1.35, "finished_at": -1.0},

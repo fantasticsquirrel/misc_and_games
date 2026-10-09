@@ -9,6 +9,7 @@ import math
 import shutil
 import struct
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -229,19 +230,29 @@ class ModularKartAssets(unittest.TestCase):
     def test_fresh_blender_exports_are_byte_identical_on_repeat(self):
         if not shutil.which("blender"):
             self.skipTest("Blender not installed on this host")
-        script = Path(__file__).resolve().parents[3] / "tools" / "blender_karts" / "modular_build.py"
-        signatures = []
-        for _attempt in range(2):
-            result = subprocess.run(["blender", "-b", "--factory-startup", "--python-exit-code", "1",
-                                     "--python", str(script), "--", "all"],
-                                    capture_output=True, text=True, timeout=90)
-            self.assertEqual(result.returncode, 0, result.stdout[-1500:] + result.stderr[-1500:])
-            files = list(ART.glob("*/*.glb")) + [ART / "manifest.json"]
-            self.assertEqual(len(files), 16)
-            signatures.append({str(path.relative_to(ART)): hashlib.sha256(path.read_bytes()).hexdigest()
-                               for path in files})
-        self.assertEqual(signatures[0], signatures[1],
-                         "identical Blender runs changed GLB geometry/index accessor packing")
+        source = Path(__file__).resolve().parents[3] / "tools" / "blender_karts"
+        # The generator derives output paths from its own location. Run exact
+        # copied tools in a disposable tree, never rewrite the checked-out art.
+        with tempfile.TemporaryDirectory(prefix="kart-art-repeat-") as directory:
+            root = Path(directory)
+            tools = root / "tools" / "blender_karts"
+            tools.mkdir(parents=True)
+            for name in ("modular_build.py", "build.py"):
+                shutil.copy2(source / name, tools / name)
+            script = tools / "modular_build.py"
+            art = root / "godot" / "kart-racer" / "art" / "modular_karts"
+            signatures = []
+            for _attempt in range(2):
+                result = subprocess.run(["blender", "-b", "--factory-startup", "--python-exit-code", "1",
+                                         "--python", str(script), "--", "all"],
+                                        capture_output=True, text=True, timeout=90)
+                self.assertEqual(result.returncode, 0, result.stdout[-1500:] + result.stderr[-1500:])
+                files = list(art.glob("*/*.glb")) + [art / "manifest.json"]
+                self.assertEqual(len(files), 16)
+                signatures.append({str(path.relative_to(art)): hashlib.sha256(path.read_bytes()).hexdigest()
+                                   for path in files})
+            self.assertEqual(signatures[0], signatures[1],
+                             "identical Blender runs changed GLB geometry/index accessor packing")
 
     def test_identical_export_index_buffers_use_one_canonical_accessor(self):
         # Blender 4.0 can sometimes emit the same triangle-index buffer a

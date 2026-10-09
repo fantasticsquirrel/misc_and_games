@@ -1,5 +1,6 @@
 extends SceneTree
 # Contact geometry must bound every actual Godot-imported Blender part combination.
+const SUPPORT = preload("res://tests/realtime_test_support.gd")
 const CATALOG = preload("res://scripts/vehicle_catalog.gd")
 const ASSEMBLER = preload("res://scripts/vehicle_assembler.gd")
 const DRIVE = preload("res://scripts/kart_sim.gd")
@@ -88,7 +89,7 @@ func _run() -> void:
     road_dune.kart.position = road_race.position + heading * 3.5
     var progress: Dictionary = RULES.start_state(3)
     var families: Array[String] = ["dune"]
-    var moved: Dictionary = collision.resolve(road_race, progress, _one(road_dune), "race", families)
+    var moved: Dictionary = SUPPORT.contact_frame(road_race, progress, _one(road_dune), "race", families)
     check(moved.player.position.distance_to(road_race.position) + moved.rivals[0].kart.position.distance_to(road_dune.kart.position) > 0.01,
         "real game family inputs resolve a physically overlapping race/dune pair")
     check(progress == RULES.start_state(3) and moved.rivals[0].progress == road_dune.progress,

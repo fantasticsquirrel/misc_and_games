@@ -21,9 +21,9 @@ func _initialize() -> void:
     SAVE.clear(PATH)
     var original := _state()
     var encoded: Dictionary = SAVE.encode(original)
-    check(encoded.get("schema") == 5, "new save uses strict route-aware schema five")
-    if encoded.get("schema") != 5:
-        print("RACE_SAVE_V4_RED schema five absent")
+    check(encoded.get("schema") == 6, "new save uses strict route-aware schema six")
+    if encoded.get("schema") != 6:
+        print("RACE_SAVE_V4_RED schema six absent")
         quit(1)
         return
     check(SAVE.write_state(original, PATH), "write new garage race")
@@ -57,6 +57,10 @@ func _initialize() -> void:
         legacy.erase("legacy_best_time")
         legacy.erase("loadout")
         legacy.erase("rival_loadouts")
+        for key in ["drift_charge", "drift_active", "slip", "boost_left"]:
+            legacy.player.erase(key)
+            for opponent in legacy.rivals:
+                opponent.kart.erase(key)
         if schema == 3:
             for index in range(3):
                 legacy.rivals[index].cruise_speed = 13.0 - index

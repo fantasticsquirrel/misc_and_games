@@ -1,58 +1,87 @@
-# Kart Racer — standalone Godot game
+# Kart Racer — standalone realtime Godot game
 
-The [full Godot Kart Racer roadmap](../../docs/plans/kart-racer-godot-roadmap.md) is the active tracker. The **restricted V5 QA prerelease** has a longer non-self-crossing course, proportional touch steering, animated wheels and three physically steered rivals with credited checkpoints, live/final rank and bounded collisions. Cross gates 1–3 in order and then the checkered start/finish stripe to count a lap. Wrong-way, skipped or wrong-height crossings do not count. The post-trial wheel-direction and opponent-pace corrections are **source-only on a new branch** until separately reviewed, rebuilt and tested; they are not present in the published V5 APK.
+Kart Racer is separate from Little Game Hub and its six games. The supported
+implementation uses **Godot 4.7.2** and `scripts/realtime_race_frame.gd`: four
+shared-physics karts, bounded 60 Hz substeps, spatial rival controls and all-six-pair
+contacts. The speculative joint/three-pass selectors and continuous-road
+certificate experiments are retired, not selectable gameplay modes.
 
-- **Touch:** drag the centered STEER slider left or right while holding GAS; BRAKE slows or reverses. Partial deflection makes smaller turns. GAS can be held through the countdown; the kart stays still until GO. Contacts keep their own roles until release. RESET returns to the last accepted gate.
-- **Keyboard:** WASD or arrow keys; Space brakes, P pauses/resumes, R resets.
-- **Interruption:** Pause and Android Back halt the race and clear input. Background/foreground never resumes automatically. Menu unloads the world; the app remains offline.
-- **Race save:** schema 5 retains all four karts, garage loadouts, difficulty, credited progress, time and remaining countdown in the scoped `user://kart-racer-state-v1.json` path. If an earlier schema-1–4 save is present in **this app's own** `user://` storage, it is read without rewriting the original bytes; on Resume, old positions and headings are reprojected onto the longer course, all stock rivals gain the player's 26 m/s base target, and the old short-course best is retained separately as `legacy_best_time`. The separate garage preference is unchanged. Continue opens **paused** and requires explicit Resume. Save failures remain visible until a successful write **and readback**. A V5 APK installed under a **new package ID** has its own private save and cannot automatically migrate the installed v3 QA app's save. No cross-package export/import is implemented; leave the older app installed to retain its save.
-- **Historical v2 identity:** Android `com.fantasticsquirrel.miscandgames.godotkartrace`, launcher label `Kart Racer Alpha`, arm64 debug export. The new QA identity below is different; do not uninstall the older game to install this one.
+## Play and saves
 
-## Development
+- Drag STEER while holding GAS; BRAKE slows or reverses. Hold DRIFT during a
+  sufficiently fast turn, then release to spend legitimately earned boost.
+- Keyboard: WASD/arrows, Space to brake, Shift to drift, P to pause, R to reset.
+- Three ordered laps; collision correction, reversing, wrong-height crossings,
+  skipping checkpoints and resetting never earn progress.
+- ROOKIE/CLUB/PRO change corner caution, not the shared chassis speed caps.
+- Pause, Back and background clear held input. Cold Continue opens paused and
+  requires Resume. Off-road motion and gravity remain live during play.
+- Restarting all racers requires confirmation. Cancel/Back/focus loss do not
+  silently restart or grant progress. Save errors remain visible until readback.
+- Schema 6 owns all four physical states, difficulty, earned progress, drift/boost
+  and countdown. Legacy schema 1–5 saves migrate only inside this application's
+  own sandbox. Separate package IDs cannot automatically read older app saves.
+- The garage preference and other Hub games' saves are independent. Invalid race
+  saves require a verified backup before their scoped reset.
 
-Open `project.godot` with **Godot 4.7.2**. Start `main.tscn`, choose ROOKIE/CLUB/PRO, press PLAY, wait for the countdown, then drive. On a fresh V5 successor checkout, import first with `godot --headless --editor --path . --import --quit`. Run Python contracts with `GODOT_BIN=<matching Godot binary> /usr/bin/python3 -m pytest -q tests` and each **source-project** `tests/test_*.gd` script with `godot --headless --path . --script res://tests/<name>.gd`, **except** `test_exported_asset_loading.gd` (PCK-only, invoked from outside source). Host Xvfb captures at 302×536 and 540×960 show the new starting grid, course and controls; these are not native phone evidence. Imported caches, per-user saves and build outputs are ignored.
+## Develop and verify
 
-The old GLB remains the exact pre-existing generated A3 *fixture*, SHA-256 `cfc2e20bd9eb38cc1edfe4159ab9e91da39038a118ccbd9c90bfaccbbec91daf`; the v2 race builds its road from `scripts/track_math.gd` via `course_builder.gd` instead. It is not a new downloaded asset.
-
-**Artifact boundary:** The earlier v3 QA APK remains published from `main` `5562a08` after PR #15 for a supervised 4096-byte-page trial, SHA-256 `1a3c214e1c1a8c5a61666e2de415d400b0af69e438fe42a9a770df49f960aee6`. PR #16's V5 successor was merged to `main` at `aca2baf047ed475cb9bb3f46853c46b4c3cf5dc1` with passing main CI. A separate merged-main APK was independently static-reviewed, exactly approved and released for **supervised 4-KiB-page QA only** as prerelease `kart-racer-qa-v0.4.0-qa.1-4k-trial`, SHA-256 `aa69af5a96e615e4c795586c7d5e781deb0b0377546d8175b0492fdd27adef20`. The tester reported wheel visual and rival-pace defects in that V5 build. Current source fixes are not part of its bytes or approval; they require a new reviewed build and device replay. Neither QA APK has recorded 16-KiB clearance or a complete page-size-confirmed native validation matrix. Never uninstall or overwrite the prior installed app for a test.
-
-## Honest alpha boundaries
-
-Player motion is deterministic kinematic arcade handling, **not** rigid-body tire physics. Rivals use the same KartSim route/contact rules and score ordered gates; a bounded post-scoring collision response does not award checkpoints. All stock rivals now target the player's 26 m/s straight-line base speed, while ROOKIE/CLUB/PRO changes braking for turns. Full collision/respawn tuning, art, items, sound, accessibility/settings, multiple courses and a cup remain **future slices**. A host render/test or signed APK is not installed-phone touch, heat, endurance, presented FPS, 16-KiB readiness, Hub integration, or release evidence. No network permission or remote service is required.
-
-The original alpha snapped `candidate.y` to the nearest road every frame; its A3 upper deck and dark occlusion are visible in the user's phone capture. V2 source replaced that with deterministic road/terrain contact and gravity. The v3 and v4 host-source checkpoints later received independent exact-revision reviews, **not** new installed-phone, performance or 16-KiB clearance. The broader roadmap remains open.
-
-## Historical V4 source candidate (superseded by the V5 successor worktree)
-
-- Three swappable Blender chassis, five wheel kits, seven accessories and a separate course GLB are used in the garage and physical four-kart race. The Godot editor imports all 16 GLBs to PackedScenes; production loads them with `ResourceLoader`, **not** `FileAccess`/`GLTFDocument`. Editable `.blend` files remain source art but Blender auto-import is disabled in `project.godot` so a clean headless import works without configuring an editor Blender path. Before headless host tests or export on a fresh extraction, run `godot --headless --editor --path . --import --quit`. Keep the Python and Godot raw-GLB source verifiers separate from the exported-runtime check.
-- Schema-4 race snapshots still own the selected kart and three rivals for a paused cold Continue. Accepted menu changes are written atomically to a separate, size-bounded `user://kart-racer-state-v1.garage.json` preference file. New menu choices do not modify an active or completed race snapshot; returning from Continue restores the independent garage choice. Invalid preference bytes are preserved and new selections fail closed with a visible warning.
-- Invalid race saves block Play and expose **BACK UP + RESET RACE…** near the top of the menu. Cancel/Back leave the original untouched. Confirmation writes a unique byte-verified `*.json.corrupt-<time>-<index>.bak` backup and deletes only the invalid race save; a backup failure preserves the original and Play remains blocked. The garage preference is never reset. Automated fixtures use dedicated `user://kart-racer-*` paths; do not use the real default save for recovery tests.
-- Real imported visual envelopes for **all 72** valid loadouts determine each family's bounded, oriented collision footprint. Contact displacement occurs only after legal gate motion; a collision cannot move either racer across its own pending checkpoint. Equal-speed shallow contact separates without a repeated per-frame speed penalty; deeper impacts still slow karts. A projection regression verifies all four grid meshes fit the portrait camera (84° vertical FOV); later racing can still carry off-camera rivals. Host scene tests complete all 12 gates with a race kart and quad, but this is provisional balance rather than device driving feel.
-- Host PCK check (no APK): export `godot --headless --path . --export-pack Android /path/to/host.pck`; from a **different directory** run `godot --headless --main-pack /path/to/host.pck --script /absolute/path/to/tests/test_exported_asset_loading.gd`. It asserts raw GLB files are unavailable, all 15 imported components plus course load and instantiate, and the real game launches a four-racer world from that PCK. Exported PCK/host screenshots are not installed Android/device, page-size, signature or performance proof. The exact V4 source tree `451f2536` was independently reviewed; APK approval remains separate.
-
-## Distinct Android QA test APK (conditional 4-KiB trial only)
-
-The **existing, historical v3 Android QA** preset uses package `com.fantasticsquirrel.miscandgames.godotkartrace.qa`, launcher **Kart Racer QA**, versionCode `3` and versionName `0.3.0-qa.1`. It leaves the historical v2 preset intact, exports arm64 only without internet permission and excludes tests, QA captures and art previews. Pin Godot **4.7.2.stable** and its matching official Android debug template (SHA-256 `59e0073f0fa59f552684a861d8f4266b0b34b488a140d6657eac7dd70d1a0a0d`), configure Android SDK/JDK and a **separate protected QA debug keystore outside Git**. These commands describe the previous preset; they are **not** a safe way to distribute the V5 successor, which requires a distinct side-by-side identity, exact-review manifest and publication decision.
+Import once in a clean checkout; Blender auto-import is disabled. Keep the
+editable `.blend` sources and the production GLBs/import descriptors.
 
 ```sh
-godot --headless --editor --path . --import --quit
-godot --headless --path . --export-debug "Android QA" build/Kart-Racer-QA-vc3-arm64.apk
-python3 qa/verify_qa_apk.py --candidate build/Kart-Racer-QA-vc3-arm64.apk /path/to/official/android_debug.apk
-# After independent review and approval of the exact APK and external manifest:
-python3 qa/verify_qa_apk.py build/Kart-Racer-QA-vc3-arm64.apk /path/to/approved-qa-vc3.json /path/to/official/android_debug.apk
+export GODOT_BIN=/path/to/Godot_v4.7.2-stable_linux.x86_64
+"$GODOT_BIN" --headless --editor --path . --import --quit
+python3 -m pytest -q tests
+python3 qa/run_host_tests.py --output /absolute/path/to/evidence --workers 2
 ```
 
-The verifier checks the exact signer, package, commit/tree, tracked source hashes, every APK member, each GLB source → import remap → unique compiled scene, compiled entry/startup scene, sparse-PCK index and native libraries against the pinned template. Candidate JSON says `UNREVIEWED`; an independently controlled offline Ed25519 reviewer must approve **the exact binary and source provenance**, then issue its external manifest and detached `<manifest>.sig`. The verifier pins the reviewer's public key; changing the JSON status or hashes without that signature fails. Neither the artifact hash nor a passing host test grants approval. **The official template's `libc++_shared.so` RELRO ends at `0x3000` modulo `0x4000`; despite 16-KiB LOAD and ZIP alignment, this does not pass the conservative 16-KiB gate.** Any signed QA binary must be labeled only for an actual **4096-byte-page supervised trial** and is not a generic Android/Play release. No connected device is available here; native touch, save, Back, lifecycle, frame time, thermal and 16-KiB behavior remain untested.
-
-### V5 side-by-side QA preset
-
-Use **Android QA V5**, not `Android QA`, for the longer-course successor. It builds package `com.fantasticsquirrel.miscandgames.godotkartrace.qa.v5`, label `Kart Racer V5 QA`, versionCode `4` and versionName `0.4.0-qa.1`. Keep the official matching Godot template and protected debug signing material outside Git. From a clean, committed project checkout with imported GLBs, build and generate **UNREVIEWED** evidence:
+The runner discovers every retained `tests/test_*.gd` source test and runs the
+seven parked/moving/difficulty/inherited-state race variants. Each process owns
+separate user data; nonzero exits, diagnostics, empty runs and failed assertions
+fail the aggregate gate. `test_exported_asset_loading.gd` is **PCK-only**, not part
+of source discovery:
 
 ```sh
-godot --headless --path . --export-debug "Android QA V5" build/Kart-Racer-V5-QA-vc4-arm64.apk
-python3 qa/verify_v5_qa_apk.py --candidate build/Kart-Racer-V5-QA-vc4-arm64.apk /path/to/official/android_debug.apk
-# Only after independent static review and detached exact-byte approval:
-python3 qa/verify_v5_qa_apk.py build/Kart-Racer-V5-QA-vc4-arm64.apk /path/to/approved-v5.json /path/to/official/android_debug.apk
+"$GODOT_BIN" --headless --path . --export-pack "Android Realtime Trial" /absolute/path/to/realtime.pck
+# From a directory outside this source project:
+"$GODOT_BIN" --headless --main-pack /absolute/path/to/realtime.pck \
+  --script /absolute/path/to/kart-racer/tests/test_exported_asset_loading.gd
 ```
 
-The historical V5 candidate from `4b2dcad` had its own static approval at SHA-256 `55e0339efafca31826c7394c52524b1bab3b285ab6dc5b7d566f949f8043614f`; it was **not** the published binary. The later merged-main APK got independent review and detached exact-byte approval for its **different** SHA-256 listed above. Neither approval transfers to a corrected handling build. The official debug template has distinct FileProvider and AndroidX InitializationProvider authorities, but the exported V5 APK gives both the same `.qa.v5.fileprovider` authority; resolve this before broader release. No APK here is cleared for a 16-KiB-page device or Play.
+CI runs the Python, Godot and standalone-pack gates separately from the unchanged
+Expo Hub checks. The complete-race road audit uses a pinned independent original
+road query, 32 perimeter samples per kart and all six oriented pairs at each
+observed endpoint. It is **empirical endpoint evidence**, not a continuous-body
+certificate. The seven-mode moving-player harness targets about 13–15 m/s;
+separate pacing/input tests exercise full-gas and actual input behavior. Neither
+establishes Android FPS or universal traffic safety.
+
+## Working Android baseline
+
+The private **Kart Racer Realtime** vc6 trial uses package
+`com.fantasticsquirrel.miscandgames.godotkartrace.qa.realtime`, version
+`0.4.0-qa.3-realtime`, ARM64. The exact delivered APK SHA-256 is
+`fba39fb6a2c896b32b725922143ccf4275b621c20e31b89e2edc6aaf9e94d229`.
+The tester reported: “It worked really well!” Preserve that APK unchanged; this
+source cleanup is not a replacement binary or an approval transferred to new bytes.
+
+The `Android Realtime Trial` preset preserves that distinct identity. Failed vc5
+trial packaging is retired; historical Alpha/v3/V5 identities remain for previous
+installed apps and their artifact contracts. Never uninstall those apps to resolve
+a test-package conflict. Use protected signing keys outside Git.
+
+**Release limits remain:** the official bundled C++ RELRO does not clear the
+conservative 16-KiB gate, and Godot's prebuilt APK exporter duplicates FileProvider
+and AndroidX Startup authority. General release/Play publication requires those
+issues resolved plus exact-binary review and eligible-device testing. Positive
+user feedback is not a measured page-size, lifecycle, thermal or FPS matrix.
+`qa/verify_realtime_apk.py` binds the cleaned 16-script export to separate signed
+evidence while reusing the hardened static gate. Its `--candidate` mode remains
+UNREVIEWED. Historical artifact verifiers and approvals do not certify new bytes;
+increment versionCode before building any replacement. No public release or Hub
+integration is implied by merging source.
+
+The [active roadmap](../../docs/plans/kart-racer-godot-roadmap.md) records remaining
+product and platform work. Historical experiments and detailed trial reports are
+retained in Git history and the preserved external evidence, not live runtime code.

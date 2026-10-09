@@ -57,7 +57,7 @@ func _run() -> void:
         return
     file.store_string(text)
     file.close()
-    check(SAVE.SCHEMA == 5, "new course and pace are recorded as a new strict save schema")
+    check(SAVE.SCHEMA == 6, "drift and boost are recorded as a new strict save schema")
     var migrated: Dictionary = SAVE.read_state(PATH)
     check(not migrated.is_empty() and FileAccess.get_file_as_string(PATH) == text, "cold migration reads the old save without overwriting its bytes")
     if migrated.is_empty():
@@ -95,7 +95,7 @@ func _run() -> void:
         var malformed: Dictionary = SAVE.encode(cold)
         if not malformed.is_empty():
             malformed.rivals[0].cruise_speed = 13.0
-            check(SAVE.decode(malformed).is_empty(), "schema five cannot silently restore an unequal rival base speed")
+            check(SAVE.decode(malformed).is_empty(), "schema six cannot silently restore an unequal rival base speed")
     game.exit_to_menu()
     for _i in range(30):
         await process_frame

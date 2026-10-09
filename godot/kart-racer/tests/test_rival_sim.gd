@@ -1,166 +1,180 @@
 extends SceneTree
-
-# Exercise real KartSim motion and RaceProgress gates; never advance route parameters
-# or synthesize checkpoint segments in the rival-driving fixture.
-const TrackMath = preload("res://scripts/track_math.gd")
-const KartSim = preload("res://scripts/kart_sim.gd")
-const RaceProgress = preload("res://scripts/race_progress.gd")
-
-var rival_sim: Variant
+# The retained state factory plus real realtime-frame motion, ownership and
+# scoring. Solo endurance uses actual AI.control -> KartSim, never route motion.
+const TRACK = preload("res://scripts/track_math.gd")
+const KART = preload("res://scripts/kart_sim.gd")
+const RULES = preload("res://scripts/race_progress.gd")
+const RIVAL = preload("res://scripts/rival_sim.gd")
+const FRAME = preload("res://scripts/realtime_race_frame.gd")
+const AI = preload("res://scripts/spatial_rival_driver.gd")
+const SUPPORT = preload("res://tests/realtime_test_support.gd")
+const IDLE := {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "drift": false}
 var checks := 0
 var failures := 0
-
-func _check(ok: bool, description: String) -> void:
+func check(ok: bool, why: String) -> void:
 	checks += 1
 	if not ok:
 		failures += 1
-		push_error(description)
+		push_error(why)
 
-func _contact(kart: Dictionary) -> bool:
-	return bool(kart.get("grounded", false)) and bool(kart.get("on_road", false))
-
-func _test_initial_state_and_bounded_motion() -> void:
-	var initial: Dictionary = rival_sim.start_state(0.08, 12.0, 3)
-	_check(initial.has_all(["kart", "progress", "elapsed", "finished_at", "cruise_speed"]), "rival exposes real kart, gate progress and clock")
-	_check(initial.kart == KartSim.start_state(0.08) and initial.progress == RaceProgress.start_state(3), "initial motion and progress use the player's shared simulators")
-	_check(not initial.has("t_abs") and not initial.kart.has("t_abs"), "rival has no synthetic cumulative route position")
-	_check(initial.elapsed == 0.0 and initial.finished_at < 0.0, "rival starts unfinished with no invented time")
-	var stopped: Dictionary = rival_sim.step(initial, 0.0)
-	_check(stopped == initial and rival_sim.step(initial, -1.0) == initial, "zero or negative frame cannot move or advance the clock")
-	var next: Dictionary = rival_sim.step(initial, 0.05)
-	_check(initial == rival_sim.start_state(0.08, 12.0, 3), "stepping cannot mutate caller's kart/progress")
-	_check(next == rival_sim.step(initial, 0.05) and next == rival_sim.step(initial, 2.0), "same input is deterministic and oversized frame clamps to KartSim's step")
-	_check(next.kart.position.distance_to(initial.kart.position) > 0.001 and next.kart.position.distance_to(initial.kart.position) < 0.1, "starting rival accelerates and moves without a position jump")
-	_check(float(next.kart.speed) > 0.0 and float(next.kart.speed) <= KartSim.THROTTLE_ACCEL * 0.05 + 0.001, "initial acceleration is bounded by player physics")
-	_check(absf(float(next.elapsed) - 0.05) < 0.00001 and next.progress == initial.progress, "clock moves by clamped real step; checkpoints do not auto-advance")
-
-func _test_nonpositive_delta_nested_state_isolation() -> void:
-	for delta in [0.0, -1.0]:
-		var state: Dictionary = rival_sim.start_state()
-		var before: Dictionary = state.duplicate(true)
-		var returned: Dictionary = rival_sim.step(state, delta)
-		_check(returned == before and returned.elapsed == before.elapsed and returned.kart.position == before.kart.position, "%s delta cannot advance clock or motion" % delta)
-		returned.kart.position = Vector3(100.0, 2.0, 50.0)
-		returned.progress.next_gate = 3
-		_check(state.kart == before.kart, "%s delta returned kart must not alias caller kart" % delta)
-		_check(state.progress == before.progress, "%s delta returned progress must not alias caller progress" % delta)
-
-func _test_finished_nested_state_isolation() -> void:
-	var state: Dictionary = rival_sim.start_state()
-	state.progress.finished = true
-	state.progress.lap = 3
-	state.progress.next_gate = 4
-	state.elapsed = 7.5
-	state.finished_at = 7.5
-	var before: Dictionary = state.duplicate(true)
-	var returned: Dictionary = rival_sim.step(state, 0.05)
-	_check(returned == before and returned.elapsed == before.elapsed and returned.kart.position == before.kart.position, "finished state cannot advance clock or motion")
-	returned.kart.position = Vector3(100.0, 2.0, 50.0)
-	returned.progress.next_gate = 3
-	_check(state.kart == before.kart, "finished returned kart must not alias caller kart")
-	_check(state.progress == before.progress, "finished returned progress must not alias caller progress")
-
-func _test_contact_and_direction_gates() -> void:
-	var gate_t: float = RaceProgress.gate_t(1)
-	var middle: Vector3 = TrackMath.center(gate_t)
-	var forward: Vector3 = TrackMath.tangent(gate_t)
-	var reverse: Dictionary = rival_sim.start_state(gate_t, 12.0, 1)
-	reverse.kart.position = middle + forward * 0.15
-	reverse.kart.yaw = atan2(-forward.x, forward.z)
-	reverse.kart.speed = 8.0
-	var behind: Dictionary = rival_sim.step(reverse, 0.05)
-	_check((reverse.kart.position - middle).dot(forward) > 0.0 and (behind.kart.position - middle).dot(forward) < 0.0 and _contact(behind.kart), "wrong-way fixture really crosses the gate on road")
-	_check(behind.progress == reverse.progress and behind.finished_at < 0.0, "wrong-way driving cannot score")
-	for invalid in ["airborne", "under_road"]:
-		var state: Dictionary = rival_sim.start_state(gate_t, 12.0, 1)
-		state.kart.position = middle - forward * 0.15
-		state.kart.speed = 8.0
-		if invalid == "airborne":
-			state.kart.position.y += 0.4
-			state.kart.grounded = false
+func _initial_and_owned_frames() -> void:
+	var initial := RIVAL.start_state(.08, 12.0, 3)
+	check(initial.has_all(["kart", "progress", "elapsed", "finished_at", "cruise_speed"]), "factory exposes shared physical state, progress and timers")
+	check(initial.kart == KART.start_state(.08) and initial.progress == RULES.start_state(3), "factory uses shared player physics/progress schemas")
+	check(not initial.has("t_abs") and not initial.kart.has("t_abs") and initial.elapsed == 0.0 and initial.finished_at < 0.0, "factory invents neither cumulative route position nor finish time")
+	var source := SUPPORT.snapshot(initial)
+	source.rivals[0].state["metadata"] = {"nested": ["rival"]}
+	source.rivals[0].state.progress["metadata"] = {"nested": ["progress"]}
+	source.player.kart["metadata"] = {"nested": ["player"]}
+	var p := RULES.start_state()
+	p["metadata"] = {"nested": ["player progress"]}
+	var request := {"throttle": 1.0, "brake": 0.0, "steer": .2, "drift": true, "metadata": {"nested": ["request"]}}
+	var frozen := var_to_bytes([source, p, request])
+	for dt in [0.0, -1.0, .05]:
+		var out := FRAME.step(source, p, request, dt)
+		check(out.status == "OK" and var_to_bytes([source, p, request]) == frozen, "frame %s owns caller state" % dt)
+		check(out == FRAME.step(source, p, request, dt), "frame %s replays all controls, kart state, gates and clocks deterministically" % dt)
+		if dt <= 0.0:
+			check(out.player == source.player.kart and out.progress == p and out.rivals == source.rivals.map(func(row): return row.state), "nonpositive frame is a complete owned no-op")
+			check(out.work == {"substeps": 0, "full_steps": 0, "pair_tests": 0, "contacts": 0}, "nonpositive timestep performs no integration or contact work")
 		else:
-			state.kart.position.y = 0.0
-		state.kart.on_road = false
-		var after: Dictionary = rival_sim.step(state, 0.05)
-		_check((state.kart.position - middle).dot(forward) < 0.0 and (after.kart.position - middle).dot(forward) > 0.0, "%s fixture actually passes through gate plane" % invalid)
-		_check(after.progress == state.progress and after.finished_at < 0.0, "%s crossing cannot score without valid road contact" % invalid)
+			check(out == FRAME.step(source, p, request, 2.0) and out.dt == .05 and out.work.full_steps == 12, "oversized realtime frame clamps to three shared physical substeps")
+			var distance: float = out.rivals[0].kart.position.distance_to(initial.kart.position)
+			check(distance > .001 and distance < .1 and out.rivals[0].kart.speed > 0.0 and out.rivals[0].kart.speed <= KART.THROTTLE_ACCEL * .05 + .001, "stationary rival accelerates within real player displacement and speed bounds")
+			check(is_equal_approx(out.rivals[0].elapsed, .05) and out.rivals[0].progress == source.rivals[0].state.progress, "clock advances only by clamped simulation time without invented credit")
+		out.player.metadata.nested.append("changed")
+		out.rivals[0].metadata.nested.append("changed")
+		out.rivals[0].progress.metadata.nested.append("changed")
+		out.progress.metadata.nested.append("changed")
+		out.intents[0].controls.metadata.nested.append("changed")
+		check(var_to_bytes([source, p, request]) == frozen, "active/no-op outputs deeply own all opaque nested state and controls")
+	# A no-op must bypass contact even when the input really overlaps and moves.
+	var jam := source.duplicate(true)
+	jam.player.kart.position = jam.rivals[0].state.kart.position
+	jam.player.kart.speed = 12.0
+	var jam_before := var_to_bytes(jam)
+	for dt in [0.0, -1.0]:
+		var idle := FRAME.step(jam, p, request, dt)
+		check(idle.player == jam.player.kart and idle.rivals == jam.rivals.map(func(row): return row.state) and idle.progress == p, "contacting nonpositive frame preserves every moving kart and timer")
+		check(idle.work == {"substeps": 0, "full_steps": 0, "pair_tests": 0, "contacts": 0}, "contacting no-op returns before all collision work")
+		idle.rivals[0].progress.metadata.nested.append("owned")
+		check(var_to_bytes(jam) == jam_before, "contacting no-op also deeply owns nested progress")
+	# Independent oracle for every entrant on a single actual substep.
+	var dt := 1.0 / 60.0
+	var karts: Array = [source.player.kart]
+	for row in source.rivals: karts.append(row.state.kart)
+	var out := FRAME.step(source, p, IDLE, dt)
+	check(out.work.contacts == 0, "independent physical replay fixture has no contact correction")
+	for i in range(3):
+		var before: Dictionary = source.rivals[i].state
+		var c := AI.control(i + 1, karts, ["standard", "standard", "standard", "standard"], false, 1, float(before.cruise_speed))
+		var physical := KART.step(before.kart, c.throttle, c.brake, c.steer, dt, "standard", c.drift)
+		var earned := RULES.advance(before.progress, before.kart.position, physical.position, (physical.position-before.kart.position)/dt, SUPPORT.contact(before.kart), SUPPORT.contact(physical))
+		check(out.intents[i+1].controls == c and out.rivals[i].kart == physical and out.rivals[i].progress == earned, "rival %d uses actual frozen neighbors, shared physics and independently earned progress" % i)
 
-func _test_offroad_recovery() -> void:
-	var state: Dictionary = rival_sim.start_state(1.2, 11.0, 1)
-	var tangent: Vector3 = TrackMath.tangent(1.2)
-	var lateral := Vector3(-tangent.z, 0.0, tangent.x)
-	state.kart.position += lateral * (TrackMath.half_width(1.2) + 0.8)
-	state.kart.position.y = TrackMath.surface_height(state.kart.position)
-	state.kart.yaw = atan2(-lateral.x, lateral.z)
+func _finish_cooldown() -> void:
+	var state := RIVAL.start_state(0.0, 26.0, 2)
+	state.progress.lap = 1
+	state.progress.next_gate = 4
+	state.progress.last_safe_t = RULES.gate_t(3)
+	state.kart.position -= TRACK.tangent(0.0) * .10
+	state.kart.speed = 13.0
+	state.elapsed = 8.45
+	var source := SUPPORT.snapshot(state)
+	var result := FRAME.step(source, RULES.start_state(), IDLE, 1.0/60.0)
+	var finished: Dictionary = result.rivals[0]
+	check(finished.progress.finished and finished.progress.lap == 2 and finished.progress.next_gate == 4 and finished.finished_at == finished.elapsed and finished.finished_at > state.elapsed, "real last-gate crossing seals earned finish time")
+	finished.progress["metadata"] = {"nested": ["sealed"]}
+	source = SUPPORT.snapshot(finished)
+	var original := var_to_bytes(source)
+	var after := FRAME.step(source, RULES.start_state(), IDLE, .05)
+	check(after.rivals[0].progress == finished.progress and after.rivals[0].elapsed == finished.elapsed and after.rivals[0].finished_at == finished.finished_at, "physical cooldown never changes sealed progress or finish clock")
+	check(after.rivals[0].kart.position != finished.kart.position and after.rivals[0].kart.speed < finished.kart.speed and after.rivals[0].kart.speed > 0.0, "finished rival keeps physically moving while braking toward 12m/s cooldown")
+	after.rivals[0].progress.metadata.nested.append("owned")
+	check(var_to_bytes(source) == original, "finished output also deeply owns nested progress")
+
+func _contact_and_direction() -> void:
+	var t := RULES.gate_t(1)
+	var center := TRACK.center(t)
+	var fw := TRACK.tangent(t)
+	for kind in ["reverse", "airborne", "under_road", "valid"]:
+		var state := RIVAL.start_state(t, 12.0, 1)
+		state.kart.position = center - fw * .15
+		state.kart.speed = 8.0
+		if kind == "reverse":
+			state.kart.position = center + fw * .15
+			state.kart.yaw = atan2(-fw.x, fw.z)
+		elif kind == "airborne":
+			state.kart.position.y += .4
+			state.kart.grounded = false
+			state.kart.on_road = false
+		elif kind == "under_road":
+			state.kart.position.y = 0.0
+			state.kart.on_road = false
+		var result := FRAME.step(SUPPORT.snapshot(state), RULES.start_state(), IDLE, .05)
+		var after: Dictionary = result.rivals[0]
+		check((state.kart.position-center).dot(fw) * (after.kart.position-center).dot(fw) < 0.0, "%s fixture physically crosses the gate plane" % kind)
+		check(after.progress.next_gate == 2 if kind == "valid" else after.progress == state.progress, "%s crossing credits only forward grounded paved motion" % kind)
+		check(after.finished_at < 0.0, "one gate is not a finish")
+
+func _offroad_recovery() -> void:
+	var state := RIVAL.start_state(1.2, 11.0, 1)
+	var fw := TRACK.tangent(1.2)
+	var side := Vector3(-fw.z, 0.0, fw.x)
+	state.kart.position += side * (TRACK.half_width(1.2) + .8)
+	state.kart.position.y = TRACK.surface_height(state.kart.position)
+	state.kart.yaw = atan2(-side.x, side.z)
 	state.kart.on_road = false
 	var original: Vector3 = state.kart.position
 	var max_step := 0.0
-	var back_on_road := false
-	for frame in range(240):
+	for _frame in range(240):
 		var before: Vector3 = state.kart.position
-		state = rival_sim.step(state, 1.0 / 60.0)
+		state = SUPPORT.solo_step(state, 1.0/60.0)
 		max_step = maxf(max_step, before.distance_to(state.kart.position))
-		if bool(state.kart.on_road):
-			back_on_road = true
-			break
-	_check(back_on_road and state.kart.position.distance_to(original) > 0.8, "stationary grounded shoulder rival drives back onto road")
-	_check(max_step < KartSim.FORWARD_LIMIT * KartSim.MAX_DELTA + 0.01 and state.progress.next_gate == 1, "road recovery is driven step-by-step, not a gate skip or teleport")
+		if state.kart.on_road: break
+	check(state.kart.on_road and state.kart.position.distance_to(original) > .8, "stationary grounded shoulder rival physically recovers to road")
+	check(max_step < KART.FORWARD_LIMIT * KART.MAX_DELTA + .01 and state.progress.next_gate == 1, "shoulder recovery neither teleports nor skips gate")
 
-func _test_three_complete_races() -> void:
-	var results: Array[float] = []
-	for rival in range(3):
-		var start_t := 0.04 + float(rival) * 0.06
-		var speed := 10.0 + float(rival) * 2.0
-		var state: Dictionary = rival_sim.start_state(start_t, speed, 3)
-		var replay: Dictionary = state.duplicate(true)
-		var expected_gates: Array[int] = [1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4]
-		var gates: Array[int] = []
-		var max_step := 0.0
-		var offroad_frames := 0
-		var peak_speed := 0.0
+func _three_complete_races() -> void:
+	var times: Array = []
+	for index in range(3):
+		var state := RIVAL.start_state(.04 + .06 * index, 10.0 + 2.0 * index, 3)
+		var replay := state.duplicate(true)
+		var gates: Array = []
+		var offroad := 0
 		var frames := 0
+		var max_step := 0.0
+		var peak := 0.0
+		var all_earned := true
 		for frame in range(9000):
-			var before: Dictionary = state
-			state = rival_sim.step(state, 1.0 / 60.0)
-			if rival == 1:
-				replay = rival_sim.step(replay, 1.0 / 60.0)
-			var from_pos: Vector3 = before.kart.position
-			var to_pos: Vector3 = state.kart.position
-			var travel: Vector3 = to_pos - from_pos
-			var legal: Dictionary = RaceProgress.advance(before.progress, from_pos, to_pos, travel * 60.0, _contact(before.kart), _contact(state.kart))
-			if state.progress != before.progress:
-				gates.append(int(before.progress.next_gate))
-				_check(state.progress == legal and _contact(before.kart) and _contact(state.kart), "rival %d gate %d is earned by this real road-contact crossing" % [rival, gates.size()])
-			else:
-				_check(state.progress == legal, "rival %d does not invent a gate during physical motion" % rival)
+			var before := state
+			state = SUPPORT.solo_step(before, 1.0/60.0)
+			if index == 1: replay = SUPPORT.solo_step(replay, 1.0/60.0)
+			var travel: Vector3 = state.kart.position-before.kart.position
+			var earned := RULES.advance(before.progress, before.kart.position, state.kart.position, travel*60.0, SUPPORT.contact(before.kart), SUPPORT.contact(state.kart))
+			all_earned = all_earned and state.progress == earned
+			if state.progress != before.progress: gates.append(before.progress.next_gate)
+			if not SUPPORT.contact(state.kart): offroad += 1
 			max_step = maxf(max_step, travel.length())
-			peak_speed = maxf(peak_speed, absf(float(state.kart.speed)))
-			if not _contact(state.kart):
-				offroad_frames += 1
-			frames = frame + 1
-			if state.progress.finished:
-				break
-		_check(state.progress.finished and state.progress.lap == 3 and gates == expected_gates, "rival %d finishes three laps by 12 ordered gates" % rival)
-		_check(frames < 9000 and offroad_frames < frames / 5, "rival %d keeps road contact for most of real race" % rival)
-		_check(max_step > 0.0 and max_step <= KartSim.FORWARD_LIMIT / 60.0 + 0.01 and peak_speed <= KartSim.FORWARD_LIMIT + 0.01, "rival %d respects player speed/displacement bounds" % rival)
-		_check(absf(float(state.finished_at) - float(state.elapsed)) < 0.00001 and float(state.finished_at) > 15.0, "rival %d finish time comes from crossing frame" % rival)
-		_check(rival != 1 or replay == state, "identical rival inputs reproduce all motion, gate state and time")
-		_check(rival_sim.step(state, 0.05) == state, "finished rival %d cannot accrue extra time or motion" % rival)
-		results.append(float(state.finished_at))
-		print("rival %d: frames=%d gates=%d offroad=%d max_step=%.4f peak_speed=%.2f time=%.3f" % [rival, frames, gates.size(), offroad_frames, max_step, peak_speed, state.finished_at])
-	_check(results[0] > results[1] and results[1] > results[2], "different bounded cruise speeds yield three earned finish times")
+			peak = maxf(peak, absf(float(state.kart.speed)))
+			frames = frame+1
+			if state.progress.finished: break
+		check(all_earned and state.progress.finished and state.progress.lap == 3 and gates == [1,2,3,4,1,2,3,4,1,2,3,4], "rival %d earns all 12 ordered physical gates" % index)
+		check(frames < 9000 and offroad < frames/5, "rival %d keeps road contact through a complete three-lap race" % index)
+		check(max_step > 0.0 and max_step <= KART.FORWARD_LIMIT/60.0+.01 and peak <= KART.FORWARD_LIMIT+.01, "rival %d respects shared displacement/speed caps" % index)
+		check(is_equal_approx(state.finished_at, state.elapsed) and state.finished_at > 15.0, "rival %d earns finish time on real crossing frame" % index)
+		check(index != 1 or replay == state, "all race state deterministically replays")
+		var cooldown := SUPPORT.solo_step(state, .05)
+		check(cooldown.progress == state.progress and cooldown.finished_at == state.finished_at and cooldown.elapsed == state.elapsed and cooldown.kart.position != state.kart.position, "finished race seals credit while physical cooldown continues")
+		times.append(state.finished_at)
+		print("RIVAL_ENDURANCE index=%d frames=%d gates=%d offroad=%d max_step=%.4f peak=%.2f finish=%.3f" % [index,frames,gates.size(),offroad,max_step,peak,state.finished_at])
+	check(times[0] > times[1] and times[1] > times[2], "different saved cruise speeds produce different earned finish times")
 
 func _initialize() -> void:
-	rival_sim = load("res://scripts/rival_sim.gd")
-	if rival_sim == null:
-		push_error("EXPECTED_RED: missing rival_sim.gd driving implementation")
-		quit(1)
-		return
-	_test_initial_state_and_bounded_motion()
-	_test_nonpositive_delta_nested_state_isolation()
-	_test_finished_nested_state_isolation()
-	_test_contact_and_direction_gates()
-	_test_offroad_recovery()
-	_test_three_complete_races()
+	_initial_and_owned_frames()
+	_finish_cooldown()
+	_contact_and_direction()
+	_offroad_recovery()
+	_three_complete_races()
 	print("test_rival_sim: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

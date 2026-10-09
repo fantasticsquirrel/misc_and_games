@@ -1,10 +1,11 @@
 extends SceneTree
-# A real full lap with the same route steering and chassis physics for both
-# entrants. The player holds full gas; AI must not crawl merely because a bend
+# Real full laps with unchanged centerline reference steering for the player
+# and actual spatial AI controls. The player holds full gas; AI must not crawl because a bend
 # appears in its lookahead. No route-param motion or checkpoint shortcuts.
 const KART = preload("res://scripts/kart_sim.gd")
 const RIVAL = preload("res://scripts/rival_sim.gd")
 const RULES = preload("res://scripts/race_progress.gd")
+const SUPPORT = preload("res://tests/realtime_test_support.gd")
 const DT := 1.0 / 60.0
 const MAX_FRAMES := 6000
 const MAX_TIME_RATIO := [1.20, 1.10, 1.05] # ROOKIE / CLUB / PRO
@@ -26,7 +27,7 @@ func _initialize() -> void:
         for frame in range(MAX_FRAMES):
             var before: Vector3 = player.position
             var before_contact: bool = bool(player.grounded) and bool(player.on_road)
-            player = KART.step(player, 1.0, 0.0, RIVAL.steer_input(player), DT, family)
+            player = KART.step(player, 1.0, 0.0, SUPPORT.player_steer(player), DT, family)
             var after: Vector3 = player.position
             progress = RULES.advance(progress, before, after, (after - before) / DT, before_contact, bool(player.grounded) and bool(player.on_road))
             if not bool(player.on_road):
@@ -41,9 +42,16 @@ func _initialize() -> void:
             var ai_frames := 0
             var ai_offroad := 0
             var biggest_step := 0.0
+            var legal_progress := true
+            var gates: Array = []
             for frame in range(MAX_FRAMES):
-                var before: Vector3 = ai.kart.position
-                ai = RIVAL.step(ai, DT, family, difficulty)
+                var source: Dictionary = ai
+                var before: Vector3 = source.kart.position
+                ai = SUPPORT.solo_step(source, DT, family, difficulty)
+                var earned := RULES.advance(source.progress, before, ai.kart.position, (ai.kart.position-before)/DT, SUPPORT.contact(source.kart), SUPPORT.contact(ai.kart))
+                legal_progress = legal_progress and ai.progress == earned
+                if ai.progress != source.progress:
+                    gates.append(source.progress.next_gate)
                 biggest_step = maxf(biggest_step, before.distance_to(ai.kart.position))
                 if not bool(ai.kart.on_road):
                     ai_offroad += 1
@@ -52,7 +60,7 @@ func _initialize() -> void:
                     break
             var ratio := float(ai.finished_at) / (float(player_frames) * DT)
             print("COMPETITIVE_PACE %s difficulty=%d player=%.2fs ai=%.2fs ratio=%.3f road=%d/%d" % [family, difficulty, player_frames * DT, ai.finished_at, ratio, ai_frames-ai_offroad, ai_frames])
-            check(bool(ai.progress.finished) and ai_offroad < ai_frames / 20 and biggest_step <= float(KART.PROFILES[family].road_limit) * DT + .01, "%s difficulty %d earns a complete, continuous on-road lap" % [family, difficulty])
+            check(bool(ai.progress.finished) and legal_progress and gates == [1, 2, 3, 4] and ai_offroad < ai_frames / 20 and biggest_step > 0.0 and biggest_step <= float(KART.PROFILES[family].road_limit) * DT + .01, "%s difficulty %d earns a complete, continuous on-road lap" % [family, difficulty])
             check(bool(ai.progress.finished) and ratio <= MAX_TIME_RATIO[difficulty], "%s difficulty %d stays within its competitive full-lap pace envelope" % [family, difficulty])
             check(float(ai.finished_at) < last_ai_time, "%s difficulty %d is faster than the prior easier level on the same chassis" % [family, difficulty])
             last_ai_time = float(ai.finished_at)

@@ -31,7 +31,7 @@ func _run() -> void:
     setup.queue_free()
     await process_frame
     var original = JSON.parse_string(FileAccess.get_file_as_string(PATH))
-    check(original is Dictionary and original.schema == 5 and original.has("legacy_best_time"), "valid route-aware schema five source exists before corrupting its inventory")
+    check(original is Dictionary and original.schema == 6 and original.has("legacy_best_time"), "valid route-aware schema six source exists before corrupting its inventory")
     original.loadout.wheels = "invented-wheel"
     var corrupt_bytes := JSON.stringify(original)
     var file := FileAccess.open(PATH, FileAccess.WRITE)
