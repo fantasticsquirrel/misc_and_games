@@ -1,7 +1,7 @@
 extends RefCounted
 
 # Offline, versioned, bounded save state. The game always restores it PAUSED.
-const SCHEMA := 5
+const SCHEMA := 6
 const DEFAULT_PATH := "user://kart-racer-state-v1.json"
 const MAX_BYTES := 65536
 const MAX_RECOVERY_BYTES := 1048576
@@ -38,7 +38,10 @@ static func _pack_kart(value: Variant) -> Dictionary:
     return {"position": [position.x, position.y, position.z],
         "yaw": value.get("yaw"), "speed": value.get("speed"),
         "nearest_t": value.get("nearest_t"), "on_road": value.get("on_road"),
-        "vertical_speed": value.get("vertical_speed"), "grounded": value.get("grounded")}
+        "vertical_speed": value.get("vertical_speed"), "grounded": value.get("grounded"),
+        "drift_charge": value.get("drift_charge", 0.0),
+        "drift_active": value.get("drift_active", false),
+        "slip": value.get("slip", 0.0), "boost_left": value.get("boost_left", 0.0)}
 
 static func _pack_progress(value: Variant) -> Dictionary:
     if not value is Dictionary:
@@ -98,6 +101,13 @@ static func _decode_kart(value: Variant, schema: int) -> Dictionary:
             return {}
     elif not _number(kart.get("vertical_speed"), -30.0, 10.0) or not kart.get("grounded") is bool:
         return {}
+    if schema >= 6:
+        if not _number(kart.get("drift_charge"), 0.0, KartSim.DRIFT_MAX_CHARGE) or not kart.get("drift_active") is bool:
+            return {}
+        if not _number(kart.get("slip"), -KartSim.DRIFT_SLIP_SCALE, KartSim.DRIFT_SLIP_SCALE):
+            return {}
+        if not _number(kart.get("boost_left"), 0.0, KartSim.BOOST_BASE_TIME + KartSim.DRIFT_MAX_CHARGE):
+            return {}
     var t: float = fposmod(float(kart.nearest_t), TAU)
     var position := Vector3(float(xyz[0]), float(xyz[1]), float(xyz[2]))
     var yaw := float(kart.yaw)
@@ -125,9 +135,13 @@ static func _decode_kart(value: Variant, schema: int) -> Dictionary:
                 vertical_speed = 0.0
     return {"position": position, "yaw": yaw, "speed": float(kart.speed),
         "nearest_t": t if schema <= 4 else float(kart.nearest_t),
-        "on_road": on_road, "vertical_speed": vertical_speed, "grounded": grounded}
+        "on_road": on_road, "vertical_speed": vertical_speed, "grounded": grounded,
+        "drift_charge": float(kart.drift_charge) if schema >= 6 else 0.0,
+        "drift_active": bool(kart.drift_active) if schema >= 6 else false,
+        "slip": float(kart.slip) if schema >= 6 else 0.0,
+        "boost_left": float(kart.boost_left) if schema >= 6 else 0.0}
 
-static func _decode_progress(value: Variant) -> Dictionary:
+static func _decode_progress(value: Variant, enforce_rival_reset: bool = false) -> Dictionary:
     if not value is Dictionary:
         return {}
     var progress: Dictionary = value
@@ -139,6 +153,14 @@ static func _decode_progress(value: Variant) -> Dictionary:
         return {}
     if not _number(progress.get("last_safe_t"), 0.0, TAU + 0.2):
         return {}
+    # Legacy player resets can have a small offset; rival first-control state
+    # requires the exact prior-gate relationship or cold Continue could inject
+    # UNKNOWN into game.gd's live rival loop.
+    if enforce_rival_reset:
+        var gate := int(progress.next_gate)
+        var expected_t := RaceProgress.RESET_PAST_FINISH_T if bool(progress.finished) or gate == 1 else RaceProgress.gate_t(gate - 1)
+        if absf(float(progress.last_safe_t) - expected_t) > 0.00001:
+            return {}
     return {"lap": int(progress.lap), "next_gate": int(progress.next_gate),
         "laps": 3, "finished": bool(progress.finished),
         "last_safe_t": float(progress.last_safe_t)}
@@ -182,13 +204,16 @@ static func decode(snapshot: Variant) -> Dictionary:
     var difficulty := RaceDifficulty.DEFAULT
     var player_loadout: Dictionary = Catalog.default_loadout("race", "racer_alpha")
     var rival_loadouts: Array[Dictionary] = _default_rivals()
+    var kart_keys := ["position", "yaw", "speed", "nearest_t", "on_road", "vertical_speed", "grounded"]
     if schema >= 4:
         var required := ["schema", "difficulty", "player", "progress", "rivals", "elapsed", "best_time", "resume_phase", "countdown", "loadout", "rival_loadouts"]
-        if schema == 5:
+        if schema >= 5:
             required.append("legacy_best_time")
         if not _exact_keys(snapshot, required):
             return {}
-        if not _exact_keys(snapshot.player, ["position", "yaw", "speed", "nearest_t", "on_road", "vertical_speed", "grounded"]):
+        if schema >= 6:
+            kart_keys.append_array(["drift_charge", "drift_active", "slip", "boost_left"])
+        if not _exact_keys(snapshot.player, kart_keys):
             return {}
         if not _exact_keys(snapshot.progress, ["lap", "next_gate", "laps", "finished", "last_safe_t"]):
             return {}
@@ -214,7 +239,7 @@ static func decode(snapshot: Variant) -> Dictionary:
         return {}
     if not _number(snapshot.get("elapsed"), 0.0, MAX_SECONDS) or not _number(snapshot.get("best_time"), 0.0, MAX_SECONDS):
         return {}
-    if schema == 5 and not _number(snapshot.get("legacy_best_time"), 0.0, MAX_SECONDS):
+    if schema >= 5 and not _number(snapshot.get("legacy_best_time"), 0.0, MAX_SECONDS):
         return {}
     var overall_elapsed := float(snapshot.elapsed)
     var resume = snapshot.get("resume_phase")
@@ -235,11 +260,11 @@ static func decode(snapshot: Variant) -> Dictionary:
             if not item is Dictionary:
                 return {}
             if schema >= 4 and (not _exact_keys(item, ["kart", "progress", "cruise_speed", "elapsed", "finished_at"])
-                or not _exact_keys(item.get("kart"), ["position", "yaw", "speed", "nearest_t", "on_road", "vertical_speed", "grounded"])
+                or not _exact_keys(item.get("kart"), kart_keys)
                 or not _exact_keys(item.get("progress"), ["lap", "next_gate", "laps", "finished", "last_safe_t"])):
                 return {}
             var opponent_kart: Dictionary = _decode_kart(item.get("kart"), schema)
-            var opponent_progress: Dictionary = _decode_progress(item.get("progress"))
+            var opponent_progress: Dictionary = _decode_progress(item.get("progress"), true)
             if opponent_kart.is_empty() or opponent_progress.is_empty():
                 return {}
             var valid_cruise := _number(item.get("cruise_speed"), 8.0, 16.0) if schema < 5 else _number(item.get("cruise_speed"), KartSim.FORWARD_LIMIT, KartSim.FORWARD_LIMIT)
@@ -261,8 +286,8 @@ static func decode(snapshot: Variant) -> Dictionary:
         clean_rivals.append(rival)
     return {"player": player, "progress": progress, "rivals": clean_rivals,
         "difficulty": difficulty, "loadout": player_loadout, "rival_loadouts": rival_loadouts,
-        "elapsed": overall_elapsed, "best_time": float(snapshot.best_time) if schema == 5 else 0.0,
-        "legacy_best_time": float(snapshot.legacy_best_time) if schema == 5 else float(snapshot.best_time),
+        "elapsed": overall_elapsed, "best_time": float(snapshot.best_time) if schema >= 5 else 0.0,
+        "legacy_best_time": float(snapshot.legacy_best_time) if schema >= 5 else float(snapshot.best_time),
         "resume_phase": String(resume), "countdown": float(countdown_left)}
 
 static func write_state(state: Dictionary, path: String = DEFAULT_PATH) -> bool:

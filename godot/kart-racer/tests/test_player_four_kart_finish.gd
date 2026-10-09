@@ -3,7 +3,7 @@ extends SceneTree
 # Host source integration: physical input state drives a complete 12-gate race.
 # Real touch delivery, Android frame pacing and phone pixels remain separate gates.
 const SAVE = preload("res://race_save.gd")
-const TRACK = preload("res://scripts/track_math.gd")
+const SUPPORT = preload("res://tests/realtime_test_support.gd")
 const STANDINGS = preload("res://scripts/race_standings.gd")
 const PATH := "user://kart-racer-player-full-race-test.json"
 var checks := 0
@@ -23,6 +23,7 @@ func _run() -> void:
 	var game = load("res://game.gd").new()
 	game.save_path = PATH
 	root.add_child(game)
+	game.set_physics_process(false)
 	await process_frame
 	_check(game.start_race(), "scene starts player plus three real rivals")
 	for _i in range(300):
@@ -42,12 +43,8 @@ func _run() -> void:
 	var offroad := 0
 	for index in range(7500):
 		var kart: Dictionary = game.player_state
-		var target: Vector3 = TRACK.center(float(kart.nearest_t) + 0.18)
-		var toward: Vector3 = target - (kart.position as Vector3)
-		var desired := atan2(toward.x, -toward.z)
-		var error := wrapf(desired - float(kart.yaw), -PI, PI)
+		var amount := SUPPORT.player_steer(kart)
 		game.controls.fingers[0] = "gas" if float(kart.speed) < 13.0 else "brake" if float(kart.speed) > 15.0 else ""
-		var amount := clampf(error * 1.8, -1.0, 1.0)
 		game.controls.finger_moved(1, slider.get_center() + Vector2(slider.size.x * .5 * amount, 0.0))
 		var last_lap: int = int(game.progress.lap)
 		var last_gate: int = int(game.progress.next_gate)

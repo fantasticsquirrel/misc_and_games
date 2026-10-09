@@ -23,7 +23,7 @@ This was originally the two-game Hub launch checklist (sections 1–6 below). It
 
 **Strategy learned:** the Godot rendering and complete alpha race worked better than spending more cycles on native renderer probes. Keep the Expo Hub where it is strong, build the 3D racing game in Godot, and batch meaningful playable increments instead of one diagnostic or tester approval at a time. Preserve the original A3 track and Filament artifacts as reference/probe history, not production-grade course or engine choices.
 
-**Current source slice:** `main` at `aca2baf047ed475cb9bb3f46853c46b4c3cf5dc1` contains V5's longer route, analog steering, four physical racers, animated wheels and restricted QA prerelease. The post-trial handling correction is source-only on a new branch from that merge; it is **not** in the published APK. The next major product slice is **Slice 3, arcade drift → earned boost → overtaking**, after a supervised corrected-build handling replay. The active roadmap is the only current Kart Racer checklist.
+**Current source:** the supported Kart Racer is the realtime four-kart implementation documented in the [active roadmap](plans/kart-racer-godot-roadmap.md). The private vc6 trial received positive user feedback; old joint/three-pass/Filament experiments are retired. Shared physics, difficulty, earned drift/boost, schema-6 saves and confirmed recovery remain covered. Native provider-authority/16-KiB clearance and protected Hub integration remain separate open gates; source cleanup does not publish or approve a replacement APK.
 
 ## Reference research
 

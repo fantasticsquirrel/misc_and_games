@@ -3,7 +3,7 @@ extends SceneTree
 # player with two independent held touch contacts and shared route steering;
 # measure every moving rival against the player during the same real frames.
 const SAVE = preload("res://race_save.gd")
-const RIVAL = preload("res://scripts/rival_sim.gd")
+const TRACK = preload("res://scripts/track_math.gd")
 const PATH := "user://kart-racer-live-rival-pace-test.json"
 const DT := 1.0 / 60.0
 var checks := 0
@@ -44,7 +44,11 @@ func _run() -> void:
     var offroad := [0, 0, 0]
     var frames := 0
     for frame in range(7200):
-        var steer: float = RIVAL.steer_input(game.player_state)
+        # Preserve the original full-gas centerline player harness. This is
+        # deliberately not rival AI pace/brake, which would weaken the race.
+        var look: float = 0.18 if game.player_state.grounded and game.player_state.on_road else 0.06
+        var towards: Vector3 = TRACK.center(float(game.player_state.nearest_t) + look) - game.player_state.position
+        var steer := clampf(wrapf(atan2(towards.x, -towards.z) - float(game.player_state.yaw), -PI, PI) * 1.8, -1.0, 1.0)
         game.controls.finger_moved(1, slider.get_center() + Vector2(slider.size.x * .5 * steer, 0.0))
         var moving := []
         for i in range(3):

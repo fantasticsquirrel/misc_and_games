@@ -8,14 +8,13 @@ const RULES := preload("res://scripts/race_progress.gd")
 const TOUCH := preload("res://touch_controls.gd")
 const SAVE := preload("res://race_save.gd")
 const RIVAL := preload("res://scripts/rival_sim.gd")
+const REALTIME := preload("res://scripts/realtime_race_frame.gd")
 const STANDINGS := preload("res://scripts/race_standings.gd")
-const COLLISION := preload("res://scripts/race_collision.gd")
 const DIFFICULTY := preload("res://scripts/race_difficulty.gd")
 const CATALOG := preload("res://scripts/vehicle_catalog.gd")
 const ASSEMBLER := preload("res://scripts/vehicle_assembler.gd")
 const GARAGE := preload("res://scripts/garage_preferences.gd")
 const COURSE_GLB := "res://art/blender_course/kart_course.glb"
-const RIVAL_COLORS := [Color(0.10, 0.82, 0.95), Color(1.0, 0.78, 0.12), Color(0.72, 0.38, 0.98)]
 
 var phase := "menu"
 var resume_phase := "playing"
@@ -39,6 +38,7 @@ var best_time := 0.0
 var legacy_best_time := 0.0
 var difficulty := DIFFICULTY.DEFAULT
 var last_error := ""
+var joint_frame_blocked := false
 var controls
 var menu_cover: ColorRect
 var menu_panel: PanelContainer
@@ -47,6 +47,8 @@ var results_panel: PanelContainer
 var hud_panel: PanelContainer
 var hud_label: Label
 var detail_label: Label
+var drift_label: Label
+var frame_warning_label: Label
 var save_warning_label: Label
 var countdown_label: Label
 var result_label: Label
@@ -58,6 +60,10 @@ var resume_button: Button
 var recovery_button: Button
 var recovery_dialog: ConfirmationDialog
 var recovery_armed := false
+var rival_restart_button: Button
+var rival_restart_dialog: ConfirmationDialog
+var rival_restart_armed := false
+var rival_recovery_label: Label
 var race_backup_path := ""
 var garage_error := ""
 var loadout: Dictionary = CATALOG.default_loadout("race", "racer_alpha")
@@ -72,10 +78,13 @@ var preview_model: Node3D
 var garage_summary: Label
 var family_dialog: ConfirmationDialog
 var _updating_pickers := false
+var keyboard_drift_held := false
+var keyboard_keys: Dictionary = {}
 
 func _ready() -> void:
     get_tree().quit_on_go_back = false
     mouse_filter = Control.MOUSE_FILTER_IGNORE
+    _fit_short_viewport()
     set_anchors_preset(Control.PRESET_FULL_RECT)
     _make_ui()
     var saved: Dictionary = SAVE.read_state(save_path)
@@ -188,6 +197,12 @@ func _make_ui() -> void:
     var reset_button := _button("ResetKart", "RESET", second_row)
     reset_button.custom_minimum_size = Vector2(92.0, 61.0)
     reset_button.pressed.connect(reset_kart)
+    drift_label = _label("", 18, hud)
+    drift_label.name = "DriftStatus"
+    frame_warning_label = _label("FRAME BLOCKED • RESET KART or PAUSE", 18, hud)
+    frame_warning_label.name = "FrameWarning"
+    frame_warning_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    frame_warning_label.visible = false
     save_warning_label = _label("", 21, hud)
     save_warning_label.name = "RaceSaveWarning"
     save_warning_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -206,16 +221,30 @@ func _make_ui() -> void:
     countdown_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
     ui.add_child(countdown_label)
 
-    pause_panel = _panel("PausePanel", ui, 0.05, 0.95, 0.28, 0.67)
+    pause_panel = _panel("PausePanel", ui, 0.05, 0.95, 0.24, 0.75)
     var pause_column := _column(pause_panel)
     var pause_title := _label("PAUSED", 44, pause_column)
     pause_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    rival_recovery_label = _label("RIVAL OFF ROAD • RESTART RACE TO RECOVER", 18, pause_column)
+    rival_recovery_label.name = "RivalRecovery"
+    rival_recovery_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     var pause_actions := HBoxContainer.new()
     pause_actions.add_theme_constant_override("separation", 8)
     pause_column.add_child(pause_actions)
     _button("Resume", "RESUME", pause_actions).pressed.connect(resume_race)
-    _button("Retry", "RETRY", pause_actions).pressed.connect(restart_race)
     _button("Menu", "MENU", pause_actions).pressed.connect(exit_to_menu)
+    rival_restart_button = _button("RestartRace", "RESTART RACE…", pause_column)
+    rival_restart_button.pressed.connect(_show_rival_restart)
+    rival_restart_dialog = ConfirmationDialog.new()
+    rival_restart_dialog.name = "RivalRestartDialog"
+    rival_restart_dialog.title = "Restart this race?"
+    rival_restart_dialog.dialog_text = "Restart all four karts from the grid? This replaces the current race save. Cancel or Back keeps it."
+    rival_restart_dialog.ok_button_text = "RESTART RACE"
+    rival_restart_dialog.get_label().autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    rival_restart_dialog.get_label().custom_minimum_size.x = 252.0
+    rival_restart_dialog.confirmed.connect(_confirm_rival_restart)
+    rival_restart_dialog.canceled.connect(func() -> void: rival_restart_armed = false)
+    add_child(rival_restart_dialog)
 
     results_panel = _panel("Results", ui, 0.05, 0.95, 0.28, 0.68)
     var results := _column(results_panel)
@@ -237,6 +266,7 @@ func _make_ui() -> void:
     controls = TOUCH.new()
     controls.name = "TouchControls"
     ui.add_child(controls)
+    controls.input_canceled.connect(_cancel_held_input)
 
 func _make_garage(menu: VBoxContainer) -> void:
     var preview := SubViewportContainer.new()
@@ -464,11 +494,22 @@ func _safe_insets() -> Vector2:
     return Vector2(maxf(float(rect.position.y - origin.y), 0.0) * factor,
         maxf(float(origin.y + window.y - rect.end.y), 0.0) * factor)
 
+func _fit_short_viewport() -> void:
+    # Do not scale a 540px UI down to unreadable text/touch targets on a
+    # genuinely short physical window; keep normal/high-density screens at 540.
+    var pixels := DisplayServer.window_get_size()
+    if pixels.x > 0 and pixels.y > 0:
+        var target := Vector2i(mini(pixels.x, 540), mini(pixels.y, 960))
+        if get_viewport().content_scale_size != target:
+            get_viewport().content_scale_size = target
+
 func _apply_safe_layout() -> void:
+    _fit_short_viewport()
     var safe := _safe_insets()
     hud_panel.offset_top = safe.x + 8.0
-    hud_panel.offset_bottom = safe.x + (232.0 if last_error != "" else 192.0)
+    hud_panel.offset_bottom = safe.x + (256.0 if last_error != "" else 216.0)
     controls.configure(get_viewport_rect().size, safe.y)
+    _refresh_hud()
 
 func _choose_difficulty(index: int) -> void:
     if phase == "menu" and index >= 0 and index < 3:
@@ -476,6 +517,14 @@ func _choose_difficulty(index: int) -> void:
 
 func _race_save_invalid() -> bool:
     return FileAccess.file_exists(save_path) and SAVE.read_state(save_path).is_empty()
+
+func _offroad_rival_present() -> bool:
+    for opponent in rivals:
+        if opponent is Dictionary and opponent.get("kart") is Dictionary:
+            var kart: Dictionary = opponent.kart
+            if not bool(kart.get("on_road", false)) or not bool(kart.get("grounded", false)):
+                return true
+    return false
 
 func _show_race_recovery() -> void:
     if phase != "menu" or not _race_save_invalid():
@@ -515,6 +564,9 @@ func _refresh_ui() -> void:
     resume_button.disabled = phase != "menu" or pending_load or is_instance_valid(retiring_world)
     hud_panel.visible = phase == "countdown" or phase == "playing" or phase == "paused"
     pause_panel.visible = phase == "paused"
+    rival_restart_button.visible = phase == "paused"
+    rival_recovery_label.visible = phase == "paused" and (_offroad_rival_present() or joint_frame_blocked)
+    rival_recovery_label.text = "RIVAL OFF ROAD • RESTART RACE TO RECOVER" if _offroad_rival_present() else "RACE BLOCKED • RESTART RACE TO RECOVER"
     results_panel.visible = phase == "finished"
     result_warning_label.visible = phase == "finished" and last_error != ""
     result_warning_label.text = "SAVE FAILED • TIME/BEST MAY NOT PERSIST" if last_error != "" else ""
@@ -525,7 +577,11 @@ func _refresh_ui() -> void:
         if last_error != "" or garage_error != "":
             status_label.text = last_error + ("\n" if last_error != "" and garage_error != "" else "") + garage_error
         elif not available_save.is_empty():
-            status_label.text = "LAP %d/%d • %s • CONTINUE OPENS PAUSED" % [mini(int(available_save.progress.lap) + 1, 3), 3, _format_time(float(available_save.elapsed))]
+            var saved_rival_offroad := false
+            for opponent in available_save.rivals:
+                if not bool(opponent.kart.on_road) or not bool(opponent.kart.grounded):
+                    saved_rival_offroad = true
+            status_label.text = ("RIVAL OFF ROAD • CONTINUE OPENS PAUSED • RESTART RACE" if saved_rival_offroad else "LAP %d/%d • %s • CONTINUE OPENS PAUSED" % [mini(int(available_save.progress.lap) + 1, 3), 3, _format_time(float(available_save.elapsed))])
         elif best_time > 0.0:
             status_label.text = "Best: %s" % _format_time(best_time)
         else:
@@ -544,13 +600,28 @@ func _refresh_hud() -> void:
         return
     var player_rank := STANDINGS.position({"kart": player_state, "progress": progress,
         "finished_at": elapsed if bool(progress.finished) else -1.0}, rivals)
-    hud_label.text = "LAP %d/%d • POS %d/4\n%s" % [mini(int(progress.lap) + 1, int(progress.laps)), int(progress.laps), player_rank, _format_time(elapsed)]
+    var short := get_viewport_rect().size.x < 360.0
+    hud_label.add_theme_font_size_override("font_size", 18 if short else 22)
+    detail_label.add_theme_font_size_override("font_size", 18 if short else 20)
+    hud_label.text = ("LAP %d/%d • P%d/4\n%s" if short else "LAP %d/%d • POS %d/4\n%s") % [mini(int(progress.lap) + 1, int(progress.laps)), int(progress.laps), player_rank, _format_time(elapsed)]
     var gate_name := "FINISH" if int(progress.next_gate) == 4 else "GATE %d" % int(progress.next_gate)
     var road := "OFF ROAD • RESET" if not bool(player_state.get("on_road", true)) else gate_name
-    detail_label.text = "%d km/h • %s" % [int(roundf(absf(float(player_state.speed)) * 3.6)), road]
+    detail_label.text = ("%d km/h\n%s" if short else "%d km/h • %s") % [int(roundf(absf(float(player_state.speed)) * 3.6)), road]
+    drift_label.text = "DRIFT %d%%  •  BOOST %.1fs" % [int(roundf(float(player_state.get("drift_charge", 0.0)) * 100.0)), float(player_state.get("boost_left", 0.0))]
     save_warning_label.visible = last_error != ""
     save_warning_label.text = "SAVE FAILED • RUN MAY NOT RESUME" if last_error != "" else ""
-    hud_panel.offset_bottom = hud_panel.offset_top + (224.0 if last_error != "" else 184.0)
+    frame_warning_label.visible = joint_frame_blocked and (phase == "playing" or phase == "paused")
+    frame_warning_label.text = "FRAME BLOCKED • PAUSE → RESTART RACE"
+    hud_panel.offset_bottom = hud_panel.offset_top + 208.0 + (40.0 if last_error != "" else 0.0) + (40.0 if frame_warning_label.visible else 0.0)
+
+func _clear_joint_block() -> void:
+    joint_frame_blocked = false
+    if is_instance_valid(frame_warning_label):
+        frame_warning_label.visible = false
+
+func _block_joint_frame() -> void:
+    joint_frame_blocked = true
+    _refresh_hud() # Warning is immediate; a rejected tick changes no sim/UI clocks.
 
 func _format_time(seconds: float) -> String:
     return "%d:%04.1f" % [int(seconds / 60.0), fposmod(seconds, 60.0)]
@@ -575,6 +646,7 @@ func _request_race(saved: Dictionary) -> bool:
     if phase != "menu" or pending_load or is_instance_valid(world) or is_instance_valid(retiring_world):
         return false
     last_error = ""
+    _clear_joint_block()
     pending_resume = saved
     phase = "loading"
     pending_load = true
@@ -763,6 +835,10 @@ func _mount_gates(parent: Node3D) -> void:
             marker.add_child(stripe)
 
 func _reset_session() -> void:
+    TRACK._prepare_spatial_cells() # One-time road index setup during load, not the playing tick.
+    _clear_joint_block()
+    rival_restart_armed = false
+    controls.reset()
     player_state = DRIVE.start_state()
     progress = RULES.start_state(3)
     elapsed = 0.0
@@ -788,6 +864,8 @@ func _reset_session() -> void:
     _save_current_run()
 
 func _restore_session(saved: Dictionary) -> void:
+    TRACK._prepare_spatial_cells()
+    _clear_joint_block()
     difficulty = int(saved.difficulty)
     difficulty_picker.select(difficulty)
     loadout = saved.loadout.duplicate(true)
@@ -800,6 +878,9 @@ func _restore_session(saved: Dictionary) -> void:
     rivals.clear()
     for rival in saved.rivals:
         rivals.append(rival.duplicate(true))
+    # Restore every entrant before canceling unspent held drift. An AI step
+    # after Resume must not turn a saved rival's charge into a release boost.
+    controls.reset()
     elapsed = float(saved.elapsed)
     best_time = float(saved.best_time)
     legacy_best_time = float(saved.legacy_best_time)
@@ -811,6 +892,10 @@ func _restore_session(saved: Dictionary) -> void:
     _refresh_ui()
 
 func _save_current_run() -> bool:
+    # The confirmation promises to preserve the exact existing save on
+    # Cancel/Back, even if a native dialog changes app focus while paused.
+    if rival_restart_armed:
+        return false
     if player_state.is_empty() or progress.is_empty() or rivals.size() != 3:
         return false
     var resume_target: String = resume_phase if phase == "paused" else ("countdown" if phase == "countdown" else "playing")
@@ -845,32 +930,58 @@ func _physics_process(delta: float) -> void:
         return
     if phase != "playing" or step <= 0.0:
         return
-    var throttle := 1.0 if controls.held("gas") or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) else 0.0
-    var brake := 1.0 if controls.held("brake") or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_SPACE) else 0.0
-    var keyboard_steer := (1.0 if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) else 0.0)
+    var throttle := 1.0 if controls.held("gas") or keyboard_keys.has(KEY_W) or keyboard_keys.has(KEY_UP) else 0.0
+    var brake := 1.0 if controls.held("brake") or keyboard_keys.has(KEY_S) or keyboard_keys.has(KEY_DOWN) or keyboard_keys.has(KEY_SPACE) else 0.0
+    var keyboard_steer := (1.0 if keyboard_keys.has(KEY_D) or keyboard_keys.has(KEY_RIGHT) else 0.0) - (1.0 if keyboard_keys.has(KEY_A) or keyboard_keys.has(KEY_LEFT) else 0.0)
     var steer := clampf(controls.steer_amount() + keyboard_steer, -1.0, 1.0)
-    var before: Vector3 = player_state.position
-    var before_contact := bool(player_state.get("grounded", false)) and bool(player_state.get("on_road", false))
-    player_state = DRIVE.step(player_state, throttle, brake, steer, step, String(loadout.chassis))
-    var after: Vector3 = player_state.position
-    if is_instance_valid(player_node):
-        var heading := Vector3(sin(float(player_state.yaw)), 0.0, -cos(float(player_state.yaw)))
-        ASSEMBLER.animate_wheels(player_node, String(loadout.wheels), (after - before).dot(heading), steer)
-    var after_contact := bool(player_state.get("grounded", false)) and bool(player_state.get("on_road", false))
-    progress = RULES.advance(progress, before, after, (after - before) / step, before_contact, after_contact)
-    elapsed += step
-    save_elapsed += step
-    _advance_rivals(step)
-    # Resolve physical contact only after both entrants' real motion has been
-    # scored. A collision-only correction must never count as a gate crossing.
-    var opponent_families: Array[String] = []
-    for opponent_loadout in rival_loadouts:
-        opponent_families.append(String(opponent_loadout.chassis))
-    var resolved: Dictionary = COLLISION.resolve(player_state, progress, rivals, String(loadout.chassis), opponent_families)
+    var drift_requested: bool = controls.drift_requested() or keyboard_drift_held
+    var requested := {"throttle": throttle, "brake": brake, "steer": steer, "drift": drift_requested}
+    if rivals.size() != 3 or rival_loadouts.size() != 3 or not CATALOG.valid_loadout(loadout):
+        _block_joint_frame()
+        return
+    # Own every original source, credited progress, family and input before
+    # selecting or stepping anyone. A rival never sees another kart's new pose.
+    var frozen_player: Dictionary = player_state.duplicate(true)
+    var frozen_progress: Dictionary = progress.duplicate(true)
+    var frozen_rivals: Array[Dictionary] = rivals.duplicate(true)
+    var frozen_loadout: Dictionary = loadout.duplicate(true)
+    var frozen_loadouts: Array[Dictionary] = rival_loadouts.duplicate(true)
+    var frame_input: Dictionary = requested.duplicate(true)
+    var snapshot := {"player": {"id": "player", "kart": frozen_player, "chassis": String(frozen_loadout.chassis)}, "rivals": []}
+    for i in range(3):
+        var family := String(frozen_loadouts[i].get("chassis", ""))
+        snapshot.rivals.append({"id": "rival_%d" % i, "state": frozen_rivals[i], "chassis": family,
+            "difficulty": difficulty, "preferred_side": 1 if i % 2 == 0 else -1})
+    var selected: Dictionary = REALTIME.step(snapshot, frozen_progress, frame_input, step)
+    if selected.get("status") != "OK":
+        _block_joint_frame()
+        return
+    var player_control: Dictionary = frame_input
+    var before: Vector3 = frozen_player.position
+    var next_player: Dictionary = selected.player
+    var after: Vector3 = next_player.position
+    var next_progress: Dictionary = selected.progress
+    var next_rivals: Array[Dictionary] = selected.rivals
+    var resolved: Dictionary = {"player": next_player, "rivals": next_rivals}
+
+    # Nothing visible, timed or saveable changes until every outcome is valid.
+    _clear_joint_block()
     player_state = resolved.player
+    progress = next_progress
     rivals.clear()
     for opponent in resolved.rivals:
         rivals.append(opponent)
+    if is_instance_valid(player_node):
+        var heading := Vector3(sin(float(next_player.yaw)), 0.0, -cos(float(next_player.yaw)))
+        ASSEMBLER.animate_wheels(player_node, String(frozen_loadout.wheels), (after - before).dot(heading), player_control.steer)
+    for i in range(3):
+        if i < rival_nodes.size() and is_instance_valid(rival_nodes[i]):
+            var prior: Vector3 = frozen_rivals[i].kart.position
+            var moved: Vector3 = next_rivals[i].kart.position
+            var heading := Vector3(sin(float(next_rivals[i].kart.yaw)), 0.0, -cos(float(next_rivals[i].kart.yaw)))
+            ASSEMBLER.animate_wheels(rival_nodes[i], String(frozen_loadouts[i].wheels), (moved - prior).dot(heading), selected.intents[i + 1].controls.steer)
+    elapsed += step
+    save_elapsed += step
     if save_elapsed >= 5.0:
         save_elapsed = 0.0
         _save_current_run()
@@ -881,17 +992,6 @@ func _physics_process(delta: float) -> void:
         _refresh_hud()
     if bool(progress.finished):
         _on_player_finished()
-
-func _advance_rivals(delta: float) -> void:
-    for i in range(rivals.size()):
-        var prior_kart: Dictionary = rivals[i].kart
-        var steering: float = 0.0 if bool(rivals[i].progress.finished) else RIVAL.steer_input(prior_kart)
-        rivals[i] = RIVAL.step(rivals[i], delta, String(rival_loadouts[i].chassis), difficulty)
-        if i < rival_nodes.size() and is_instance_valid(rival_nodes[i]):
-            var next_kart: Dictionary = rivals[i].kart
-            var direction := Vector3(sin(float(next_kart.yaw)), 0.0, -cos(float(next_kart.yaw)))
-            var distance: float = ((next_kart.position as Vector3) - (prior_kart.position as Vector3)).dot(direction)
-            ASSEMBLER.animate_wheels(rival_nodes[i], String(rival_loadouts[i].wheels), distance, steering)
 
 func _apply_world(delta: float, snap: bool = false) -> void:
     if not is_instance_valid(player_node) or not is_instance_valid(camera):
@@ -923,6 +1023,7 @@ func _on_player_finished() -> void:
     if phase != "playing":
         return
     phase = "finished"
+    controls.reset()
     var player_rank := STANDINGS.position({"kart": player_state, "progress": progress,
         "finished_at": elapsed}, rivals)
     if best_time <= 0.0 or elapsed < best_time:
@@ -936,19 +1037,22 @@ func pause_race() -> void:
         return
     resume_phase = phase
     phase = "paused"
+    controls.reset()
     _save_current_run()
     _refresh_ui()
 
 func resume_race() -> void:
-    if phase != "paused":
+    if phase != "paused" or rival_restart_armed:
         return
     phase = resume_phase
+    _clear_joint_block()
     _refresh_ui()
 
 func reset_kart() -> void:
-    if phase != "playing" and phase != "paused":
+    if (phase != "playing" and phase != "paused") or rival_restart_armed:
         return
     controls.reset()
+    _clear_joint_block()
     player_state = DRIVE.start_state(float(progress.last_safe_t))
     _apply_world(0.0, true)
     _refresh_hud()
@@ -960,15 +1064,33 @@ func restart_race() -> void:
         return
     if not is_instance_valid(world):
         return
+    if phase == "paused" and (_offroad_rival_present() or joint_frame_blocked):
+        _show_rival_restart()
+        return
+    controls.reset()
+    _reset_session()
+
+func _show_rival_restart() -> void:
+    if phase != "paused" or not is_instance_valid(world) or rival_restart_armed:
+        return
+    rival_restart_armed = true
+    rival_restart_dialog.popup_centered(Vector2i(mini(360, int(get_viewport_rect().size.x) - 24), 200))
+
+func _confirm_rival_restart() -> void:
+    if not rival_restart_armed or phase != "paused" or not is_instance_valid(world):
+        rival_restart_armed = false
+        return
+    rival_restart_armed = false
     controls.reset()
     _reset_session()
 
 func exit_to_menu() -> void:
-    if phase == "menu" or phase == "stopping":
+    if phase == "menu" or phase == "stopping" or rival_restart_armed:
         return
+    controls.reset()
+    rival_restart_armed = false
     if phase == "countdown" or phase == "playing" or phase == "paused" or phase == "finished":
         _save_current_run()
-    controls.reset()
     phase = "stopping"
     if is_instance_valid(world):
         remove_child(world)
@@ -1004,8 +1126,38 @@ func _unhandled_key_input(event: InputEvent) -> void:
     elif event.keycode == KEY_R:
         reset_kart()
 
+func _input(event: InputEvent) -> void:
+    if not event is InputEventKey:
+        return
+    if event.keycode == KEY_SHIFT:
+        if not event.pressed:
+            keyboard_drift_held = false
+        elif not event.echo and (phase == "countdown" or phase == "playing"):
+            keyboard_drift_held = true
+    elif event.keycode in [KEY_W, KEY_UP, KEY_S, KEY_DOWN, KEY_SPACE, KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT]:
+        if not event.pressed:
+            keyboard_keys.erase(event.keycode)
+        elif not event.echo and (phase == "countdown" or phase == "playing"):
+            keyboard_keys[event.keycode] = true
+
+func _cancel_held_input() -> void:
+    keyboard_drift_held = false
+    keyboard_keys.clear()
+    if not player_state.is_empty():
+        player_state.drift_active = false
+        player_state.drift_charge = 0.0
+        player_state.slip = 0.0
+    for index in range(rivals.size()):
+        var opponent: Dictionary = rivals[index]
+        var kart: Dictionary = opponent.kart
+        kart.drift_active = false
+        kart.drift_charge = 0.0
+        kart.slip = 0.0
+        opponent.kart = kart
+        rivals[index] = opponent
+
 func _notification(what: int) -> void:
-    if what == NOTIFICATION_APPLICATION_PAUSED:
+    if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
         if phase == "loading":
             exit_to_menu()
         elif phase == "paused":
@@ -1018,6 +1170,9 @@ func _notification(what: int) -> void:
         if recovery_dialog != null and recovery_dialog.visible:
             recovery_armed = false
             recovery_dialog.hide()
+        elif rival_restart_dialog != null and rival_restart_dialog.visible:
+            rival_restart_armed = false
+            rival_restart_dialog.hide()
         elif phase == "loading":
             exit_to_menu()
         elif phase == "countdown" or phase == "playing":
@@ -1027,5 +1182,6 @@ func _notification(what: int) -> void:
         # Back while paused intentionally cannot silently resume or exit.
 
 func _exit_tree() -> void:
+    _cancel_held_input()
     if phase == "countdown" or phase == "playing" or phase == "paused" or phase == "finished":
         _save_current_run()

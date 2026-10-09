@@ -1,11 +1,14 @@
 extends Control
 
 # Each finger keeps its starting role; one thumb owns the steering slider.
+signal input_canceled
 const ACTIONS := ["steer", "brake", "gas"]
 var regions: Dictionary = {}
 var fingers: Dictionary = {}
 var controls_enabled := true
 var steering := 0.0
+var steer_origin_y := 0.0
+var drift_held := false
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -42,6 +45,8 @@ func press_local(index: int, local_position: Vector2) -> bool:
                 return false
             fingers[index] = action
             if action == "steer":
+                steer_origin_y = local_position.y
+                drift_held = false
                 _steer_to(local_position)
             queue_redraw()
             return true
@@ -52,12 +57,15 @@ func finger_moved(index: int, local_position: Vector2) -> void:
     if fingers.has(index):
         if fingers[index] == "steer":
             _steer_to(local_position)
+            var slider: Rect2 = regions["steer"]
+            drift_held = local_position.y - steer_origin_y >= maxf(18.0, slider.size.y * 0.22)
         queue_redraw()
 
 func release(index: int) -> void:
     if fingers.has(index):
         if fingers[index] == "steer":
             steering = 0.0
+            drift_held = false
         fingers.erase(index)
         queue_redraw()
 
@@ -67,6 +75,9 @@ func held(action: String) -> bool:
 func steer_amount() -> float:
     return steering if held("steer") else 0.0
 
+func drift_requested() -> bool:
+    return held("steer") and drift_held
+
 func _steer_to(local_position: Vector2) -> void:
     var slider: Rect2 = regions["steer"]
     steering = clampf((local_position.x - slider.get_center().x) / (slider.size.x * 0.5), -1.0, 1.0)
@@ -74,7 +85,9 @@ func _steer_to(local_position: Vector2) -> void:
 func reset() -> void:
     fingers.clear()
     steering = 0.0
+    drift_held = false
     queue_redraw()
+    input_canceled.emit()
 
 func set_enabled(active: bool) -> void:
     if not active:
@@ -87,6 +100,10 @@ func _input(event: InputEvent) -> void:
         return
     if event is InputEventScreenTouch:
         var touch := event as InputEventScreenTouch
+        if touch.canceled:
+            reset()
+            get_viewport().set_input_as_handled()
+            return
         var local_position := get_global_transform_with_canvas().affine_inverse() * touch.position
         if touch.pressed:
             if press_local(touch.index, local_position):
@@ -116,7 +133,7 @@ func _input(event: InputEvent) -> void:
                 get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
-    if what == NOTIFICATION_APPLICATION_PAUSED:
+    if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
         reset()
 
 func _on_viewport_size_changed() -> void:
@@ -142,10 +159,12 @@ func _draw() -> void:
         draw_rect(area, Color(0.85, 0.96, 1.0, 0.95), false, 2.0)
         if action == "steer":
             var center := area.get_center()
-            var track_y := area.position.y + area.size.y * 0.70
+            var track_y := area.position.y + area.size.y * 0.80
             draw_line(Vector2(area.position.x + 20.0, track_y), Vector2(area.end.x - 20.0, track_y), Color(0.85, 0.96, 1.0), 4.0)
             draw_line(Vector2(center.x, track_y - 15.0), Vector2(center.x, track_y + 15.0), Color(0.85, 0.96, 1.0), 2.0)
             draw_circle(Vector2(center.x + steer_amount() * area.size.x * 0.5, track_y), 12.0, Color(1.0, 0.66, 0.28))
-            draw_string(font, area.position + Vector2(0.0, area.size.y * 0.35), "STEER", HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 23, Color.WHITE)
+            draw_string(font, area.position + Vector2(0.0, area.size.y * 0.29), "STEER", HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 21, Color.WHITE)
+            draw_string(font, area.position + Vector2(0.0, area.size.y * 0.53), "↓ DRIFT", HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 16, Color.WHITE)
         else:
-            draw_string(font, area.position + Vector2(0.0, area.size.y * 0.5 + 9.0), action.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 24, Color.WHITE)
+            var pedal_font_size := 18 if area.size.x < 90.0 else 24
+            draw_string(font, area.position + Vector2(0.0, area.size.y * 0.5 + pedal_font_size * 0.35), action.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, area.size.x, pedal_font_size, Color.WHITE)

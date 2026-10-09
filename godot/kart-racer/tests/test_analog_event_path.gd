@@ -78,9 +78,13 @@ func _run() -> void:
     drag(1, transform * (center - Vector2(slider.size.x * .25, 0.0)))
     await process_frame
     check(game.controls.held("gas") and absf(float(game.controls.steer_amount()) + .5) < .01, "scaled and translated canvas converts screen drag into proportional local steering")
+    check(not game.controls.drift_requested(), "horizontal canvas drag does not request drift")
+    drag(1, transform * (center + Vector2(-slider.size.x * .25, slider.size.y * .34)))
+    await process_frame
+    check(game.controls.drift_requested() and absf(float(game.controls.steer_amount()) + .5) < .01 and game.controls.held("gas"), "transformed downward drag requests drift without stealing steer or gas")
     touch(1, transform * center, false)
     await process_frame
-    check(absf(float(game.controls.steer_amount())) < .001 and game.controls.held("gas"), "screen contact cancellation recenters only its own slider")
+    check(absf(float(game.controls.steer_amount())) < .001 and game.controls.held("gas") and not game.controls.drift_requested(), "screen contact release clears drift and recenters only its own slider")
     game.controls.position = Vector2.ZERO
     game.controls.scale = Vector2.ONE
     touch(1, center - Vector2(slider.size.x * .4, 0.0), true)

@@ -1,129 +1,97 @@
-# Godot Kart Racer — Full Game Roadmap and Slice Plan
+# Godot Kart Racer — active roadmap
 
-> **For Hermes:** Use the `subagent-driven-development`, `mobile-gameplay-delivery` and `test-driven-development` skills; deliver the slices below as playable, reviewed increments. Do not stop after writing this plan.
+## Supported baseline
 
-**Goal:** Turn the phone-tested standalone Kart Racer Alpha into a complete, original offline Android arcade racing game, then deliberately integrate it with Little Game Hub without risking any existing game or save.
+The standalone Godot 4.7.2 racer lives in `godot/kart-racer/`, separate from the
+Expo Hub and its six games. The supported simulation is the realtime four-kart
+frame, not the retired joint/three-pass selectors or road-certificate experiments.
+Those branches are historical evidence, not alternate product plans.
 
-**Architecture:** Keep deterministic track/race/vehicle rules in testable GDScript modules and render them with Godot. Migrate versioned standalone saves **when an earlier file exists in the same app sandbox**; a separately packaged side-by-side APK cannot automatically read the installed older app's private save, so it starts fresh until a separately designed, user-authorized transfer path exists. Keep the older app and its save installed, and leave the Expo/React Native Hub and its six games untouched until a separately validated launcher/integration path is chosen. Every slice ships a complete player-facing behavior and preserves an installable rollback candidate.
+- [x] Noncrossing course and actual road/terrain contact; shared chassis physics,
+  integer difficulty, three physical rivals, ordered three-lap progress and rank.
+- [x] Modular Blender vehicle/course assets and garage, analog steering, wheel
+  motion, drift → earned boost, bounded all-pair contacts and spatial overtaking.
+- [x] Schema-6 owned race saves, legacy same-sandbox migration, paused cold Continue,
+  explicit Resume, held-input cancellation, confirmed restart and corrupt-save backup.
+- [x] Private realtime vc6 APK delivered and user reported “It worked really well!”
+  Its SHA-256 is `fba39fb6a2c896b32b725922143ccf4275b621c20e31b89e2edc6aaf9e94d229`.
+  That exact APK is the retained working baseline, not a general-release approval.
 
-**Tech stack:** Godot 4.7.2 project at `godot/kart-racer/`, GDScript scene and headless tests, Python source/artifact contracts, Android arm64 APK for supervised trials. Expo SDK 56 remains the Hub framework; this is **not** a plan to rewrite its existing games in Godot. The engine version is the pinned prototype version, not an assertion about the newest Godot release.
+The source cleanup keeps authoritative physical/controller behavior, removes
+unused planner implementations, and migrates their useful gameplay assertions
+onto the live path. The runtime-state factory, oriented collision geometry,
+shared planar helpers, legacy save decoding and active Blender geometry helpers
+remain necessary. Do not delete them merely because an earlier experiment used them.
 
-**Related documents:** The original Hub scope and historical launch checklist remain in [`../implementation-plan.md`](../implementation-plan.md). The current Hub description is in [`../../README.md`](../../README.md); Kart Racer controls and source test commands are in [`../../godot/kart-racer/README.md`](../../godot/kart-racer/README.md). This file is the **one active Kart Racer implementation tracker**; prior renderer probes and Filament experiments are historical references, not competing plans.
+## Regression gates
 
-## Exact baseline and what the phone trial proves
+- Run Python contracts, every retained source-host script and all seven complete
+  race variants through `qa/run_host_tests.py`; require individual exits, real
+  assertion/pass markers, clean diagnostics and isolated user-data directories.
+- Keep full-gas/shared-chassis pace, difficulty ordering, actual input and wheel
+  direction coverage. Do not slow the whole field to make collision tests green.
+- Preserve bit-exact physical/road-query fixtures, authenticated inherited jams,
+  original road-oracle bytes and no-unearned-credit recovery assertions.
+- Audit all six physical pairs and 32 oriented perimeter samples per body at each
+  observed race endpoint. This is empirical evidence, not continuous-body proof.
+  The seven-mode moving-player harness is approximately 13–15 m/s, not an
+  unrestricted full-gas player proof; dedicated pacing tests remain separate.
+- Export a fresh PCK and run `test_exported_asset_loading.gd` outside the source
+  project. Neither source tests nor a host PCK grant signed-APK/device approval.
+- Require exact-revision independent review, green PR CI and post-merge main CI.
+  Preserve the known-good APK, compact source/evidence archives and protected keys
+  before retiring server worktrees, experiments and redundant build outputs.
 
-- [x] Godot was chosen over extending the Filament/JSI probe. The Filament callback-ownership teardown was not cleared; keep its archived branch/artifacts, do not quietly reuse that path.
-- [x] Standalone `com.fantasticsquirrel.miscandgames.godotkartrace` alpha source at `588aee5b9006abc104fce49c71c35663837a76f0` contains freely steered kart, three ordered laps, three **visual paced** rivals, simultaneous touch controls, pause/results/retry, and paused cold save restore. It is on `feat/godot-kart-playable`, not merged into `main`.
-- [x] Last alpha source checks: 12 Godot host scripts and 38 Python passes with one intentional approved-APK skip. Exact-index gameplay/security reviews approved source, **not** the signed artifact or future source edits.
-- [x] A distinct debug APK, SHA-256 `9ddc0ccf27ff06acf9034c67dee965719f8709ab9ed863a18208e86b5a2e81e7`, passed an independent **4096-byte-page-only supervised test** static review; bundled C++ RELRO does not pass the conservative 16384-byte gate. There is no approved release manifest, PR CI, 16-KiB-device test, or public release claim.
-- [x] User reports the alpha worked on their Android phone without a crash and supplied a native Finish screenshot showing `0:28.0`, placing `3 / 4`, and `Best: 0:28.0`. The exact original is archived outside Git at `.../kart-racer-alpha/588aee5b9006abc104fce49c71c35663837a76f0/phone-trial-finish-original.jpg`, SHA-256 `864483abd14e7eee423dd7b94dad48685d3cd54f20a49aeefc2ce82c17af57f9`. Do not commit a phone screenshot with its status bar to source control. This is an actual installed-gameplay **report and screen**, not a measurement of page size, hardware Back, app lifecycle, FPS, heat, or repeated endurance.
-- [x] The original `docs/implementation-plan.md` now distinguishes its historical two-game Expo foundation from the six existing Hub games, the standalone Godot alpha and this active roadmap; root and Godot READMEs link here.
-- [x] The standalone Godot lineage is in `main` at `5562a087304533603681d606b82eda1d2e0e7d90` after PR #15; post-merge Actions run `37162061121` completed successfully at that exact SHA. The Hub and its saves remain separate. Future changes still require their own PR, exact-head CI and protected merge approval.
+Current commands and artifact boundaries are in the
+[project README](../../godot/kart-racer/README.md). Detailed historical experiments
+and previous trial reports remain in Git history and external preservation
+archives instead of competing active trackers.
 
-## Lessons the implementation must honor
+## Remaining work
 
-1. **Source/asset truth:** the A3 stress-test GLB was deliberately a grade-separated figure eight; it proved the renderer but is not finished race art. `track_math.gd` mirrors it, while `kart_sim.gd` forces `candidate.y = road.center.y` on **every** step, including off-road. The native photo shows dark elevated geometry obscuring the forward view. A better camera alone cannot fix crossed geometry or missing gravity.
-2. **Rules before spectacle:** gate crossings starting just before the plane and positive motion under 1 cm/frame must count; zero travel, wrong-way, skipped, teleport, off-lane, and wrong-height crossings must not. Re-run a continuous simulated **12-gate, three-lap** race on every route/physics change.
-3. **Controls and interruption:** fingers have stable roles. GAS held through the countdown works without release/repress, but simulation remains stationary until GO. Pause/Back/background clears touch; cold restore is paused, including the remaining countdown. Save failures are visible in play and Results and only clear after readback.
-4. **Platform gates are independent:** Godot host tests/Xvfb captures are not native touch, UI, performance, or save evidence; an exact signed APK is not installed gameplay; a phone screenshot is not 16-KiB compatibility. Test `adb shell getconf PAGE_SIZE` before another limited-device claim. Never patch a signed APK or install over the Hub/probe to bypass identity conflicts.
-5. **Build discipline:** keep previous APK/source available for rollback; bind reviewed source, tracked art/imports/scripts, compiled sparse-PCK resource lookup, code inventory, signer, manifest, ELF, and zip alignment to the exact artifact. Mark an approved-artifact acceptance test skipped rather than fabricating a manifest. Document any debug-only 4-KiB exception distinctly from release acceptance. Preserve secrets out of reports and Git.
-6. **Don't spin in probes:** each slice below changes how the player drives, races, understands, or finishes the game. Batch its implementation and tests, inspect host screenshots, then request one bounded phone trial of a reviewed APK—never one tester confirmation per tiny diagnostic step.
+### Platform and native acceptance
 
-## Product acceptance and protected boundaries
+- [ ] Resolve duplicate FileProvider/AndroidX Startup authority in the prebuilt
+  Godot Android export; verify the exact rebuilt manifest and installed behavior.
+- [ ] Produce independently reviewed native libraries that clear the conservative
+  16-KiB policy, then test a real eligible 16-KiB environment. ZIP alignment alone
+  does not clear the bundled C++ RELRO limitation.
+- [ ] Record exact device/OS/page size and repeat touch, Pause/Back, background,
+  cold save/resume, results/retry, endurance, frame pacing and thermal checks.
+  Positive user feedback is useful but is not this measured matrix.
+- [ ] A future distributable build needs a new versionCode, exact source/resource,
+  executable inventory, signer and manifest verification, independent binary
+  approval, and explicit publication authorization. Existing approvals do not
+  transfer to a cleaned source tree or changed APK bytes.
 
-- **Gameplay:** an original arcade racer with three readable courses, a complete short cup and time trial, grounded/drift/boost handling, three competitors that actually steer and interact, truthful placements and times, pickups/hazards that can be understood without color alone, finish/retry/quit, and bounded difficulty. This is the working default design, not licensed characters or borrowed tracks.
-- **Persistence:** versioned per-track/mode bests, progress/unlocks and resumable mid-race snapshot; old alpha save and other Hub games survive. Every destructive reset has explicit confirmation and scoped tests. Offline with no accounts, ads, purchases, telemetry, server dependency, or downloadable scripts.
-- **UX:** readable course and horizon on phone portrait and supported tablet layouts; two-thumb simultaneous controls and larger pause/reset/help controls; on-device safe areas, hardware Back, background/reentry, and explicit Resume. Rivals, road edge, rewards, and status should remain visible on short screens and in reduced-effects/high-contrast modes.
-- **Release:** separate package until Hub integration is deliberately proven; debug test distribution is not Google Play readiness. Require source review, revision-fresh host tests, exact APK static/signer/16-KiB checks, native device journeys and performance observations, PR CI, and explicit approval before merging or publishing. The current alpha does **not** satisfy these gates.
+### Product completion
 
-## Dependency-ordered large slices
+- [ ] Readable original pickups/hazards with deterministic player/rival effects,
+  recovery semantics, reduced-effects support and sound/haptic mute.
+- [ ] Three distinct courses, a short cup and time trial with truthful per-mode
+  records, modest cosmetic progression and tested save migration.
+- [ ] Tutorial/help, handedness/alternative controls, contrast/accessibility,
+  small/short-screen layout and measured native responsiveness.
+- [ ] Repeated full races and interrupted/cold restores on representative devices.
 
-### Slice 1 — Honest course + grounded kart (host source delivered; phone gate open)
+### Protected Hub integration
 
-**Deliverable:** a non-self-folding playable route with road/shoulders/terrain matching the route math and gates; physical off-road fall/landing instead of height teleport; legible sky/road and smoother follow view; existing three-lap/start/pause/save flow retained. A complete new race, not just a scene mockup.
+- [ ] Prove a standalone launch/embedding path before registering Kart Racer in
+  Little Game Hub. Preserve all six games, existing identities and their saves.
+- [ ] Validate bundle size, native lifecycle, navigation, rollback and accessibility
+  with fresh source/artifact review and CI. Do not revive the abandoned Filament
+  renderer as an unreviewed shortcut or rewrite the existing games in Godot.
 
-- [x] RED route failure reproduced on the A3 crossing; GREEN `test_track_math.gd`, `test_race_progress.gd` and real `test_continuous_race.gd` now pass a closed route with nonadjacent planar clearance and 12 ordered crossings/three laps. This is host source proof.
-- [x] `scripts/track_math.gd` has periodic noncrossing centerline, road width and graded shoulder-to-terrain height shared by the kart and `course_builder.gd`; the original A3 GLB SHA remains unchanged.
-- [x] `test_course_builder.gd` failed without a course builder, then passed with colored road, shoulders, curbs, centerline and terrain; `test_game_flow.gd` failed while still displaying A3 art, then passed with the new actual race world. Xvfb/Mesa 540×960 and 302×538 captures show an unobscured forward route/next gate and legible controls/Results. These are **host**, not phone, images; visual art remains simple.
-- [x] Gravity tests failed on the snap-to-road alpha, then passed: airborne fall accelerates, terrain landing is bounded, a kart below the road cannot snap through it, grade-following/traction/reset remain deterministic. New RED→GREEN contact tests reject airborne/wrong-height checkpoint counts (including below a raised gate) in the live game and KartSim→RaceProgress path; held GAS/BRAKE recover from stationary offroad while unpowered coasting still slows rapidly. `test_kart_sim.gd` passes 31 checks; the host continuous three-lap race still finishes. These are host source checks, not artifact/device proof.
-- [x] Save tests failed on missing vertical fields; schema 2 now persists bounded vertical speed/contact in the original app save path and reads valid schema-1 data, reprojecting its kart to the new route at the old parameter while preserving lap/gate/time/best. `test_race_save.gd` and `test_game_resume.gd` pass; the next device install still needs to demonstrate migration of an actual alpha save.
-- [x] Update `game.gd` camera/road to the noncrossing course and inspect both 540×960 and 302×538 host menu/race/pause renders. The v2 source and its exact APK received **different** checks; neither the new v2 gameplay nor later v3 changes were observed on a phone.
-- [ ] Complete the v2 bounded supervised installed-phone race after the tester's actual `adb shell getconf PAGE_SIZE` returns `4096` and the exact candidate hash is rechecked. The reviewed v2 debug artifact has a conditional static **4-KiB-test-only** verdict; the 16-KiB/release gate remains NO-GO.
+## Identity and preservation rules
 
-**Done when:** on host, a player-driven continuous three-lap race and pause→cold restore finish pass; the next road and gate are visible in both portrait sizes; off-road fall/landing tests pass; a new exact APK is separately reviewed and the user can test it on an eligible phone. A host-only source checkpoint can be committed before the new artifact/device gates, but must be labeled as such.
+The working trial is `com.fantasticsquirrel.miscandgames.godotkartrace.qa.realtime`,
+launcher **Kart Racer Realtime**, versionCode **6**. Historical Alpha/v3/V5
+installations remain separate; do not uninstall them or imply that a new package
+can read their private saves. Same-sandbox schema migration is not cross-package
+transfer. Signing keys and private approval material stay outside Git.
 
-### Slice 2 — Actual four-kart races
-
-- [x] **Isolated v3 host-source implementation:** `RivalSim.step` drives three real KartSim karts through ordered contact-qualified gates; `RaceStandings` ranks credited lap/gate and continuous physical route position with a tested seam clamp and credited finish times. The scene mounts/render-updates those real rival states, runs a bounded post-scoring oriented-footprint collision resolver guarded against moving across each racer's pending checkpoint, shows live/final rank, and offers ROOKIE/CLUB/PRO cruise presets. Save schema 3 keeps rival physical/progress/finish/clock and difficulty on the original `user://` path, cold restores paused, and migrates valid schema-1/2 rivals to the matching CLUB profile without touching the Hub.
-- [x] **Host behavior only:** tests drove all three scene rivals to 12 credited gates and a finish in 704 simulated 50-ms steps with a parked player; another scene test drove the player through all 12 gates in 1,970 frames against real rivals, displayed the derived final place and read back the finished save. Collision response, difficulty, pause→cold restore and corrupt-save rejection have focused RED→GREEN coverage. All **22** Godot host scripts and **45** Python tests (one intentional approved-artifact skip) pass after integration; Linux/Xvfb 302×538 and 540×960 screenshots show a visible four-kart starting grid, rank HUD and two-thumb controls. These are not Android-device observations or independent approval of the new source.
-- [x] A finding-specific independent re-review approved the three repaired v3 defects at tree `c982b898890dc067e60f1fb7e3970e2e6f86b34d`. The parent reran **22/22** host scripts and **44 Python passes, 1 approved-artifact skip**, then saved local, unpushed checkpoint `5e6f166`. This is source-only; no v3 APK, phone handoff, merge or release was authorized. The dependent v4 slice must still be reviewed at its own exact revision.
-- [ ] Route-following rivals use the same position/traction/cornering envelope as the player, with fair overtakes, collisions/respawns and no AI jump or shortcut across the course. Their completion times and lap/gate states determine live and final rank.
-- [ ] Start grid, countdown, truthful lap/position HUD, three difficulty presets and full race results/retry. Test lead swaps, ties, road recovery, collision response, pause/save/reentry, and whole-race completion without scripted ranks.
-- [ ] New signed test build, source/artifact reviews and bounded phone trial; no claim that visual paced rivals from alpha already satisfy this slice.
-
-### Slice 2b — Blender course, modular vehicles and playable garage (reviewed host source; Android trial open)
-
-- [x] Three separately editable `.blend`/`.glb` chassis (race kart, dune buggy, quad), five wheel kits and seven accessories retain explicit family/socket fit; a Godot import test assembles **all 72** valid wheel × optional-part combinations, including all-`none`. Concepts and five original whole-kart studies remain distinct from production components. The editable Blender course follows the actual `TrackMath` route and four checkpoints. Cosmetic painted zones do not provide special grip.
-- [x] A Godot-host garage previews/chooses compatible parts and an independent racer ID; a four-kart race mounts those imported meshes and course. Three provisional paved/offroad/low-speed handling profiles drive both the player and rivals. Complete player-driven 12-gate race and pause/cold restore are host-tested. Racer IDs change label/save, **not** a visible driver model; starter parts are available without a purchase/unlock economy.
-- [x] Schema-4 race snapshot and separate atomic garage preferences retain choices made even before Play; corrupt-race recovery requires confirmation and byte-verifies a unique backup before deleting only the invalid save. Production uses imported `PackedScene` GLBs; a host-exported Android-preset PCK exercise is a package loading check, **not** an APK or Android run.
-- [x] A test-first combined-source correction made post-scoring collision guards and migration from reviewed v3 work present in v4, then measured all 72 assembled GLB envelopes and added family-specific contact extents. A RED host race exposed per-frame repeated slowdown on shallow contact; the corrected shallow response allows full race and still slows deep impacts without awarding gates. This is provisional arcade handling, not calibrated phone balance.
-- [x] Exact combined-source gates: **62 Python passes, 1 intentional approved-APK skip; 34/34 source-host scripts**, with all 72 imported loadouts and both input-driven race-kart/quad 12-gate races. The separately invoked **PCK-only** export-runtime script passed **57/57** checks against the newly exported Android-preset host package. The 84° start-grid camera passed four-vehicle full-frame projection and actual 450×800/360×640 host captures. None is Android installation or presented FPS proof.
-- [x] The exact combined-source spec/security and code-quality reviews passed at tree `451f25364a89e7a033d3717c71418a3c49cb254b`; local clean checkpoint `0db20c0` and verified source/PCK archive exist. This remains host/source acceptance only.
-- [x] A distinct **Android QA** preset (`com.fantasticsquirrel.miscandgames.godotkartrace.qa`, launcher **Kart Racer QA**, versionCode `3`, arm64) builds a debug-signed preflight APK without replacing the v2 identity or including tests/QA screenshots. Its bundled C++ RELRO ends at `0x3000` modulo 16 KiB despite 16-KiB LOAD and ZIP alignment; the general 16-KiB gate stays **NO-GO**. Installed native behavior has not been tested.
-- [x] The **previous v3 QA APK only** was independently approved for a supervised **4-KiB-page-only** trial after PR #15 and exact-main CI, then published as prerelease `kart-racer-qa-v0.3.0-qa.1-4k-trial` (SHA-256 `1a3c214e1c1a8c5a61666e2de415d400b0af69e438fe42a9a770df49f960aee6`). That review is not transferable to successor source or bytes and is not generic Android/Play or 16-KiB clearance.
-- [ ] On an eligible device, run `adb shell getconf PAGE_SIZE` and require output `4096` before exercising two-thumb touch, saves, Back, lifecycle, frame pacing and representative family visuals. The older v2 APK's conditional trial cannot approve v4.
-
-### Slice 2c — Longer route, analog steering and wheel motion (restricted QA prerelease published; native gate open)
-
-- [x] **Host implementation:** a 448.52 m closed non-self-crossing route with two 50 m straights and left/right bends replaces the ~126 m one-direction oval. `TrackMath`, terrain/road, editable `.blend`, imported `.glb`, route data, four gates and rival pathing agree. The source-driven three-lap run crossed all 12 gates over 1,308.62 m without off-road frames.
-- [x] **Host implementation:** proportional two-thumb steering with release/cancel/pause reset and keyboard combination, player/rival wheel roll and front steering, and functional-only game copy have focused RED→GREEN regressions. The frozen analog/wheel/copy checkpoint `f7e3654` received a read-only spec/security PASS.
-- [x] **Host implementation:** the player's and all stock rivals' stored base straight-line target is 26 m/s, with chassis road-limit modifiers applied during motion; difficulty affects corner braking instead of weakening the stored base speed. Strict schema-5 saves reproject valid schema-1–4 positions onto the new route, preserve credited gates and time, and archive the old short-course best separately **if the old save is accessible in the same app's storage**. A cold schema-4 disk migration and live resume/checkpoint passed without rewriting the original file on read. This does not transfer a save between Android package IDs.
-- [x] The clean integrated `4b2dcad` checkpoint imported 17 source GLBs, passed **118 Python tests / 2 artifact-gated skips, 44/44 Godot host scripts and 57/57 exported-PCK checks**, and received revision-fresh independent spec/security and quality/integration PASS. The 540×960 and 302×536 host captures are not phone evidence. Later source/doc changes require fresh gates before acceptance.
-- [x] PR #16's final reviewed source `520c5a8319c11888cd14172d766ea6f3333473b7` passed exact-head CI `37237470062`; its reviewed tree `894ccfa3a999f177273ff0904d158d6e0fde96f9` was squash-merged into `main` as `aca2baf047ed475cb9bb3f46853c46b4c3cf5dc1`. Post-merge main CI `37238958808` passed. The original draft and its earlier CI were intermediate evidence only.
-- [x] The first V5 candidate from `4b2dcad`, SHA-256 `55e0339efafca31826c7394c52524b1bab3b285ab6dc5b7d566f949f8043614f`, received independent **static** 4-KiB-QA review and detached approval for its own bytes. It was not the published binary; approval did not transfer.
-- [x] A *new* APK rebuilt from merged `main` received its own independent exact-byte static review and detached approval, then was published as restricted prerelease `kart-racer-qa-v0.4.0-qa.1-4k-trial`, preserving the older v3 asset. The downloaded APK was verified at **30,935,567 bytes**, SHA-256 `aa69af5a96e615e4c795586c7d5e781deb0b0377546d8175b0492fdd27adef20`. This is supervised arm64 **4096-byte-page QA only**, not native gameplay or broad-release clearance.
-- [ ] On a connected eligible Android device, run `adb shell getconf PAGE_SIZE` and require output `4096`, verify the released hash, install side by side, and exercise two-thumb driving, pause/Back, interrupted/cold restore and finish. The tester reports steering motion works but front-wheel animation turns the wrong way and rivals are much slower; a complete page-size-confirmed native matrix is not recorded.
-- [ ] Before any broader release, resolve the Godot-exported APK's duplicate provider authority (FileProvider and AndroidX InitializationProvider), establish working initialization on-device, and rebuild/review a 16-KiB-safe native template. The pinned template has distinct provider authorities, but this export collapses them; its `libc++_shared.so` RELRO fails the conservative 16-KiB gate. This exception is **not** cleared by the supervised 4-KiB trial.
-
-### Slice 2d — V5 post-trial handling correction (host fix; not in published APK)
-
-- [x] The tester's left/right wheel-animation reversal was reproduced in the real scene: the imported front pivots' visible heading opposed the same control value that turned the kart. A RED regression checks **both** front wheels on left and right input and rival steering; negating only visual Y rotation passed the focused host test without changing physical steering.
-- [x] The tester's slow-rival finding was reproduced against full-gas, same-chassis, physically driven one-lap races (the default CLUB race-kart AI took 28.68 s versus 16.85 s for the player), and against the mixed-chassis four-kart scene. The oversized corner penalty was reduced while preserving ROOKIE < CLUB < PRO corner caution; shared paved-road caps were balanced to race 28, dune 27, quad 27 m/s without granting AI-only physics. Focused host tests now show same-chassis CLUB lap times within 4% of the player on all three families and each **moving** default-grid rival averaging at least 90% of the player's speed over matched frames. These results do not replace a phone trial.
-- [x] Revision-fresh local gates on this correction: 17/17 GLB imports, **118 Python passes / 2 intentionally skipped artifact tests**, **46/46** Godot source-host scripts, and **57/57** V5-preset exported-PCK asset checks. Host captures at 540×960 and 301×536 show the four-kart grid, driving HUD, road, controls and return flow; they are not installed-phone evidence. The original V5 release bytes remain unchanged.
-- [ ] Obtain independent exact-revision source review and PR CI. The published SHA-256 `aa69af5a…adef20` still contains the old behavior; do not describe this correction as released.
-- [ ] Separately authorize an incremented, side-by-side QA APK; review and approve its **new exact bytes** and obtain one supervised 4-KiB-phone steering/competitive-race replay with save, pause/Back and lifecycle checks. Keep the v3 and V5 assets available for rollback. Do not merge or publish this branch without explicit approval.
-
-### Slice 3 — Arcade driving loop (next major product slice, after handling QA)
-
-**Next:** Prove the Slice 2d correction on an eligible phone, then deliver one coherent on-track drift → earned boost → overtaking loop, with bounded traction/meter states and rival consumers. Add a small readable original pickup/hazard set only with deterministic effects, recovery and reduced-effects/sound options; preserve save and result truth. The Android provider-authority and 16-KiB native-template defects remain independent release blockers, not permission to defer phone handling validation.
-
-- [ ] Drifting, earned boost, meaningful braking and catch-up/recovery mechanics with bounded meters and no control that only changes HUD text.
-- [ ] Small original pickup/hazard set with clear tells and invulnerability/recovery rules; real rival/player consumers and deterministic seeded tests. Include sound/haptic mute and reduced-effects paths without obscuring turns or causing stutter.
-- [ ] Complete menu→race→result→next race journeys, persistence and one native trial before claiming the loop playable.
-
-### Slice 4 — Content and progression
-
-- [ ] Three distinct readable courses (not three recolors of the same figure eight), short cup and time trial; procedural/course data shares one physics/render/checkpoint contract.
-- [ ] Per-track/mode records, finish awards and modest unlockable cosmetics; migration and cross-game save-isolation tests. No payments or account requirements.
-- [ ] Course-select and progression UI, restart/reset scopes, full cup on host and phone with cold reentry.
-
-### Slice 5 — Product polish and accessibility
-
-- [ ] Distinctive original vehicle, environment, road-sign, rivals and result art; occlusion, contrast, horizon, effects and legibility on small/short screens.
-- [ ] Tutorial/help, controls/options including handedness or alternative input, music/SFX/contrast/reduced effects, accessible menus, input cancellation and lifecycle polish; instrument honest on-device frame pacing, memory and thermal over bounded runs.
-- [ ] Repeated valid races, resumes, corrupt-save recovery and crash-free native endurance evidence on supported page sizes.
-
-### Slice 6 — Hub integration and release gates
-
-- [ ] Choose a native launch/embedding path compatible with the existing Expo app **after** a disposable integration proof; preserve package identity, all six existing games and their saves. Do not replace the Hub launcher or rewrite the 2D games to accommodate Godot.
-- [ ] Update Hub navigation/help, bundle size/performance/accessibility checks, safe install/update/rollback. Integration requires its own source and artifact reviews, exact-head CI and native regression matrix.
-- [ ] Resolve the bundled C++ 16-KiB runtime compatibility question with official guidance, a rebuilt artifact and a real 16-KiB environment; one 4096-byte-page trial cannot close it. Release signing, approval manifest, Play submission and merge remain separate explicit approval gates.
-
-## Execution and evidence rhythm
-
-1. For each slice, write a failing behavioral test against the actual source boundary and capture expected RED; implement to GREEN; checkpoint a coherent source commit after focused and adjacent host suites. Keep source edits out of a checkout during a full suite or immutable review.
-2. Use independent spec and quality/security reviewers at the exact candidate tree/diff; fix findings with a regression and rerun. Stage explicit files and check untracked changes before committing/pushing. PR/CI/merge are distinct: no merge without approval.
-3. A slice's source acceptance does not check off APK or device boxes. Build a separate incremented-version APK, attest actual bytes and capabilities, then run one clear phone checklist for install, two-thumb play, race finish, pause/Back/background/Resume and save/restore. Record what the user actually tested; don't infer FPS/page size from a screenshot.
-4. Update this tracker **and** the original implementation-plan summary at each accepted slice. Leave unmet artifact/device/release checkboxes open rather than calling the game finished.
-
-**Local host commands (from `godot/kart-racer/`):** set `GODOT_BIN` to the executable matching the project version; run `python3 -m unittest discover -s tests -p 'test_*.py'`, then `"$GODOT_BIN" --headless --path . --script res://tests/test_track_math.gd`, `test_kart_sim.gd`, `test_race_progress.gd`, `test_continuous_race.gd`, `test_race_save.gd`, and every other `tests/test_*.gd`. The approved-APK test is intentionally skipped until a *new* valid approval manifest exists. The local cache path to an engine binary is not a portable project dependency.
+The server's canonical source is `/opt/misc_and_games/godot/kart-racer` after the
+approved merge. The working APK/evidence is retained under
+`/root/.hermes/artifacts/kart-racer/realtime-vc6-20261009`; preservation and cleanup
+manifests are under `main-cleanup-20261009` beside it. The reusable engine/templates
+are under `/opt/toolchains/godot/4.7.2`, not disposable experiment directories.

@@ -174,7 +174,7 @@ class ProjectContract(unittest.TestCase):
         parser = configparser.ConfigParser(interpolation=None)
         parser.read_string(actual_bytes.decode("utf-8"))
         self.assertEqual(parser.sections(), ["preset.0", "preset.0.options", "preset.1",
-                                             "preset.1.options", "preset.2", "preset.2.options"])
+                                             "preset.1.options", "preset.2", "preset.2.options", "preset.3", "preset.3.options"])
         for section in baseline.sections():
             self.assertEqual(dict(parser[section]), dict(baseline[section]), section)
 
