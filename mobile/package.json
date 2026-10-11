@@ -12,6 +12,8 @@
     "export:web": "expo export --platform web --max-workers 2 --output-dir dist-web"
   },
   "dependencies": {
+    "@little-game-hub/game-checkers": "0.1.0",
+    "@little-game-hub/game-chess": "0.1.0",
     "@expo/metro-runtime": "~56.0.21",
     "@react-native-async-storage/async-storage": "2.2.0",
     "chess.js": "1.4.0",

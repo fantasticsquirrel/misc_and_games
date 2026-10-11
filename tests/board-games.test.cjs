@@ -47,7 +47,9 @@ test('both browser journeys enforce absent Undo and report noUndo evidence',()=>
 
 test('chess dependency is exact-pinned and its complete license accompanies the source',()=>{
   const mobile=JSON.parse(text('mobile/package.json'));
+  const shared=JSON.parse(text('packages/game-chess/package.json'));
   assert.equal(mobile.dependencies['chess.js'],'1.4.0');
+  assert.equal(shared.dependencies['chess.js'],'1.4.0');
   assert.ok(text('THIRD_PARTY_NOTICES.md').includes(text('node_modules/chess.js/LICENSE').trim()));
 });
 

@@ -23,9 +23,10 @@ test('native identity, offline permissions, orientation and real icon', () => {
 test('root forwarding, pinned stack and legitimate Android profiles', () => {
   assert.ok(fs.existsSync(path.join(root,'package.json')), 'workspace manifest is required');
   const p = read('package.json'), m = read('mobile/package.json'), lock = read('package-lock.json'), e = read('mobile/eas.json');
-  assert.deepEqual(p.workspaces,['mobile']); assert.equal(p.private,true);
+  assert.deepEqual(p.workspaces,['mobile','packages/*']); assert.equal(p.private,true);
   for (const manifest of [p, m, lock, lock.packages[''], lock.packages.mobile]) assert.equal(manifest.version,'0.1.14');
-  for(const script of ['typecheck','test','check:expo','export:android','export:web']) assert.ok(p.scripts[script].includes('mobile'));
+  assert.equal(p.scripts.typecheck,'npm run typecheck --workspaces --if-present');
+  for(const script of ['test','check:expo','export:android','export:web']) assert.ok(p.scripts[script].includes('mobile'));
   assert.equal(e.cli.version,'21.4.0');
   assert.equal(m.dependencies.expo,'~56.0.23');
   assert.equal(lock.packages.mobile.dependencies.expo,'~56.0.23');
