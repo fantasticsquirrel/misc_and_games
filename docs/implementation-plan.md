@@ -2,15 +2,20 @@
 
 > **For Hermes:** Use subagent-driven-development skill to implement this plan task-by-task.
 
+> **Archive note:** Kart Racer source and its active tracker moved to the
+> standalone [`fantasticsquirrel/kart-racer`](https://github.com/fantasticsquirrel/kart-racer)
+> repository. The Kart material below records historical Hub integration context;
+> local racer paths and source tasks are no longer maintained in this repository.
+
 **Goal:** Maintain the private, offline Little Game Hub and its six existing games while building a complete original Godot Kart Racer as a separate, playable Android game before any protected Hub integration.
 
-**Architecture:** The existing native Expo/React Native Hub stays in `mobile/`. Its typed registry, individual game engines/screens, shell and versioned local persistence remain authoritative for 2048, Snake, Breakout, Polygon Panic, Chess and Checkers. The racer lives in `godot/kart-racer/`, with independent deterministic GDScript rules, rendering, tests, save schema and standalone Android identity. A future Hub launcher/native integration requires its own compatibility and save-isolation proof; it must not replace the current app or rewrite its six games.
+**Architecture:** The existing native Expo/React Native Hub stays in `mobile/`. Its typed registry, individual game engines/screens, shell and versioned local persistence remain authoritative for 2048, Snake, Breakout, Polygon Panic, Chess and Checkers. The racer lives in its [standalone repository](https://github.com/fantasticsquirrel/kart-racer), with independent deterministic GDScript rules, rendering, tests, save schema and standalone Android identity. A future Hub launcher/native integration requires its own compatibility and save-isolation proof; it must not replace the current app or rewrite its six games.
 
 **Tech Stack:** Existing Hub: Expo SDK 56 / React Native 0.85 / React 19.2, TypeScript, AsyncStorage, Jest + React Native Testing Library, Expo Web and Android native build. Kart Racer: the pinned Godot 4.7.2 prototype, GDScript/headless tests, Python artifact checks and a separate arm64 Android APK.
 
 ## Living direction and current evidence
 
-This was originally the two-game Hub launch checklist (sections 1–6 below). It remains useful **historical foundation**, not an assertion that 2048/Snake are the whole current product or that historical browser/source checks approve a new APK. The six games and current player features are described in [`../README.md`](../README.md); the **one active Kart Racer tracker** is [`plans/kart-racer-godot-roadmap.md`](plans/kart-racer-godot-roadmap.md).
+This was originally the two-game Hub launch checklist (sections 1–6 below). It remains useful **historical foundation**, not an assertion that 2048/Snake are the whole current product or that historical browser/source checks approve a new APK. The six games and current player features are described in [`../README.md`](../README.md); current Kart Racer work is maintained in the [standalone repository](https://github.com/fantasticsquirrel/kart-racer).
 
 - [x] Six existing Expo game modules remain in the Hub; do not uninstall, replace their application identity, or mix Kart Racer saves into their slots.
 - [x] A separate Godot three-lap Kart Racer Alpha source prototype at `588aee5b9006abc104fce49c71c35663837a76f0` has player-driven steering, simultaneous touch, ordered gates, pause and cold paused restore. The user's Android photo shows the Finish screen at `0:28.0`, rank `3 / 4`; the user reports no crash in their trial. This is a **phone-tested prototype**, not completed game, release, performance proof or 16-KiB compatibility.
@@ -23,7 +28,7 @@ This was originally the two-game Hub launch checklist (sections 1–6 below). It
 
 **Strategy learned:** the Godot rendering and complete alpha race worked better than spending more cycles on native renderer probes. Keep the Expo Hub where it is strong, build the 3D racing game in Godot, and batch meaningful playable increments instead of one diagnostic or tester approval at a time. Preserve the original A3 track and Filament artifacts as reference/probe history, not production-grade course or engine choices.
 
-**Current source:** the supported Kart Racer is the realtime four-kart implementation documented in the [active roadmap](plans/kart-racer-godot-roadmap.md). The private vc6 trial received positive user feedback; old joint/three-pass/Filament experiments are retired. Shared physics, difficulty, earned drift/boost, schema-6 saves and confirmed recovery remain covered. Native provider-authority/16-KiB clearance and protected Hub integration remain separate open gates; source cleanup does not publish or approve a replacement APK.
+**Current source:** the supported Kart Racer is the realtime four-kart implementation maintained in the [standalone repository](https://github.com/fantasticsquirrel/kart-racer). The private vc6 trial received positive user feedback; old joint/three-pass/Filament experiments are retired. Shared physics, difficulty, earned drift/boost, schema-6 saves and confirmed recovery remain covered. Native provider-authority/16-KiB clearance and protected Hub integration remain separate open gates; source cleanup does not publish or approve a replacement APK.
 
 ## Reference research
 

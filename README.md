@@ -4,7 +4,7 @@ An offline, tablet-first Android game shelf. Six games: **2048**, **Snake**, **B
 
 Built with native React Native views through Expo SDK 56 — not a WebView. Both portrait and landscape work. Gameplay fits the viewport without scrolling; the library may scroll on narrow phones. The header keeps All games beside the app name, without banners or flavor copy. The browser build is a development/QA preview, not a substitute for native-device testing.
 
-**Kart Racer** is a separate Godot 4.7.2 game under [`godot/kart-racer/`](godot/kart-racer/), **not** a seventh Hub game. The supported realtime four-kart path preserves shared chassis physics, difficulty, earned drift/boost, confirmed restart and paused schema-6 saves; obsolete speculative planners are retired. The user reported that the private **Kart Racer Realtime vc6** APK worked really well. That exact APK remains the working baseline, not a generic Android/16-KiB release or measured device-performance matrix. Separate app identities keep older saves intact; no cross-package import is implemented. See the [active roadmap](docs/plans/kart-racer-godot-roadmap.md) for product, native and protected Hub gates.
+**Kart Racer** is a separate Godot 4.7.2 game, **not** a seventh Hub game. Its source, roadmap, art pipeline, and tests moved to the standalone [`fantasticsquirrel/kart-racer`](https://github.com/fantasticsquirrel/kart-racer) repository. The supported realtime four-kart path preserves shared chassis physics, difficulty, earned drift/boost, confirmed restart and paused schema-6 saves; obsolete speculative planners are retired. The user reported that the private **Kart Racer Realtime vc6** APK worked really well. That exact APK remains the working baseline, not a generic Android/16-KiB release or measured device-performance matrix. Separate app identities keep older saves intact; no cross-package import is implemented.
 
 ## Play
 
@@ -56,7 +56,7 @@ The tablet smoke runner starts its own local preview server. If one is already r
 - [Android build and verification](docs/android-build.md)
 - [Privacy and dependency notes](docs/privacy.md)
 - [Implementation plan and sibling-app research](docs/implementation-plan.md)
-- [Godot Kart Racer: active full-game slices and phone-prototype lessons](docs/plans/kart-racer-godot-roadmap.md)
+- [Standalone Godot Kart Racer repository](https://github.com/fantasticsquirrel/kart-racer)
 
 ## Structure
 
