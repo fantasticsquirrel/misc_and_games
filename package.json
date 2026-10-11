@@ -12,7 +12,8 @@
   "scripts": {
     "start": "npm run start --workspace mobile",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "node --test tests/*.test.cjs && npm test --workspace mobile",
+    "test": "node --test tests/*.test.cjs && npm run test:lan-spike && npm test --workspace mobile",
+    "test:lan-spike": "node --test spikes/001-native-lan/server/test/*.test.mjs",
     "check:expo": "npm run check:expo --workspace mobile",
     "export:android": "npm run export:android --workspace mobile",
     "export:web": "npm run export:web --workspace mobile",

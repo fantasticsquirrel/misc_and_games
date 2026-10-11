@@ -180,6 +180,14 @@ AI players submit ordinary authenticated actions through the same rules pipeline
 
 Back up database and necessary identity/configuration; test restoration. Record match/command/revision, latency and rejection reason without credentials/private hands. Monitor matches, connections, failures and database health. Upgrades drain or preserve active games, back up first and verify schema compatibility. Container rollback alone cannot reverse incompatible database migration.
 
-## Documentation merge security review
+## 20. Phase A native connectivity spike boundary
 
-This commit introduces documentation only: no executable changes, dependencies, credentials, routes or network bindings. OWASP A01–A10 reviewed against the workspace checklist; implementation controls and adversarial tests are specified above. Runtime tests are not applicable to this documentation-only change. Verify with `git diff --check` and staged-file review before merge. Repo currently has no `dev-gate`, `preflight`, `install-hooks`, `check-skills` or `check-owasp` scripts; do not claim these ran. Implementation must use existing repository checks and document evidence.
+The isolated implementation under `spikes/001-native-lan/` is the bounded connectivity experiment for the remaining Phase A device gate. It deliberately does not define production pairing, discovery, identities, lobbies, gameplay transport, or mobile UI integration.
+
+The probe uses explicit RFC1918 IPv4 bind/source policy, short-lived header admission, TLS-only HTTPS/WSS, build-scoped Android SPKI pinning, nonce echo/reconnect evidence, and Android `onStop`/`onStart` handling. Automated tests are restricted to exact loopback and ephemeral ports; live LAN startup is an operator-only step. Self-generated certificate/token material stays outside the repository and is never allowed to replace existing material.
+
+Server tests and APK assembly are different evidence from installed-device proof. Phase A remains partial until two installed Android clients pass allowed/denied LAN, wrong-trust, internet-disconnected, and hardware background/resume gates using the recorded operator checklist. The spike's IPv4-only refusal is not a decision to omit IPv6 from a release; release networking must define and test explicit IPv4 and IPv6 interface/subnet policies.
+
+## Historical documentation merge security review
+
+The earlier plan-only commit introduced documentation only: no executable changes, dependencies, credentials, routes or network bindings. OWASP A01–A10 were reviewed against the workspace checklist; implementation controls and adversarial tests were specified above. Runtime tests were not applicable to that documentation-only change. The repo had no `dev-gate`, `preflight`, `install-hooks`, `check-skills` or `check-owasp` scripts; later implementation must use existing repository checks and document evidence.

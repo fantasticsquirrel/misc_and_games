@@ -1,0 +1,11 @@
+android/.gradle/
+android/local.properties
+android/**/build/
+local/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.pem
+*.p12
+token*.json

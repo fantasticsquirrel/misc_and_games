@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Native LAN TLS Probe</string>
+    <string name="endpoint_description">Pinned endpoint: https://%1$s:%2$d\nNo cleartext fallback. Token is held only in memory.</string>
+    <string name="token_hint">Short-lived admission token</string>
+    <string name="run_probe">Run HTTPS + WSS evidence</string>
+    <string name="ready_message">Ready. Build-time host and public-key pin are immutable.\n</string>
+</resources>

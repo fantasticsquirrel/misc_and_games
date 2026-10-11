@@ -1,6 +1,8 @@
 node_modules/
 .expo/
 android/
+!spikes/001-native-lan/android/
+!spikes/001-native-lan/android/**
 ios/
 dist/
 dist-*/
