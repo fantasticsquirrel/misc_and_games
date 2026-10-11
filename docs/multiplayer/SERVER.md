@@ -1,0 +1,148 @@
+# Phase B server foundation
+
+Date: 2026-10-12
+
+Status: **server feature proof, not a release**. Jon provisionally authorized this bounded work while Phase A installed-device LAN tests remain **PENDING**. Nothing here claims that the Android hardware, permitted/denied LAN, wrong-pin, background/resume, or internet-disconnected gates passed.
+
+## Delivered boundary
+
+The `server/` npm workspace is a modular TypeScript/Node service library backed by PostgreSQL. It provides:
+
+- high-entropy pairing, device, and session credentials; only domain-separated keyed SHA-256 hashes are stored;
+- expiring/revocable sessions checked under row locks at transaction entry and immediately before commit;
+- room admission codes separate from credentials, membership, bounded seats, readiness, host-only start, room reads, and resumable-match listing;
+- a module-independent authoritative coordinator with locked match rows, expected revisions, actor derivation from match seats, version-pinned state, canonical snapshots, ordered events, outcomes, and actor-scoped command receipts;
+- stable command hashing, exact duplicate replay, changed-payload rejection, same-revision serialization, and atomic snapshot/event/outcome/receipt commits;
+- actor/spectator projections for snapshots, action hints, and events; canonical state and canonical events never cross the transport;
+- reconnect snapshots with an explicit event-window completeness flag and restart recovery from the committed database state;
+- concrete bundled adapters for casual Chess and American/English Checkers, plus an independently implemented test-only private counter module that is absent from the production registry;
+- TLS-only loopback HTTP/WSS integration proof with Origin/auth checks, bounded inputs/resources, post-commit ACK/update delivery, heartbeats, current-session cleanup, and explicit reconciliation.
+
+The existing mobile offline engines, save version 1 formats, compatibility wrappers, AI, and no-network behavior are unchanged. There is no production mobile multiplayer UI.
+
+## Deliberately not delivered
+
+- No production listener or `npm start` entry point exists. Tests can bind only exact `127.0.0.1` on an ephemeral port.
+- No LAN interface/subnet selection, IPv4/IPv6 firewall proof, container publishing, service installation, deployment, backup/restore tooling, or capacity claim exists.
+- No production Android pairing/trust flow exists. Phase A hardware evidence remains pending.
+- No release, main-branch merge, public service, telemetry, external login, credential rotation, or changes to `.hermes/` are part of this work.
+- Resignation, draw offers, rematches, host replacement, scheduled deadlines, multi-worker delivery, and production mobile screens remain later milestones.
+- The test transport is proof of server behavior, not approval to expose it on a LAN. A production transport must fail closed on explicit interface/subnet policy and pass the hardware/firewall gates in the plan.
+
+## Data model and transaction boundary
+
+Migration `server/migrations/001_phase_b.sql` creates players, devices, pairing codes, sessions, rooms, room members/seats, matches, match seats, ordered events, and scoped command receipts. Runtime values are passed as PostgreSQL parameters. Static migration DDL is the only non-parameterized SQL.
+
+Accepted action processing is:
+
+1. Lock and validate the hashed session/device record.
+2. Lock the match row, then lock and derive its actor seat.
+3. Find `(match_id, actor_id, command_id)` receipt and compare the canonical payload hash.
+4. Check lifecycle and expected revision.
+5. Deserialize through the pinned module/rules/state-schema versions and apply the action.
+6. Validate and serialize the new canonical state.
+7. Update snapshot/revision/outcome/lifecycle and insert ordered canonical events and the receipt in one transaction.
+8. Recheck expiry/revocation immediately before commit.
+9. Return the ACK only after `COMMIT`; only then enqueue viewer-specific updates.
+
+PostgreSQL `FOR UPDATE` serializes commands for one match while separate matches can progress on separate pool connections. A failed event insert rolls back snapshot, outcome, events, and receipt. A failed `COMMIT` is treated as an uncertain outcome: no success is claimed, and the pool connection is destroyed. A failed rollback also destroys the connection.
+
+Receipt replay is scoped to the authenticated match actor. Identical retry payloads return the stored response with `duplicate: true`; reusing the ID with any changed envelope/action returns `command-id-reused`. Network delivery is retryable, not exactly once.
+
+## Identity and lobby protocol
+
+Pairing-code issuance is an in-process local-operator action and is not exposed by the test network surface. Pairing codes contain 256 random bits and expire after five minutes by default. Unknown-code guessing is bounded by the transport source limiter; the schema intentionally does not claim a per-code attempt counter because an unknown high-entropy code has no row to increment.
+
+Device credentials exchange for short-lived sessions. Pairing, device, and session secrets are sent only in TLS request bodies or one `Authorization: Bearer` header. They are rejected in URLs and omitted from structured security logs.
+
+Loopback proof routes:
+
+| Method and path | Authentication | Result |
+| --- | --- | --- |
+| `POST /v1/pairings/redeem` | pairing code in JSON body | one device credential and session |
+| `POST /v1/sessions/resume` | device credential in JSON body | fresh session |
+| `POST /v1/sessions/revoke` | bearer session | revoke the current session |
+| `POST /v1/rooms` | bearer session | room plus one-time-displayed admission code |
+| `POST /v1/rooms/join` | bearer session + code in JSON body | admitted member view |
+| `GET /v1/rooms/:roomId` | active room member | current room/member/seat view |
+| `PUT /v1/rooms/:roomId/seats/:index` | active room member | claim one empty seat |
+| `PUT /v1/rooms/:roomId/readiness` | seated member | set readiness |
+| `POST /v1/rooms/:roomId/start` | host | create active match when seated players are ready |
+| `GET /v1/matches` | bearer session | at most 100 actor matches, newest first |
+| `GET /v1/matches/:matchId?sinceRevision=N` | authorized actor or admitted spectator | projected authoritative snapshot and bounded projected events |
+
+All mutation authorization is repeated in its database transaction. Room codes grant admission only; they never grant a seat, identity, or action authority.
+
+## Live protocol and recovery
+
+The WSS path is exactly `/v1/live`. It requires one exact configured HTTPS `Origin` and one bearer header; query strings are refused. Text messages are bounded to 16 KiB.
+
+Action messages use protocol version 1:
+
+```json
+{"protocolVersion":1,"type":"game.action","matchId":"…","commandId":"…","expectedRevision":3,"action":{"type":"move","from":"e2","to":"e4"}}
+```
+
+Reconciliation messages are:
+
+```json
+{"protocolVersion":1,"type":"match.reconcile","matchId":"…","knownRevision":3}
+```
+
+The response is a projected `match.snapshot`; committed actions receive `game.ack`, followed by projected `match.update` messages for authorized subscribers. Per-socket command work and broadcasts are serialized/bounded, and known revisions only move upward.
+
+Snapshots are always authoritative. Up to 256 canonical events after `knownRevision` are projected. The server queries 257 rows: if more exist—including multiple events in one revision—it returns the current snapshot, no partial event list, and `reconciliation.completeEventWindow: false`. Clients must discard speculative state, accept the snapshot, periodically reconcile even on an apparently healthy connection, and reconcile immediately after a revision gap. This repairs broadcasts missed after commit or during disconnect/restart.
+
+## Resource and transport limits
+
+The test transport has explicit defaults for source requests, active TCP/TLS and WSS connections, pending asynchronous upgrades, per-socket messages, queued message work, subscriptions, outbound buffered bytes, TLS/request timeouts, heartbeat/idle lifetime, and shutdown grace. Duplicate sensitive headers are rejected. Generic JSON bodies share depth/value/key/string bounds, so room settings cannot bypass action limits. TLS has both an absolute handshake deadline and an accepted-socket inactivity timeout, so a drip-fed incomplete handshake cannot remain open. One lifecycle-safe timeout destroyer is installed per socket; keepalive requests do not accumulate listeners. Expired/revoked live sessions are terminated by heartbeat validation; queue floods close the socket; shutdown escalates from close to terminate/destroy after a bounded grace.
+
+These are initial safety bounds, not measured production capacity. They must be re-evaluated during the deployment/load milestone.
+
+## Disposable PostgreSQL/TLS test runbook
+
+Requirements: Node `>=22.22.0 <25`, npm, OpenSSL, and PostgreSQL 16 binaries in `/usr/lib/postgresql/16/bin` (or an explicit `PG16_BIN`). The root regression also requires Java 17 for the pre-existing native spike. Node 22.22.0 and Node 24.21.0 were both verified. No installed PostgreSQL service or existing account/database is used.
+
+From the repository root:
+
+```sh
+LAN_TEST_EVIDENCE_DIR=/tmp/lan-phase-b-evidence npm test --workspace server
+```
+
+The runner:
+
+1. builds the server and source-exporting workspace packages through the delivered runtime path;
+2. creates a mode-private `lgh-phase-b-pg-*` directory under `/tmp`;
+3. runs `initdb` as the unprivileged `postgres` OS user when invoked as root;
+4. starts PostgreSQL 16 with `listen_addresses=''`, a private Unix socket, `fsync=on`, and `synchronous_commit=on`;
+5. generates a fresh one-day self-signed certificate containing only the `127.0.0.1` IP SAN and a fresh 32-byte credential-hash key;
+6. records non-secret Node/PostgreSQL/OpenSSL versions, runs tests sequentially, stops PostgreSQL, copies redacted logs/TAP evidence, then deletes the database cluster, TLS private key, and hash key.
+
+Never point these tests at a shared `DATABASE_URL`, installed service, or existing database. The runner does not read one.
+
+CI pins Ubuntu 24.04 and Node 22.22.0, provisions Temurin Java 17, installs PostgreSQL 16 and OpenSSL explicitly, checks `/usr/lib/postgresql/16/bin/initdb`, and then runs the same root commands. The PostgreSQL package is only a binary prerequisite; the test runner creates its own private cluster with TCP disabled and never connects to the installed service.
+
+## Dependencies
+
+Runtime additions are exactly `pg` 8.23.1 and `ws` 8.22.0, pinned in the root lockfile. HTTPS, TLS, cryptographic randomness/HMAC, routing, admission bounds, and test orchestration use Node built-ins. The server does not implement WebSocket framing itself and does not dynamically load game code.
+
+On 2026-10-12, `npm audit --workspace server --omit=dev` reported 3 high `braces` findings through shared-lockfile Jest tooling; `npm ls --workspace server --omit=dev --all` showed Jest absent from the server production tree. The finding is nevertheless recorded as non-clean. The root `npm audit --omit=dev` reported the existing 39 advisories (12 moderate, 26 high, 1 critical). They remain an unresolved release gate; this milestone does not force-upgrade the unrelated Expo/React Native stack.
+
+## Scoped OWASP evidence
+
+| Category | Phase B evidence |
+| --- | --- |
+| A01 Broken Access Control | Every room/match read or mutation derives the player from a locked current session. Tests cover anonymous/outsider/spectator/wrong-seat access, simultaneous seat claims, revoked membership, host-only start, and private projections. |
+| A02 Cryptographic Failures | TLS 1.2–1.3 only in loopback proof; 256-bit random credentials; domain-separated keyed hashes at rest; no URL/log secrets; no cleartext or trust-disable fallback. Fresh test keys are deleted. Android production trust remains pending. |
+| A03 Injection | Runtime SQL is parameterized. Protocol and generic JSON enforce byte/depth/value/key/string/shape bounds and reject prototype-sensitive keys. No command input reaches shell execution. |
+| A04 Insecure Design | Row locks, scoped receipts, payload-change detection, source/message/queue/connection/subscription/buffer limits, terminal-state refusal, complete/incomplete resync, and database-failure rollback are tested. |
+| A05 Security Misconfiguration | Only a hard-coded test-loopback ephemeral listener exists; exact Origin, hardened headers, TLS minimum, absolute/drip handshake deadline, keepalive-safe timeouts, connection caps, and bounded shutdown are tested. Production LAN launch is absent, not implicitly open. |
+| A06 Vulnerable Components | New libraries and type packages are pinned. Scoped and root audit commands/results are recorded above; no finding is waived or represented as clean, and forced unrelated upgrades were not applied. |
+| A07 Identification/Authentication | Expiry and revocation are checked at entry and before commit; a lock-wait expiry regression proves no late commit. Pairing redemption, resume, revoke, rate denial, duplicate auth/Origin handling, and heartbeat cleanup are covered. |
+| A08 Software/Data Integrity | Modules are bundled and version-pinned; no uploaded executable modules. PostgreSQL constraints, state validation, lockfile integrity entries, and adapter malformed-state tests protect persisted data paths. |
+| A09 Logging/Monitoring | Security callbacks record denial category/source/code without URLs, bodies, credentials, canonical state, or private events. Tests scan captured logs for secrets. Centralized protected logging/alerts remain deployment work. |
+| A10 SSRF | The server has no outbound fetch, redirect, URL target, webhook, or plugin-loading feature. Source review confirms no server-side request path. |
+
+## Next steps
+
+Parent review comes first; no commit or push has been performed in this working tree, and merge/release remain outside this milestone. Independently, operators still need the Phase A two-device checklist. Later work can add production Android pairing and remote-session UI, resign/draw/rematch flows, explicit fail-closed LAN interface/subnet policy, backup/restore, firewall tests, load measurements, and dependency-stack remediation. No phase beyond this bounded server foundation is complete.

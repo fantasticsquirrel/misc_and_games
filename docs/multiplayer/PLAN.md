@@ -2,6 +2,8 @@
 
 Date: 2026-10-11. Approved direction: save this plan, merge the documentation to main, then begin implementation on a feature branch. This document describes intended behavior, not delivered capabilities. Implementation merges require separate authorization.
 
+Provisional execution note (2026-10-11): Jon explicitly authorized the bounded Phase B server-foundation work to proceed on `feature/lan-multiplayer-foundation` while the Phase A installed-hardware tests remain **PENDING**. This exception overrides the earlier stop-before-lobbies sequencing gate only; it is not evidence that the hardware checks passed and does not authorize merge, deployment, a live LAN listener, release, or production Android pairing.
+
 ## 1. Architecture and scope
 
 Build an authoritative TypeScript/Node modular monolith on Linux with PostgreSQL, HTTP for setup/lobbies and WebSockets for live commands/updates. Reuse the existing pure TypeScript Chess and Checkers engines rather than duplicating their rules in Python. Start with one process and one database, without Redis, microservices or Kubernetes.

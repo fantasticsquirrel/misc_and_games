@@ -1,0 +1,50 @@
+export type ErrorCode =
+  | 'authentication-required'
+  | 'session-expired'
+  | 'session-revoked'
+  | 'device-revoked'
+  | 'invalid-pairing-code'
+  | 'pairing-code-expired'
+  | 'pairing-code-consumed'
+  | 'invalid-room-code'
+  | 'room-code-expired'
+  | 'room-not-found'
+  | 'room-not-joinable'
+  | 'room-capacity-reached'
+  | 'membership-required'
+  | 'seat-out-of-range'
+  | 'seat-occupied'
+  | 'already-seated'
+  | 'seat-required'
+  | 'host-required'
+  | 'players-not-ready'
+  | 'game-not-supported'
+  | 'invalid-game-settings'
+  | 'match-not-found'
+  | 'match-membership-required'
+  | 'match-membership-revoked'
+  | 'spectating-forbidden'
+  | 'match-not-active'
+  | 'revision-conflict'
+  | 'command-id-reused'
+  | 'game-action-rejected'
+  | 'invalid-revision'
+  | 'rate-limited'
+  | 'invalid-request'
+  | 'origin-forbidden'
+  | 'database-unavailable';
+
+export class DomainError extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    readonly status: number,
+    message = code,
+  ) {
+    super(message);
+    this.name = 'DomainError';
+  }
+}
+
+export function isDomainError(error: unknown): error is DomainError {
+  return error instanceof DomainError;
+}

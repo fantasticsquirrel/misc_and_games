@@ -4,15 +4,17 @@
   "private": true,
   "workspaces": [
     "mobile",
+    "server",
     "packages/*"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=22.22.0 <25"
   },
   "scripts": {
     "start": "npm run start --workspace mobile",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "node --test tests/*.test.cjs && npm run test:lan-spike && npm test --workspace mobile",
+    "test": "node --test tests/*.test.cjs && npm run test:lan-spike && npm test --workspace server && npm test --workspace mobile",
+    "test:server": "npm test --workspace server",
     "test:lan-spike": "node --test spikes/001-native-lan/server/test/*.test.mjs",
     "check:expo": "npm run check:expo --workspace mobile",
     "export:android": "npm run export:android --workspace mobile",
