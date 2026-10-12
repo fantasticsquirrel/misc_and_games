@@ -1035,6 +1035,8 @@ test('transport bounds incomplete TLS handshakes with an absolute deadline', asy
   }
 });
 
+// Keep the deliberately tiny handshake deadline isolated: the underlying
+// network socket is armed with it before an admitted upgrade can wait on auth.
 test('transport bounds pending upgrades, message queues, session lifetime, and shutdown', { timeout: 10_000 }, async () => {
   const match = await setupMatch(services, false);
   const tls = await tlsMaterial();
@@ -1060,7 +1062,6 @@ test('transport bounds pending upgrades, message queues, session lifetime, and s
   let pendingUpgradeSocket: TLSSocket | undefined;
   let deniedUpgradeSocket: TLSSocket | undefined;
   try {
-
     const blocker = await services.pool.connect();
     try {
       await blocker.query('BEGIN');
