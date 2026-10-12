@@ -96,6 +96,40 @@ The server runner must use its own fresh `lgh-phase-b-pg-*` cluster, Unix socket
 
 Screenshot fixtures require an explicit build-time `EXPO_PUBLIC_LGH_SCREENSHOT_FIXTURES=1`. Identify them as **no live server** in the evidence filename, report, or screenshot caption—not inside ordinary product UI. Serve static export only on verified `127.0.0.1`, inspect `ss` rather than the advertised URL, and stop the owned preview afterward. Fixture screenshots prove layout, not end-to-end networking. The real service proof is the server integration test above.
 
+## Dependency security remediation
+
+The preserved pre-change baseline is **62 affected-package records: 12 moderate, 49 high, and 1 critical**. It comprises 12 npm advisory source records / 9 distinct GitHub advisories across seven vulnerable leaf packages. npm reports every affected dependent as another finding, so its aggregate is intentionally reported alongside the smaller root-advisory count. Baseline evidence is `/tmp/lan-dependency-baseline-audit.json`, with the complete installed tree and `npm explain` output in `/tmp/lan-dependency-baseline-tree.json` and `/tmp/lan-dependency-baseline-paths.txt`. Earlier pristine/current comparison evidence remains `/tmp/lan-app-audit.json`, `/tmp/lan-app-baseline-audit.json`, and `/tmp/lan-app-audit-comparison.json`.
+
+The following remediation preserves Expo SDK 56 and React Native 0.85. npm's proposed Expo 44.0.6 and React Native 0.72.17 changes are unsafe downgrades, while Jest 30/Jest Expo 58 and Expo SDK 57 are separate migrations; none was applied and `npm audit fix --force` was not run.
+
+| Dependency decision | Compatibility basis | Advisory result |
+| --- | --- | --- |
+| Lock `brace-expansion` 1.x at 1.1.21 and 5.x at 5.0.12 | Existing `minimatch` ranges are `^1.1.7` and `^5.0.8`; no override | Removes all three brace-expansion GHSAs across both installed release lines |
+| Lock `shell-quote` at 1.12.0 | `react-devtools-core@6.1.5` declares `^1.6.1` | Removes critical GHSA-pqg4-j6r4-53mv |
+| Lock `source-map-js` at 1.2.2 | `postcss@8.5.28` declares `^1.2.1` | Removes high GHSA-68fv-2mgg-jv7q |
+| Override only `xcode > uuid` to 11.1.1 | `xcode@3.0.1` calls only `require('uuid').v4()`; uuid 11 retains that CommonJS export. Direct Xcode UUID generation and Android prebuild passed | Removes moderate GHSA-w5hq-g745-h8pq |
+| Override only `@istanbuljs/load-nyc-config > js-yaml` to 4.3.2 | The loader calls only `require('js-yaml').load(...)`; 4.3.2 retains that CommonJS API. A representative load smoke and the full 1,199-test Jest suite passed | Removes the `js-yaml@3 > argparse@1 > sprintf-js` chain and moderate GHSA-hp3w-g68c-fv3c; 4.3.2 also contains current 4.x YAML DoS fixes |
+
+Every selected artifact comes from the npm registry with lockfile integrity. There is no Git dependency, local fork, vendored security patch, or invented safe version.
+
+The final audit is **47 high, 0 moderate, 0 critical** (`/tmp/lan-dependency-remediated-audit.json`); `npm audit --omit=dev` is **24 high** (`/tmp/lan-dependency-remediated-production-audit.json`). The latter still includes Expo's Node tooling because `expo` is an application dependency; it is not proof that these packages execute inside the installed native app. Both totals reduce to exactly two unresolved root advisories:
+
+- [`braces` GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm): `braces@3.0.3`, with no patched version. Exact installed entrances are `mobile > expo@56.0.23 > @expo/cli@56.1.26 > @expo/metro-file-map@56.0.4 > micromatch@4.0.8 > braces@3.0.3`, the related Expo/Metro chains converging on the same `metro-file-map`/`micromatch`, and `mobile > jest@29.7.0 > @jest/core` / `@jest/transform` / Jest message and resolver packages `> micromatch@4.0.8 > braces@3.0.3`.
+- [`node-forge` GHSA-86w9-cpqp-85rv](https://github.com/advisories/GHSA-86w9-cpqp-85rv): `node-forge@1.4.0`, with no patched version. Exact entrances are `mobile > expo@56.0.23 > @expo/cli@56.1.26 > node-forge@1.4.0` and `mobile > expo@56.0.23 > @expo/cli@56.1.26 > @expo/code-signing-certificates@0.0.6 > node-forge@1.4.0`.
+
+The complete npm-expanded paths are preserved in `/tmp/lan-dependency-remediated-paths.txt`. Neither leaf is reachable from the server's declared runtime dependency graph; both belong to local Node build/test/certificate tooling. That boundary lowers deployed-server exposure but does not make the audit clean: a malicious glob processed by vulnerable build tooling can exhaust its Node process, and vulnerable RSA signature verification remains present in Expo tooling. The safe next options are an upstream patched release accepted by the existing ranges, an Expo SDK 56 patch that removes/replaces the leaves, or a separately authorized aligned SDK migration. A self-maintained fork would require its own patch review, provenance, and long-term update plan and was not introduced here.
+
+Validation after the final lockfile:
+
+- clean `npm ci` and `npm ls --all`: passed;
+- full `npm test`: root 17/17, LAN spike 18/18, disposable-PostgreSQL/TLS server 39/39, mobile 67/67 suites and 1,199/1,199 tests; the server evidence directory is `/tmp/lan-dependency-server-evidence`, and no shared database/account/service was used;
+- all configured workspace typechecks: passed;
+- `expo install --check`: dependencies up to date on SDK 56;
+- Android Hermes export: passed, 646 modules / 2.1 MB bundle;
+- Android prebuild/autolinking: passed without package changes;
+- local native module: fresh forced JUnit 7/7 passed; lint passed with 0 errors and 4 reviewed warnings (three OkHttp 5.5.0 availability notices and the intentional custom trust-manager review);
+- debug APK assembly: passed locally; it was not signed for release, published, installed, or deployed.
+
 ## Evidence layers and remaining gates
 
 - Automated: two real Node app clients over loopback TLS and disposable PostgreSQL; lobby/start, legal/out-of-turn Chess, Chess promotion, Checkers forced jump, lost action/lifecycle/leave acknowledgements, stable duplicate retry, draw/resign/rematch, seat swap, server reconstruction, auth expiry/resume, private projections, stale callbacks, lifecycle pause/resume, and offline-save isolation.
@@ -114,9 +148,9 @@ No production LAN bind/host policy, listener/service, deployment, release signin
 | A03 Injection | Exact route/method/path/token/body bounds; JSON and projection schemas; parameterized server SQL; no user input reaches a shell. |
 | A04 Insecure design | One pending intention, stable dedup IDs, authoritative boards/controls, revision-gap recovery, generation/navigation ownership, room-first leave/start serialization, generation-safe leave receipts, atomic unique rematches, bounded cancellation/resources, no undo. |
 | A05 Misconfiguration | Numeric private endpoint/no proxy, exact CORS Origin, no redirect, app cleartext disabled, loopback-only proof listener, strict Android lint. Production LAN policy is absent rather than permissive. |
-| A06 Components | SecureStore is aligned; OkHttp 4.9.2 matches the React Native baseline. Current and pristine baseline audits both contain the same unresolved 62 findings (12 moderate, 49 high, 1 critical); no finding is called clean or force-upgraded. |
+| A06 Components | The historical 62-finding baseline is preserved. Compatible registry updates plus two API-checked parent-scoped overrides remove the critical, all moderate, and seven of nine distinct GHSAs. The current 47 propagated high records reduce to the two no-patch `braces`/`node-forge` advisories above, so A06 and release readiness remain gated rather than called clean. |
 | A07 Authentication | Pairing, session expiry/revoke/resume, full server-identity credential envelope, and generation guards around every credential side effect are tested. |
-| A08 Integrity | Exact protocol/module/rules/schema/capability validation, server receipts, state projection validation, and bundled-only modules protect action/state integrity. |
+| A08 Integrity | Exact protocol/module/rules/schema/capability validation, server receipts, state projection validation, and bundled-only modules protect action/state integrity. Dependency artifacts remain npm-registry/integrity locked and reproduce with `npm ci`; no fork, Git source, forced fix, or version spoof was introduced. This is dependency-source evidence, not a CI/CD signing or deployment claim. |
 | A09 Logging | Credentials/pair codes/tokens do not appear in URLs, screenshots, fixtures, or structured security logs. Central monitoring remains deployment work. |
 | A10 SSRF | Android accepts only parsed private/loopback numeric IPv4, binds OkHttp DNS to that address, disables proxy/redirects; server makes no outbound requests. |
 
