@@ -28,6 +28,8 @@ function command(binary, args, options = {}) {
     env: { ...process.env, ...(options.env ?? {}) },
     encoding: 'utf8',
     maxBuffer: 20 * 1024 * 1024,
+    timeout: options.timeout,
+    killSignal: 'SIGTERM',
   });
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
   if (result.status !== 0 && !options.allowFailure) {
@@ -61,6 +63,7 @@ try {
     `node=${process.version}\n${postgresVersion}\n${opensslVersion}\n`,
     { mode: 0o600 },
   );
+  command('npm', ['run', 'build', '--workspace', '@little-game-hub/multiplayer-client']);
   const build = command('npm', ['run', 'build', '--workspace', 'server']);
   await writeFile(join(evidenceDir, 'server-build.log'), build.output, { mode: 0o600 });
 
@@ -96,6 +99,7 @@ try {
       TEST_TLS_CERT: certPath,
     },
     allowFailure: true,
+    timeout: 120_000,
   });
   await writeFile(join(evidenceDir, 'server-tests.tap'), tests.output, { mode: 0o600 });
   process.stdout.write(tests.output);

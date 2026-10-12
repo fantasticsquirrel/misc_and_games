@@ -1,0 +1,108 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Text, View } from 'react-native';
+import type { Json, LanMultiplayerClient, MatchView, PendingCommand } from '@little-game-hub/multiplayer-client';
+import { Board, type BoardCell } from '../components/board-games/Board';
+import { BoardGameDialog } from '../components/board-games/BoardGameDialog';
+import { Button, Copy, GameStage } from '../components/ui';
+
+type ChessPiece = { square: string; type: 'p'|'n'|'b'|'r'|'q'|'k'; color: 'w'|'b' };
+type ChessAction = { from: string; to: string; promotion?: 'q'|'r'|'b'|'n' };
+type CheckersPiece = { color: 'black'|'red'; king: boolean };
+type CheckersAction = { from: number; to: number; capture: number|null };
+const names = {p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
+const glyphs = {w:{p:'♙',n:'♘',b:'♗',r:'♖',q:'♕',k:'♔'},b:{p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}};
+const promotionNames = {q:'Queen',r:'Rook',b:'Bishop',n:'Knight'};
+const coordinate = (index:number) => `${'abcdefgh'[index%8]}${8-Math.floor(index/8)}`;
+
+function CheckersToken({piece,size}:{piece:CheckersPiece;size:number}) {
+  return <View style={{width:size*0.73,height:size*0.73,borderRadius:size,borderWidth:2,borderColor:'#fff9e9',backgroundColor:piece.color==='black'?'#203436':'#b33c32',alignItems:'center',justifyContent:'center'}}>
+    <View style={{width:'76%',height:'76%',borderRadius:size,borderWidth:piece.king?3:1,borderColor:piece.color==='black'?'#a7bab4':'#ffd1b7',alignItems:'center',justifyContent:'center'}}>
+      {piece.king && <Text allowFontScaling={false} style={{fontSize:size*0.34,lineHeight:size*0.46,fontWeight:'900',color:'#fff9e9'}}>K</Text>}
+    </View>
+  </View>;
+}
+
+function pendingCopy(pending: PendingCommand|null) {
+  return pending?.state === 'uncertain' ? 'Move result uncertain · retry sends the same command safely'
+    : pending ? 'Waiting for authoritative server confirmation' : null;
+}
+
+export function RemoteMatch({match,pending,connectivity,client,onLeave,fixture}:{
+  match:MatchView;pending:PendingCommand|null;connectivity:string;client:LanMultiplayerClient;onLeave:()=>void;fixture?:boolean;
+}) {
+  const [selected,setSelected]=useState<string|number|null>(null);
+  const [flipped,setFlipped]=useState(match.viewer.kind==='actor' && match.viewer.actorId==='seat_2');
+  const [promotion,setPromotion]=useState<{from:string;to:string;choices:ChessAction[]}|null>(null);
+  const state=match.state as Record<string,Json>;
+  const actor=match.viewer.kind==='actor'?match.viewer.actorId:null;
+  const turn=typeof state.turnActorId==='string'?state.turnActorId:'';
+  const canAct=match.lifecycle==='active' && actor===turn && !pending;
+  const actions=match.availableActions as unknown[];
+  useEffect(()=>{setSelected(null);setPromotion(null);},[match.matchId,match.revision]);
+  const status=useMemo(()=>{
+    if(match.lifecycle!=='active') {
+      const outcome=match.outcome&&typeof match.outcome==='object'&&!Array.isArray(match.outcome)?match.outcome as Record<string,Json>:{},winners=Array.isArray(outcome.winners)?outcome.winners:[];
+      if(outcome.result==='draw'||String(state.status).startsWith('draw')||state.status==='stalemate') return state.status==='stalemate'?'Draw · Stalemate':'Draw';
+      if(match.gameId==='chess.casual.v1'&&state.status==='checkmate') return `Checkmate · ${actor&&winners.includes(actor)?'You win':'Other player wins'}`;
+      return winners.length?`${actor&&winners.includes(actor)?'You win':'Other player wins'}`:'Match completed';
+    }
+    const waiting=actor===turn?'Your turn':match.viewer.kind==='spectator'?'Watching match':'Other player’s turn';
+    const detail=match.gameId==='chess.casual.v1' && state.inCheck===true?' · Check'
+      :match.gameId==='checkers.american.v1' && state.forcedFrom!==null?' · Continue jumping'
+      :match.gameId==='checkers.american.v1' && (actions as CheckersAction[]).some(action=>action.capture!==null)?' · Capture required':'';
+    return `${connectivity==='connected'?waiting:'Reconnecting'}${detail}`;
+  },[actor,turn,match.lifecycle,match.gameId,match.viewer.kind,state.inCheck,state.forcedFrom,actions,connectivity]);
+  const send=(action:Record<string,Json>)=>{setSelected(null);void client.sendAction({type:'move',...action});};
+  const pressChess=(id:string)=>{
+    if(!canAct||promotion)return;
+    const legal=(actions as ChessAction[]).filter(action=>action.from===selected&&action.to===id);
+    if(legal.length){if(legal.some(action=>action.promotion))setPromotion({from:String(selected),to:id,choices:legal});else send({from:String(selected),to:id});return;}
+    const piece=(state.board as unknown as Array<ChessPiece|null>).find(item=>item?.square===id);
+    setSelected(piece&&piece.color===(actor==='seat_1'?'w':'b')&&selected!==id?id:null);
+  };
+  const pressCheckers=(id:string)=>{
+    if(!canAct)return;const index=(8-Number(id[1]))*8+'abcdefgh'.indexOf(id[0]!);const legal=actions as CheckersAction[];
+    const forced=typeof state.forcedFrom==='number'?state.forcedFrom:null,from=forced??(typeof selected==='number'?selected:null);
+    if(from!==null&&legal.some(action=>action.from===from&&action.to===index)){send({from,to:index});return;}
+    setSelected(forced??(legal.some(action=>action.from===index)&&selected!==index?index:null));
+  };
+  const lastEvent=match.events.at(-1)?.event as Record<string,Json>|undefined;
+  const board=(size:number)=>{
+    if(match.gameId==='chess.casual.v1'){
+      const board=state.board as unknown as Array<ChessPiece|null>,legal=actions as ChessAction[];
+      const cells:BoardCell[]=board.map((piece,index)=>{const id=coordinate(index);return{id,dark:(Math.floor(index/8)+index%8)%2===1,
+        label:`${id}, ${piece?`${piece.color==='w'?'White':'Black'} ${names[piece.type]}`:'empty'}`,selected:selected===id,
+        legal:canAct&&!promotion&&legal.some(action=>action.from===selected&&action.to===id),disabled:!canAct||!!promotion,
+        lastMove:[...(lastEvent?.from===id?['from' as const]:[]),...(lastEvent?.to===id?['to' as const]:[])],
+        content:piece?<Text allowFontScaling={false} style={{fontSize:size/8*0.76,lineHeight:size/8,color:'#18332d',fontFamily:'serif'}}>{glyphs[piece.color][piece.type]}︎</Text>:null};});
+      return <Board gameId="remote-chess" size={size} cells={cells} flipped={flipped} onPress={pressChess}/>;
+    }
+    const board=state.board as unknown as Array<CheckersPiece|null>,legal=actions as CheckersAction[],forced=typeof state.forcedFrom==='number'?state.forcedFrom:null;
+    const cells:BoardCell[]=board.map((piece,index)=>({id:coordinate(index),dark:(Math.floor(index/8)+index%8)%2===1,
+      label:`${coordinate(index)}, ${piece?`${piece.color} ${piece.king?'king':'man'}`:'empty'}`,selected:(forced??selected)===index,
+      legal:canAct&&legal.some(action=>action.from===(forced??selected)&&action.to===index),forcedOrigin:canAct&&legal.some(action=>action.capture!==null&&action.from===index),
+      forcedDestination:canAct&&legal.some(action=>action.capture!==null&&action.to===index),disabled:!canAct,
+      lastMove:[...(lastEvent?.from===index?['from' as const]:[]),...(lastEvent?.to===index?['to' as const]:[])],content:piece?<CheckersToken piece={piece} size={size/8}/>:null}));
+    return <Board gameId="remote-checkers" size={size} cells={cells} flipped={flipped} onPress={pressCheckers}/>;
+  };
+  return <>
+    <GameStage title={`${match.gameId==='chess.casual.v1'?'Chess':'Checkers'} · Local network`} board={board} stats={<View style={{gap:4}}>
+      {fixture&&<Copy style={{fontSize:13,lineHeight:18,fontWeight:'800',color:'#8a4b18'}}>Screenshot fixture · no live server</Copy>}
+      <Copy testID="remote-match-status" accessibilityLiveRegion="polite" style={{fontWeight:'800'}}>{status}</Copy>
+      {pendingCopy(pending)&&<Copy style={{fontSize:14,lineHeight:19}}>{pendingCopy(pending)}</Copy>}
+      <Copy style={{fontSize:13,lineHeight:18}}>Server-confirmed position · update {match.revision}</Copy>
+    </View>}>
+      <View style={{gap:8}}>
+        {pending?.state==='uncertain'&&
+          <Button label="Retry same move" onPress={()=>void client.retryPending()}/>
+        }
+        {connectivity!=='connected'&&
+          <Button label="Reconnect" onPress={()=>void client.reconnect().catch(()=>undefined)}/>
+        }
+        <View style={{flexDirection:'row',gap:8}}><View style={{flex:1}}><Button label="Flip board" secondary onPress={()=>setFlipped(value=>!value)}/></View><View style={{flex:1}}><Button label="Refresh" secondary onPress={()=>void client.reconcile().catch(()=>undefined)}/></View></View>
+        <Button label="Leave match screen" secondary onPress={onLeave}/><Copy style={{fontSize:13,lineHeight:18}}>Leaving this screen does not resign. Resume the match later from this server.</Copy>
+      </View>
+    </GameStage>
+    {promotion&&<BoardGameDialog title="Promote pawn" onClose={()=>setPromotion(null)}><Copy>Choose the piece for this move.</Copy>{promotion.choices.map(choice=><Button key={choice.promotion} label={promotionNames[choice.promotion!]} onPress={()=>{setPromotion(null);send({from:promotion.from,to:promotion.to,promotion:choice.promotion!});}}/>)}</BoardGameDialog>}
+  </>;
+}

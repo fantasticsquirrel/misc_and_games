@@ -4,81 +4,64 @@ Date: 2026-10-12
 
 Branch: `feature/lan-multiplayer-foundation`
 
-## Authorization and overall state
+## Overall state
 
-Jon explicitly authorized the bounded Phase B server-foundation work to proceed provisionally while Phase A installed-hardware testing remains **PENDING**, overriding the earlier stop-before-lobbies sequencing gate. The exception does not mean those tests passed.
+Jon explicitly authorized the app-integration milestone after the Phase B foundation. The feature branch now contains real setup/pairing, lobbies, resumable authoritative Chess/Checkers, a reusable client, an authenticated HTTPS app surface, and production Android pinned-transport/SecureStore source.
 
-Overall status remains **PARTIAL / NOT A RELEASE**. The Phase B server feature proof described below is implemented, but production mobile multiplayer, production LAN transport/deployment, installed-device pairing/trust, and the remaining lifecycle/release work are not delivered. No main merge, deployment, live LAN listener, release, credential change, or `.hermes/` modification was performed.
+Status is **IMPLEMENTED ON THE FEATURE BRANCH / NOT A RELEASE**. This status does not claim a main merge, release, deployment, production LAN listener, public preview, firewall change, credential change, or installed-device proof. The existing server still has only its exact-loopback test launch boundary.
 
-## Phase B server foundation delivered
+Installed-device native evidence remains **PENDING**. Debug APK assembly, JVM tests, strict Android lint, loopback TLS/PostgreSQL tests, browser screenshots, and exports are different evidence and are not represented as two-phone or real-LAN passes.
 
-- Added the private `server/` TypeScript/Node workspace with pinned `pg` and `ws` dependencies, a PostgreSQL migration, service library, exact-loopback TLS/WSS proof transport, and disposable PostgreSQL 16 runner.
-- Added random pairing/device/session credentials hashed at rest with a required server-side key. Sessions expire and revoke; transaction mutations validate locked authorization at entry and immediately before commit.
-- Added rooms with separately hashed admission codes, bounded membership/seats, readiness, host-only start, member room reads, and actor resumable-match listing.
-- Added module-independent authoritative action coordination. Match rows serialize revision races; module/rules/schema versions are pinned; canonical snapshot, outcome/lifecycle, ordered events, and actor-scoped receipt commit atomically.
-- Added stable payload hashing, exact duplicate response replay, changed-payload rejection, expected-revision conflicts, membership enforcement, database rollback, and uncertain-commit/broken-rollback pool discard.
-- Added actor/spectator snapshot, hint, and event projections. Reconciliation checks actual event count with a 257th-row sentinel, never labels a truncated multi-event revision complete, and returns the authoritative snapshot when the event window is incomplete.
-- Added restart recovery and post-commit ACK/update flow. Explicit reconciliation repairs missed broadcasts; per-socket updates serialize and known revisions do not move backward.
-- Added concrete casual Chess and American/English Checkers `GameModule` adapters. Coordinator tests cover real Chess moves, illegal/out-of-turn moves, promotion, terminal-initial-state refusal, and Checkers forced-jump persistence/restart. Existing offline imports/rules/save code remains intact.
-- Added a tiny private counter module independent of Chess/Checkers for coordinator, multi-event, private projection, race, result, and failure proof. It is registered only by tests and absent from the production registry.
-- Added bounded TLS/HTTP/WSS resources: source and message rates, TCP/WSS/pending-upgrade caps, message queues, subscriptions, outbound buffering, generic JSON limits, absolute TLS-handshake plus request/idle timeouts, one timeout lifecycle per keepalive socket, heartbeat session checks, duplicate sensitive-header rejection, and bounded forced shutdown.
+## Delivered in this milestone
 
-## Verification and audit record
+- `packages/multiplayer-client/`: transport-injected setup/pair/resume, exact server/game/version/capability validation, lobby and resumable-match lifecycle, authoritative projection validation, one pending command per match, stable uncertain retry IDs, gap/periodic reconciliation, single-flight delivery/polling, and generation/navigation/match ownership guards across every awaited side effect.
+- `mobile/src/multiplayer/`: manual trusted-server setup, identity and pairing, create/join/seat/readiness/start, resume, friendly unavailable/offline/reconnect states, and server-confirmed Chess/Checkers boards with action hints, turn/check/promotion/forced-jump/result behavior. Leaving a screen is distinct from resigning; no undo or optimistic board replacement exists.
+- Chess and Checkers add **Local network** as a third mode while preserving computer and same-device play. Remote state/credentials never use or overwrite offline save/session paths.
+- Android local Expo module: OkHttp 4.9.2, numeric private/loopback IPv4 only, exact custom DNS, no proxy/redirect/retry, SPKI pin plus validity/IP-SAN and hostname checks, TLS 1.2/1.3, bounded body/concurrency/deadlines, request-scoped cancellation, atomic bounded lifecycle registry, and owned resource cleanup. App cleartext is disabled.
+- Long-lived native credentials use Expo SecureStore with a bounded full-server-identity envelope. Browser credentials are memory-only; browser requests use real trusted HTTPS, header auth, exact-Origin CORS, abort bounds, and streamed response caps.
+- Server `GET /v1/server` discovery and authenticated `POST /v1/matches/:id/actions` preserve existing authorization, validation, payload/rate/Origin bounds. App HTTP actions rely on periodic reconciliation; lack of WSS fan-out for those actions is documented and tested.
 
-Before the final transport-review changes, the complete repository command below passed. It was intentionally not repeated after the last server/CI/docs-only edits because no mobile or shared game implementation changed:
+## Verification record
 
-```sh
-LAN_TEST_EVIDENCE_DIR=/tmp/lan-phase-b-evidence-final npm test
-```
+| Proof | Result |
+| --- | --- |
+| Full server/client suite using fresh disposable PostgreSQL/TLS/credentials | **31/31 passed**; includes two independent real app clients, lost ACK/stable retry, version/projection failures, legal/out-of-turn Chess, promotion, Checkers forced chain, auth expiry/resume, lifecycle/generation races, private projections, and cleanup |
+| Focused multiplayer/mobile UI checks during implementation | **20/20 passed** across 3 suites |
+| Full mobile Jest regression | **66/66 suites, 1,180/1,180 tests passed** |
+| Root regression | **17/17 passed** |
+| Existing isolated native LAN spike regression | **18/18 passed** |
+| Production native-core JUnit | **7/7 passed** against the exact request/pinning/cancellation core |
+| Android module lint at min SDK 24 | **0 errors, 4 reviewed warnings**; `abortOnError` enabled. Warnings are three available OkHttp 5.x upgrades while 4.9.2 matches the RN baseline, plus the intentional custom trust manager whose pin/date/IP-SAN path is directly tested |
+| Expo/native build | Expo dependency alignment passed; clean Android prebuild/autolinking passed; normal Android export passed; debug APK assembled (237 tasks). These are framework/build proofs only |
+| TypeScript | all configured workspace typechecks passed |
 
-Results: **17/17 root tests**, **18/18 native LAN spike tests**, **21/21 server tests**, and **65/65 mobile Jest suites with 1,177/1,177 tests**; zero failures. The server portion retained TAP and redacted PostgreSQL evidence in `/tmp/lan-phase-b-evidence-final/`.
+The server proof used a private `/tmp/lgh-phase-b-pg-*` PostgreSQL 16 cluster with TCP disabled, a private Unix socket, fresh one-day `127.0.0.1` certificate, fresh accounts/database/key, and cleanup in `finally`. The earlier owned `/tmp/lgh-phase-b-pg-fy715l` cluster is gone. No shared database/account/service was used.
 
-After absolute TLS-handshake and keepalive-timeout hardening, these focused commands passed:
+Native JUnit proves an actually successful request through the custom trust manager and actual wrong-pin, wrong-SAN, expired-certificate, absolute slow-body timeout, bodyless POST/PUT, cancel publication races, expired-state cancellation, and atomic registry bound. Lint then caught and drove removal of the API-26 `java.util.Base64` path; Okio decoding now supports the app's API-24 minimum.
 
-| Command | Durable result | Supplemental evidence |
-| --- | --- | --- |
-| `LAN_TEST_EVIDENCE_DIR=/tmp/lan-phase-b-evidence-post-review-node24 npm test --workspace server` | Node 24.21.0: **22/22 passed** | `server-tests.tap`, `postgresql.log` in that directory |
-| `LAN_TEST_EVIDENCE_DIR=/tmp/lan-phase-b-evidence-post-review-node22 npx --yes --package=node@22.22.0 node /usr/lib/node_modules/npm/bin/npm-cli.js test --workspace server` | Node 22.22.0: **22/22 passed** against PostgreSQL 16.15 and OpenSSL 3.0.13 | `server-tests.tap`, `postgresql.log`, `runtime.log` in that directory |
-| `node --test tests/*.test.cjs` | **17/17 passed** after CI/runtime constraint changes | terminal result recorded 2026-10-12 |
-| `npm run typecheck` | all configured workspace typechecks passed | terminal result recorded 2026-10-12 |
-| `npm run check:expo` | `Dependencies are up to date` | terminal result recorded 2026-10-12 |
-| `npm run export:android` | passed; Metro bundled **635 modules** and exported one Android Hermes bundle | generated output removed after verification |
+UI evidence lives under `/tmp/ui-captures/little-game-hub-lan/2026-10-12/`:
 
-Every server run used a fresh PostgreSQL 16 cluster under `/tmp`, no TCP listener, a private Unix socket, fresh one-day loopback certificate/private key, and a fresh credential-hash key. The supported Node range is now explicit as `>=22.22.0 <25`; both the CI floor and the local Node 24 runtime were exercised. CI pins Ubuntu 24.04, explicitly installs PostgreSQL 16 and OpenSSL, and provisions Java 17 for the pre-existing native spike tests.
+- preserved baseline: `before-full.png`, `before-component-chess-card.png`;
+- matching real offline library: `after-full.png`, `after-component-chess-card.png`;
+- labeled non-live fixtures at 390×844 and 820×1180: `after-{setup,pairing,lobby,chess,checkers,reconnect}-{phone,tablet}-fixture.png`;
+- real offline-to-Local-network entry: `after-offline-local-mode-{phone,tablet}.png`.
 
-Coverage includes:
+The screenshot fixture build is explicitly gated and every fixture is visibly labeled **Screenshot fixture · no live server**. Automated visual checks found no page errors/horizontal overflow and assert the compact title/subtitle do not overlap the Back button. The Chess fixture is derived from actual e2-e4/e7-e5 moves. The final static preview sockets were verified exact `127.0.0.1` with `ss` and closed after capture.
 
-- hashed-at-rest pairing/device/session secrets, consumed/expired pairing, expired/revoked sessions;
-- unauthorized room/seat/match access, host/readiness enforcement, simultaneous same-seat claims, and revoked membership;
-- duplicate receipts, changed payloads, cross-actor receipt scope, same-revision races, completion outcome consistency, and post-game rejection;
-- expiry while blocked behind a match row lock, proving the pre-commit current-session check rolls back the attempted action;
-- private snapshots/events and multi-event completeness/incomplete-window behavior;
-- restart recovery and persisted Checkers forced continuation;
-- real Chess legal/illegal/out-of-turn/promotion behavior and terminal initial-state rejection;
-- induced PostgreSQL event failure with atomic rollback and successful retry;
-- transaction connection discard after failed rollback or uncertain `COMMIT` response;
-- trusted TLS, untrusted certificate rejection, wrong/duplicate Origin, URL credential rejection, generic JSON bounds, security headers, GET room/list matches/session revoke;
-- ACK before update only after commit, monotonic broadcasts, explicit missed-broadcast reconciliation, and redacted logs;
-- rate denial, silent and drip-fed absolute TLS handshake timeout, keepalive timeout-listener stability, pending-upgrade cap, message-queue flood close, expired-live-session cleanup, and bounded shutdown against a silent upgraded peer.
+Parent browser save-isolation proof used a fresh Chromium context at 390×844 against a loopback-only static preview: play offline Chess `e2-e4`, enter Local network setup, return to the offline board, exit to the library, reload, and reopen Chess. The pawn remained on `e4`, and the browser observed zero `/v1/` multiplayer requests throughout. Evidence: `/tmp/lan-app-parent-browser-proof.txt`. This proves browser UI/offline-save isolation only; it is not actual LAN or installed-native-phone evidence.
 
-Audits were run without applying automatic or forced upgrades:
+## Security/dependency status
 
-- `npm audit --workspace server --omit=dev` exited 1 with **3 high** findings in `braces` through shared-lockfile Jest tooling. `npm ls --workspace server --omit=dev --all` confirms Jest is not in the server production tree, but the audit finding remains recorded rather than represented as clean.
-- `npm audit --omit=dev` exited 1 with the existing **39 findings: 12 moderate, 26 high, 1 critical**. They remain an unresolved release gate; this milestone does not force-upgrade the unrelated Expo/React Native stack.
+Current-tree and pristine-`56782ee` audits both report the same unresolved **62 findings (12 moderate, 49 high, 1 critical)** with identical affected records and zero newly affected package from this feature. Evidence: `/tmp/lan-app-audit.json`, `/tmp/lan-app-baseline-audit.json`, `/tmp/lan-app-audit-comparison.json`. No automatic/forced unrelated upgrade was applied and the result is not represented as clean.
 
-Supplemental command-by-command evidence and review handoff are also recorded in `/tmp/lan-phase-b-report.md`; the repository record above does not depend on that temporary file.
+The repository has no `dev-gate`, `preflight`, `install-hooks`, `check-skills`, or `check-owasp` script. Existing root/mobile/server/spike tests, all typechecks, Expo alignment/exports, strict module lint/JUnit/APK assembly, audits, generated-output checks, source review against `SECURITY_OWASP_TOP10.md`, and the screenshot workflow are the documented equivalents; absent checks are not invented as passes. See `docs/multiplayer/APP.md` for A01–A10 evidence and the operator runbook.
 
-## Phase A status remains pending
+## Open boundaries
 
-The earlier rule extraction and isolated native connectivity spike remain present. Their loopback server tests and APK build are not installed-device proof. No LAN-mode service was started during Phase B work.
+- **PENDING:** two installed Android devices, intended-subnet success, unintended routed/VPN/guest denial, on-device wrong-pin/expiry/SAN and background/resume/cancel, internet-disconnected play, and actual listener/firewall inspection.
+- No production LAN host/interface/subnet/IPv6/firewall policy or listener/service, deployment, release signing, backup/restore, capacity/load evidence, monitoring, or alerting.
+- No resign, draw offer/accept, rematch, host replacement, deadline, or multi-worker fan-out.
+- HTTP action WSS fan-out is not implemented; the app uses tested periodic HTTP reconciliation.
+- Audit findings remain a release gate.
 
-Still unverified: two installed Android clients, intended-subnet success, unintended routed/VPN/guest-network denial, wrong-pin behavior on hardware, background/resume, listener/firewall inspection, and play with WAN/internet disconnected. Follow `spikes/001-native-lan/README.md` when that separately authorized hardware session occurs.
-
-## Not delivered / next scope
-
-- Production Android pairing, remote lobby/game screens, reconnect UI, or mobile protocol integration.
-- Resignation, draw offers/acceptance, rematches, host replacement, deadlines, or multi-worker fan-out.
-- Production LAN bind/interface/subnet/firewall policy, IPv6 policy, deployment, system service/container, backup/restore, monitoring/alerts, or load/capacity proof.
-- Release or completion of Phases C–F.
-
-See `docs/multiplayer/SERVER.md` for the exact protocol, schema behavior, test runbook, dependency boundary, OWASP evidence, limitations, and next steps.
+See `docs/multiplayer/SERVER.md` for server semantics and `docs/multiplayer/APP.md` for app/transport operation and exact proof boundaries.

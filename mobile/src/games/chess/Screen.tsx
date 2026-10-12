@@ -13,6 +13,7 @@ import type { BoardMatchOptions } from '../board-ai/types';
 import { useComputerTurn } from '../board-ai/useComputerTurn';
 import { searchChess } from './ai';
 import { analyzeChess, createChess, moveChess, type ChessMove, type ChessState } from './engine';
+import { LocalNetworkScreen } from '../../multiplayer/LocalNetworkScreen';
 
 const names = {p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
 const glyphs = {w:{p:'♙',n:'♘',b:'♗',r:'♖',q:'♕',k:'♔'},b:{p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}};
@@ -21,7 +22,8 @@ type Dialog = 'help' | 'new' | {from:string;to:string} | null;
 type Session = {position:ChessState;selected:string|null;flipped:boolean;dialog:Dialog;options:BoardMatchOptions;held:boolean};
 const humanSide=(s:Session)=>s.options.humanFirst?'w':'b';
 
-export default function ChessScreen({store,data,registerSession}:GameProps) {
+export default function ChessScreen({store,data,registerSession,multiplayer}:GameProps) {
+  const [remote,setRemote]=useState(false);
   const [session,setSession]=useState<Session>(()=>{
     const saved=readSavedGame(data.sessions,chessSessionCodec);
     return {position:saved?saved.position:createChess(),
@@ -119,6 +121,7 @@ export default function ChessScreen({store,data,registerSession}:GameProps) {
     });
     return <Board gameId="chess" size={size} cells={cells} flipped={session.flipped} winner={winner} onPress={press}/>;
   };
+  if(remote&&multiplayer)return <LocalNetworkScreen client={multiplayer} gameId="chess.casual.v1" onClose={()=>setRemote(false)}/>;
   return <>
     <BoardGameLayout title="Chess" status={status} board={board}
       onResume={computerMode && paused?resume:undefined}
@@ -130,7 +133,8 @@ export default function ChessScreen({store,data,registerSession}:GameProps) {
         <Copy>Castling and en passant follow standard chess rules. At the far rank, choose Queen, Rook, Bishop or Knight.</Copy>
         <Copy>Stalemate and insufficient material draw. For casual play, threefold repetition and the fifty-move rule end the game automatically, without a tournament claim.</Copy>
         <Copy>Moves cannot be undone in either mode. Flip board changes the view only. Backgrounding pauses the computer until Resume computer. The position and options are saved when returning to the library or closing the app. Restored computer games wait for Resume computer.</Copy>
-      </>:session.dialog==='new'?<BoardMatchSetup options={session.options} sides={['White','Black']} onCancel={close} onStart={options=>{
+      </>:session.dialog==='new'?<BoardMatchSetup options={session.options} sides={['White','Black']} onCancel={close}
+        onLocalNetwork={multiplayer?()=>{computer.cancel();update({...current.current,held:computerMode,selected:null,dialog:null});setRemote(true);}:undefined} onStart={options=>{
         if(current.current.dialog!=='new') return;
         change({position:createChess(),selected:null,flipped:options.opponent==='computer'?!options.humanFirst:current.current.flipped,dialog:null,options,held:false});
       }}/>:<>

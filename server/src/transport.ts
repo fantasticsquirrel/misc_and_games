@@ -1,10 +1,11 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { createHash, X509Certificate } from 'node:crypto';
 import { createServer, type Server as HttpsServer } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import type { SecureContextOptions } from 'node:tls';
 import { PROTOCOL_VERSION, MAX_COMMAND_BYTES, parseClientCommand } from '@little-game-hub/protocol';
-import type { JsonValue } from '@little-game-hub/game-core';
+import type { GameModuleManifest, JsonValue } from '@little-game-hub/game-core';
 import { WebSocket, WebSocketServer } from 'ws';
 import { MatchCoordinator } from './coordinator.js';
 import { DomainError, isDomainError } from './errors.js';
@@ -61,10 +62,19 @@ export interface LoopbackTransportOptions {
   readonly identities: IdentityService;
   readonly lobby: LobbyService;
   readonly coordinator: MatchCoordinator;
+  readonly serverName?: string;
   readonly log?: (record: SecurityLogRecord) => void;
   readonly limits?: Partial<TransportLimits>;
   /** Deprecated compatibility shorthand; prefer limits.rateLimitPerMinute. */
   readonly rateLimitPerMinute?: number;
+}
+
+export interface ServerIdentityView {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly serverId: string;
+  readonly serverName: string;
+  readonly certificatePin: string;
+  readonly games: readonly GameModuleManifest[];
 }
 
 interface LiveConnection {
@@ -233,15 +243,35 @@ export class LoopbackTlsTransport {
   readonly #log: (record: SecurityLogRecord) => void;
   readonly #limits: TransportLimits;
   readonly #heartbeat: NodeJS.Timeout;
+  readonly #serverIdentity: ServerIdentityView;
   #pendingUpgrades = 0;
   #closing = false;
 
   constructor(readonly options: LoopbackTransportOptions) {
     const origin = new URL(options.allowedOrigin);
-    if (origin.protocol !== 'https:' || origin.origin !== options.allowedOrigin) {
-      throw new Error('Allowed Origin must be one exact HTTPS origin');
+    const loopbackPreview = origin.protocol === 'http:' && origin.hostname === '127.0.0.1' && !!origin.port;
+    if ((origin.protocol !== 'https:' && !loopbackPreview) || origin.origin !== options.allowedOrigin) {
+      throw new Error('Allowed Origin must be exact HTTPS or an exact 127.0.0.1 preview origin');
     }
     this.#limits = checkedLimits(options);
+    const rawCertificate = Array.isArray(options.tls.cert) ? options.tls.cert[0] : options.tls.cert;
+    if (typeof rawCertificate !== 'string' && !Buffer.isBuffer(rawCertificate)) {
+      throw new Error('A leaf TLS certificate is required');
+    }
+    const certificate = new X509Certificate(rawCertificate);
+    const digest = createHash('sha256').update(certificate.publicKey.export({ type: 'spki', format: 'der' })).digest();
+    const certificatePin = `sha256/${digest.toString('base64')}`;
+    const serverName = options.serverName?.normalize('NFKC').trim() ?? 'Little Game Hub';
+    if (!serverName || serverName.length > 64 || /[\u0000-\u001f\u007f]/.test(serverName)) {
+      throw new Error('Invalid server name');
+    }
+    this.#serverIdentity = {
+      protocolVersion: PROTOCOL_VERSION,
+      serverId: `lgh_${digest.toString('base64url')}`,
+      serverName,
+      certificatePin,
+      games: options.coordinator.registry.manifests(),
+    };
     this.#limiter = new SlidingWindowLimiter(this.#limits.rateLimitPerMinute);
     this.#log = options.log ?? (() => undefined);
     this.#server = createServer({
@@ -328,6 +358,35 @@ export class LoopbackTlsTransport {
       }
       const method = request.method ?? '';
 
+      if (origins.length === 1) {
+        response.setHeader('Access-Control-Allow-Origin', origins[0]!);
+        response.setHeader('Vary', 'Origin');
+      }
+      if (method === 'OPTIONS' && !url.search) {
+        const requestedMethods = headerValues(request, 'access-control-request-method');
+        const requestedHeaders = headerValues(request, 'access-control-request-headers');
+        const allowedMethods = new Set(['GET', 'POST', 'PUT']);
+        const headers = requestedHeaders.length === 1
+          ? requestedHeaders[0]!.split(',').map(value => value.trim().toLowerCase()).filter(Boolean)
+          : [];
+        if (origins.length !== 1 || requestedMethods.length !== 1 || !allowedMethods.has(requestedMethods[0]!)
+          || requestedHeaders.length > 1 || headers.some(name => !['authorization', 'content-type'].includes(name))) {
+          throw new DomainError('origin-forbidden', 403);
+        }
+        securityHeaders(response);
+        response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT');
+        response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+        response.setHeader('Access-Control-Max-Age', '600');
+        response.statusCode = 204;
+        response.end();
+        return;
+      }
+
+      if (method === 'GET' && url.pathname === '/v1/server' && !url.search) {
+        sendJson(response, 200, this.#serverIdentity);
+        return;
+      }
+
       if (method === 'POST' && url.pathname === '/v1/pairings/redeem' && !url.search) {
         const body = await readJson(request);
         if (!isObject(body) || !exactKeys(body, ['pairingCode', 'deviceLabel'])
@@ -405,6 +464,16 @@ export class LoopbackTlsTransport {
         const rawRevision = url.searchParams.get('sinceRevision');
         const sinceRevision = rawRevision === null ? 0 : Number(rawRevision);
         sendJson(response, 200, await this.options.coordinator.getMatchView(token, matchView[1]!, sinceRevision));
+        return;
+      }
+      const matchAction = /^\/v1\/matches\/([0-9a-f-]{36})\/actions$/.exec(url.pathname);
+      if (method === 'POST' && matchAction && !url.search) {
+        const body = await readJson(request);
+        const parsed = parseClientCommand(JSON.stringify(body));
+        if (!parsed.accepted || parsed.command.matchId !== matchAction[1]) {
+          throw new DomainError('invalid-request', 400);
+        }
+        sendJson(response, 200, await this.options.coordinator.executeAction(token, parsed.command));
         return;
       }
       sendJson(response, 404, { error: { code: 'not-found' } });

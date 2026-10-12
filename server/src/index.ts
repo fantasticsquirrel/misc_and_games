@@ -10,7 +10,7 @@ export { createProductionRegistry, GameRegistry, registerGameModule } from './mo
 export type { RegisteredGameModule } from './modules.js';
 export { createSecretHasher } from './security.js';
 export { LoopbackTlsTransport } from './transport.js';
-export type { LoopbackTransportOptions, SecurityLogRecord, TransportLimits } from './transport.js';
+export type { LoopbackTransportOptions, SecurityLogRecord, ServerIdentityView, TransportLimits } from './transport.js';
 
 /**
  * There is intentionally no production `listen` entry point in Phase B.

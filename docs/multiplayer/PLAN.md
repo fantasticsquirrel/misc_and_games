@@ -4,6 +4,8 @@ Date: 2026-10-11. Approved direction: save this plan, merge the documentation to
 
 Provisional execution note (2026-10-11): Jon explicitly authorized the bounded Phase B server-foundation work to proceed on `feature/lan-multiplayer-foundation` while the Phase A installed-hardware tests remain **PENDING**. This exception overrides the earlier stop-before-lobbies sequencing gate only; it is not evidence that the hardware checks passed and does not authorize merge, deployment, a live LAN listener, release, or production Android pairing.
 
+App-integration execution note (2026-10-12): after being asked which next work required no phone, Jon explicitly said “Alright implement it.” The resulting Local network setup/pairing, lobbies, resumable authoritative Chess/Checkers, shared client, and maintainable Android pinned-transport source are implemented on the feature branch. Automated loopback/service, JVM, lint, export, APK assembly, and UI evidence do not change the **PENDING** installed-device gate and do not authorize a main merge, deployment, production LAN listener, or release.
+
 ## 1. Architecture and scope
 
 Build an authoritative TypeScript/Node modular monolith on Linux with PostgreSQL, HTTP for setup/lobbies and WebSockets for live commands/updates. Reuse the existing pure TypeScript Chess and Checkers engines rather than duplicating their rules in Python. Start with one process and one database, without Redis, microservices or Kubernetes.
@@ -129,6 +131,8 @@ Authorize every room/match/action; bound message size/depth, rate and connection
 
 Reusable remote-session layer supplies authoritative projected views and sends typed actions. Show server, opponent presence, seat, eligible action, pending move, reconnection and resumable matches. Selections/animations stay responsive, but board changes require server acceptance. Normally one pending command at a time unless a module explicitly supports more. Orientation, accessibility and display preferences remain local.
 
+Implementation record: this layer now lives in `packages/multiplayer-client/` and `mobile/src/multiplayer/`. Chess/Checkers expose it as a third mode without changing offline games/saves. It validates server/module versions and projections, derives intentions from the authenticated seat, keeps stable IDs for uncertain retries, reconciles gaps periodically, generation-guards async side effects, and renders promotion/forced-jump/result states. Android uses scoped native pinning/SecureStore; web uses browser-trusted HTTPS with header auth. See `docs/multiplayer/APP.md`. Resign/draw/rematch and installed-device/LAN-release gates remain open, so this record does not mark all of Phases C/D/F complete.
+
 ## 16. Delivery phases and exit gates
 
 ### A — Shared rules and connectivity spike
@@ -184,7 +188,7 @@ Back up database and necessary identity/configuration; test restoration. Record 
 
 ## 20. Phase A native connectivity spike boundary
 
-The isolated implementation under `spikes/001-native-lan/` is the bounded connectivity experiment for the remaining Phase A device gate. It deliberately does not define production pairing, discovery, identities, lobbies, gameplay transport, or mobile UI integration.
+The isolated implementation under `spikes/001-native-lan/` remains the bounded connectivity experiment for the Phase A device gate. Production app pairing, identities, lobbies, gameplay transport, and UI now live outside the spike; the spike is still the operator checklist for hardware/network validation and is not promoted into production code.
 
 The probe uses explicit RFC1918 IPv4 bind/source policy, short-lived header admission, TLS-only HTTPS/WSS, build-scoped Android SPKI pinning, nonce echo/reconnect evidence, and Android `onStop`/`onStart` handling. Automated tests are restricted to exact loopback and ephemeral ports; live LAN startup is an operator-only step. Self-generated certificate/token material stays outside the repository and is never allowed to replace existing material.
 

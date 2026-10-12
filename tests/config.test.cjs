@@ -4,13 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const read = p => JSON.parse(fs.readFileSync(path.join(root,p),'utf8'));
-test('native identity, offline permissions, orientation and real icon', () => {
+test('native identity, bounded network permission, orientation and real icon', () => {
   assert.ok(fs.existsSync(path.join(root,'mobile/app.json')), 'native app config is required');
   const {expo:a} = read('mobile/app.json');
   assert.equal(a.name,'Little Game Hub'); assert.equal(a.slug,'misc-and-games');
   assert.equal(a.version,'0.1.14'); assert.equal(a.orientation,'default');
   assert.equal(a.android.package,'com.fantasticsquirrel.miscandgames'); assert.equal(a.android.versionCode,15);
-  assert.deepEqual(a.android.permissions,[]); assert.ok(a.android.blockedPermissions.includes('android.permission.RECORD_AUDIO'));
+  assert.deepEqual(a.android.permissions,['android.permission.INTERNET']);
+  assert.equal(a.android.usesCleartextTraffic,false);
+  assert.ok(a.android.blockedPermissions.includes('android.permission.RECORD_AUDIO'));
   assert.equal(a.owner,'cabbageman2');
   assert.equal(a.extra?.eas?.projectId,'da0a47de-b432-43b9-8f69-5facc501f9ac');
   assert.equal(a.updates?.enabled,false);

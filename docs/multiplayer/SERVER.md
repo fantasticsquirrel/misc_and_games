@@ -1,8 +1,8 @@
-# Phase B server foundation
+# Authoritative server and app HTTP integration
 
 Date: 2026-10-12
 
-Status: **server feature proof, not a release**. Jon provisionally authorized this bounded work while Phase A installed-device LAN tests remain **PENDING**. Nothing here claims that the Android hardware, permitted/denied LAN, wrong-pin, background/resume, or internet-disconnected gates passed.
+Status: **server plus app integration proof, not a release**. Jon explicitly authorized the app-integration milestone while Phase A installed-device LAN tests remain **PENDING**. Nothing here claims that Android hardware, permitted/denied LAN, wrong-pin, background/resume, or internet-disconnected gates passed.
 
 ## Delivered boundary
 
@@ -18,15 +18,15 @@ The `server/` npm workspace is a modular TypeScript/Node service library backed 
 - concrete bundled adapters for casual Chess and American/English Checkers, plus an independently implemented test-only private counter module that is absent from the production registry;
 - TLS-only loopback HTTP/WSS integration proof with Origin/auth checks, bounded inputs/resources, post-commit ACK/update delivery, heartbeats, current-session cleanup, and explicit reconciliation.
 
-The existing mobile offline engines, save version 1 formats, compatibility wrappers, AI, and no-network behavior are unchanged. There is no production mobile multiplayer UI.
+The existing mobile offline engines, save version 1 formats, compatibility wrappers, AI, and no-network behavior are unchanged. Chess and Checkers now expose a separate Local network UI backed by the reusable app client and Android pinned transport described in `docs/multiplayer/APP.md`.
 
 ## Deliberately not delivered
 
 - No production listener or `npm start` entry point exists. Tests can bind only exact `127.0.0.1` on an ephemeral port.
 - No LAN interface/subnet selection, IPv4/IPv6 firewall proof, container publishing, service installation, deployment, backup/restore tooling, or capacity claim exists.
-- No production Android pairing/trust flow exists. Phase A hardware evidence remains pending.
+- Production Android pairing/trust source exists and builds, but no installed-device evidence exists. Phase A hardware validation remains pending.
 - No release, main-branch merge, public service, telemetry, external login, credential rotation, or changes to `.hermes/` are part of this work.
-- Resignation, draw offers, rematches, host replacement, scheduled deadlines, multi-worker delivery, and production mobile screens remain later milestones.
+- Resignation, draw offers, rematches, host replacement, scheduled deadlines, and multi-worker delivery remain later milestones.
 - The test transport is proof of server behavior, not approval to expose it on a LAN. A production transport must fail closed on explicit interface/subnet policy and pass the hardware/firewall gates in the plan.
 
 ## Data model and transaction boundary
@@ -59,6 +59,7 @@ Loopback proof routes:
 
 | Method and path | Authentication | Result |
 | --- | --- | --- |
+| `GET /v1/server` | none; TLS identity is still pinned/trusted by the client | protocol/server identity and bounded registered game manifests |
 | `POST /v1/pairings/redeem` | pairing code in JSON body | one device credential and session |
 | `POST /v1/sessions/resume` | device credential in JSON body | fresh session |
 | `POST /v1/sessions/revoke` | bearer session | revoke the current session |
@@ -70,8 +71,9 @@ Loopback proof routes:
 | `POST /v1/rooms/:roomId/start` | host | create active match when seated players are ready |
 | `GET /v1/matches` | bearer session | at most 100 actor matches, newest first |
 | `GET /v1/matches/:matchId?sinceRevision=N` | authorized actor or admitted spectator | projected authoritative snapshot and bounded projected events |
+| `POST /v1/matches/:matchId/actions` | bearer session | bounded authoritative command/receipt response for header-capable HTTP clients |
 
-All mutation authorization is repeated in its database transaction. Room codes grant admission only; they never grant a seat, identity, or action authority.
+All mutation authorization is repeated in its database transaction. Room codes grant admission only; they never grant a seat, identity, or action authority. Browser access requires one exact configured Origin; CORS preflight allows only the required GET/POST/PUT and Authorization/Content-Type fields. An explicit exact `http://127.0.0.1:<port>` Origin is allowed only when configured for loopback preview proof; wildcard and other cleartext origins are refused.
 
 ## Live protocol and recovery
 
@@ -92,6 +94,8 @@ Reconciliation messages are:
 The response is a projected `match.snapshot`; committed actions receive `game.ack`, followed by projected `match.update` messages for authorized subscribers. Per-socket command work and broadcasts are serialized/bounded, and known revisions only move upward.
 
 Snapshots are always authoritative. Up to 256 canonical events after `knownRevision` are projected. The server queries 257 rows: if more exist—including multiple events in one revision—it returns the current snapshot, no partial event list, and `reconciliation.completeEventWindow: false`. Clients must discard speculative state, accept the snapshot, periodically reconcile even on an apparently healthy connection, and reconcile immediately after a revision gap. This repairs broadcasts missed after commit or during disconnect/restart.
+
+The app uses authenticated HTTPS actions because browser WebSocket APIs cannot set an Authorization header. HTTP action commits deliberately do not enter the WSS subscriber fan-out in this milestone; app clients reconcile every 2.5 seconds and immediately after actions/gaps. The real two-client test covers this convergence and a lost ACK. Mixed WSS/HTTP consumers must retain periodic reconciliation.
 
 ## Resource and transport limits
 
@@ -118,6 +122,8 @@ The runner:
 5. generates a fresh one-day self-signed certificate containing only the `127.0.0.1` IP SAN and a fresh 32-byte credential-hash key;
 6. records non-secret Node/PostgreSQL/OpenSSL versions, runs tests sequentially, stops PostgreSQL, copies redacted logs/TAP evidence, then deletes the database cluster, TLS private key, and hash key.
 
+The current suite has 31 server/client checks. Its app portion boots the real transport and services with two independent clients and covers server identity/CORS, pair/create/join/seat/ready/start, stable retry after a lost ACK, changed-payload protection, legal and out-of-turn play, Chess promotion, Checkers forced continuation, auth expiry/resume, malformed/version-incompatible projections, lifecycle/generation races, and private projections.
+
 Never point these tests at a shared `DATABASE_URL`, installed service, or existing database. The runner does not read one.
 
 CI pins Ubuntu 24.04 and Node 22.22.0, provisions Temurin Java 17, installs PostgreSQL 16 and OpenSSL explicitly, checks `/usr/lib/postgresql/16/bin/initdb`, and then runs the same root commands. The PostgreSQL package is only a binary prerequisite; the test runner creates its own private cluster with TCP disabled and never connects to the installed service.
@@ -126,14 +132,14 @@ CI pins Ubuntu 24.04 and Node 22.22.0, provisions Temurin Java 17, installs Post
 
 Runtime additions are exactly `pg` 8.23.1 and `ws` 8.22.0, pinned in the root lockfile. HTTPS, TLS, cryptographic randomness/HMAC, routing, admission bounds, and test orchestration use Node built-ins. The server does not implement WebSocket framing itself and does not dynamically load game code.
 
-On 2026-10-12, `npm audit --workspace server --omit=dev` reported 3 high `braces` findings through shared-lockfile Jest tooling; `npm ls --workspace server --omit=dev --all` showed Jest absent from the server production tree. The finding is nevertheless recorded as non-clean. The root `npm audit --omit=dev` reported the existing 39 advisories (12 moderate, 26 high, 1 critical). They remain an unresolved release gate; this milestone does not force-upgrade the unrelated Expo/React Native stack.
+On 2026-10-12 the current tree and pristine `56782ee` manifests/lockfile both reported the same **62 advisories: 12 moderate, 49 high, 1 critical**, with identical affected records and no newly affected package from this feature. Evidence is `/tmp/lan-app-audit.json`, `/tmp/lan-app-baseline-audit.json`, and `/tmp/lan-app-audit-comparison.json`. These remain an unresolved release gate; no finding is represented as clean and this milestone does not force-upgrade the unrelated Expo/React Native stack.
 
 ## Scoped OWASP evidence
 
 | Category | Phase B evidence |
 | --- | --- |
 | A01 Broken Access Control | Every room/match read or mutation derives the player from a locked current session. Tests cover anonymous/outsider/spectator/wrong-seat access, simultaneous seat claims, revoked membership, host-only start, and private projections. |
-| A02 Cryptographic Failures | TLS 1.2–1.3 only in loopback proof; 256-bit random credentials; domain-separated keyed hashes at rest; no URL/log secrets; no cleartext or trust-disable fallback. Fresh test keys are deleted. Android production trust remains pending. |
+| A02 Cryptographic Failures | TLS 1.2–1.3; 256-bit random credentials; keyed hashes at rest; no URL/log secrets or trust-disable fallback. Android source pins SPKI and checks validity/IP SAN, while SecureStore protects long-lived credentials. Installed-device proof remains pending. |
 | A03 Injection | Runtime SQL is parameterized. Protocol and generic JSON enforce byte/depth/value/key/string/shape bounds and reject prototype-sensitive keys. No command input reaches shell execution. |
 | A04 Insecure Design | Row locks, scoped receipts, payload-change detection, source/message/queue/connection/subscription/buffer limits, terminal-state refusal, complete/incomplete resync, and database-failure rollback are tested. |
 | A05 Security Misconfiguration | Only a hard-coded test-loopback ephemeral listener exists; exact Origin, hardened headers, TLS minimum, absolute/drip handshake deadline, keepalive-safe timeouts, connection caps, and bounded shutdown are tested. Production LAN launch is absent, not implicitly open. |
@@ -145,4 +151,4 @@ On 2026-10-12, `npm audit --workspace server --omit=dev` reported 3 high `braces
 
 ## Next steps
 
-Parent review comes first; no commit or push has been performed in this working tree, and merge/release remain outside this milestone. Independently, operators still need the Phase A two-device checklist. Later work can add production Android pairing and remote-session UI, resign/draw/rematch flows, explicit fail-closed LAN interface/subnet policy, backup/restore, firewall tests, load measurements, and dependency-stack remediation. No phase beyond this bounded server foundation is complete.
+Parent review comes first; no commit or push has been performed in this working tree, and merge/release remain outside this milestone. Operators still need the Phase A two-device checklist. Later work can add resign/draw/rematch flows, explicit fail-closed production LAN interface/subnet policy, backup/restore, firewall tests, load measurements, and dependency-stack remediation. See `docs/multiplayer/APP.md` for the app runbook and proof boundaries.

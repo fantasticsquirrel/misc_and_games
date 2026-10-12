@@ -16,7 +16,8 @@
       "package": "com.fantasticsquirrel.miscandgames",
       "versionCode": 15,
       "allowBackup": false,
-      "permissions": [],
+      "usesCleartextTraffic": false,
+      "permissions": ["android.permission.INTERNET"],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.CAMERA",
@@ -34,7 +35,8 @@
       "favicon": "./assets/icon.png"
     },
     "plugins": [
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-secure-store"
     ]
   }
 }
