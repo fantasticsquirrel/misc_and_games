@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
-import type { Json, LanMultiplayerClient, MatchView, PendingCommand } from '@little-game-hub/multiplayer-client';
+import type { Json, LanMultiplayerClient, LifecycleActionType, MatchView, PendingCommand } from '@little-game-hub/multiplayer-client';
 import { Board, type BoardCell } from '../components/board-games/Board';
 import { BoardGameDialog } from '../components/board-games/BoardGameDialog';
 import { Button, Copy, GameStage } from '../components/ui';
@@ -22,23 +22,28 @@ function CheckersToken({piece,size}:{piece:CheckersPiece;size:number}) {
   </View>;
 }
 
-function pendingCopy(pending: PendingCommand|null) {
-  return pending?.state === 'uncertain' ? 'Move result uncertain · retry sends the same command safely'
-    : pending ? 'Waiting for authoritative server confirmation' : null;
-}
-
-export function RemoteMatch({match,pending,connectivity,client,onLeave,fixture}:{
-  match:MatchView;pending:PendingCommand|null;connectivity:string;client:LanMultiplayerClient;onLeave:()=>void;fixture?:boolean;
+export function RemoteMatch({match,pending,connectivity,client,onLeave}:{
+  match:MatchView;pending:PendingCommand|null;connectivity:string;client:LanMultiplayerClient;onLeave:()=>void;
 }) {
   const [selected,setSelected]=useState<string|number|null>(null);
   const [flipped,setFlipped]=useState(match.viewer.kind==='actor' && match.viewer.actorId==='seat_2');
   const [promotion,setPromotion]=useState<{from:string;to:string;choices:ChessAction[]}|null>(null);
+  const [dialog,setDialog]=useState<'resign'|'leave-room'|null>(null);
+  const [operation,setOperation]=useState<'open-rematch'|'leave-room'|null>(null);
+  const [operationError,setOperationError]=useState<{kind:'open-rematch'|'leave-room';message:string}|null>(null);
+  const matchIdRef=useRef(match.matchId);matchIdRef.current=match.matchId;
   const state=match.state as Record<string,Json>;
   const actor=match.viewer.kind==='actor'?match.viewer.actorId:null;
   const turn=typeof state.turnActorId==='string'?state.turnActorId:'';
-  const canAct=match.lifecycle==='active' && actor===turn && !pending;
+  const canAct=match.lifecycle==='active' && actor===turn && !pending && connectivity==='connected';
   const actions=match.availableActions as unknown[];
+  const controls=match.controls,controlAvailable=(type:LifecycleActionType)=>controls.available.includes(type);
+  const canControl=connectivity==='connected'&&!pending;
   useEffect(()=>{setSelected(null);setPromotion(null);},[match.matchId,match.revision]);
+  useEffect(()=>{
+    setFlipped(match.viewer.kind==='actor'&&match.viewer.actorId==='seat_2');
+    setDialog(null);setOperation(null);setOperationError(null);
+  },[match.matchId,actor]);
   const status=useMemo(()=>{
     if(match.lifecycle!=='active') {
       const outcome=match.outcome&&typeof match.outcome==='object'&&!Array.isArray(match.outcome)?match.outcome as Record<string,Json>:{},winners=Array.isArray(outcome.winners)?outcome.winners:[];
@@ -51,7 +56,12 @@ export function RemoteMatch({match,pending,connectivity,client,onLeave,fixture}:
       :match.gameId==='checkers.american.v1' && state.forcedFrom!==null?' · Continue jumping'
       :match.gameId==='checkers.american.v1' && (actions as CheckersAction[]).some(action=>action.capture!==null)?' · Capture required':'';
     return `${connectivity==='connected'?waiting:'Reconnecting'}${detail}`;
-  },[actor,turn,match.lifecycle,match.gameId,match.viewer.kind,state.inCheck,state.forcedFrom,actions,connectivity]);
+  },[actor,turn,match.lifecycle,match.gameId,match.viewer.kind,match.outcome,match.revision,state.status,state.inCheck,state.forcedFrom,actions,connectivity]);
+  const runOperation=(kind:'open-rematch'|'leave-room',work:()=>Promise<void>)=>{
+    if(operation||pending)return;
+    const owner=match.matchId;setOperation(kind);setOperationError(null);
+    void work().catch(()=>{if(matchIdRef.current===owner)setOperationError({kind,message:kind==='open-rematch'?'The rematch did not open. Retry when the server is reachable.':'Leaving the room was not confirmed. Retry safely; the same leave request will be used.'});}).finally(()=>{if(matchIdRef.current===owner)setOperation(null);});
+  };
   const send=(action:Record<string,Json>)=>{setSelected(null);void client.sendAction({type:'move',...action});};
   const pressChess=(id:string)=>{
     if(!canAct||promotion)return;
@@ -86,23 +96,34 @@ export function RemoteMatch({match,pending,connectivity,client,onLeave,fixture}:
     return <Board gameId="remote-checkers" size={size} cells={cells} flipped={flipped} onPress={pressCheckers}/>;
   };
   return <>
-    <GameStage title={`${match.gameId==='chess.casual.v1'?'Chess':'Checkers'} · Local network`} board={board} stats={<View style={{gap:4}}>
-      {fixture&&<Copy style={{fontSize:13,lineHeight:18,fontWeight:'800',color:'#8a4b18'}}>Screenshot fixture · no live server</Copy>}
+    <GameStage title={match.gameId==='chess.casual.v1'?'Chess':'Checkers'} board={board} stats={<View style={{gap:4}}>
       <Copy testID="remote-match-status" accessibilityLiveRegion="polite" style={{fontWeight:'800'}}>{status}</Copy>
-      {pendingCopy(pending)&&<Copy style={{fontSize:14,lineHeight:19}}>{pendingCopy(pending)}</Copy>}
-      <Copy style={{fontSize:13,lineHeight:18}}>Server-confirmed position · update {match.revision}</Copy>
     </View>}>
       <View style={{gap:8}}>
         {pending?.state==='uncertain'&&
-          <Button label="Retry same move" onPress={()=>void client.retryPending()}/>
+          <Button label="Retry same request" onPress={()=>void client.retryPending()}/>
         }
         {connectivity!=='connected'&&
           <Button label="Reconnect" onPress={()=>void client.reconnect().catch(()=>undefined)}/>
         }
         <View style={{flexDirection:'row',gap:8}}><View style={{flex:1}}><Button label="Flip board" secondary onPress={()=>setFlipped(value=>!value)}/></View><View style={{flex:1}}><Button label="Refresh" secondary onPress={()=>void client.reconcile().catch(()=>undefined)}/></View></View>
+        {match.lifecycle==='active'&&controls.drawOffer&&<View testID="draw-offer" style={{gap:8,padding:10,borderRadius:12,backgroundColor:'#f5d6b8'}}><Copy style={{fontWeight:'800'}}>{controls.drawOffer.actorId===actor?'Draw offered · waiting for the other player':'The other player offered a draw'}</Copy>
+          {controlAvailable('draw.accept')&&<View style={{flexDirection:'row',gap:8}}><View style={{flex:1}}><Button label="Accept draw" disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'draw.accept'})}/></View><View style={{flex:1}}><Button label="Decline" secondary disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'draw.decline'})}/></View></View>}
+        </View>}
+        {controlAvailable('draw.offer')&&<Button label="Offer draw" secondary disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'draw.offer'})}/>}
+        {controlAvailable('resign')&&<Button label="Resign match" secondary disabled={!canControl} onPress={()=>setDialog('resign')}/>}
+        {controls.rematchOffer&&<View testID="rematch-offer" style={{gap:8,padding:10,borderRadius:12,backgroundColor:'#dceee4'}}><Copy style={{fontWeight:'800'}}>{controls.rematchOffer.actorId===actor?'Rematch offered · waiting for the other player':`Rematch offered${controls.rematchOffer.swapSeats?' · swap sides':''}`}</Copy>
+          {controlAvailable('rematch.accept')&&<View style={{flexDirection:'row',gap:8}}><View style={{flex:1}}><Button label="Accept rematch" disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.accept'})}/></View><View style={{flex:1}}><Button label="Decline" secondary disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.decline'})}/></View></View>}
+        </View>}
+        {controlAvailable('rematch.offer')&&<><Button label="Offer rematch" disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.offer',swapSeats:false})}/><Button label="Offer rematch · swap sides" secondary disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.offer',swapSeats:true})}/></>}
+        {operationError&&<Copy accessibilityLiveRegion="polite" style={{fontSize:14,lineHeight:19,color:'#8a2e22'}}>{operationError.message}</Copy>}
+        {controls.rematchMatchId&&<Button label={operationError?.kind==='open-rematch'?'Retry open rematch':operation==='open-rematch'?'Opening rematch…':'Open rematch'} disabled={!!pending||operation!==null} onPress={()=>runOperation('open-rematch',()=>client.openMatch(controls.rematchMatchId!))}/>}
+        {(match.lifecycle!=='active'||match.viewer.kind==='spectator')&&<Button label={operationError?.kind==='leave-room'?'Retry leave room':operation==='leave-room'?'Leaving room…':'Leave room'} secondary disabled={!!pending||operation!==null} onPress={()=>setDialog('leave-room')}/>}
         <Button label="Leave match screen" secondary onPress={onLeave}/><Copy style={{fontSize:13,lineHeight:18}}>Leaving this screen does not resign. Resume the match later from this server.</Copy>
       </View>
     </GameStage>
     {promotion&&<BoardGameDialog title="Promote pawn" onClose={()=>setPromotion(null)}><Copy>Choose the piece for this move.</Copy>{promotion.choices.map(choice=><Button key={choice.promotion} label={promotionNames[choice.promotion!]} onPress={()=>{setPromotion(null);send({from:promotion.from,to:promotion.to,promotion:choice.promotion!});}}/>)}</BoardGameDialog>}
+    {dialog==='resign'&&<BoardGameDialog title="Resign this match?" onClose={()=>setDialog(null)}><Copy>Resigning ends this match immediately. Leaving the screen does not.</Copy><Button label="Confirm resignation" disabled={!canControl||!controlAvailable('resign')} onPress={()=>{setDialog(null);void client.sendLifecycle({type:'resign'});}}/><Button label="Keep playing" secondary onPress={()=>setDialog(null)}/></BoardGameDialog>}
+    {dialog==='leave-room'&&<BoardGameDialog title="Leave this room?" onClose={()=>setDialog(null)}><Copy>You will lose access to this network match. This is separate from returning to the offline game.</Copy><Button label="Confirm leave room" disabled={!!pending||operation!==null||(match.lifecycle==='active'&&match.viewer.kind!=='spectator')} onPress={()=>{setDialog(null);runOperation('leave-room',()=>client.leaveRoom());}}/><Button label="Stay in room" secondary onPress={()=>setDialog(null)}/></BoardGameDialog>}
   </>;
 }

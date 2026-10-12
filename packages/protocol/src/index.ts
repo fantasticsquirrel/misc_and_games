@@ -20,6 +20,38 @@ export interface GameActionCommand<Action extends JsonObject = JsonObject> {
   readonly action: Action & { readonly type: string };
 }
 
+export type MatchLifecycleAction =
+  | { readonly type: 'resign' }
+  | { readonly type: 'draw.offer' }
+  | { readonly type: 'draw.accept' }
+  | { readonly type: 'draw.decline' }
+  | { readonly type: 'rematch.offer'; readonly swapSeats: boolean }
+  | { readonly type: 'rematch.accept' }
+  | { readonly type: 'rematch.decline' };
+
+/** Match lifecycle commands are generic coordinator intentions, not game-module actions. */
+export interface MatchLifecycleCommand {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'match.lifecycle';
+  readonly matchId: string;
+  readonly commandId: string;
+  readonly expectedRevision: number;
+  readonly action: MatchLifecycleAction;
+}
+
+export type ClientCommand = GameActionCommand | MatchLifecycleCommand;
+
+export interface RoomLeaveCommand {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'room.leave';
+  readonly roomId: string;
+  readonly commandId: string;
+}
+
+export type RoomLeaveValidationResult =
+  | { readonly accepted: true; readonly command: RoomLeaveCommand }
+  | { readonly accepted: false; readonly error: { readonly code: CommandRejectionCode } };
+
 export type CommandRejectionCode =
   | 'invalid-json'
   | 'command-too-large'
@@ -34,7 +66,7 @@ export type CommandRejectionCode =
   | 'string-too-large';
 
 export type CommandValidationResult =
-  | { readonly accepted: true; readonly command: GameActionCommand }
+  | { readonly accepted: true; readonly command: ClientCommand }
   | { readonly accepted: false; readonly error: { readonly code: CommandRejectionCode } };
 
 const ENVELOPE_FIELDS = new Set([
@@ -43,7 +75,7 @@ const ENVELOPE_FIELDS = new Set([
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-function reject(code: CommandRejectionCode): CommandValidationResult {
+function reject(code: CommandRejectionCode): { readonly accepted: false; readonly error: { readonly code: CommandRejectionCode } } {
   return { accepted: false, error: { code } };
 }
 
@@ -104,15 +136,50 @@ export function parseClientCommand(raw: string): CommandValidationResult {
   const keys = Object.keys(value);
   if (keys.some(key => !ENVELOPE_FIELDS.has(key))) return reject('unknown-field');
   if (value.protocolVersion !== PROTOCOL_VERSION) return reject('unsupported-version');
-  if (value.type !== 'game.action') return reject('invalid-shape');
+  if (value.type !== 'game.action' && value.type !== 'match.lifecycle') return reject('invalid-shape');
   if (typeof value.matchId !== 'string' || typeof value.commandId !== 'string'
     || !IDENTIFIER.test(value.matchId) || !IDENTIFIER.test(value.commandId)) return reject('invalid-id');
   if (!Number.isSafeInteger(value.expectedRevision) || (value.expectedRevision as number) < 0
     || (value.expectedRevision as number) > MAX_REVISION) return reject('invalid-revision');
-  if (!isObject(value.action) || typeof value.action.type !== 'string' || !IDENTIFIER.test(value.action.type)) {
+  if (!isObject(value.action) || typeof value.action.type !== 'string') {
     return reject('invalid-action');
   }
   const issue = inspectJson(value.action, 0, { value: 0 });
   if (issue) return reject(issue);
-  return { accepted: true, command: value as unknown as GameActionCommand };
+  if (value.type === 'match.lifecycle') {
+    const action = value.action;
+    const lifecycleTypes = new Set([
+      'resign', 'draw.offer', 'draw.accept', 'draw.decline',
+      'rematch.offer', 'rematch.accept', 'rematch.decline',
+    ]);
+    if (!lifecycleTypes.has(action.type as string)) return reject('invalid-action');
+    const keys = Object.keys(action);
+    if (action.type === 'rematch.offer') {
+      if (keys.length !== 2 || !keys.includes('swapSeats') || typeof action.swapSeats !== 'boolean') {
+        return reject('invalid-action');
+      }
+    } else if (keys.length !== 1) {
+      return reject('invalid-action');
+    }
+  } else if (!IDENTIFIER.test(value.action.type)) {
+    return reject('invalid-action');
+  }
+  return { accepted: true, command: value as unknown as ClientCommand };
+}
+
+export function parseRoomLeaveCommand(raw: string): RoomLeaveValidationResult {
+  if (typeof raw !== 'string') return reject('invalid-json');
+  if (utf8Bytes(raw) > MAX_COMMAND_BYTES) return reject('command-too-large');
+  let value: unknown;
+  try { value = JSON.parse(raw); } catch { return reject('invalid-json'); }
+  if (!isObject(value)) return reject('invalid-shape');
+  const fields = ['protocolVersion', 'type', 'roomId', 'commandId'];
+  if (Object.keys(value).length !== fields.length || Object.keys(value).some(key => !fields.includes(key))) {
+    return reject('unknown-field');
+  }
+  if (value.protocolVersion !== PROTOCOL_VERSION) return reject('unsupported-version');
+  if (value.type !== 'room.leave') return reject('invalid-shape');
+  if (typeof value.roomId !== 'string' || typeof value.commandId !== 'string'
+    || !IDENTIFIER.test(value.roomId) || !IDENTIFIER.test(value.commandId)) return reject('invalid-id');
+  return { accepted: true, command: value as unknown as RoomLeaveCommand };
 }

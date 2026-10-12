@@ -6,6 +6,8 @@ Provisional execution note (2026-10-11): Jon explicitly authorized the bounded P
 
 App-integration execution note (2026-10-12): after being asked which next work required no phone, Jon explicitly said “Alright implement it.” The resulting Local network setup/pairing, lobbies, resumable authoritative Chess/Checkers, shared client, and maintainable Android pinned-transport source are implemented on the feature branch. Automated loopback/service, JVM, lint, export, APK assembly, and UI evidence do not change the **PENDING** installed-device gate and do not authorize a main merge, deployment, production LAN listener, or release.
 
+Lifecycle execution note (2026-10-12): Jon separately authorized the next LAN milestone. The feature branch now implements server-authoritative resign/draw decisions, mutually agreed fresh rematches with optional agreed seat swap, and explicit generation-idempotent room leave with deterministic host replacement. Real two-client exact-loopback TLS/disposable-PostgreSQL tests cover lost acknowledgements, reconstruction, races, authorization, revocation, and rollback. This still does not satisfy the **PENDING** installed-device, production listener/firewall, merge, deployment, or release gates.
+
 ## 1. Architecture and scope
 
 Build an authoritative TypeScript/Node modular monolith on Linux with PostgreSQL, HTTP for setup/lobbies and WebSockets for live commands/updates. Reuse the existing pure TypeScript Chess and Checkers engines rather than duplicating their rules in Python. Start with one process and one database, without Redis, microservices or Kubernetes.
@@ -93,13 +95,15 @@ Store server identity, match ID and secure credentials separately from offline s
 
 Restart loads committed state. Database failure rejects moves rather than accepting in memory. Periodic heartbeat/revision reconciliation recovers broadcasts missed after commit even when sockets remain connected.
 
-Start untimed: disconnection/backgrounding does not resign, remove seats or end matches. Leaving a screen differs from resignation. Future deadlines must be durable and server-enforced with a documented server-outage policy.
+Start untimed: disconnection/backgrounding does not resign, remove seats or end matches. Leaving a screen differs from explicit room leave and resignation. Implemented room leave denies active actors until the match is resolved, permits active spectators, deterministically replaces a departing host by longest membership then player ID, and closes an empty room. Future deadlines must be durable and server-enforced with a documented server-outage policy.
 
 ## 10. Lobby lifecycle
 
 Create room, choose game/settings, join by room code, choose seats, all players ready, host starts. Support resume, resignation, explicit draw offer/acceptance and mutually agreed rematches. Rematch creates a new match and preserves history. No undo.
 
-Host controls setup, not legal moves/outcomes. Elect a connected lobby replacement if host disappears; existing matches do not depend on the creator's device. Admission codes are not seat credentials.
+Host controls setup, not legal moves/outcomes. Host replacement occurs only on explicit leave, not transient disconnect/navigation: the longest-present active member wins, with player ID as the deterministic tie-breaker. Existing matches do not depend on the creator's device. Admission codes are not seat credentials.
+
+Implementation record: resign and draw/rematch offers are strict coordinator commands available only to exactly two current actors. Offer owners cannot answer their own offers. Accepted decisions advance one durable revision/system event. Rematch acceptance creates one uniquely linked, fresh revision-0 match and started room; an agreed two-seat swap reverses player assignments without reusing the prior board. Natural game completion clears a pending draw. Explicit leave uses generation-bound durable receipts so a lost acknowledgement is safely replayed and an old retry cannot remove a later rejoin.
 
 ## 11. Linux deployment and initial capacity
 
@@ -131,7 +135,7 @@ Authorize every room/match/action; bound message size/depth, rate and connection
 
 Reusable remote-session layer supplies authoritative projected views and sends typed actions. Show server, opponent presence, seat, eligible action, pending move, reconnection and resumable matches. Selections/animations stay responsive, but board changes require server acceptance. Normally one pending command at a time unless a module explicitly supports more. Orientation, accessibility and display preferences remain local.
 
-Implementation record: this layer now lives in `packages/multiplayer-client/` and `mobile/src/multiplayer/`. Chess/Checkers expose it as a third mode without changing offline games/saves. It validates server/module versions and projections, derives intentions from the authenticated seat, keeps stable IDs for uncertain retries, reconciles gaps periodically, generation-guards async side effects, and renders promotion/forced-jump/result states. Android uses scoped native pinning/SecureStore; web uses browser-trusted HTTPS with header auth. See `docs/multiplayer/APP.md`. Resign/draw/rematch and installed-device/LAN-release gates remain open, so this record does not mark all of Phases C/D/F complete.
+Implementation record: this layer now lives in `packages/multiplayer-client/` and `mobile/src/multiplayer/`. Chess/Checkers expose it as a third mode without changing offline games/saves. It validates server/module versions, projections, and server-advertised lifecycle controls; derives intentions from the authenticated seat; keeps stable IDs for uncertain action/lifecycle/leave retries; reconciles gaps periodically; generation-guards async side effects; and renders promotion/forced-jump/result/draw/rematch/leave states. Android uses scoped native pinning/SecureStore; web uses browser-trusted HTTPS with header auth. See `docs/multiplayer/APP.md`. Installed-device/LAN-release gates remain open, so this record does not mark all of Phases C/D/F complete.
 
 ## 16. Delivery phases and exit gates
 
@@ -145,7 +149,7 @@ Implement identities/pairing, rooms/seats/readiness, authoritative commands, rev
 
 ### C — Chess end to end
 
-Remote-screen adapter, two-device moves, promotion, castling, en passant, checkmate/draw, resignation/rematch. Name the existing casual automatic threefold/fifty-move ruleset; do not claim tournament compliance. Exit: full two-device game with reconnect and restart, identical accepted state.
+Remote-screen adapter, moves, promotion, castling, en passant, checkmate/draw, resignation/rematch are implemented in source and automated real-client loopback tests. Name the existing casual automatic threefold/fifty-move ruleset; do not claim tournament compliance. Exit still requires a full two-installed-device game with reconnect and restart, identical accepted state.
 
 ### D — Checkers end to end
 

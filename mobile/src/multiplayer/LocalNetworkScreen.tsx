@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import type { ClientSnapshot, LanMultiplayerClient, SupportedGameId } from '@little-game-hub/multiplayer-client';
 import { Button, Copy, colors, styles } from '../components/ui';
+import { BoardGameDialog } from '../components/board-games/BoardGameDialog';
 import { useMultiplayer } from './useMultiplayer';
 import { RemoteMatch } from './RemoteMatch';
 
@@ -15,16 +16,16 @@ export function LocalNetworkScreen({client,gameId,onClose,fixture}:{client:LanMu
   const live=useMultiplayer(client,true),snapshot=fixture??live;
   const [host,setHost]=useState('192.168.1.10'),[port,setPort]=useState('8443'),[pin,setPin]=useState(''),[pairing,setPairing]=useState(''),[label,setLabel]=useState('Family device');
   const [roomCode,setRoomCode]=useState(''),[busy,setBusy]=useState(false),[localError,setLocalError]=useState<string|null>(null);
+  const [confirmLeave,setConfirmLeave]=useState(false);
   useEffect(()=>{if(!fixture){setLocalError(null);void client.selectGame(gameId).catch(()=>setLocalError('This server does not offer a compatible version of this game. Choose another server.'));}},[client,fixture,gameId]);
   const run=(operation:()=>Promise<void>)=>{if(busy||fixture)return;setBusy(true);setLocalError(null);void operation().catch(()=>setLocalError('That request did not finish. Check the server and try again.')).finally(()=>setBusy(false));};
   const close=()=>{client.leaveScreen();onClose();};
   if(!fixture&&snapshot.gameId!==null&&snapshot.gameId!==gameId)return <View style={{padding:16,gap:12}}><Copy accessibilityRole="header" style={styles.title}>Game unavailable</Copy><Copy>{localError??'Checking this game with the selected server…'}</Copy><Button label="Choose a different server" onPress={()=>client.changeServer()}/><Button label="Back to offline game" secondary onPress={close}/></View>;
-  if(snapshot.stage==='match'&&snapshot.match)return <RemoteMatch match={snapshot.match} pending={snapshot.pending} connectivity={snapshot.connectivity} client={client} onLeave={close} fixture={!!fixture}/>;
+  if(snapshot.stage==='match'&&snapshot.match)return <RemoteMatch match={snapshot.match} pending={snapshot.pending} connectivity={snapshot.connectivity} client={client} onLeave={close}/>;
   const title=gameId==='chess.casual.v1'?'Chess':'Checkers';
   const current=snapshot.room?.members.find(member=>member.playerId===snapshot.identity?.playerId);
   return <ScrollView testID={`lan-${snapshot.stage}`} keyboardShouldPersistTaps="handled" contentContainerStyle={local.page}>
     <View style={[local.heading,compact&&local.headingCompact]}><View style={compact?local.headingTextCompact:local.headingText}><Copy accessibilityRole="header" style={[styles.title,compact&&local.compactTitle]}>{title} · Local network</Copy><Copy style={styles.subtitle}>Play together on your local network.</Copy></View><View style={compact&&local.backCompact}><Button label="Back to offline game" secondary onPress={close}/></View></View>
-    {fixture&&<View style={[local.notice,{backgroundColor:colors.peach}]}><Copy style={{fontWeight:'800'}}>Screenshot fixture · no live server</Copy></View>}
     {(snapshot.error||localError)&&<View style={[local.notice,{backgroundColor:'#f9e4cb'}]}><Copy accessibilityLiveRegion="polite">{localError??snapshot.error}</Copy></View>}
     {snapshot.notice&&<View style={local.notice}><Copy accessibilityLiveRegion="polite">{snapshot.notice}</Copy></View>}
     {(snapshot.stage==='setup'||snapshot.stage==='connecting')&&<View style={local.card}>
@@ -57,9 +58,10 @@ export function LocalNetworkScreen({client,gameId,onClose,fixture}:{client:LanMu
       {current?.role==='host'&&
         <Button label="Start match" disabled={busy||snapshot.room.members.filter(member=>member.seatIndex!==null&&member.ready).length!==2} onPress={()=>run(()=>client.startMatch())}/>
       }
-      <Button label="Leave lobby screen" secondary onPress={close}/><Copy style={local.fine}>Leaving the screen does not resign or erase a match.</Copy>
+      <Button label="Back without leaving room" secondary onPress={close}/><Button label="Leave room" secondary disabled={busy} onPress={()=>setConfirmLeave(true)}/><Copy style={local.fine}>Going back or disconnecting keeps your membership. Leave room explicitly removes it; an active match must be resigned first.</Copy>
     </View>}
     {Platform.OS==='web'&&<Copy style={local.fine}>Web preview does not persist network credentials. Closing or refreshing the page requires pairing again.</Copy>}
+    {confirmLeave&&<BoardGameDialog title="Leave this room?" onClose={()=>setConfirmLeave(false)}><Copy>Your seat and readiness will be removed. If you host, the longest-present member becomes host.</Copy><Button label="Confirm leave room" disabled={busy} onPress={()=>{setConfirmLeave(false);run(()=>client.leaveRoom());}}/><Button label="Stay in room" secondary onPress={()=>setConfirmLeave(false)}/></BoardGameDialog>}
   </ScrollView>;
 }
 

@@ -1,11 +1,11 @@
-import type { GameActionCommand } from '@little-game-hub/protocol';
+import type { ClientCommand, GameActionCommand, MatchLifecycleCommand } from '@little-game-hub/protocol';
 import type { GameViewer, JsonValue } from '@little-game-hub/game-core';
 import type { Pool, PoolClient } from 'pg';
 import { transaction } from './database.js';
 import { DomainError } from './errors.js';
 import { IdentityService, type AuthenticatedSession } from './identity.js';
 import { GameRegistry, type RegisteredGameModule } from './modules.js';
-import { secureRandom, stableJson, type SecretHasher } from './security.js';
+import { createRoomCode, randomId, secureRandom, stableJson, type SecretHasher } from './security.js';
 
 const MAX_RECONCILE_EVENTS = 256;
 
@@ -15,12 +15,13 @@ export type CommandResponse =
       readonly commandId: string;
       readonly revision: number;
       readonly events: readonly ProjectedEvent[];
+      readonly rematchMatchId?: string;
       readonly duplicate?: true;
     }
   | {
       readonly status: 'rejected';
       readonly commandId: string;
-      readonly code: 'revision-conflict' | 'game-action-rejected' | 'match-not-active';
+      readonly code: 'revision-conflict' | 'game-action-rejected' | 'match-not-active' | 'lifecycle-command-rejected';
       readonly currentRevision: number;
       readonly gameCode?: string;
       readonly duplicate?: true;
@@ -34,6 +35,7 @@ export interface ProjectedEvent {
 
 export interface MatchView {
   readonly matchId: string;
+  readonly roomId: string;
   readonly gameId: string;
   readonly revision: number;
   readonly lifecycle: 'active' | 'completed' | 'abandoned';
@@ -42,6 +44,12 @@ export interface MatchView {
   readonly phase: JsonValue;
   readonly availableActions: readonly JsonValue[];
   readonly outcome: JsonValue;
+  readonly controls: {
+    readonly drawOffer: null | { readonly actorId: string };
+    readonly rematchOffer: null | { readonly actorId: string; readonly swapSeats: boolean };
+    readonly rematchMatchId: string | null;
+    readonly available: readonly MatchLifecycleCommand['action']['type'][];
+  };
   readonly events: readonly ProjectedEvent[];
   readonly reconciliation: {
     readonly requestedRevision: number;
@@ -71,6 +79,10 @@ interface LockedMatch {
   revision: number;
   lifecycle: MatchView['lifecycle'];
   outcome: JsonValue;
+  draw_offered_by: string | null;
+  rematch_offered_by: string | null;
+  rematch_swap_seats: boolean;
+  rematch_match_id: string | null;
 }
 
 export class MatchCoordinator {
@@ -81,13 +93,12 @@ export class MatchCoordinator {
     readonly hasher: SecretHasher,
   ) {}
 
-  async executeAction(sessionToken: string, command: GameActionCommand): Promise<CommandResponse> {
+  async executeAction(sessionToken: string, command: ClientCommand): Promise<CommandResponse> {
     return transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
       const match = await this.#lockMatch(client, command.matchId);
       const viewer = await this.#authorizeViewer(client, match, session, true);
       if (viewer.kind !== 'actor') throw new DomainError('match-membership-required', 403);
-      const module = this.#moduleForMatch(match);
       const payloadHash = this.hasher.hash('command', stableJson({
         protocolVersion: command.protocolVersion,
         type: command.type,
@@ -108,14 +119,6 @@ export class MatchCoordinator {
         return { ...previous.response, duplicate: true };
       }
 
-      if (match.lifecycle !== 'active') {
-        const response: CommandResponse = {
-          status: 'rejected', commandId: command.commandId, code: 'match-not-active', currentRevision: match.revision,
-        };
-        await this.#insertReceipt(client, match.id, viewer.actorId, command.commandId, payloadHash, response, match.revision);
-        await this.identities.assertSessionCurrent(client, session.sessionId);
-        return response;
-      }
       if (command.expectedRevision !== match.revision) {
         const response: CommandResponse = {
           status: 'rejected', commandId: command.commandId, code: 'revision-conflict', currentRevision: match.revision,
@@ -125,6 +128,26 @@ export class MatchCoordinator {
         return response;
       }
 
+      if (command.type === 'match.lifecycle') {
+        const result = await this.#executeLifecycle(client, match, viewer.actorId, command);
+        await this.#insertReceipt(
+          client, match.id, viewer.actorId, command.commandId, payloadHash,
+          result.response, result.response.status === 'accepted' ? result.response.revision : result.response.currentRevision,
+        );
+        await this.identities.assertSessionCurrent(client, session.sessionId);
+        return result.response;
+      }
+
+      if (match.lifecycle !== 'active') {
+        const response: CommandResponse = {
+          status: 'rejected', commandId: command.commandId, code: 'match-not-active', currentRevision: match.revision,
+        };
+        await this.#insertReceipt(client, match.id, viewer.actorId, command.commandId, payloadHash, response, match.revision);
+        await this.identities.assertSessionCurrent(client, session.sessionId);
+        return response;
+      }
+
+      const module = this.#moduleForMatch(match);
       const decoded = module.deserializeState(match.canonical_state);
       if (!decoded.valid) throw new Error('Persisted match state failed module validation');
       const result = module.applyAction(decoded.state, viewer.actorId, command.action, {
@@ -151,7 +174,8 @@ export class MatchCoordinator {
       await client.query(
         `UPDATE matches
             SET canonical_state = $2::jsonb, revision = $3, outcome = $4::jsonb, lifecycle = $5::varchar,
-                completed_at = CASE WHEN $5::varchar = 'completed' THEN clock_timestamp() ELSE NULL END
+                completed_at = CASE WHEN $5::varchar = 'completed' THEN clock_timestamp() ELSE NULL END,
+                draw_offered_by = CASE WHEN $5::varchar = 'completed' THEN NULL ELSE draw_offered_by END
           WHERE id = $1`,
         [match.id, JSON.stringify(canonical), revision, JSON.stringify(outcome), lifecycle],
       );
@@ -191,6 +215,7 @@ export class MatchCoordinator {
       await this.identities.assertSessionCurrent(client, session.sessionId);
       return {
         matchId: match.id,
+        roomId: match.room_id,
         gameId: match.game_id,
         revision: match.revision,
         lifecycle: match.lifecycle,
@@ -201,8 +226,10 @@ export class MatchCoordinator {
           eligibleActors: [...phase.eligibleActors],
           pendingActors: [...phase.pendingActors],
         },
-        availableActions: viewer.kind === 'actor' ? module.availableActions(decoded.state, viewer.actorId) : [],
+        availableActions: viewer.kind === 'actor' && match.lifecycle === 'active'
+          ? module.availableActions(decoded.state, viewer.actorId) : [],
         outcome: match.outcome,
+        controls: await this.#controlsFor(client, match, viewer),
         events: eventWindow.complete ? eventWindow.events : [],
         reconciliation: {
           requestedRevision: sinceRevision,
@@ -242,11 +269,253 @@ export class MatchCoordinator {
     });
   }
 
+  async #executeLifecycle(
+    client: PoolClient,
+    match: LockedMatch,
+    actorId: string,
+    command: MatchLifecycleCommand,
+  ): Promise<{ readonly response: CommandResponse }> {
+    const reject = (gameCode: string): { readonly response: CommandResponse } => ({
+      response: {
+        status: 'rejected', commandId: command.commandId, code: 'lifecycle-command-rejected',
+        currentRevision: match.revision, gameCode,
+      },
+    });
+    const accept = async (event: JsonValue, rematchMatchId?: string): Promise<{ readonly response: CommandResponse }> => {
+      const revision = match.revision + 1;
+      await client.query(
+        `INSERT INTO match_events (match_id, revision, ordinal, event_kind, canonical_event)
+         VALUES ($1, $2, 0, 'system', $3::jsonb)`,
+        [match.id, revision, JSON.stringify(event)],
+      );
+      return {
+        response: {
+          status: 'accepted', commandId: command.commandId, revision,
+          events: [{ revision, ordinal: 0, event }],
+          ...(rematchMatchId === undefined ? {} : { rematchMatchId }),
+        },
+      };
+    };
+    const action = command.action;
+    const lifecycleSeats = await this.#activeSeats(client, match.id);
+    if (lifecycleSeats.length !== 2) return reject('two-player-lifecycle-required');
+
+    if (action.type === 'resign') {
+      if (match.lifecycle !== 'active') return reject('match-not-active');
+      const winners = lifecycleSeats.map(seat => seat.actor_id).filter(candidate => candidate !== actorId);
+      if (!winners.length) return reject('opponent-unavailable');
+      const outcome: JsonValue = {
+        status: 'completed', result: 'win', winners, losers: [actorId], eliminatedActors: [actorId],
+      };
+      const revision = match.revision + 1;
+      await client.query(
+        `UPDATE matches SET revision = $2, lifecycle = 'completed', outcome = $3::jsonb,
+            completed_at = clock_timestamp(), draw_offered_by = NULL
+          WHERE id = $1`,
+        [match.id, revision, JSON.stringify(outcome)],
+      );
+      return accept({ type: 'match.resigned', actorId, outcome });
+    }
+
+    if (action.type.startsWith('draw.')) {
+      if (match.lifecycle !== 'active') return reject('match-not-active');
+      if (action.type === 'draw.offer') {
+        if (match.draw_offered_by !== null) return reject('draw-offer-pending');
+        await client.query(
+          'UPDATE matches SET revision = $2, draw_offered_by = $3 WHERE id = $1',
+          [match.id, match.revision + 1, actorId],
+        );
+        return accept({ type: 'draw.offered', actorId });
+      }
+      if (match.draw_offered_by === null) return reject('draw-offer-missing');
+      if (match.draw_offered_by === actorId) return reject('offer-owner-cannot-respond');
+      if (action.type === 'draw.accept') {
+        const outcome: JsonValue = {
+          status: 'completed', result: 'draw', winners: [], losers: [],
+          eliminatedActors: [],
+        };
+        await client.query(
+          `UPDATE matches SET revision = $2, lifecycle = 'completed', outcome = $3::jsonb,
+              completed_at = clock_timestamp(), draw_offered_by = NULL
+            WHERE id = $1`,
+          [match.id, match.revision + 1, JSON.stringify(outcome)],
+        );
+        return accept({
+          type: 'draw.accepted', actorId, offeredBy: match.draw_offered_by,
+          participants: lifecycleSeats.map(seat => seat.actor_id), outcome,
+        });
+      }
+      await client.query(
+        'UPDATE matches SET revision = $2, draw_offered_by = NULL WHERE id = $1',
+        [match.id, match.revision + 1],
+      );
+      return accept({ type: 'draw.declined', actorId, offeredBy: match.draw_offered_by });
+    }
+
+    if (match.lifecycle === 'active') return reject('match-still-active');
+    if (match.rematch_match_id !== null) return reject('rematch-already-created');
+    const participants = await this.#rematchParticipants(client, match);
+    if (!participants.valid) return reject(participants.code);
+    if (action.type === 'rematch.offer') {
+      if (match.rematch_offered_by !== null) return reject('rematch-offer-pending');
+      if (action.swapSeats && participants.seats.length !== 2) return reject('seat-swap-requires-two-players');
+      await client.query(
+        `UPDATE matches SET revision = $2, rematch_offered_by = $3, rematch_swap_seats = $4
+          WHERE id = $1`,
+        [match.id, match.revision + 1, actorId, action.swapSeats],
+      );
+      return accept({ type: 'rematch.offered', actorId, swapSeats: action.swapSeats });
+    }
+    if (match.rematch_offered_by === null) return reject('rematch-offer-missing');
+    if (match.rematch_offered_by === actorId) return reject('offer-owner-cannot-respond');
+    if (action.type === 'rematch.decline') {
+      await client.query(
+        `UPDATE matches SET revision = $2, rematch_offered_by = NULL, rematch_swap_seats = false
+          WHERE id = $1`,
+        [match.id, match.revision + 1],
+      );
+      return accept({
+        type: 'rematch.declined', actorId, offeredBy: match.rematch_offered_by,
+        swapSeats: match.rematch_swap_seats,
+      });
+    }
+    const rematchMatchId = await this.#createRematch(client, match, participants, match.rematch_swap_seats);
+    await client.query(
+      `UPDATE matches SET revision = $2, rematch_offered_by = NULL, rematch_swap_seats = false
+        WHERE id = $1`,
+      [match.id, match.revision + 1],
+    );
+    return accept({
+      type: 'rematch.accepted', actorId, offeredBy: match.rematch_offered_by,
+      swapSeats: match.rematch_swap_seats, rematchMatchId,
+    }, rematchMatchId);
+  }
+
+  async #activeSeats(client: PoolClient, matchId: string): Promise<Array<{
+    actor_id: string; player_id: string; seat_index: number;
+  }>> {
+    const result = await client.query<{ actor_id: string; player_id: string; seat_index: number }>(
+      `SELECT actor_id, player_id, seat_index FROM match_seats
+        WHERE match_id = $1 AND revoked_at IS NULL ORDER BY seat_index FOR SHARE`,
+      [matchId],
+    );
+    return result.rows;
+  }
+
+  async #rematchParticipants(client: PoolClient, match: LockedMatch): Promise<
+    | { readonly valid: true; readonly seats: Array<{ actor_id: string; player_id: string; seat_index: number; joined_at: Date }> }
+    | { readonly valid: false; readonly code: string }
+  > {
+    const result = await client.query<{
+      actor_id: string; player_id: string; seat_index: number; revoked_at: Date | null;
+      active: boolean; joined_at: Date;
+    }>(
+      `SELECT ms.actor_id, ms.player_id, ms.seat_index, ms.revoked_at, rm.active, rm.joined_at
+         FROM match_seats ms
+         JOIN room_members rm ON rm.room_id = $2 AND rm.player_id = ms.player_id
+        WHERE ms.match_id = $1 ORDER BY ms.seat_index`,
+      [match.id, match.room_id],
+    );
+    if (result.rows.length !== 2 || result.rows.some(row => row.revoked_at !== null || !row.active)) {
+      return { valid: false, code: 'opponent-unavailable' };
+    }
+    return { valid: true, seats: result.rows };
+  }
+
+  async #createRematch(
+    client: PoolClient,
+    original: LockedMatch,
+    participants: { readonly valid: true; readonly seats: Array<{ actor_id: string; player_id: string; seat_index: number; joined_at: Date }> },
+    swapSeats: boolean,
+  ): Promise<string> {
+    const roomResult = await client.query<{
+      settings: JsonValue; host_player_id: string; min_seats: number; max_seats: number; max_members: number;
+    }>(
+      `SELECT settings, host_player_id, min_seats, max_seats, max_members
+         FROM rooms WHERE id = $1`,
+      [original.room_id],
+    );
+    const originalRoom = roomResult.rows[0];
+    if (!originalRoom) throw new Error('Persisted match room is unavailable');
+    const seats = [...participants.seats].sort((left, right) => left.seat_index - right.seat_index);
+    const assignedPlayers = swapSeats ? [...seats].reverse().map(seat => seat.player_id) : seats.map(seat => seat.player_id);
+    const module = this.#moduleForMatch(original);
+    let state: unknown;
+    try {
+      state = module.createGame(originalRoom.settings, seats.map(seat => seat.actor_id), { random: secureRandom });
+    } catch {
+      throw new DomainError('invalid-game-settings', 400);
+    }
+    const valid = module.validateState(state);
+    if (!valid.valid) throw new Error('Game module returned invalid rematch state');
+    const outcome = module.getOutcome(valid.state);
+    if (outcome.status !== 'ongoing') throw new Error('Game module returned terminal rematch state');
+    const roomId = randomId();
+    const matchId = randomId();
+    const code = createRoomCode();
+    const playersByJoin = [...seats].sort((left, right) =>
+      left.joined_at.getTime() - right.joined_at.getTime() || left.player_id.localeCompare(right.player_id));
+    const seatedPlayers = new Set(assignedPlayers);
+    const hostPlayerId = seatedPlayers.has(originalRoom.host_player_id)
+      ? originalRoom.host_player_id : playersByJoin[0]!.player_id;
+    await client.query(
+      `INSERT INTO rooms
+        (id, code_hash, code_expires_at, game_id, settings, status, host_player_id,
+         min_seats, max_seats, max_members, started_at)
+       VALUES ($1, $2, clock_timestamp(), $3, $4::jsonb, 'started', $5, $6, $7, $8, clock_timestamp())`,
+      [roomId, this.hasher.hash('room', code), original.game_id, JSON.stringify(originalRoom.settings),
+        hostPlayerId, originalRoom.min_seats, originalRoom.max_seats, originalRoom.max_members],
+    );
+    for (const playerId of new Set(assignedPlayers)) {
+      await client.query(
+        `INSERT INTO room_members (room_id, player_id, role, ready)
+         VALUES ($1, $2, $3, true)`,
+        [roomId, playerId, playerId === hostPlayerId ? 'host' : 'member'],
+      );
+    }
+    for (const [index, seat] of seats.entries()) {
+      await client.query(
+        `INSERT INTO room_seats (room_id, seat_index, actor_id, player_id)
+         VALUES ($1, $2, $3, $4)`,
+        [roomId, seat.seat_index, seat.actor_id, assignedPlayers[index]],
+      );
+    }
+    const canonical = module.serializeState(valid.state);
+    await client.query(
+      `INSERT INTO matches
+        (id, room_id, game_id, module_version, rules_version, state_schema_version,
+         canonical_state, revision, lifecycle, outcome)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, 0, 'active', $8::jsonb)`,
+      [matchId, roomId, original.game_id, original.module_version, original.rules_version,
+        original.state_schema_version, JSON.stringify(canonical), JSON.stringify(outcome)],
+    );
+    for (const [index, seat] of seats.entries()) {
+      await client.query(
+        `INSERT INTO match_seats (match_id, seat_index, actor_id, player_id)
+         VALUES ($1, $2, $3, $4)`,
+        [matchId, seat.seat_index, seat.actor_id, assignedPlayers[index]],
+      );
+    }
+    await client.query(
+      `INSERT INTO match_events (match_id, revision, ordinal, event_kind, canonical_event)
+       VALUES ($1, 0, 0, 'system', $2::jsonb)`,
+      [matchId, JSON.stringify({ type: 'match.started', rematchOf: original.id, swapSeats })],
+    );
+    await client.query(
+      `INSERT INTO rematch_links (original_match_id, rematch_match_id, swap_seats)
+       VALUES ($1, $2, $3)`,
+      [original.id, matchId, swapSeats],
+    );
+    return matchId;
+  }
+
   async #lockMatch(client: PoolClient, matchId: string): Promise<LockedMatch> {
     const result = await client.query<LockedMatch>(
-      `SELECT id, room_id, game_id, module_version, rules_version, state_schema_version,
-              canonical_state, revision, lifecycle, outcome
-         FROM matches WHERE id = $1 FOR UPDATE`,
+      `SELECT m.id, m.room_id, m.game_id, m.module_version, m.rules_version, m.state_schema_version,
+              m.canonical_state, m.revision, m.lifecycle, m.outcome, m.draw_offered_by,
+              m.rematch_offered_by, m.rematch_swap_seats, rl.rematch_match_id
+         FROM matches m LEFT JOIN rematch_links rl ON rl.original_match_id = m.id
+        WHERE m.id = $1 FOR UPDATE OF m`,
       [matchId],
     );
     const match = result.rows[0];
@@ -256,9 +525,11 @@ export class MatchCoordinator {
 
   async #readMatch(client: PoolClient, matchId: string): Promise<LockedMatch> {
     const result = await client.query<LockedMatch>(
-      `SELECT id, room_id, game_id, module_version, rules_version, state_schema_version,
-              canonical_state, revision, lifecycle, outcome
-         FROM matches WHERE id = $1 FOR SHARE`,
+      `SELECT m.id, m.room_id, m.game_id, m.module_version, m.rules_version, m.state_schema_version,
+              m.canonical_state, m.revision, m.lifecycle, m.outcome, m.draw_offered_by,
+              m.rematch_offered_by, m.rematch_swap_seats, rl.rematch_match_id
+         FROM matches m LEFT JOIN rematch_links rl ON rl.original_match_id = m.id
+        WHERE m.id = $1 FOR SHARE OF m`,
       [matchId],
     );
     const match = result.rows[0];
@@ -274,6 +545,33 @@ export class MatchCoordinator {
       throw new Error('Pinned match module version is unavailable');
     }
     return module;
+  }
+
+  async #controlsFor(client: PoolClient, match: LockedMatch, viewer: GameViewer): Promise<MatchView['controls']> {
+    const available: MatchLifecycleCommand['action']['type'][] = [];
+    const seats = await client.query<{ count: string }>(
+      'SELECT count(*)::text AS count FROM match_seats WHERE match_id = $1 AND revoked_at IS NULL',
+      [match.id],
+    );
+    if (viewer.kind === 'actor' && Number(seats.rows[0]?.count ?? 0) === 2) {
+      if (match.lifecycle === 'active') {
+        available.push('resign');
+        if (match.draw_offered_by === null) available.push('draw.offer');
+        else if (match.draw_offered_by !== viewer.actorId) available.push('draw.accept', 'draw.decline');
+      } else if (match.rematch_match_id === null) {
+        if (match.rematch_offered_by === null) available.push('rematch.offer');
+        else if (match.rematch_offered_by !== viewer.actorId) available.push('rematch.accept', 'rematch.decline');
+      }
+    }
+    return {
+      drawOffer: match.draw_offered_by === null ? null : { actorId: match.draw_offered_by },
+      rematchOffer: match.rematch_offered_by === null ? null : {
+        actorId: match.rematch_offered_by,
+        swapSeats: match.rematch_swap_seats,
+      },
+      rematchMatchId: match.rematch_match_id,
+      available,
+    };
   }
 
   async #authorizeViewer(

@@ -36,6 +36,13 @@ export interface CreatedRoom {
   readonly roomCode: string;
 }
 
+export interface LeaveRoomResult {
+  readonly left: true;
+  readonly roomId: string;
+  readonly roomStatus: 'lobby' | 'started' | 'closed';
+  readonly hostPlayerId: string | null;
+}
+
 export class LobbyService {
   constructor(
     readonly pool: Pool,
@@ -109,7 +116,9 @@ export class LobbyService {
       await client.query(
         `INSERT INTO room_members (room_id, player_id, role, active, ready)
          VALUES ($1, $2, 'member', true, false)
-         ON CONFLICT (room_id, player_id) DO UPDATE SET active = true, ready = false`,
+         ON CONFLICT (room_id, player_id) DO UPDATE
+           SET active = true, ready = false, role = 'member', left_at = NULL, leave_result = NULL,
+               membership_generation = room_members.membership_generation + 1`,
         [room.id, session.playerId],
       );
       await this.identities.assertSessionCurrent(client, session.sessionId);
@@ -227,6 +236,121 @@ export class LobbyService {
       await this.identities.assertSessionCurrent(client, session.sessionId);
       return { matchId, revision: 0 as const };
     });
+  }
+
+  /**
+   * Explicit membership departure. Navigation and transport disconnect never call this.
+   * Active actors must first resolve the match (normally by resigning), so an opponent
+   * can never be left in an active match with a revoked seat.
+   */
+  async leaveRoom(sessionToken: string, roomId: string, commandId: string): Promise<LeaveRoomResult> {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(commandId)) throw new DomainError('invalid-request', 400);
+    return transaction(this.pool, async client => {
+      const session = await this.identities.lockSession(client, sessionToken);
+      const roomResult = await client.query<{
+        id: string; status: LeaveRoomResult['roomStatus']; host_player_id: string;
+      }>('SELECT id, status, host_player_id FROM rooms WHERE id = $1 FOR UPDATE', [roomId]);
+      const room = roomResult.rows[0];
+      if (!room) throw new DomainError('room-not-found', 404);
+      // Room-first serialization makes this recheck observe a concurrently started match.
+      // Rematch acceptance never locks the original room, avoiding a room/match inversion.
+      const matches = await client.query<{ id: string; lifecycle: 'active' | 'completed' | 'abandoned' }>(
+        'SELECT id, lifecycle FROM matches WHERE room_id = $1 FOR UPDATE', [roomId],
+      );
+      const membership = await client.query<{
+        active: boolean; leave_result: LeaveRoomResult | null; membership_generation: number;
+      }>(
+        'SELECT active, leave_result, membership_generation FROM room_members WHERE room_id = $1 AND player_id = $2 FOR UPDATE',
+        [roomId, session.playerId],
+      );
+      const member = membership.rows[0];
+      if (!member) throw new DomainError('membership-required', 403);
+      const receipt = await client.query<{ response: LeaveRoomResult }>(
+        `SELECT response FROM room_departure_receipts
+          WHERE room_id = $1 AND player_id = $2 AND command_id = $3`,
+        [roomId, session.playerId, commandId],
+      );
+      if (receipt.rows[0]) {
+        await this.identities.assertSessionCurrent(client, session.sessionId);
+        return receipt.rows[0].response;
+      }
+      if (!member.active) {
+        if (!member.leave_result) throw new DomainError('membership-required', 403);
+        await this.#insertLeaveReceipt(client, roomId, session.playerId, commandId, member.membership_generation, member.leave_result);
+        await this.identities.assertSessionCurrent(client, session.sessionId);
+        return member.leave_result;
+      }
+
+      const activeMatchIds = matches.rows.filter(match => match.lifecycle === 'active').map(match => match.id);
+      if (activeMatchIds.length) {
+        const actor = await client.query(
+          `SELECT 1 FROM match_seats
+            WHERE match_id = ANY($1::uuid[]) AND player_id = $2 AND revoked_at IS NULL
+            LIMIT 1 FOR SHARE`,
+          [activeMatchIds, session.playerId],
+        );
+        if (actor.rowCount) throw new DomainError('active-match-requires-resign', 409);
+      }
+
+      await client.query('DELETE FROM room_seats WHERE room_id = $1 AND player_id = $2', [roomId, session.playerId]);
+      await client.query(
+        `UPDATE match_seats SET revoked_at = COALESCE(revoked_at, clock_timestamp())
+          WHERE player_id = $2 AND match_id IN (SELECT id FROM matches WHERE room_id = $1)`,
+        [roomId, session.playerId],
+      );
+      await client.query(
+        `UPDATE room_members
+            SET active = false, ready = false, role = 'member', left_at = clock_timestamp()
+          WHERE room_id = $1 AND player_id = $2`,
+        [roomId, session.playerId],
+      );
+      const remaining = await client.query<{ player_id: string }>(
+        `SELECT player_id FROM room_members
+          WHERE room_id = $1 AND active
+          ORDER BY joined_at, player_id
+          LIMIT 1 FOR UPDATE`,
+        [roomId],
+      );
+      let status = room.status;
+      let hostPlayerId: string | null = room.host_player_id;
+      if (!remaining.rows[0]) {
+        status = 'closed';
+        hostPlayerId = null;
+        await client.query("UPDATE rooms SET status = 'closed' WHERE id = $1", [roomId]);
+      } else if (room.host_player_id === session.playerId) {
+        hostPlayerId = remaining.rows[0].player_id;
+        await client.query('UPDATE rooms SET host_player_id = $2 WHERE id = $1', [roomId, hostPlayerId]);
+        await client.query(
+          `UPDATE room_members SET role = CASE WHEN player_id = $2 THEN 'host' ELSE 'member' END
+            WHERE room_id = $1 AND active`,
+          [roomId, hostPlayerId],
+        );
+      }
+      const result: LeaveRoomResult = { left: true, roomId, roomStatus: status, hostPlayerId };
+      await client.query(
+        'UPDATE room_members SET leave_result = $3::jsonb WHERE room_id = $1 AND player_id = $2',
+        [roomId, session.playerId, JSON.stringify(result)],
+      );
+      await this.#insertLeaveReceipt(client, roomId, session.playerId, commandId, member.membership_generation, result);
+      await this.identities.assertSessionCurrent(client, session.sessionId);
+      return result;
+    });
+  }
+
+  async #insertLeaveReceipt(
+    client: PoolClient,
+    roomId: string,
+    playerId: string,
+    commandId: string,
+    membershipGeneration: number,
+    result: LeaveRoomResult,
+  ): Promise<void> {
+    await client.query(
+      `INSERT INTO room_departure_receipts
+        (room_id, player_id, command_id, membership_generation, response)
+       VALUES ($1, $2, $3, $4, $5::jsonb)`,
+      [roomId, playerId, commandId, membershipGeneration, JSON.stringify(result)],
+    );
   }
 
   async getRoom(sessionToken: string, roomId: string): Promise<RoomView> {

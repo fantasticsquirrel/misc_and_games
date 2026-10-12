@@ -5,7 +5,7 @@ export { DomainError, isDomainError } from './errors.js';
 export { IdentityService } from './identity.js';
 export type { AuthenticatedSession, IssuedPairing, PairedIdentity } from './identity.js';
 export { LobbyService } from './lobby.js';
-export type { CreatedRoom, RoomView } from './lobby.js';
+export type { CreatedRoom, LeaveRoomResult, RoomView } from './lobby.js';
 export { createProductionRegistry, GameRegistry, registerGameModule } from './modules.js';
 export type { RegisteredGameModule } from './modules.js';
 export { createSecretHasher } from './security.js';

@@ -24,6 +24,7 @@ import {
   httpsJson,
   openWebSocket,
   pair,
+  lifecycle,
   resetDatabase,
   setupMatch,
   tlsMaterial,
@@ -145,6 +146,129 @@ test('simultaneous claims for one seat produce exactly one owner', async () => {
   assert.equal(seats.rowCount, 1);
 });
 
+test('explicit room leave is generation-idempotent and replaces or closes a host deterministically', async () => {
+  const host = await pair(services, 'Leaving host');
+  const first = await pair(services, 'First member');
+  const second = await pair(services, 'Second member');
+  const created = await services.lobby.createRoom(host.sessionToken, TEST_GAME_ID, { target: 3 });
+  await services.lobby.joinRoom(first.sessionToken, created.roomCode);
+  await services.lobby.joinRoom(second.sessionToken, created.roomCode);
+
+  const left = await services.lobby.leaveRoom(host.sessionToken, created.room.id, 'leave_generation_1');
+  assert.deepEqual(left, { left: true, roomId: created.room.id, roomStatus: 'lobby', hostPlayerId: first.playerId });
+  assert.deepEqual(
+    await services.lobby.leaveRoom(host.sessionToken, created.room.id, 'leave_generation_1'), left,
+    'a lost response retry must return the durable result',
+  );
+  await services.lobby.joinRoom(host.sessionToken, created.roomCode);
+  assert.deepEqual(
+    await services.lobby.leaveRoom(host.sessionToken, created.room.id, 'leave_generation_1'), left,
+    'a delayed command from the old membership generation must not remove the rejoined membership',
+  );
+  const afterStaleRetry = await services.lobby.getRoom(host.sessionToken, created.room.id);
+  assert.ok(afterStaleRetry.members.some(member => member.playerId === host.playerId));
+  assert.equal(afterStaleRetry.hostPlayerId, first.playerId);
+  await services.lobby.leaveRoom(host.sessionToken, created.room.id, 'leave_generation_2');
+  const generations = await services.pool.query<{ membership_generation: number; receipts: string }>(
+    `SELECT membership_generation,
+       (SELECT count(*) FROM room_departure_receipts r WHERE r.room_id = m.room_id AND r.player_id = m.player_id)::text AS receipts
+       FROM room_members m WHERE room_id = $1 AND player_id = $2`,
+    [created.room.id, host.playerId],
+  );
+  assert.deepEqual(generations.rows[0], { membership_generation: 2, receipts: '2' });
+
+  const solo = await services.lobby.createRoom(first.sessionToken, TEST_GAME_ID, { target: 3 });
+  const closed = await services.lobby.leaveRoom(first.sessionToken, solo.room.id, 'leave_last_member');
+  assert.equal(closed.roomStatus, 'closed');
+  assert.equal(closed.hostPlayerId, null);
+});
+
+test('active spectators can leave and transfer hosting while active actors must resign first', async () => {
+  const hostSpectator = await pair(services, 'Spectator host');
+  const firstActor = await pair(services, 'First actor');
+  const secondActor = await pair(services, 'Second actor');
+  const created = await services.lobby.createRoom(hostSpectator.sessionToken, TEST_GAME_ID, { target: 3 });
+  await services.lobby.joinRoom(firstActor.sessionToken, created.roomCode);
+  await services.lobby.joinRoom(secondActor.sessionToken, created.roomCode);
+  await services.lobby.claimSeat(firstActor.sessionToken, created.room.id, 0);
+  await services.lobby.claimSeat(secondActor.sessionToken, created.room.id, 1);
+  await services.lobby.setReady(firstActor.sessionToken, created.room.id, true);
+  await services.lobby.setReady(secondActor.sessionToken, created.room.id, true);
+  const started = await services.lobby.startMatch(hostSpectator.sessionToken, created.room.id);
+
+  const spectatorLeave = await services.lobby.leaveRoom(
+    hostSpectator.sessionToken, created.room.id, 'spectator_host_leave',
+  );
+  assert.equal(spectatorLeave.hostPlayerId, firstActor.playerId);
+  const room = await services.lobby.getRoom(firstActor.sessionToken, created.room.id);
+  assert.equal(room.hostPlayerId, firstActor.playerId);
+  assert.equal(room.members.some(member => member.playerId === hostSpectator.playerId), false);
+  await assert.rejects(
+    services.lobby.leaveRoom(firstActor.sessionToken, created.room.id, 'actor_leave_active'),
+    hasCode('active-match-requires-resign'),
+  );
+  const seats = await services.pool.query<{ revoked: boolean }>(
+    'SELECT revoked_at IS NOT NULL AS revoked FROM match_seats WHERE match_id = $1 ORDER BY seat_index',
+    [started.matchId],
+  );
+  assert.deepEqual(seats.rows.map(row => row.revoked), [false, false]);
+});
+
+test('room-first leave serialization observes a concurrently committed match start', async () => {
+  const host = await pair(services, 'Race host');
+  const guest = await pair(services, 'Race guest');
+  const created = await services.lobby.createRoom(host.sessionToken, TEST_GAME_ID, { target: 3 });
+  await services.lobby.joinRoom(guest.sessionToken, created.roomCode);
+  await services.lobby.claimSeat(host.sessionToken, created.room.id, 0);
+  await services.lobby.claimSeat(guest.sessionToken, created.room.id, 1);
+  await services.lobby.setReady(host.sessionToken, created.room.id, true);
+  await services.lobby.setReady(guest.sessionToken, created.room.id, true);
+  const blocker = await services.pool.connect();
+  const advisoryKey = 8_410_227;
+  let start: Promise<{ readonly matchId: string; readonly revision: 0 }> | undefined;
+  let leave: Promise<unknown> | undefined;
+  await services.pool.query(`
+    CREATE FUNCTION lifecycle_block_match_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN PERFORM pg_advisory_xact_lock(${advisoryKey}); RETURN NEW; END $$;
+    CREATE TRIGGER lifecycle_block_match_insert BEFORE INSERT ON matches
+      FOR EACH ROW EXECUTE FUNCTION lifecycle_block_match_insert();
+  `);
+  try {
+    await blocker.query('SELECT pg_advisory_lock($1)', [advisoryKey]);
+    start = services.lobby.startMatch(host.sessionToken, created.room.id);
+    await waitFor(async () => {
+      const waiting = await services.pool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND query LIKE 'INSERT INTO matches%'`,
+      );
+      return Number(waiting.rows[0]?.count ?? 0) >= 1;
+    });
+    leave = services.lobby.leaveRoom(guest.sessionToken, created.room.id, 'leave_during_start');
+    await waitFor(async () => {
+      const waiting = await services.pool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND query LIKE 'SELECT id, status, host_player_id FROM rooms%'`,
+      );
+      return Number(waiting.rows[0]?.count ?? 0) >= 1;
+    });
+    await blocker.query('SELECT pg_advisory_unlock($1)', [advisoryKey]);
+    const started = await start;
+    await assert.rejects(leave, hasCode('active-match-requires-resign'));
+    const membership = await services.pool.query<{ active: boolean; revoked_at: Date | null }>(
+      `SELECT rm.active, ms.revoked_at FROM room_members rm
+       JOIN match_seats ms ON ms.match_id = $3 AND ms.player_id = rm.player_id
+       WHERE rm.room_id = $1 AND rm.player_id = $2`,
+      [created.room.id, guest.playerId, started.matchId],
+    );
+    assert.deepEqual(membership.rows[0], { active: true, revoked_at: null });
+  } finally {
+    await blocker.query('SELECT pg_advisory_unlock($1)', [advisoryKey]).catch(() => undefined);
+    blocker.release();
+    await Promise.allSettled([start, leave].filter(Boolean) as Promise<unknown>[]);
+    await services.pool.query('DROP TRIGGER IF EXISTS lifecycle_block_match_insert ON matches; DROP FUNCTION IF EXISTS lifecycle_block_match_insert()');
+  }
+});
+
 test('commands deduplicate receipts, reject changed payloads, and never leak private projections', async () => {
   const match = await setupMatch(services);
   const first = await services.coordinator.executeAction(match.host.sessionToken, action(match.matchId, 'command_1', 0));
@@ -177,6 +301,236 @@ test('commands deduplicate receipts, reject changed payloads, and never leak pri
     'SELECT count(*)::text AS count FROM command_receipts WHERE match_id = $1', [match.matchId],
   );
   assert.equal(receipts.rows[0]!.count, '2');
+});
+
+test('draw offers, decline, acceptance, resignation, reconstruction, and two-player authorization are durable', async () => {
+  const match = await setupMatch(services);
+  const offered = await services.coordinator.executeAction(
+    match.host.sessionToken, lifecycle(match.matchId, 'draw_offer_1', 0, { type: 'draw.offer' }),
+  );
+  assert.equal(offered.status, 'accepted');
+  const reconstructed = new MatchCoordinator(
+    services.pool, services.identities, services.registry, services.identities.hasher,
+  );
+  const guestView = await reconstructed.getMatchView(match.guest.sessionToken, match.matchId, 0);
+  assert.deepEqual(guestView.controls.drawOffer, { actorId: 'seat_1' });
+  assert.deepEqual(guestView.controls.available, ['resign', 'draw.accept', 'draw.decline']);
+  await assert.rejects(
+    reconstructed.executeAction(
+      match.spectator.sessionToken, lifecycle(match.matchId, 'spectator_draw_accept', 1, { type: 'draw.accept' }),
+    ),
+    hasCode('match-membership-required'),
+  );
+  const selfAccept = await reconstructed.executeAction(
+    match.host.sessionToken, lifecycle(match.matchId, 'draw_self_accept', 1, { type: 'draw.accept' }),
+  );
+  assert.equal(selfAccept.status, 'rejected');
+  assert.equal(selfAccept.status === 'rejected' ? selfAccept.gameCode : null, 'offer-owner-cannot-respond');
+  const declined = await reconstructed.executeAction(
+    match.guest.sessionToken, lifecycle(match.matchId, 'draw_decline_1', 1, { type: 'draw.decline' }),
+  );
+  assert.equal(declined.status, 'accepted');
+  const declineRetry = await reconstructed.executeAction(
+    match.guest.sessionToken, lifecycle(match.matchId, 'draw_decline_1', 1, { type: 'draw.decline' }),
+  );
+  assert.equal(declineRetry.duplicate, true);
+  await assert.rejects(
+    reconstructed.executeAction(
+      match.guest.sessionToken, lifecycle(match.matchId, 'draw_decline_1', 1, { type: 'draw.accept' }),
+    ),
+    hasCode('command-id-reused'),
+  );
+  await reconstructed.executeAction(
+    match.host.sessionToken, lifecycle(match.matchId, 'draw_offer_2', 2, { type: 'draw.offer' }),
+  );
+  const acceptedDraw = await reconstructed.executeAction(
+    match.guest.sessionToken, lifecycle(match.matchId, 'draw_accept_2', 3, { type: 'draw.accept' }),
+  );
+  assert.equal(acceptedDraw.status, 'accepted');
+  const completed = await reconstructed.getMatchView(match.host.sessionToken, match.matchId, 3);
+  assert.equal(completed.lifecycle, 'completed');
+  assert.equal((completed.outcome as { result: string }).result, 'draw');
+  assert.deepEqual(completed.availableActions, []);
+  assert.deepEqual(completed.controls.available, ['rematch.offer']);
+
+  const resignedMatch = await setupMatch(services, false);
+  const resignation = await reconstructed.executeAction(
+    resignedMatch.host.sessionToken, lifecycle(resignedMatch.matchId, 'resign_1', 0, { type: 'resign' }),
+  );
+  assert.equal(resignation.status, 'accepted');
+  const resignedView = await reconstructed.getMatchView(resignedMatch.guest.sessionToken, resignedMatch.matchId, 0);
+  assert.equal(resignedView.lifecycle, 'completed');
+  assert.deepEqual((resignedView.outcome as { winners: string[] }).winners, ['seat_2']);
+
+  const multiActor = await setupMatch(services, true);
+  await services.pool.query(
+    `INSERT INTO match_seats (match_id, seat_index, actor_id, player_id)
+     VALUES ($1, 2, 'seat_3', $2)`,
+    [multiActor.matchId, multiActor.spectator.playerId],
+  );
+  const controls = await reconstructed.getMatchView(multiActor.host.sessionToken, multiActor.matchId, 0);
+  assert.deepEqual(controls.controls.available, [], 'the view must not advertise lifecycle controls the server rejects');
+  const rejected = await reconstructed.executeAction(
+    multiActor.host.sessionToken, lifecycle(multiActor.matchId, 'three_actor_draw', 0, { type: 'draw.offer' }),
+  );
+  assert.equal(rejected.status, 'rejected');
+  assert.equal(rejected.status === 'rejected' ? rejected.gameCode : null, 'two-player-lifecycle-required');
+
+  const revoked = await setupMatch(services, false);
+  await services.pool.query(
+    'UPDATE match_seats SET revoked_at = clock_timestamp() WHERE match_id = $1 AND player_id = $2',
+    [revoked.matchId, revoked.guest.playerId],
+  );
+  await assert.rejects(
+    reconstructed.executeAction(
+      revoked.guest.sessionToken, lifecycle(revoked.matchId, 'revoked_resign', 0, { type: 'resign' }),
+    ),
+    hasCode('match-membership-revoked'),
+  );
+});
+
+test('same-revision lifecycle races yield one transition and a durable conflict receipt', async () => {
+  const match = await setupMatch(services, false);
+  await services.coordinator.executeAction(
+    match.host.sessionToken, lifecycle(match.matchId, 'race_draw_offer', 0, { type: 'draw.offer' }),
+  );
+  const [accepted, declined] = await Promise.all([
+    services.coordinator.executeAction(
+      match.guest.sessionToken, lifecycle(match.matchId, 'race_draw_accept', 1, { type: 'draw.accept' }),
+    ),
+    services.coordinator.executeAction(
+      match.guest.sessionToken, lifecycle(match.matchId, 'race_draw_decline', 1, { type: 'draw.decline' }),
+    ),
+  ]);
+  const responses = [accepted, declined];
+  assert.equal(responses.filter(response => response.status === 'accepted').length, 1);
+  assert.equal(responses.filter(response => response.status === 'rejected' && response.code === 'revision-conflict').length, 1);
+  const durable = await services.pool.query<{ revision: number; events: string; receipts: string }>(
+    `SELECT revision,
+       (SELECT count(*) FROM match_events WHERE match_id = $1 AND revision > 0)::text AS events,
+       (SELECT count(*) FROM command_receipts WHERE match_id = $1)::text AS receipts
+       FROM matches WHERE id = $1`,
+    [match.matchId],
+  );
+  assert.deepEqual(durable.rows[0], { revision: 2, events: '2', receipts: '3' });
+});
+
+test('natural game completion clears a pending draw offer atomically', async () => {
+  const match = await setupMatch(services, false);
+  await services.coordinator.executeAction(
+    match.host.sessionToken, lifecycle(match.matchId, 'natural_draw_offer', 0, { type: 'draw.offer' }),
+  );
+  await services.coordinator.executeAction(match.host.sessionToken, action(match.matchId, 'natural_1', 1));
+  await services.coordinator.executeAction(match.guest.sessionToken, action(match.matchId, 'natural_2', 2));
+  await services.coordinator.executeAction(match.host.sessionToken, action(match.matchId, 'natural_3', 3));
+  const completed = await services.coordinator.executeAction(
+    match.guest.sessionToken, action(match.matchId, 'natural_4', 4),
+  );
+  assert.equal(completed.status, 'accepted');
+  assert.equal(completed.status === 'accepted' ? completed.revision : null, 5);
+  const view = await services.coordinator.getMatchView(match.host.sessionToken, match.matchId, 4);
+  assert.equal(view.lifecycle, 'completed');
+  assert.equal(view.controls.drawOffer, null);
+  assert.deepEqual(view.controls.available, ['rematch.offer']);
+  const durable = await services.pool.query<{ draw_offered_by: string | null; lifecycle: string; revision: number }>(
+    'SELECT draw_offered_by, lifecycle, revision FROM matches WHERE id = $1', [match.matchId],
+  );
+  assert.deepEqual(durable.rows[0], { draw_offered_by: null, lifecycle: 'completed', revision: 5 });
+});
+
+test('mutually agreed rematch creates exactly one fresh match and atomically swaps seats', async () => {
+  const match = await setupMatch(services, false);
+  await services.coordinator.executeAction(
+    match.host.sessionToken, lifecycle(match.matchId, 'rematch_resign', 0, { type: 'resign' }),
+  );
+  await services.coordinator.executeAction(
+    match.host.sessionToken, lifecycle(match.matchId, 'rematch_offer', 1, { type: 'rematch.offer', swapSeats: true }),
+  );
+  const [left, right] = await Promise.all([
+    services.coordinator.executeAction(
+      match.guest.sessionToken, lifecycle(match.matchId, 'rematch_accept_left', 2, { type: 'rematch.accept' }),
+    ),
+    services.coordinator.executeAction(
+      match.guest.sessionToken, lifecycle(match.matchId, 'rematch_accept_right', 2, { type: 'rematch.accept' }),
+    ),
+  ]);
+  const responses = [left, right];
+  const accepted = responses.find(response => response.status === 'accepted');
+  assert.ok(accepted && accepted.status === 'accepted' && accepted.rematchMatchId);
+  assert.equal(responses.filter(response => response.status === 'accepted').length, 1);
+  assert.equal(responses.filter(response => response.status === 'rejected' && response.code === 'revision-conflict').length, 1);
+  const acceptedCommand = accepted.commandId === 'rematch_accept_left' ? 'rematch_accept_left' : 'rematch_accept_right';
+  const duplicate = await services.coordinator.executeAction(
+    match.guest.sessionToken, lifecycle(match.matchId, acceptedCommand, 2, { type: 'rematch.accept' }),
+  );
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(duplicate.status === 'accepted' ? duplicate.rematchMatchId : null, accepted.rematchMatchId);
+
+  const restarted = new MatchCoordinator(services.pool, services.identities, services.registry, services.identities.hasher);
+  const original = await restarted.getMatchView(match.host.sessionToken, match.matchId, 0);
+  assert.equal(original.controls.rematchMatchId, accepted.rematchMatchId);
+  const fresh = await restarted.getMatchView(match.host.sessionToken, accepted.rematchMatchId, 0);
+  assert.equal(fresh.revision, 0);
+  assert.equal(fresh.lifecycle, 'active');
+  assert.equal((fresh.state as { count: number }).count, 0);
+  assert.equal(fresh.viewer.kind === 'actor' ? fresh.viewer.actorId : null, 'seat_2');
+  const guestFresh = await restarted.getMatchView(match.guest.sessionToken, accepted.rematchMatchId, 0);
+  assert.equal(guestFresh.viewer.kind === 'actor' ? guestFresh.viewer.actorId : null, 'seat_1');
+  const durable = await services.pool.query<{ links: string; rematches: string; fresh_events: string }>(
+    `SELECT
+       (SELECT count(*) FROM rematch_links WHERE original_match_id = $1)::text AS links,
+       (SELECT count(*) FROM matches WHERE id = $2)::text AS rematches,
+       (SELECT count(*) FROM match_events WHERE match_id = $2)::text AS fresh_events`,
+    [match.matchId, accepted.rematchMatchId],
+  );
+  assert.deepEqual(durable.rows[0], { links: '1', rematches: '1', fresh_events: '1' });
+});
+
+test('rematch creation rolls back room, match, link, event, and receipt on event failure', async () => {
+  const match = await setupMatch(services, false);
+  await services.coordinator.executeAction(
+    match.host.sessionToken, lifecycle(match.matchId, 'rollback_resign', 0, { type: 'resign' }),
+  );
+  await services.coordinator.executeAction(
+    match.host.sessionToken, lifecycle(match.matchId, 'rollback_offer', 1, { type: 'rematch.offer', swapSeats: false }),
+  );
+  const before = await services.pool.query<{ rooms: string; matches: string }>(
+    'SELECT (SELECT count(*) FROM rooms)::text AS rooms, (SELECT count(*) FROM matches)::text AS matches',
+  );
+  await services.pool.query(`
+    CREATE FUNCTION lifecycle_reject_rematch_event() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.canonical_event->>'type' = 'match.started' AND NEW.canonical_event ? 'rematchOf'
+      THEN RAISE EXCEPTION 'induced rematch event failure'; END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER lifecycle_reject_rematch_event BEFORE INSERT ON match_events
+      FOR EACH ROW EXECUTE FUNCTION lifecycle_reject_rematch_event();
+  `);
+  try {
+    await assert.rejects(
+      services.coordinator.executeAction(
+        match.guest.sessionToken, lifecycle(match.matchId, 'rollback_accept', 2, { type: 'rematch.accept' }),
+      ),
+      /induced rematch event failure/,
+    );
+    const after = await services.pool.query<{ rooms: string; matches: string; links: string; receipts: string; revision: number }>(
+      `SELECT
+         (SELECT count(*) FROM rooms)::text AS rooms,
+         (SELECT count(*) FROM matches)::text AS matches,
+         (SELECT count(*) FROM rematch_links)::text AS links,
+         (SELECT count(*) FROM command_receipts WHERE match_id = $1 AND command_id = 'rollback_accept')::text AS receipts,
+         revision FROM matches WHERE id = $1`,
+      [match.matchId],
+    );
+    assert.deepEqual(after.rows[0], { ...before.rows[0], links: '0', receipts: '0', revision: 2 });
+  } finally {
+    await services.pool.query('DROP TRIGGER IF EXISTS lifecycle_reject_rematch_event ON match_events; DROP FUNCTION IF EXISTS lifecycle_reject_rematch_event()');
+  }
+  const retry = await services.coordinator.executeAction(
+    match.guest.sessionToken, lifecycle(match.matchId, 'rollback_accept', 2, { type: 'rematch.accept' }),
+  );
+  assert.equal(retry.status, 'accepted');
 });
 
 test('reconciliation counts events, does not truncate a multi-event revision, and preserves privacy', async () => {
@@ -270,7 +624,7 @@ test('session expiry while waiting for the match row lock prevents commit', asyn
     await waitFor(async () => {
       const waiting = await services.pool.query<{ count: string }>(
         `SELECT count(*)::text AS count FROM pg_stat_activity
-          WHERE wait_event_type = 'Lock' AND query LIKE '%FROM matches WHERE id = $1 FOR UPDATE%'`,
+          WHERE wait_event_type = 'Lock' AND query LIKE '%FROM matches m%FOR UPDATE OF m%'`,
       );
       return Number(waiting.rows[0]!.count) >= 1;
     });

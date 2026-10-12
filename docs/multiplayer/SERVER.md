@@ -12,6 +12,8 @@ The `server/` npm workspace is a modular TypeScript/Node service library backed 
 - expiring/revocable sessions checked under row locks at transaction entry and immediately before commit;
 - room admission codes separate from credentials, membership, bounded seats, readiness, host-only start, room reads, and resumable-match listing;
 - a module-independent authoritative coordinator with locked match rows, expected revisions, actor derivation from match seats, version-pinned state, canonical snapshots, ordered events, outcomes, and actor-scoped command receipts;
+- server-authoritative resign, draw offer/accept/decline, and mutually agreed rematch commands for exactly two current actors, with durable offers/results and controls projected from the server;
+- explicit generation-idempotent room departure, active-actor protection, active-spectator departure, deterministic host replacement by `(joined_at, player_id)`, and closure when the last active member leaves;
 - stable command hashing, exact duplicate replay, changed-payload rejection, same-revision serialization, and atomic snapshot/event/outcome/receipt commits;
 - actor/spectator projections for snapshots, action hints, and events; canonical state and canonical events never cross the transport;
 - reconnect snapshots with an explicit event-window completeness flag and restart recovery from the committed database state;
@@ -26,12 +28,12 @@ The existing mobile offline engines, save version 1 formats, compatibility wrapp
 - No LAN interface/subnet selection, IPv4/IPv6 firewall proof, container publishing, service installation, deployment, backup/restore tooling, or capacity claim exists.
 - Production Android pairing/trust source exists and builds, but no installed-device evidence exists. Phase A hardware validation remains pending.
 - No release, main-branch merge, public service, telemetry, external login, credential rotation, or changes to `.hermes/` are part of this work.
-- Resignation, draw offers, rematches, host replacement, scheduled deadlines, and multi-worker delivery remain later milestones.
+- Scheduled deadlines and multi-worker delivery remain later milestones.
 - The test transport is proof of server behavior, not approval to expose it on a LAN. A production transport must fail closed on explicit interface/subnet policy and pass the hardware/firewall gates in the plan.
 
 ## Data model and transaction boundary
 
-Migration `server/migrations/001_phase_b.sql` creates players, devices, pairing codes, sessions, rooms, room members/seats, matches, match seats, ordered events, and scoped command receipts. Runtime values are passed as PostgreSQL parameters. Static migration DDL is the only non-parameterized SQL.
+Migration `server/migrations/001_phase_b.sql` creates players, devices, pairing codes, sessions, rooms, room members/seats, matches, match seats, ordered events, and scoped command receipts. Migration `002_match_lifecycle.sql` adds durable lifecycle offers, one-to-one rematch links, membership generations, and departure receipts. Runtime values are passed as PostgreSQL parameters. Static migration DDL is the only non-parameterized SQL.
 
 Accepted action processing is:
 
@@ -48,6 +50,10 @@ Accepted action processing is:
 PostgreSQL `FOR UPDATE` serializes commands for one match while separate matches can progress on separate pool connections. A failed event insert rolls back snapshot, outcome, events, and receipt. A failed `COMMIT` is treated as an uncertain outcome: no success is claimed, and the pool connection is destroyed. A failed rollback also destroys the connection.
 
 Receipt replay is scoped to the authenticated match actor. Identical retry payloads return the stored response with `duplicate: true`; reusing the ID with any changed envelope/action returns `command-id-reused`. Network delivery is retryable, not exactly once.
+
+Lifecycle transitions use the same locked match row, expected revision, payload hash, receipt, event, session recheck, and transaction boundary as module actions. Every accepted resign/draw/rematch decision advances the original match by one revision and inserts one system event. A pending draw is cleared by decline, acceptance, resignation, or natural module completion. Offer owners cannot accept/decline their own offer. Rematch is available only after completion and only while both original participants remain current members; acceptance atomically creates one new started room and one fresh module-created match at revision 0, stores a unique original-to-rematch link, and optionally reverses the two player-to-seat assignments. Concurrent acceptances can therefore create exactly one rematch.
+
+Explicit leave locks the room before rechecking its matches, so a concurrent start cannot strand an active actor and the lock order does not invert the rematch path. An active actor receives `active-match-requires-resign`; an active spectator may leave. Leaving revokes the member's room/match seats, transfers host to the longest-present active member with player ID as a stable tie-breaker, or closes an empty room. Departure receipts bind the room/player/command to its membership generation: a lost acknowledgement replays the same result, while an old command replay after rejoin cannot revoke the new generation. Screen navigation, app backgrounding, and disconnect never invoke this operation.
 
 ## Identity and lobby protocol
 
@@ -69,9 +75,11 @@ Loopback proof routes:
 | `PUT /v1/rooms/:roomId/seats/:index` | active room member | claim one empty seat |
 | `PUT /v1/rooms/:roomId/readiness` | seated member | set readiness |
 | `POST /v1/rooms/:roomId/start` | host | create active match when seated players are ready |
+| `POST /v1/rooms/:roomId/leave` | active member | explicit idempotent departure; active actors must resolve the match first |
 | `GET /v1/matches` | bearer session | at most 100 actor matches, newest first |
 | `GET /v1/matches/:matchId?sinceRevision=N` | authorized actor or admitted spectator | projected authoritative snapshot and bounded projected events |
 | `POST /v1/matches/:matchId/actions` | bearer session | bounded authoritative command/receipt response for header-capable HTTP clients |
+| `POST /v1/matches/:matchId/commands` | current match actor | strict resign/draw/rematch allowlist through the same receipt/revision transaction |
 
 All mutation authorization is repeated in its database transaction. Room codes grant admission only; they never grant a seat, identity, or action authority. Browser access requires one exact configured Origin; CORS preflight allows only the required GET/POST/PUT and Authorization/Content-Type fields. An explicit exact `http://127.0.0.1:<port>` Origin is allowed only when configured for loopback preview proof; wildcard and other cleartext origins are refused.
 
@@ -91,11 +99,11 @@ Reconciliation messages are:
 {"protocolVersion":1,"type":"match.reconcile","matchId":"…","knownRevision":3}
 ```
 
-The response is a projected `match.snapshot`; committed actions receive `game.ack`, followed by projected `match.update` messages for authorized subscribers. Per-socket command work and broadcasts are serialized/bounded, and known revisions only move upward.
+The response is a projected `match.snapshot`; committed game actions receive `game.ack`, lifecycle commands receive `match.command.ack`, and each is followed by projected `match.update` messages for authorized subscribers. Per-socket command work and broadcasts are serialized/bounded, and known revisions only move upward.
 
 Snapshots are always authoritative. Up to 256 canonical events after `knownRevision` are projected. The server queries 257 rows: if more exist—including multiple events in one revision—it returns the current snapshot, no partial event list, and `reconciliation.completeEventWindow: false`. Clients must discard speculative state, accept the snapshot, periodically reconcile even on an apparently healthy connection, and reconcile immediately after a revision gap. This repairs broadcasts missed after commit or during disconnect/restart.
 
-The app uses authenticated HTTPS actions because browser WebSocket APIs cannot set an Authorization header. HTTP action commits deliberately do not enter the WSS subscriber fan-out in this milestone; app clients reconcile every 2.5 seconds and immediately after actions/gaps. The real two-client test covers this convergence and a lost ACK. Mixed WSS/HTTP consumers must retain periodic reconciliation.
+The app uses authenticated HTTPS actions/commands because browser WebSocket APIs cannot set an Authorization header. HTTP commits deliberately do not enter the WSS subscriber fan-out in this milestone; app clients reconcile every 2.5 seconds and immediately after actions/gaps. The real two-client test covers convergence and lost action/lifecycle acknowledgements. Mixed WSS/HTTP consumers must retain periodic reconciliation.
 
 ## Resource and transport limits
 
@@ -122,7 +130,7 @@ The runner:
 5. generates a fresh one-day self-signed certificate containing only the `127.0.0.1` IP SAN and a fresh 32-byte credential-hash key;
 6. records non-secret Node/PostgreSQL/OpenSSL versions, runs tests sequentially, stops PostgreSQL, copies redacted logs/TAP evidence, then deletes the database cluster, TLS private key, and hash key.
 
-The current suite has 31 server/client checks. Its app portion boots the real transport and services with two independent clients and covers server identity/CORS, pair/create/join/seat/ready/start, stable retry after a lost ACK, changed-payload protection, legal and out-of-turn play, Chess promotion, Checkers forced continuation, auth expiry/resume, malformed/version-incompatible projections, lifecycle/generation races, and private projections.
+The current suite has 39 server/client checks. Its app portion boots the real transport and services with two independent clients and covers server identity/CORS, pair/create/join/seat/ready/start, stable retry after lost action/lifecycle/leave acknowledgements, revoked-membership reconstruction, draw decline, resignation, exactly one fresh seat-swapped rematch, changed-payload protection, legal and out-of-turn play, Chess promotion, Checkers forced continuation, auth expiry/resume, malformed/version-incompatible projections, leave/start and lifecycle races, revocation/authorization, rollback, and private projections.
 
 Never point these tests at a shared `DATABASE_URL`, installed service, or existing database. The runner does not read one.
 
@@ -138,10 +146,10 @@ On 2026-10-12 the current tree and pristine `56782ee` manifests/lockfile both re
 
 | Category | Phase B evidence |
 | --- | --- |
-| A01 Broken Access Control | Every room/match read or mutation derives the player from a locked current session. Tests cover anonymous/outsider/spectator/wrong-seat access, simultaneous seat claims, revoked membership, host-only start, and private projections. |
+| A01 Broken Access Control | Every room/match read or mutation derives the player from a locked current session. Tests cover anonymous/outsider/spectator/wrong-seat access, simultaneous seat claims, revoked membership, offer ownership, exact-two-actor lifecycle eligibility, active actor/spectator leave distinctions, host-only start, and private projections. |
 | A02 Cryptographic Failures | TLS 1.2–1.3; 256-bit random credentials; keyed hashes at rest; no URL/log secrets or trust-disable fallback. Android source pins SPKI and checks validity/IP SAN, while SecureStore protects long-lived credentials. Installed-device proof remains pending. |
 | A03 Injection | Runtime SQL is parameterized. Protocol and generic JSON enforce byte/depth/value/key/string/shape bounds and reject prototype-sensitive keys. No command input reaches shell execution. |
-| A04 Insecure Design | Row locks, scoped receipts, payload-change detection, source/message/queue/connection/subscription/buffer limits, terminal-state refusal, complete/incomplete resync, and database-failure rollback are tested. |
+| A04 Insecure Design | Row locks, scoped receipts, payload-change detection, room-first start/leave serialization, generation-safe departures, unique atomic rematches, source/message/queue/connection/subscription/buffer limits, terminal-state refusal, complete/incomplete resync, and database-failure rollback are tested. |
 | A05 Security Misconfiguration | Only a hard-coded test-loopback ephemeral listener exists; exact Origin, hardened headers, TLS minimum, absolute/drip handshake deadline, keepalive-safe timeouts, connection caps, and bounded shutdown are tested. Production LAN launch is absent, not implicitly open. |
 | A06 Vulnerable Components | New libraries and type packages are pinned. Scoped and root audit commands/results are recorded above; no finding is waived or represented as clean, and forced unrelated upgrades were not applied. |
 | A07 Identification/Authentication | Expiry and revocation are checked at entry and before commit; a lock-wait expiry regression proves no late commit. Pairing redemption, resume, revoke, rate denial, duplicate auth/Origin handling, and heartbeat cleanup are covered. |
@@ -151,4 +159,4 @@ On 2026-10-12 the current tree and pristine `56782ee` manifests/lockfile both re
 
 ## Next steps
 
-Parent review comes first; no commit or push has been performed in this working tree, and merge/release remain outside this milestone. Operators still need the Phase A two-device checklist. Later work can add resign/draw/rematch flows, explicit fail-closed production LAN interface/subnet policy, backup/restore, firewall tests, load measurements, and dependency-stack remediation. See `docs/multiplayer/APP.md` for the app runbook and proof boundaries.
+Parent review comes first; no commit or push has been performed in this working tree, and merge/release remain outside this milestone. Operators still need the Phase A two-device checklist. Later work can add explicit fail-closed production LAN interface/subnet policy, backup/restore, firewall tests, load measurements, scheduled deadlines, multi-worker fan-out, and dependency-stack remediation. See `docs/multiplayer/APP.md` for the app runbook and proof boundaries.

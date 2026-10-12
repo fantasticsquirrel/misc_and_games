@@ -3,6 +3,7 @@ import { request as httpsRequest, type Agent as HttpsAgent } from 'node:https';
 import { once } from 'node:events';
 import { Pool } from 'pg';
 import { WebSocket } from 'ws';
+import type { MatchLifecycleAction } from '@little-game-hub/protocol';
 import {
   applySchema,
   createSecretHasher,
@@ -41,7 +42,8 @@ export async function createServices(): Promise<Services> {
 }
 
 export async function resetDatabase(pool: Pool): Promise<void> {
-  await pool.query(`TRUNCATE command_receipts, match_events, match_seats, matches, room_seats,
+  await pool.query(`TRUNCATE command_receipts, match_events, match_seats, rematch_links, matches, room_seats,
+    room_departure_receipts,
     room_members, rooms, sessions, devices, players, pairing_codes RESTART IDENTITY CASCADE`);
 }
 
@@ -84,6 +86,17 @@ export function action(matchId: string, commandId: string, expectedRevision: num
     commandId,
     expectedRevision,
     action: { type: 'advance', amount },
+  };
+}
+
+export function lifecycle(matchId: string, commandId: string, expectedRevision: number, action: MatchLifecycleAction) {
+  return {
+    protocolVersion: 1 as const,
+    type: 'match.lifecycle' as const,
+    matchId,
+    commandId,
+    expectedRevision,
+    action,
   };
 }
 

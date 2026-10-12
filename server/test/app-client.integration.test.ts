@@ -28,9 +28,9 @@ const identity = { protocolVersion: 1, serverId: SERVER_ID, serverName: 'Family 
 ] };
 function chessView(revision = 0, matchId = MATCH_ID) {
   const state = analyzeChess(createChess());
-  return { matchId,gameId:'chess.casual.v1',revision,lifecycle:'active',viewer:{kind:'actor',actorId:'seat_1'},
+  return { matchId,roomId:ROOM_ID,gameId:'chess.casual.v1',revision,lifecycle:'active',viewer:{kind:'actor',actorId:'seat_1'},
     state:{board:state.board,turnActorId:'seat_1',inCheck:false,status:'playing',lastMove:null},phase:{id:'move',eligibleActors:['seat_1'],pendingActors:[]},
-    availableActions:state.legalMoves,outcome:{status:'ongoing',eliminatedActors:[]},events:[],reconciliation:{requestedRevision:0,currentRevision:revision,completeEventWindow:true} };
+    availableActions:state.legalMoves,outcome:{status:'ongoing',eliminatedActors:[]},controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:['resign','draw.offer']},events:[],reconciliation:{requestedRevision:0,currentRevision:revision,completeEventWindow:true} };
 }
 class FakeTransport implements RequestTransport {
   cancelled = 0;
@@ -186,11 +186,14 @@ beforeEach(async()=>{await resetDatabase(services.pool);});
 after(async()=>{await services.pool.end();});
 
 class HttpsClientTransport implements RequestTransport {
-  dropNextActionAck=false;readonly actionBodies:unknown[]=[];
+  dropNextActionAck=false;dropNextCommandAck=false;dropNextLeaveAck=false;
+  readonly actionBodies:unknown[]=[];readonly commandBodies:unknown[]=[];readonly leaveBodies:unknown[]=[];
   constructor(readonly origin:string,readonly ca:Buffer){}
   async request(request:Parameters<RequestTransport['request']>[0]):Promise<TransportResponse>{
     const response=await httpsJson({origin:this.origin,ca:this.ca,method:request.method,path:request.path,token:request.token,body:request.body});
     if(request.path.endsWith('/actions')){this.actionBodies.push(request.body);if(this.dropNextActionAck){this.dropNextActionAck=false;throw new Error('simulated lost ACK');}}
+    if(request.path.endsWith('/commands')){this.commandBodies.push(request.body);if(this.dropNextCommandAck){this.dropNextCommandAck=false;throw new Error('simulated lost lifecycle ACK');}}
+    if(request.path.endsWith('/leave')){this.leaveBodies.push(request.body);if(this.dropNextLeaveAck){this.dropNextLeaveAck=false;throw new Error('simulated lost leave ACK');}}
     return {status:response.status,body:response.body};
   }
   cancelAll(){}
@@ -200,7 +203,7 @@ test('two app clients use real loopback TLS and disposable PostgreSQL for rooms,
   const tls=await tlsMaterial(),registry=createProductionRegistry();
   const lobby=new LobbyService(services.pool,services.identities,registry,services.identities.hasher);
   const coordinator=new MatchCoordinator(services.pool,services.identities,registry,services.identities.hasher);
-  const server=new LoopbackTlsTransport({tls,allowedOrigin:'http://127.0.0.1:18081',serverName:'Integration family server',identities:services.identities,lobby,coordinator});
+  const server=new LoopbackTlsTransport({tls,allowedOrigin:'http://127.0.0.1:18081',serverName:'Integration family server',identities:services.identities,lobby,coordinator,limits:{rateLimitPerMinute:10_000}});
   const listener=await server.listen();
   let hostClient:LanMultiplayerClient|undefined,guestClient:LanMultiplayerClient|undefined;
   try{
@@ -221,11 +224,21 @@ test('two app clients use real loopback TLS and disposable PostgreSQL for rooms,
     await waitFor(()=>host.getSnapshot().match?.revision===1);assert.equal(host.getSnapshot().pending?.commandId,'cmd_host_1');
     await host.retryPending();assert.equal(host.getSnapshot().pending,null);assert.equal(hostTransport.actionBodies.length,2);assert.deepEqual(hostTransport.actionBodies[1],hostTransport.actionBodies[0]);
     await host.sendAction({type:'move',from:'e7',to:'e5'});assert.equal(host.getSnapshot().match?.revision,1,'out-of-turn intent is rejected authoritatively');
-    await waitFor(()=>guest.getSnapshot().match?.revision===1);await guest.sendAction({type:'move',from:'e7',to:'e5'});assert.equal(guest.getSnapshot().match?.revision,2);
+    await waitFor(()=>guest.getSnapshot().match?.revision===1);await guest.sendAction({type:'move',from:'e7',to:'e5'});assert.equal(guest.getSnapshot().match?.revision,2);await waitFor(()=>host.getSnapshot().match?.revision===2);
+    hostTransport.dropNextCommandAck=true;await host.sendLifecycle({type:'draw.offer'});assert.equal(host.getSnapshot().pending?.state,'uncertain');
+    await host.retryPending();assert.equal(host.getSnapshot().pending,null);assert.equal(host.getSnapshot().match?.revision,3);assert.deepEqual(hostTransport.commandBodies[1],hostTransport.commandBodies[0]);
+    await waitFor(()=>guest.getSnapshot().match?.revision===3);assert.ok(guest.getSnapshot().match?.controls.available.includes('draw.decline'));await guest.sendLifecycle({type:'draw.decline'});assert.equal(guest.getSnapshot().match?.revision,4);
+    await waitFor(()=>host.getSnapshot().match?.revision===4);await host.sendLifecycle({type:'resign'});assert.equal(host.getSnapshot().match?.lifecycle,'completed');
+    await waitFor(()=>guest.getSnapshot().match?.lifecycle==='completed');await host.sendLifecycle({type:'rematch.offer',swapSeats:true});await waitFor(()=>guest.getSnapshot().match?.controls.available.includes('rematch.accept')===true);
+    guestTransport.dropNextCommandAck=true;await guest.sendLifecycle({type:'rematch.accept'});assert.equal(guest.getSnapshot().pending?.state,'uncertain');await guest.retryPending();assert.equal(guest.getSnapshot().pending,null);
+    assert.deepEqual(guestTransport.commandBodies.at(-1),guestTransport.commandBodies.at(-2));const rematchId=guest.getSnapshot().match!.controls.rematchMatchId!;assert.ok(rematchId);await waitFor(()=>host.getSnapshot().match?.controls.rematchMatchId===rematchId);
+    await Promise.all([host.openMatch(rematchId),guest.openMatch(rematchId)]);assert.equal(host.getSnapshot().match?.revision,0);const hostViewer=host.getSnapshot().match!.viewer,guestViewer=guest.getSnapshot().match!.viewer;assert.equal(hostViewer.kind==='actor'?hostViewer.actorId:null,'seat_2');assert.equal(guestViewer.kind==='actor'?guestViewer.actorId:null,'seat_1');
+    assert.equal((host.getSnapshot().match?.state as {lastMove:string|null}).lastMove,null);const rebuilt=await services.pool.query<{revision:number;lifecycle:string;links:string}>(`SELECT m.revision,m.lifecycle,(SELECT count(*) FROM rematch_links WHERE original_match_id=$1 AND rematch_match_id=m.id)::text AS links FROM matches m WHERE m.id=$2`,[matchId,rematchId]);assert.deepEqual(rebuilt.rows[0],{revision:0,lifecycle:'active',links:'1'});
+    await host.sendLifecycle({type:'resign'});await waitFor(()=>guest.getSnapshot().match?.lifecycle==='completed');hostTransport.dropNextLeaveAck=true;await assert.rejects(host.leaveRoom());await assert.rejects(host.reconcile());assert.equal(host.getSnapshot().connectivity,'reconnecting');await host.leaveRoom();assert.deepEqual(hostTransport.leaveBodies[1],hostTransport.leaveBodies[0]);assert.equal(host.getSnapshot().stage,'home');
     await services.pool.query(`UPDATE sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE device_id IN (SELECT id FROM devices WHERE player_id=$1)`,[guest.getSnapshot().identity!.playerId]);
     await guest.reconcile();assert.equal(guest.getSnapshot().connectivity,'connected','expired session resumes from device credential');
     const durable=await services.pool.query<{revision:number;receipts:string}>(`SELECT revision,(SELECT count(*) FROM command_receipts WHERE match_id=$1)::text AS receipts FROM matches WHERE id=$1`,[matchId]);
-    assert.equal(durable.rows[0]!.revision,2);assert.equal(durable.rows[0]!.receipts,'3');
+    assert.equal(durable.rows[0]!.revision,7);assert.equal(durable.rows[0]!.receipts,'8');
 
     await Promise.all([host.selectGame('checkers.american.v1'),guest.selectGame('checkers.american.v1')]);await host.createRoom();await guest.joinRoom(host.getSnapshot().roomCode!);
     await Promise.all([host.claimSeat(0),guest.claimSeat(1)]);await Promise.all([host.setReady(true),guest.setReady(true)]);await host.startMatch();await waitFor(()=>guest.getSnapshot().stage==='match');

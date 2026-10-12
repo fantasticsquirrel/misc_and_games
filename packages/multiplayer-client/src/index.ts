@@ -25,14 +25,17 @@ export interface RoomMember { readonly playerId: string; readonly displayName: s
 export interface RoomView { readonly id: string; readonly gameId: string; readonly status: 'lobby' | 'started' | 'closed'; readonly hostPlayerId: string; readonly members: readonly RoomMember[]; readonly minSeats: number; readonly maxSeats: number; readonly matchId?: string }
 export interface ResumableMatch { readonly matchId: string; readonly roomId: string; readonly gameId: string; readonly revision: number; readonly lifecycle: 'active' | 'completed' | 'abandoned'; readonly actorId: string; readonly createdAt: string }
 export interface MatchView {
-  readonly matchId: string; readonly gameId: SupportedGameId; readonly revision: number; readonly lifecycle: 'active' | 'completed' | 'abandoned';
+  readonly matchId: string; readonly roomId: string; readonly gameId: SupportedGameId; readonly revision: number; readonly lifecycle: 'active' | 'completed' | 'abandoned';
   readonly viewer: { readonly kind: 'actor'; readonly actorId: string } | { readonly kind: 'spectator' };
   readonly state: Json; readonly phase: { readonly id: string; readonly eligibleActors: readonly string[]; readonly pendingActors: readonly string[] };
   readonly availableActions: readonly Json[]; readonly outcome: Json;
+  readonly controls: { readonly drawOffer: null | { readonly actorId: string }; readonly rematchOffer: null | { readonly actorId: string; readonly swapSeats: boolean }; readonly rematchMatchId: string | null; readonly available: readonly LifecycleActionType[] };
   readonly events: readonly { readonly revision: number; readonly ordinal: number; readonly event: Json }[];
   readonly reconciliation: { readonly requestedRevision: number; readonly currentRevision: number; readonly completeEventWindow: boolean };
 }
-export interface PendingCommand { readonly commandId: string; readonly matchId: string; readonly expectedRevision: number; readonly action: { readonly type: string; readonly [key: string]: Json }; readonly state: 'sending' | 'uncertain' | 'reconciling' }
+export type LifecycleActionType = 'resign' | 'draw.offer' | 'draw.accept' | 'draw.decline' | 'rematch.offer' | 'rematch.accept' | 'rematch.decline';
+export type LifecycleAction = { readonly type: Exclude<LifecycleActionType, 'rematch.offer'> } | { readonly type: 'rematch.offer'; readonly swapSeats: boolean };
+export interface PendingCommand { readonly commandId: string; readonly commandType: 'game.action' | 'match.lifecycle'; readonly matchId: string; readonly expectedRevision: number; readonly action: { readonly type: string; readonly [key: string]: Json }; readonly state: 'sending' | 'uncertain' | 'reconciling' }
 export interface ClientSnapshot {
   readonly stage: 'setup' | 'connecting' | 'pairing-required' | 'home' | 'lobby' | 'match'; readonly connectivity: 'offline' | 'connecting' | 'connected' | 'reconnecting' | 'paused';
   readonly gameId: SupportedGameId | null; readonly server: ServerIdentity | null; readonly identity: { readonly playerId: string; readonly displayName: string } | null;
@@ -154,13 +157,13 @@ function checkersProjection(state: Record<string, unknown>, actions: unknown[]):
   return state.lastTurn.every(validProjectedMove) && actions.every(validProjectedMove);
 }
 function parseMatch(value: unknown, expectedMatchId: string, expectedGame: SupportedGameId): MatchView {
-  if (!record(value) || value.matchId !== expectedMatchId || !UUID.test(expectedMatchId) || value.gameId !== expectedGame || !revision(value.revision)
+  if (!record(value) || value.matchId !== expectedMatchId || !UUID.test(expectedMatchId) || typeof value.roomId !== 'string' || !UUID.test(value.roomId) || value.gameId !== expectedGame || !revision(value.revision)
     || !['active', 'completed', 'abandoned'].includes(String(value.lifecycle)) || !record(value.viewer) || !['actor', 'spectator'].includes(String(value.viewer.kind))
     || (value.viewer.kind === 'actor' && (typeof value.viewer.actorId !== 'string' || !ACTOR.test(value.viewer.actorId))) || !record(value.state) || !record(value.phase)
     || typeof value.phase.id !== 'string' || !strings(value.phase.eligibleActors) || !strings(value.phase.pendingActors) || !Array.isArray(value.availableActions)
     || value.availableActions.length > 256 || !Array.isArray(value.events) || value.events.length > 256 || !record(value.reconciliation)
     || !revision(value.reconciliation.requestedRevision) || value.reconciliation.currentRevision !== value.revision
-    || typeof value.reconciliation.completeEventWindow !== 'boolean' || !isJson(value.outcome)) throw new ClientError('invalid-match-response');
+    || typeof value.reconciliation.completeEventWindow !== 'boolean' || !isJson(value.outcome) || !validControls(value.controls, value.viewer, value.lifecycle)) throw new ClientError('invalid-match-response');
   if (expectedGame === 'chess.casual.v1') { if (value.phase.id !== 'move' || !chessProjection(value.state, value.availableActions)) throw new ClientError('invalid-match-response'); }
   else if (!['move', 'forced-continuation'].includes(value.phase.id) || !checkersProjection(value.state, value.availableActions)) throw new ClientError('invalid-match-response');
   if ((value.viewer.kind === 'spectator' || value.lifecycle !== 'active') && value.availableActions.length) throw new ClientError('invalid-match-response');
@@ -168,6 +171,29 @@ function parseMatch(value: unknown, expectedMatchId: string, expectedGame: Suppo
   const actorId = value.viewer.kind === 'actor' ? String(value.viewer.actorId) : null, turnActor = value.state.turnActorId;
   if (value.availableActions.length && (actorId === null || actorId !== turnActor || !value.phase.eligibleActors.includes(actorId))) throw new ClientError('invalid-match-response');
   return value as unknown as MatchView;
+}
+
+const LIFECYCLE_ACTIONS: readonly LifecycleActionType[] = [
+  'resign', 'draw.offer', 'draw.accept', 'draw.decline',
+  'rematch.offer', 'rematch.accept', 'rematch.decline',
+];
+function validControls(value: unknown, viewer: Record<string, unknown>, lifecycle: unknown): boolean {
+  if (!record(value) || Object.keys(value).length !== 4 || !exact(value, ['drawOffer', 'rematchOffer', 'rematchMatchId', 'available'])
+    || !(value.rematchMatchId === null || (typeof value.rematchMatchId === 'string' && UUID.test(value.rematchMatchId)))
+    || !Array.isArray(value.available) || value.available.length > LIFECYCLE_ACTIONS.length
+    || value.available.some(item => typeof item !== 'string' || !LIFECYCLE_ACTIONS.includes(item as LifecycleActionType))
+    || new Set(value.available).size !== value.available.length) return false;
+  if (!(value.drawOffer === null || (record(value.drawOffer) && exact(value.drawOffer, ['actorId'])
+    && typeof value.drawOffer.actorId === 'string' && ACTOR.test(value.drawOffer.actorId)))) return false;
+  if (!(value.rematchOffer === null || (record(value.rematchOffer) && exact(value.rematchOffer, ['actorId', 'swapSeats'])
+    && typeof value.rematchOffer.actorId === 'string' && ACTOR.test(value.rematchOffer.actorId) && typeof value.rematchOffer.swapSeats === 'boolean'))) return false;
+  if (viewer.kind !== 'actor' && value.available.length) return false;
+  const available = value.available as LifecycleActionType[];
+  if (lifecycle === 'active' && (value.rematchOffer !== null || value.rematchMatchId !== null
+    || available.some(item => item.startsWith('rematch.')))) return false;
+  if (lifecycle !== 'active' && (value.drawOffer !== null
+    || available.some(item => item === 'resign' || item.startsWith('draw.')))) return false;
+  return true;
 }
 function publicMessage(error: unknown): string {
   const code = error instanceof ClientError ? error.code : 'network-unavailable';
@@ -192,6 +218,7 @@ export class LanMultiplayerClient {
   #pollInFlight = false;
   #paused = false;
   #pendingByMatch = new Map<string, PendingCommand>();
+  #pendingLeaveByRoom = new Map<string, string>();
   #deliveryOwners = new Map<string, symbol>();
   constructor(readonly createTransport: (connection: ServerConnection) => RequestTransport, readonly vault: CredentialVault,
     readonly commandId: () => string = () => { const randomUUID = globalThis.crypto?.randomUUID?.bind(globalThis.crypto); return `cmd_${randomUUID ? randomUUID().replaceAll('-', '_') : `${Date.now()}_${Math.random().toString(36).slice(2)}`}`; }, readonly pollMs = 2_500) {}
@@ -237,7 +264,7 @@ export class LanMultiplayerClient {
     context.credentials = next; this.#publish({ identity: { playerId: next.playerId, displayName: next.displayName }, error: null });
   }
   async connect(connection: ServerConnection, gameId: SupportedGameId, pairingCode?: string, deviceLabel = 'Android device'): Promise<void> {
-    this.#stopPolling(); this.#context?.transport.cancelAll(); this.#context = null; this.#pendingByMatch.clear(); this.#paused = false;
+    this.#stopPolling(); this.#context?.transport.cancelAll(); this.#context = null; this.#pendingByMatch.clear(); this.#pendingLeaveByRoom.clear(); this.#paused = false;
     const generation = ++this.#generation, navigation = ++this.#navigation;
     this.#publish({ ...INITIAL, stage: 'connecting', connectivity: 'connecting', gameId });
     let context: OperationContext | null = null;
@@ -288,6 +315,7 @@ export class LanMultiplayerClient {
   async joinRoom(roomCode: string): Promise<void> {
     const context = this.#context, gameId = this.#snapshot.gameId; if (!context || !gameId) return; const navigation = ++this.#navigation;
     const room = parseRoom(await this.#raw(context, 'POST', '/v1/rooms/join', { roomCode }), gameId); this.#assertView(context, navigation, 'home');
+    this.#pendingLeaveByRoom.delete(room.id);
     this.#publish({ stage: 'lobby', room, roomCode: null, error: null, notice: 'Joined the room. Choose a seat when you are ready.' }); this.#schedulePoll();
   }
   async #updateRoom(context: OperationContext, navigation: number, roomId: string, method: 'GET' | 'PUT', path: string, body?: unknown): Promise<void> {
@@ -313,12 +341,31 @@ export class LanMultiplayerClient {
       await this.#openMatch(context, navigation, value.matchId, 'lobby');
     } finally { if (this.#context === context && this.#navigation === navigation && this.#snapshot.stage === 'lobby') this.#schedulePoll(); }
   }
+  async leaveRoom(): Promise<void> {
+    const context = this.#context, stage = this.#snapshot.stage;
+    const roomId = stage === 'lobby' ? this.#snapshot.room?.id : stage === 'match' ? this.#snapshot.match?.roomId : null;
+    if (!context || !roomId || (stage !== 'lobby' && stage !== 'match') || this.#snapshot.pending) return;
+    const navigation = ++this.#navigation;
+    const commandId = this.#pendingLeaveByRoom.get(roomId) ?? this.commandId();
+    this.#pendingLeaveByRoom.set(roomId, commandId);
+    const value = await this.#raw(context, 'POST', `/v1/rooms/${roomId}/leave`, {
+      protocolVersion: APP_PROTOCOL_VERSION, type: 'room.leave', roomId, commandId,
+    });
+    this.#assertView(context, navigation, stage, stage === 'match' ? this.#snapshot.match?.matchId : roomId);
+    if (!record(value) || value.left !== true || value.roomId !== roomId
+      || !['lobby', 'started', 'closed'].includes(String(value.roomStatus))
+      || !(value.hostPlayerId === null || (typeof value.hostPlayerId === 'string' && UUID.test(value.hostPlayerId)))) {
+      throw new ClientError('invalid-room-response');
+    }
+    if (this.#pendingLeaveByRoom.get(roomId) === commandId) this.#pendingLeaveByRoom.delete(roomId);
+    await this.#refreshMatches(context, navigation, stage);
+  }
   async #openMatch(context: OperationContext, navigation: number, matchId: string, fromStage: ClientSnapshot['stage']): Promise<void> {
     const gameId = this.#snapshot.gameId; if (!gameId) return;
     const match = parseMatch(await this.#raw(context, 'GET', `/v1/matches/${matchId}?sinceRevision=0`), matchId, gameId);
     this.#assertView(context, navigation, fromStage, fromStage === 'lobby' ? this.#snapshot.room?.id : undefined);
     const pending = this.#pendingByMatch.get(matchId) ?? null;
-    this.#publish({ stage: 'match', match, room: null, roomCode: null, connectivity: 'connected', pending, notice: pending ? 'An earlier move still needs confirmation. Retry it safely.' : null, error: null }); this.#schedulePoll();
+    this.#publish({ stage: 'match', match, room: null, roomCode: null, connectivity: 'connected', pending, notice: pending ? 'An earlier request still needs confirmation. Retry it safely.' : null, error: null }); this.#schedulePoll();
   }
   async openMatch(matchId: string): Promise<void> { const context = this.#context; if (!context) return; const navigation = ++this.#navigation; await this.#openMatch(context, navigation, matchId, this.#snapshot.stage); }
   async #reconcile(context: OperationContext, navigation: number, matchId: string, resolution?: { commandId: string; minimumRevision: number }): Promise<void> {
@@ -329,7 +376,7 @@ export class LanMultiplayerClient {
     let pending = this.#snapshot.pending;
     if (resolution && pending?.commandId === resolution.commandId && latestRevision >= resolution.minimumRevision) { this.#pendingByMatch.delete(matchId); pending = null; }
     if (match.revision < latestRevision) {
-      if (pending !== this.#snapshot.pending) this.#publish({ pending, connectivity: 'connected', error: null, notice: 'Move confirmation received. The server-confirmed position is current.' });
+      if (pending !== this.#snapshot.pending) this.#publish({ pending, connectivity: 'connected', error: null, notice: 'Confirmation received. The server-confirmed match is current.' });
       return;
     }
     const gap = match.revision > current.revision + 1 || !match.reconciliation.completeEventWindow;
@@ -343,9 +390,18 @@ export class LanMultiplayerClient {
   }
   async sendAction(action: PendingCommand['action']): Promise<void> {
     const context = this.#context, match = this.#snapshot.match; if (!context || !match || this.#snapshot.pending || match.lifecycle !== 'active') return;
-    const pending: PendingCommand = { commandId: this.commandId(), matchId: match.matchId, expectedRevision: match.revision, action: { ...action }, state: 'sending' };
-    const owner = Symbol(pending.commandId); this.#deliveryOwners.set(match.matchId, owner);
-    this.#pendingByMatch.set(match.matchId, pending); this.#publish({ pending, error: null, notice: 'Waiting for the server to confirm this move.' }); await this.#deliver(context, this.#navigation, pending, owner);
+    const pending: PendingCommand = { commandId: this.commandId(), commandType: 'game.action', matchId: match.matchId, expectedRevision: match.revision, action: { ...action }, state: 'sending' };
+    await this.#sendPending(context, pending, 'Waiting for the server to confirm this move.');
+  }
+  async sendLifecycle(action: LifecycleAction): Promise<void> {
+    const context = this.#context, match = this.#snapshot.match;
+    if (!context || !match || this.#snapshot.pending || !match.controls.available.includes(action.type)) return;
+    const pending: PendingCommand = { commandId: this.commandId(), commandType: 'match.lifecycle', matchId: match.matchId, expectedRevision: match.revision, action: { ...action }, state: 'sending' };
+    await this.#sendPending(context, pending, 'Waiting for the server to confirm this match decision.');
+  }
+  async #sendPending(context: OperationContext, pending: PendingCommand, notice: string): Promise<void> {
+    const owner = Symbol(pending.commandId); this.#deliveryOwners.set(pending.matchId, owner);
+    this.#pendingByMatch.set(pending.matchId, pending); this.#publish({ pending, error: null, notice }); await this.#deliver(context, this.#navigation, pending, owner);
   }
   async retryPending(): Promise<void> {
     const context = this.#context, pending = this.#snapshot.pending;
@@ -356,20 +412,21 @@ export class LanMultiplayerClient {
   }
   async #deliver(context: OperationContext, navigation: number, pending: PendingCommand, owner: symbol): Promise<void> {
     try {
-      const body = await this.#raw(context, 'POST', `/v1/matches/${pending.matchId}/actions`, { protocolVersion: APP_PROTOCOL_VERSION, type: 'game.action', matchId: pending.matchId, commandId: pending.commandId, expectedRevision: pending.expectedRevision, action: pending.action });
+      const path = pending.commandType === 'game.action' ? 'actions' : 'commands';
+      const body = await this.#raw(context, 'POST', `/v1/matches/${pending.matchId}/${path}`, { protocolVersion: APP_PROTOCOL_VERSION, type: pending.commandType, matchId: pending.matchId, commandId: pending.commandId, expectedRevision: pending.expectedRevision, action: pending.action });
       this.#assertView(context, navigation, 'match', pending.matchId);
       if (this.#deliveryOwners.get(pending.matchId) !== owner || this.#snapshot.pending?.commandId !== pending.commandId) return;
       if (!record(body) || body.commandId !== pending.commandId || !['accepted', 'rejected'].includes(String(body.status))) throw new ClientError('invalid-command-response');
       const minimumRevision = body.status === 'accepted' && revision(body.revision) ? body.revision : body.status === 'rejected' && revision(body.currentRevision) ? body.currentRevision : null;
       if (minimumRevision === null) throw new ClientError('invalid-command-response');
       const reconciling = { ...pending, state: 'reconciling' as const }; this.#pendingByMatch.set(pending.matchId, reconciling);
-      this.#publish({ pending: reconciling, notice: body.status === 'accepted' ? 'Move confirmed.' : 'The server refused that move. Restoring the current position.' });
+      this.#publish({ pending: reconciling, notice: body.status === 'accepted' ? (pending.commandType === 'game.action' ? 'Move confirmed.' : 'Match decision confirmed.') : 'The server refused that request. Restoring the current match.' });
       await this.#reconcile(context, navigation, pending.matchId, { commandId: pending.commandId, minimumRevision });
     } catch {
       try { this.#assertView(context, navigation, 'match', pending.matchId); } catch { return; }
       const current = this.#snapshot.pending; if (this.#deliveryOwners.get(pending.matchId) !== owner || current?.commandId !== pending.commandId) return;
       const uncertain = { ...pending, state: 'uncertain' as const }; this.#pendingByMatch.set(pending.matchId, uncertain);
-      this.#publish({ pending: uncertain, connectivity: 'reconnecting', error: 'The move result is uncertain. Reconnect or retry the same move safely.' });
+      this.#publish({ pending: uncertain, connectivity: 'reconnecting', error: 'The result is uncertain. Reconnect or retry the same request safely.' });
     } finally { if (this.#deliveryOwners.get(pending.matchId) === owner) this.#deliveryOwners.delete(pending.matchId); }
   }
   pause(): void {
@@ -419,7 +476,7 @@ export class LanMultiplayerClient {
   }
   changeServer(): void {
     this.#stopPolling(); this.#navigation += 1; this.#generation += 1; const old = this.#context; this.#context = null; old?.transport.cancelAll();
-    this.#pendingByMatch.clear(); this.#deliveryOwners.clear(); this.#paused = false; this.#snapshot = INITIAL; this.#listeners.forEach(listener => listener());
+    this.#pendingByMatch.clear(); this.#pendingLeaveByRoom.clear(); this.#deliveryOwners.clear(); this.#paused = false; this.#snapshot = INITIAL; this.#listeners.forEach(listener => listener());
   }
   #schedulePoll(): void { this.#stopPolling(); if (!this.#paused) this.#pollTimer = setTimeout(() => void this.#runPoll(), this.pollMs); }
   async #runPoll(): Promise<void> {

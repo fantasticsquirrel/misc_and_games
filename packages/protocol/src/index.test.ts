@@ -1,5 +1,6 @@
 import {
   MAX_COMMAND_BYTES, MAX_COMMAND_DEPTH, MAX_COMMAND_VALUES, PROTOCOL_VERSION, parseClientCommand,
+  parseRoomLeaveCommand,
 } from './index';
 
 const valid = (action: unknown = { type: 'move', from: 'e2', to: 'e4' }) => JSON.stringify({
@@ -18,6 +19,34 @@ test('accepts the minimal versioned action command without client actor authorit
 });
 
 test.each([
+  { type: 'resign' },
+  { type: 'draw.offer' },
+  { type: 'draw.accept' },
+  { type: 'draw.decline' },
+  { type: 'rematch.offer', swapSeats: false },
+  { type: 'rematch.offer', swapSeats: true },
+  { type: 'rematch.accept' },
+  { type: 'rematch.decline' },
+])('accepts bounded generic lifecycle action $type', action => {
+  const raw = JSON.stringify({
+    ...JSON.parse(valid()),
+    type: 'match.lifecycle',
+    action,
+  });
+  expect(parseClientCommand(raw)).toEqual({ accepted: true, command: JSON.parse(raw) });
+});
+
+test.each([
+  { type: 'rematch.offer' },
+  { type: 'rematch.offer', swapSeats: 'yes' },
+  { type: 'draw.accept', actorId: 'seat_1' },
+  { type: 'unknown.lifecycle' },
+])('rejects malformed lifecycle action %#', action => {
+  const raw = JSON.stringify({ ...JSON.parse(valid()), type: 'match.lifecycle', action });
+  expect(parseClientCommand(raw)).toEqual({ accepted: false, error: { code: 'invalid-action' } });
+});
+
+test.each([
   ['client actor claim', {...JSON.parse(valid()), actorId: 'white'}, 'unknown-field'],
   ['unsupported protocol', {...JSON.parse(valid()), protocolVersion: 2}, 'unsupported-version'],
   ['negative revision', {...JSON.parse(valid()), expectedRevision: -1}, 'invalid-revision'],
@@ -25,6 +54,7 @@ test.each([
   ['unknown command', {...JSON.parse(valid()), type: 'room.delete'}, 'invalid-shape'],
   ['bad command id', {...JSON.parse(valid()), commandId: '../other'}, 'invalid-id'],
   ['missing action type', {...JSON.parse(valid()), action: {from: 'e2'}}, 'invalid-action'],
+  ['dotted game action type', {...JSON.parse(valid()), action: {type: 'move.now'}}, 'invalid-action'],
 ] as const)('rejects %s', (_name, input, code) => {
   expect(parseClientCommand(JSON.stringify(input))).toEqual({ accepted: false, error: { code } });
 });
@@ -54,5 +84,16 @@ test('bounds action depth, value count, strings and prototype-sensitive keys', (
   expect(parseClientCommand(valid(JSON.parse('{"type":"move","__proto__":{"polluted":true}}')))).toEqual({
     accepted: false,
     error: { code: 'invalid-action' },
+  });
+});
+
+test('validates a bounded actor-free room leave command', () => {
+  const command = { protocolVersion: 1, type: 'room.leave', roomId: 'room_01', commandId: 'leave_01' };
+  expect(parseRoomLeaveCommand(JSON.stringify(command))).toEqual({ accepted: true, command });
+  expect(parseRoomLeaveCommand(JSON.stringify({ ...command, playerId: 'forged' }))).toEqual({
+    accepted: false, error: { code: 'unknown-field' },
+  });
+  expect(parseRoomLeaveCommand(JSON.stringify({ ...command, commandId: '../retry' }))).toEqual({
+    accepted: false, error: { code: 'invalid-id' },
   });
 });

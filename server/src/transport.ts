@@ -4,7 +4,7 @@ import { createServer, type Server as HttpsServer } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import type { SecureContextOptions } from 'node:tls';
-import { PROTOCOL_VERSION, MAX_COMMAND_BYTES, parseClientCommand } from '@little-game-hub/protocol';
+import { PROTOCOL_VERSION, MAX_COMMAND_BYTES, parseClientCommand, parseRoomLeaveCommand } from '@little-game-hub/protocol';
 import type { GameModuleManifest, JsonValue } from '@little-game-hub/game-core';
 import { WebSocket, WebSocketServer } from 'ws';
 import { MatchCoordinator } from './coordinator.js';
@@ -451,6 +451,14 @@ export class LoopbackTlsTransport {
         sendJson(response, 201, await this.options.lobby.startMatch(token, startMatch[1]!));
         return;
       }
+      const leaveRoom = /^\/v1\/rooms\/([0-9a-f-]{36})\/leave$/.exec(url.pathname);
+      if (method === 'POST' && leaveRoom && !url.search) {
+        const body = await readJson(request);
+        const parsed = parseRoomLeaveCommand(JSON.stringify(body));
+        if (!parsed.accepted || parsed.command.roomId !== leaveRoom[1]) throw new DomainError('invalid-request', 400);
+        sendJson(response, 200, await this.options.lobby.leaveRoom(token, leaveRoom[1]!, parsed.command.commandId));
+        return;
+      }
       if (method === 'GET' && url.pathname === '/v1/matches' && !url.search) {
         sendJson(response, 200, { matches: await this.options.coordinator.listResumableMatches(token) });
         return;
@@ -470,7 +478,17 @@ export class LoopbackTlsTransport {
       if (method === 'POST' && matchAction && !url.search) {
         const body = await readJson(request);
         const parsed = parseClientCommand(JSON.stringify(body));
-        if (!parsed.accepted || parsed.command.matchId !== matchAction[1]) {
+        if (!parsed.accepted || parsed.command.type !== 'game.action' || parsed.command.matchId !== matchAction[1]) {
+          throw new DomainError('invalid-request', 400);
+        }
+        sendJson(response, 200, await this.options.coordinator.executeAction(token, parsed.command));
+        return;
+      }
+      const matchCommand = /^\/v1\/matches\/([0-9a-f-]{36})\/commands$/.exec(url.pathname);
+      if (method === 'POST' && matchCommand && !url.search) {
+        const body = await readJson(request);
+        const parsed = parseClientCommand(JSON.stringify(body));
+        if (!parsed.accepted || parsed.command.type !== 'match.lifecycle' || parsed.command.matchId !== matchCommand[1]) {
           throw new DomainError('invalid-request', 400);
         }
         sendJson(response, 200, await this.options.coordinator.executeAction(token, parsed.command));
@@ -606,7 +624,9 @@ export class LoopbackTlsTransport {
       const command = parseClientCommand(raw);
       if (!command.accepted) throw new DomainError('invalid-request', 400);
       const response = await this.options.coordinator.executeAction(connection.sessionToken, command.command);
-      this.#safeSend(connection, { type: 'game.ack', ...response });
+      this.#safeSend(connection, {
+        type: command.command.type === 'game.action' ? 'game.ack' : 'match.command.ack', ...response,
+      });
       if (response.status === 'accepted' && !response.duplicate) {
         await this.#broadcastCommittedRevision(command.command.matchId, response.revision);
       }
