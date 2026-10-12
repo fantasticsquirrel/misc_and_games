@@ -1,0 +1,19 @@
+FROM node:22.22.0-bookworm-slim
+
+RUN apt-get update \
+ && apt-get install --yes --no-install-recommends jq \
+ && rm -rf /var/lib/apt/lists/*
+
+ARG BUILDER_UID
+ARG BUILDER_GID
+RUN test "$BUILDER_UID" -gt 0 \
+ && test "$BUILDER_GID" -gt 0 \
+ && mkdir -p /home/bundle-builder \
+ && chown "$BUILDER_UID:$BUILDER_GID" /home/bundle-builder
+ENV HOME=/home/bundle-builder
+
+WORKDIR /source
+COPY --chown=${BUILDER_UID}:${BUILDER_GID} . /source
+USER ${BUILDER_UID}:${BUILDER_GID}
+
+ENTRYPOINT ["./deploy/lan-server/make-bundle.sh", "/output"]

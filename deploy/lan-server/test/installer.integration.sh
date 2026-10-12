@@ -12,7 +12,7 @@ trap cleanup EXIT INT TERM HUP
 fake_host="$work/host"
 setup_fake_host() {
   local root=$1
-  mkdir -p -- "$root/etc" "$root/usr/lib" "$root/var/tmp" "$root/sys/class/net/lan0/device/driver" "$root/fake-postgresql/bin"
+  mkdir -p -- "$root/etc" "$root/usr/lib" "$root/usr/sbin" "$root/var/tmp" "$root/sys/class/net/lan0/device/driver" "$root/fake-postgresql/bin"
   chmod 1777 "$root/var/tmp"
   cp -- /bin/true "$root/fake-postgresql/bin/postgres"
   printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$root/usr/lib/os-release"
@@ -27,6 +27,13 @@ setup_fake_host "$fake_host"
 
 # The bundle builder's content identity includes the privileged launcher.
 grep -F 'find Install payload -type f' "$repository/deploy/lan-server/make-bundle.sh" >/dev/null
+grep -F 'SHASUMS256.txt' "$repository/deploy/lan-server/fetch-node-runtime.mjs" >/dev/null
+grep -F 'node:22.22.0-bookworm-slim' "$repository/deploy/lan-server/Dockerfile.build" >/dev/null
+grep -F 'USER ${BUILDER_UID}:${BUILDER_GID}' "$repository/deploy/lan-server/Dockerfile.build" >/dev/null
+grep -F 'git -C "$repository" archive' "$repository/deploy/lan-server/build-in-docker.sh" >/dev/null
+grep -F 'Dir::Etc::sourceparts=-' "$repository/deploy/lan-server/Install" >/dev/null
+grep -F 'create_main_cluster = false' "$repository/deploy/lan-server/Install" >/dev/null
+! grep -R -E 'add-apt-repository|nodesource|apt\.postgresql\.org' "$repository/deploy/lan-server" >/dev/null
 identity_probe="$work/identity-probe"
 mkdir -p -- "$identity_probe/payload"
 printf 'launcher-one\n' >"$identity_probe/Install"
@@ -38,20 +45,26 @@ identity_after=$(cd "$identity_probe" && find Install payload -type f -print0 | 
 
 make_bundle() {
   local destination=$1 release_id=$2 games=${3:-'["checkers.american.v1","chess.casual.v1"]'} launcher_tag=${4:-}
-  mkdir -p -- "$destination/payload/runtime/server/dist/src" "$destination/payload/runtime/server/migrations" "$destination/payload/docs"
+  mkdir -p -- "$destination/payload/runtime/server/dist/src" "$destination/payload/runtime/server/migrations" "$destination/payload/runtime/node/bin" "$destination/payload/docs"
   cp -- "$repository/deploy/lan-server/Install" "$destination/Install"
   [[ -z $launcher_tag ]] || printf '\n# test launcher variant: %s\n' "$launcher_tag" >>"$destination/Install"
   chmod 0755 "$destination/Install"
   printf '#!/usr/bin/env node\n' >"$destination/payload/runtime/server/dist/src/cli.js"
   printf '#!/usr/bin/env node\n' >"$destination/payload/runtime/server/dist/src/admin-cli.js"
+  printf '#!/usr/bin/env node\n' >"$destination/payload/runtime/server/dist/src/operations-cli.js"
   printf 'export const SCHEMA_MIGRATIONS=[];\n' >"$destination/payload/runtime/server/dist/src/schema.js"
   printf '{"name":"@little-game-hub/server","type":"module"}\n' >"$destination/payload/runtime/server/package.json"
   cp -- "$repository"/server/migrations/*.sql "$destination/payload/runtime/server/migrations/"
   printf '%s\n' '["001_phase_b.sql","002_match_lifecycle.sql","003_operations_readiness.sql"]' >"$destination/payload/runtime/schema-migrations.json"
   printf '%s\n' "$games" >"$destination/payload/runtime/runtime-games.json"
   printf '%s\n' '[]' >"$destination/payload/runtime/runtime-dependencies.json"
+  cp -- "$(command -v node)" "$destination/payload/runtime/node/bin/node"
+  chmod 0755 "$destination/payload/runtime/node/bin/node"
+  printf 'Node.js test fixture license placeholder\n' >"$destination/payload/runtime/node/LICENSE"
+  printf '%s\n' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v22.22.0-linux-x64.tar.gz' >"$destination/payload/runtime/node/SHASUMS256.txt"
+  cp -- "$destination/payload/runtime/node/SHASUMS256.txt" "$destination/payload/runtime/node/archive.sha256"
   printf 'operations fixture\n' >"$destination/payload/docs/OPERATIONS.md"
-  jq -n --arg releaseId "$release_id" '{schemaVersion:1,releaseId:$releaseId,applicationVersion:"0.1.14",sourceRevision:"0000000000000000000000000000000000000000",sourceTreeState:"modified",sourceDateEpoch:1,builtWithNode:"24.21.0",nodeRange:">=22.22.0 <25",buildSafety:"npm ci --ignore-scripts and reviewed local build scripts executed as an unprivileged user"}' >"$destination/payload/release.json"
+  jq -n --arg releaseId "$release_id" '{schemaVersion:1,releaseId:$releaseId,applicationVersion:"0.1.14",sourceRevision:"0000000000000000000000000000000000000000",sourceTreeState:"modified",sourceDateEpoch:1,builtWithNode:"24.21.0",nodeRange:">=22.22.0 <23",bundledNodeVersion:"22.22.0",bundledNodeArchive:"node-v22.22.0-linux-x64.tar.gz",bundledNodeSha256:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",buildSafety:"official Node SHASUMS256 verified; test fixture"}' >"$destination/payload/release.json"
   (cd "$destination" && find Install payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$destination/MANIFEST.sha256"
   chmod -R go-w "$destination"
 }
@@ -65,6 +78,7 @@ bundle_launcher="$work/bundle-launcher"
 bundle_state="$work/bundle-state"
 bundle_signal="$work/bundle-signal"
 bundle_wrong_game="$work/bundle-wrong-game"
+bundle_unsupported_node="$work/bundle-unsupported-node"
 make_bundle "$bundle_one" '0.1.14-1111111111111111'
 make_bundle "$bundle_two" '0.1.14-2222222222222222'
 make_bundle "$bundle_three" '0.1.14-3333333333333333'
@@ -74,6 +88,11 @@ make_bundle "$bundle_launcher" '0.1.14-6666666666666666' '["checkers.american.v1
 make_bundle "$bundle_state" '0.1.14-7777777777777777' '["checkers.american.v1","chess.casual.v1"]' state-failure
 make_bundle "$bundle_signal" '0.1.14-8888888888888888' '["checkers.american.v1","chess.casual.v1"]' signal-failure
 make_bundle "$bundle_wrong_game" '0.1.14-9999999999999999' '["chess.casual.v1"]'
+make_bundle "$bundle_unsupported_node" '0.1.14-aaaaaaaaaaaaaaaa'
+jq '.bundledNodeVersion="23.0.0" | .bundledNodeArchive="node-v23.0.0-linux-x64.tar.gz"' \
+  "$bundle_unsupported_node/payload/release.json" >"$bundle_unsupported_node/payload/release.json.new"
+mv -- "$bundle_unsupported_node/payload/release.json.new" "$bundle_unsupported_node/payload/release.json"
+(cd "$bundle_unsupported_node" && find Install payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$bundle_unsupported_node/MANIFEST.sha256"
 
 run_installer() {
   env LGH_INSTALLER_TEST_MODE=I_ACKNOWLEDGE_DISPOSABLE_FAKE_HOST LGH_TEST_ROOT="$fake_host" "$@"
@@ -85,6 +104,105 @@ run_on_host() {
   env LGH_INSTALLER_TEST_MODE=I_ACKNOWLEDGE_DISPOSABLE_FAKE_HOST LGH_TEST_ROOT="$root" "$@"
 }
 
+host_unsupported_node="$work/host-unsupported-node"
+setup_fake_host "$host_unsupported_node"
+if run_on_host "$host_unsupported_node" "$bundle_unsupported_node/Install" install --yes \
+  >"$work/unsupported-node.log" 2>&1; then
+  printf 'expected unsupported bundled Node version refusal\n' >&2
+  exit 1
+fi
+grep -F 'bundle release metadata is invalid' "$work/unsupported-node.log" >/dev/null
+[[ ! -e $host_unsupported_node/opt/little-game-hub ]]
+
+# Missing jq/PostgreSQL is diagnosed before jq-dependent bundle parsing. Package
+# provisioning is separate from deployment --yes and requires its own exact token.
+host_bootstrap_refusal="$work/host-bootstrap-refusal"
+setup_fake_host "$host_bootstrap_refusal"
+if LGH_TEST_FORCE_MISSING_PREREQUISITES=jq,postgresql-server run_on_host "$host_bootstrap_refusal" \
+  "$bundle_one/Install" install --yes >"$work/bootstrap-refusal.log" 2>&1; then
+  printf 'expected missing-prerequisite guided refusal\n' >&2
+  exit 1
+fi
+grep -F -- '--provision-prerequisites' "$work/bootstrap-refusal.log" >/dev/null
+[[ ! -e $host_bootstrap_refusal/prerequisite-actions.log ]]
+
+host_bootstrap_confirmation="$work/host-bootstrap-confirmation"
+setup_fake_host "$host_bootstrap_confirmation"
+if LGH_TEST_FORCE_MISSING_PREREQUISITES=jq,postgresql-server run_on_host "$host_bootstrap_confirmation" \
+  "$bundle_one/Install" install --yes --provision-prerequisites >"$work/bootstrap-confirmation.log" 2>&1; then
+  printf 'expected noninteractive prerequisite-confirmation refusal\n' >&2
+  exit 1
+fi
+grep -F 'needs a terminal or --confirm-prerequisite-provisioning' "$work/bootstrap-confirmation.log" >/dev/null
+[[ ! -e $host_bootstrap_confirmation/prerequisite-actions.log ]]
+if LGH_TEST_FORCE_MISSING_PREREQUISITES=jq run_on_host "$host_bootstrap_confirmation" \
+  "$bundle_one/Install" install --yes --provision-prerequisites \
+  --confirm-prerequisite-provisioning WRONG_TOKEN >"$work/bootstrap-wrong-token.log" 2>&1; then
+  printf 'expected wrong prerequisite-confirmation token refusal\n' >&2
+  exit 1
+fi
+grep -F 'acknowledgement token is incorrect' "$work/bootstrap-wrong-token.log" >/dev/null
+[[ ! -e $host_bootstrap_confirmation/prerequisite-actions.log ]]
+
+host_bootstrap_unsupported="$work/host-bootstrap-unsupported"
+setup_fake_host "$host_bootstrap_unsupported"
+printf 'ID=ubuntu\nVERSION_ID="22.04"\n' >"$host_bootstrap_unsupported/usr/lib/os-release"
+if LGH_TEST_FORCE_MISSING_PREREQUISITES=jq run_on_host "$host_bootstrap_unsupported" \
+  "$bundle_one/Install" install --yes --provision-prerequisites \
+  --confirm-prerequisite-provisioning I_ACKNOWLEDGE_UBUNTU_24_04_OFFICIAL_REPOSITORY_PROVISIONING \
+  >"$work/bootstrap-unsupported.log" 2>&1; then
+  printf 'expected unsupported Ubuntu prerequisite-provisioning refusal\n' >&2
+  exit 1
+fi
+grep -F 'supports only amd64 Ubuntu 24.04' "$work/bootstrap-unsupported.log" >/dev/null
+[[ ! -e $host_bootstrap_unsupported/prerequisite-actions.log ]]
+
+host_bootstrap_failure="$work/host-bootstrap-failure"
+setup_fake_host "$host_bootstrap_failure"
+mkdir -p -- "$host_bootstrap_failure/etc/postgresql-common"
+printf '# existing failure-test policy\nexit 0\n' >"$host_bootstrap_failure/usr/sbin/policy-rc.d"
+chmod 0750 "$host_bootstrap_failure/usr/sbin/policy-rc.d"
+printf 'create_main_cluster = true\n' >"$host_bootstrap_failure/etc/postgresql-common/createcluster.conf"
+chmod 0600 "$host_bootstrap_failure/etc/postgresql-common/createcluster.conf"
+failure_policy_before=$(sha256sum "$host_bootstrap_failure/usr/sbin/policy-rc.d" | awk '{print $1}')
+failure_cluster_before=$(sha256sum "$host_bootstrap_failure/etc/postgresql-common/createcluster.conf" | awk '{print $1}')
+if LGH_TEST_FORCE_MISSING_PREREQUISITES=jq LGH_TEST_FAIL_PREREQUISITE_PROVISIONING=1 \
+  run_on_host "$host_bootstrap_failure" "$bundle_one/Install" install --yes --provision-prerequisites \
+  --confirm-prerequisite-provisioning I_ACKNOWLEDGE_UBUNTU_24_04_OFFICIAL_REPOSITORY_PROVISIONING \
+  >"$work/bootstrap-injected-failure.log" 2>&1; then
+  printf 'expected injected prerequisite-provisioning failure\n' >&2
+  exit 1
+fi
+grep -F 'injected prerequisite provisioning failure' "$work/bootstrap-injected-failure.log" >/dev/null
+[[ $(sha256sum "$host_bootstrap_failure/usr/sbin/policy-rc.d" | awk '{print $1}') == "$failure_policy_before" ]]
+[[ $(stat -c %a "$host_bootstrap_failure/usr/sbin/policy-rc.d") == 750 ]]
+[[ $(sha256sum "$host_bootstrap_failure/etc/postgresql-common/createcluster.conf" | awk '{print $1}') == "$failure_cluster_before" ]]
+[[ $(stat -c %a "$host_bootstrap_failure/etc/postgresql-common/createcluster.conf") == 600 ]]
+
+host_bootstrap_success="$work/host-bootstrap-success"
+setup_fake_host "$host_bootstrap_success"
+mkdir -p -- "$host_bootstrap_success/etc/postgresql-common" "$host_bootstrap_success/var/lib/unrelated-service"
+printf '# existing host policy\nexit 0\n' >"$host_bootstrap_success/usr/sbin/policy-rc.d"
+chmod 0755 "$host_bootstrap_success/usr/sbin/policy-rc.d"
+printf 'create_main_cluster = true\nother_setting = preserved\n' >"$host_bootstrap_success/etc/postgresql-common/createcluster.conf"
+chmod 0640 "$host_bootstrap_success/etc/postgresql-common/createcluster.conf"
+printf 'active-and-untouched\n' >"$host_bootstrap_success/var/lib/unrelated-service/state"
+policy_before=$(sha256sum "$host_bootstrap_success/usr/sbin/policy-rc.d" | awk '{print $1}')
+cluster_conf_before=$(sha256sum "$host_bootstrap_success/etc/postgresql-common/createcluster.conf" | awk '{print $1}')
+policy_stat_before=$(stat -c '%u:%g:%a:%Y:%s' "$host_bootstrap_success/usr/sbin/policy-rc.d")
+cluster_conf_stat_before=$(stat -c '%u:%g:%a:%Y:%s' "$host_bootstrap_success/etc/postgresql-common/createcluster.conf")
+LGH_TEST_FORCE_MISSING_PREREQUISITES=jq,postgresql-server run_on_host "$host_bootstrap_success" \
+  "$bundle_one/Install" install --yes --provision-prerequisites \
+  --confirm-prerequisite-provisioning I_ACKNOWLEDGE_UBUNTU_24_04_OFFICIAL_REPOSITORY_PROVISIONING >/dev/null
+[[ $(sha256sum "$host_bootstrap_success/usr/sbin/policy-rc.d" | awk '{print $1}') == "$policy_before" ]]
+[[ $(stat -c '%u:%g:%a:%Y:%s' "$host_bootstrap_success/usr/sbin/policy-rc.d") == "$policy_stat_before" ]]
+[[ $(sha256sum "$host_bootstrap_success/etc/postgresql-common/createcluster.conf" | awk '{print $1}') == "$cluster_conf_before" ]]
+[[ $(stat -c '%u:%g:%a:%Y:%s' "$host_bootstrap_success/etc/postgresql-common/createcluster.conf") == "$cluster_conf_stat_before" ]]
+[[ $(<"$host_bootstrap_success/var/lib/unrelated-service/state") == active-and-untouched ]]
+grep -Fx 'official-ubuntu-24.04: jq openssl curl iproute2 postgresql-common postgresql-16 postgresql-client-16' \
+  "$host_bootstrap_success/prerequisite-actions.log" >/dev/null
+! grep -F 'unrelated' "$host_bootstrap_success/var/lib/little-game-hub/fake-systemd/actions.log" >/dev/null
+
 run_installer "$bundle_one/Install" install --yes --server-name 'Family games'
 
 state="$fake_host/var/lib/little-game-hub/installer-state.json"
@@ -94,6 +212,8 @@ tls_key="$fake_host/etc/little-game-hub/server.key"
 current="$fake_host/opt/little-game-hub/current"
 [[ $(jq -r .releaseId "$state") == '0.1.14-1111111111111111' ]]
 [[ $(readlink "$current") == 'releases/0.1.14-1111111111111111' ]]
+[[ $(jq -r .nodeBinary "$state") == "$fake_host/opt/little-game-hub/current/node/bin/node" ]]
+[[ -x $fake_host/opt/little-game-hub/releases/0.1.14-1111111111111111/node/bin/node ]]
 [[ $(stat -c %s "$hash_key") == 32 ]]
 credential_before=$(sha256sum "$hash_key" | awk '{print $1}')
 tls_before=$(sha256sum "$tls_key" | awk '{print $1}')
@@ -107,6 +227,7 @@ jq -e '.appUid==0 and .dbUid==0 and .appGid==0' "$state" >/dev/null
 jq -e 'keys==["database","mode","network","schemaVersion","secrets","serverName","tls"] and .mode=="production-lan" and .network.interfaceName=="lan0" and .network.bindAddress=="192.168.50.10" and .network.allowedSubnet=="192.168.50.0/24" and .database.port==55432 and .database.user=="little-game-hub"' "$config" >/dev/null
 grep -Fx 'RestrictAddressFamilies=AF_UNIX' "$fake_host/etc/systemd/system/little-game-hub-db.service" >/dev/null
 grep -Fx 'RestrictAddressFamilies=AF_UNIX AF_INET' "$fake_host/etc/systemd/system/little-game-hub.service" >/dev/null
+grep -F "ExecStart=$fake_host/opt/little-game-hub/current/node/bin/node " "$fake_host/etc/systemd/system/little-game-hub.service" >/dev/null
 grep -F 'listen_addresses=' "$fake_host/etc/systemd/system/little-game-hub-db.service" >/dev/null
 ! grep -R -E 'ufw|iptables|nft|firewalld' "$fake_host/etc/systemd/system" >/dev/null
 systemd-analyze verify \

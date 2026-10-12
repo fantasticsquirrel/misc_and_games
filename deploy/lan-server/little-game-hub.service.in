@@ -1,6 +1,6 @@
 [Unit]
 Description=Little Game Hub private-LAN authoritative server
-Documentation=file:@@INSTALL_ROOT@@/docs/multiplayer/OPERATIONS.md
+Documentation=file:@@INSTALL_ROOT@@/docs/OPERATIONS.md
 Requires=little-game-hub-db.service
 After=network.target little-game-hub-db.service
 ConditionPathExists=/etc/little-game-hub/server.json
@@ -13,7 +13,7 @@ WorkingDirectory=@@INSTALL_ROOT@@
 UMask=0077
 Environment=NODE_ENV=production
 UnsetEnvironment=DATABASE_URL PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD PGSERVICE PGSERVICEFILE PGPASSFILE PGOPTIONS PGSSLMODE NODE_OPTIONS
-ExecStart=/usr/bin/node @@INSTALL_ROOT@@/server/dist/src/cli.js start --config /etc/little-game-hub/server.json --acknowledgement I_ACKNOWLEDGE_PRIVATE_LAN_LISTENING
+ExecStart=@@INSTALL_ROOT@@/node/bin/node @@INSTALL_ROOT@@/server/dist/src/cli.js start --config /etc/little-game-hub/server.json --acknowledgement I_ACKNOWLEDGE_PRIVATE_LAN_LISTENING
 KillSignal=SIGTERM
 TimeoutStopSec=20s
 Restart=on-failure

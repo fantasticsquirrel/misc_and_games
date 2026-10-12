@@ -2,7 +2,7 @@
 
 Date: 2026-10-12
 
-Status: **software operations boundary plus guided Ubuntu/Debian systemd prerelease installer implemented; not deployed or released**. No LAN listener, host service/account installation, firewall, gateway, nginx, port-forwarding, credential rotation, or device release was performed on the development VPS. Installer proof uses a disposable fake-host root because the available Docker client cannot access its daemon.
+Status: **software operations boundary plus guided Ubuntu/Debian systemd prerelease installer implemented; not deployed or released**. No LAN listener, host service/account installation, firewall, gateway, nginx, port-forwarding, credential rotation, or device release was performed on the development VPS. Installer logic is covered by a disposable fake-host harness; a separate non-root Docker builder is provided for clean artifact construction and target-host proof remains a release gate.
 
 ## Guided prerelease installer
 
@@ -12,7 +12,7 @@ The supported artifact and one-command invocation are documented in [`deploy/lan
 sudo ./Install install
 ```
 
-This is a terminal-guided developer prerelease, not universal GUI one-click. It supports only Ubuntu/Debian systemd hosts with the documented system prerequisites and one unambiguous hardware-backed RFC1918 interface/default route. It refuses public, VPN, known virtual, ambiguous, changed-host, and changed-network selections without a force override. It never installs packages, invokes `curl | sh`, changes a firewall/router/proxy, or touches an unrelated/global PostgreSQL cluster.
+This is a terminal-guided developer prerelease, not universal GUI one-click. It supports only Ubuntu/Debian systemd hosts with the documented system prerequisites and one unambiguous hardware-backed RFC1918 interface/default route. It refuses public, VPN, known virtual, ambiguous, changed-host, and changed-network selections without a force override. The artifact carries a checksum-verified official Node 22 Linux x64 runtime and never needs global Node. Optional package provisioning is separately confirmed, restricted to Ubuntu 24.04 amd64, and uses only an isolated official Ubuntu source list. A temporary PostgreSQL-specific `policy-rc.d` guard chains any existing policy for unrelated services; it and the temporary `create_main_cluster=false` control are exactly restored, and the global PostgreSQL cluster list must remain unchanged. No path adds a third-party repository, invokes `curl | sh`, changes a firewall/router/proxy, or starts/touches an unrelated/global PostgreSQL service or cluster.
 
 The installer owns exactly two services and two dedicated users: an application user and a separate isolated-database owner. PostgreSQL is a private cluster with TCP disabled both by `listen_addresses=` and an `AF_UNIX`-only systemd sandbox. First install generates the TLS key/certificate and 32-byte credential-hash key exactly once. Updates preserve those files and PostgreSQL state, reject altered historical migrations, snapshot the stopped cluster, and restore the old cluster/release if migration, startup, or CA-verified HTTPS readiness fails. Uninstall preserves config, identities, backups, and database/game data by default.
 
@@ -62,14 +62,14 @@ Review-only template examples coexist with the installer in `deploy/lan-server/`
 6. Provision a dedicated PostgreSQL database/role and private Unix-socket directory with TCP disabled for that database instance. Apply the three ordered files in `server/migrations/` through the operator's reviewed migration procedure.
 7. Replace the service-template placeholders in a staging copy and review the hardening directives and paths for the target host.
 
-These remain useful manual review steps. The prerelease `Install` launcher automates only its own two units, private cluster, first-install credentials, migrations, and readiness after an operator explicitly runs it on the target host. It still omits all firewall, gateway/router, proxy, package-repository, global database, phone installation, and release actions.
+These remain useful manual review steps. The prerelease `Install` launcher automates its own two units, private cluster, first-install credentials, migrations, and readiness after an operator explicitly runs it on the target host. Its separately confirmed Ubuntu 24.04-only prerequisite path uses an ephemeral official-repository source list without adding repository configuration and refuses any global-cluster change. It still omits all firewall, gateway/router, proxy, global database, phone installation, and release actions.
 
 ## Backup
 
 Build the server first, then run the operations CLI as the dedicated database-authenticated service/backup user. Every connection and tool path is mandatory; no `DATABASE_URL`, `PG*`, `.pgpass`, DNS, TCP database target, or password fallback is accepted.
 
 ```sh
-node server/dist/src/operations-cli.js backup \
+/opt/little-game-hub/current/node/bin/node /opt/little-game-hub/current/server/dist/src/operations-cli.js backup \
   --socket-directory /run/little-game-hub \
   --port 55432 \
   --database little_game_hub \
@@ -90,7 +90,7 @@ The dump is not encrypted. Move/copy it only through an approved encrypted stora
 Restore only into a separately created, empty database on the explicit private socket, with the application stopped and other clients excluded:
 
 ```sh
-node server/dist/src/operations-cli.js restore \
+/opt/little-game-hub/current/node/bin/node /opt/little-game-hub/current/server/dist/src/operations-cli.js restore \
   --socket-directory /run/little-game-hub \
   --port 55432 \
   --database little_game_hub_restore \

@@ -17,7 +17,7 @@ mkdir -p -- "$output_directory"
 output_directory=$(realpath -- "$output_directory")
 [[ ! -L "$output_directory" && -d "$output_directory" && -w "$output_directory" ]] || die 'output directory must be a writable real directory'
 
-for tool in node npm git tar gzip sha256sum find cp mv chmod mktemp jq xargs sort awk sed; do
+for tool in node npm tar gzip sha256sum find cp mv chmod mktemp jq xargs sort awk sed; do
   command -v "$tool" >/dev/null 2>&1 || die "missing required build tool: $tool"
 done
 node_version=$(node -p 'process.versions.node')
@@ -28,6 +28,19 @@ temporary=$(mktemp -d "${TMPDIR:-/tmp}/lgh-lan-bundle.XXXXXXXX")
 cleanup() { rm -rf -- "$temporary"; }
 trap cleanup EXIT INT TERM HUP
 
+if [[ -n ${LGH_SOURCE_REVISION:-} || -n ${LGH_SOURCE_TREE_STATE:-} ]]; then
+  [[ ${LGH_SOURCE_REVISION:-} =~ ^[0-9a-f]{40}$ ]] || die 'LGH_SOURCE_REVISION must be one full Git object ID'
+  [[ ${LGH_SOURCE_TREE_STATE:-} == clean || ${LGH_SOURCE_TREE_STATE:-} == modified ]] || die 'LGH_SOURCE_TREE_STATE must be clean or modified'
+  revision=$LGH_SOURCE_REVISION
+  tree_state=$LGH_SOURCE_TREE_STATE
+else
+  command -v git >/dev/null 2>&1 || die 'missing required build tool: git'
+  revision=$(git -C "$repository" rev-parse HEAD)
+  tree_state=clean
+  [[ -z $(git -C "$repository" status --porcelain --untracked-files=all -- package.json package-lock.json server packages deploy/lan-server docs/multiplayer/OPERATIONS.md THIRD_PARTY_NOTICES.md) ]] \
+    || tree_state=modified
+fi
+
 note 'Installing the reviewed lockfile as the unprivileged build user (lifecycle scripts disabled)...'
 (cd "$repository" && npm ci --ignore-scripts)
 note 'Typechecking and building the reviewed server sources as the unprivileged build user...'
@@ -37,6 +50,25 @@ stage="$temporary/stage"
 root="$stage/little-game-hub-lan"
 mkdir -p -- "$root/payload/runtime" "$root/payload/docs"
 node "$script_dir/assemble-runtime.mjs" "$repository" "$root/payload/runtime"
+
+note 'Fetching the pinned official Node.js 22 Linux x64 runtime as the unprivileged build user...'
+node_download="$temporary/node-download"
+node_provenance=$(node "$script_dir/fetch-node-runtime.mjs" "$node_download")
+bundled_node_version=$(jq -er '.version|select(test("^22\\.[0-9]+\\.[0-9]+$"))' <<<"$node_provenance")
+bundled_node_archive=$(jq -er '.archive|select(test("^node-v22\\.[0-9]+\\.[0-9]+-linux-x64\\.tar\\.gz$"))' <<<"$node_provenance")
+bundled_node_sha256=$(jq -er '.sha256|select(test("^[0-9a-f]{64}$"))' <<<"$node_provenance")
+node_extracted="$temporary/node-extracted"
+mkdir -p -- "$node_extracted" "$root/payload/runtime/node/bin"
+tar -xzf "$node_download/$bundled_node_archive" -C "$node_extracted" \
+  "node-v$bundled_node_version-linux-x64/bin/node" \
+  "node-v$bundled_node_version-linux-x64/LICENSE"
+cp -- "$node_extracted/node-v$bundled_node_version-linux-x64/bin/node" "$root/payload/runtime/node/bin/node"
+cp -- "$node_extracted/node-v$bundled_node_version-linux-x64/LICENSE" "$root/payload/runtime/node/LICENSE"
+cp -- "$node_download/SHASUMS256.txt" "$root/payload/runtime/node/SHASUMS256.txt"
+cp -- "$node_download/$bundled_node_archive.sha256" "$root/payload/runtime/node/archive.sha256"
+chmod 0755 "$root/payload/runtime/node/bin/node"
+[[ $("$root/payload/runtime/node/bin/node" -p 'process.versions.node') == "$bundled_node_version" ]] \
+  || die 'extracted official Node runtime reports an unexpected version'
 cp -- "$script_dir/Install" "$root/Install"
 cp -- "$repository/docs/multiplayer/OPERATIONS.md" "$root/payload/docs/OPERATIONS.md"
 cp -- "$repository/THIRD_PARTY_NOTICES.md" "$root/payload/THIRD_PARTY_NOTICES.md"
@@ -45,13 +77,15 @@ content_manifest="$temporary/content.sha256"
 # The privileged launcher is part of release identity, not merely the outer transfer manifest.
 (cd "$root" && find Install payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$content_manifest"
 version=$(node -p "require('$repository/package.json').version")
-revision=$(git -C "$repository" rev-parse HEAD)
-tree_state=clean
-[[ -z $(git -C "$repository" status --porcelain --untracked-files=all -- package.json package-lock.json server packages deploy/lan-server docs/multiplayer/OPERATIONS.md THIRD_PARTY_NOTICES.md) ]] \
-  || tree_state=modified
-source_epoch=${SOURCE_DATE_EPOCH:-$(git -C "$repository" show -s --format=%ct HEAD)}
+if [[ -n ${SOURCE_DATE_EPOCH:-} ]]; then
+  source_epoch=$SOURCE_DATE_EPOCH
+elif command -v git >/dev/null 2>&1 && git -C "$repository" cat-file -e "$revision^{commit}" 2>/dev/null; then
+  source_epoch=$(git -C "$repository" show -s --format=%ct "$revision")
+else
+  die 'SOURCE_DATE_EPOCH is required when the source commit is unavailable in this archive-only build'
+fi
 [[ $source_epoch =~ ^[0-9]+$ ]] || die 'SOURCE_DATE_EPOCH must contain only decimal digits'
-content_digest=$({ cat "$content_manifest"; printf '%s\n' "$version" "$revision" "$tree_state" "$node_version" "$source_epoch"; } | sha256sum | awk '{print $1}')
+content_digest=$({ cat "$content_manifest"; printf '%s\n' "$version" "$revision" "$tree_state" "$node_version" "$bundled_node_version" "$bundled_node_archive" "$bundled_node_sha256" "$source_epoch"; } | sha256sum | awk '{print $1}')
 release_id="${version}-${content_digest:0:16}"
 
 jq -n \
@@ -60,13 +94,17 @@ jq -n \
   --arg sourceRevision "$revision" \
   --arg sourceTreeState "$tree_state" \
   --arg nodeVersion "$node_version" \
+  --arg bundledNodeVersion "$bundled_node_version" \
+  --arg bundledNodeArchive "$bundled_node_archive" \
+  --arg bundledNodeSha256 "$bundled_node_sha256" \
   --argjson sourceDateEpoch "$source_epoch" \
-  '{schemaVersion:1,releaseId:$releaseId,applicationVersion:$applicationVersion,sourceRevision:$sourceRevision,sourceTreeState:$sourceTreeState,sourceDateEpoch:$sourceDateEpoch,builtWithNode:$nodeVersion,nodeRange:">=22.22.0 <25",buildSafety:"npm ci --ignore-scripts and reviewed local build scripts executed as an unprivileged user"}' \
+  '{schemaVersion:1,releaseId:$releaseId,applicationVersion:$applicationVersion,sourceRevision:$sourceRevision,sourceTreeState:$sourceTreeState,sourceDateEpoch:$sourceDateEpoch,builtWithNode:$nodeVersion,nodeRange:">=22.22.0 <23",bundledNodeVersion:$bundledNodeVersion,bundledNodeArchive:$bundledNodeArchive,bundledNodeSha256:$bundledNodeSha256,buildSafety:"official Node SHASUMS256 verified; npm ci --ignore-scripts and reviewed local build scripts executed as an unprivileged user"}' \
   >"$root/payload/release.json"
 
 find "$root" -type d -exec chmod 0755 {} +
 find "$root" -type f -exec chmod 0644 {} +
 chmod 0755 "$root/Install"
+chmod 0755 "$root/payload/runtime/node/bin/node"
 (cd "$root" && find Install payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$root/MANIFEST.sha256"
 chmod 0644 "$root/MANIFEST.sha256"
 

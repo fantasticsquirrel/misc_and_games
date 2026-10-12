@@ -14,6 +14,7 @@ readonly DB_PORT='55432'
 readonly DEFAULT_PORT='8443'
 readonly PAIR_ACK='I_ACKNOWLEDGE_LOCAL_PAIRING_CODE'
 readonly TEST_ACK='I_ACKNOWLEDGE_DISPOSABLE_FAKE_HOST'
+readonly PROVISION_ACK='I_ACKNOWLEDGE_UBUNTU_24_04_OFFICIAL_REPOSITORY_PROVISIONING'
 
 die() { printf 'Little Game Hub installer refused: %s\n' "$*" >&2; exit 1; }
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
@@ -52,6 +53,8 @@ readonly INSTALLED_LAUNCHER=$(host_path /usr/local/sbin/little-game-hub)
 readonly FAKE_SERVICE_DIR="$DATA_ROOT/fake-systemd"
 readonly FAKE_ACCOUNT_FILE=$(host_path /fake-system-accounts.json)
 readonly LOCK_FILE=$(host_path /run/lock/little-game-hub-installer.lock)
+readonly POLICY_RC_D=$(host_path /usr/sbin/policy-rc.d)
+readonly CREATECLUSTER_CONF=$(host_path /etc/postgresql-common/createcluster.conf)
 
 SCRIPT_PATH=$(realpath -- "$0")
 SCRIPT_DIR=$(dirname -- "$SCRIPT_PATH")
@@ -61,6 +64,13 @@ RELEASE_JSON="$PAYLOAD_DIR/release.json"
 ARTIFACT_INSTALL=$SCRIPT_PATH
 STAGED_BUNDLE=''
 PENDING_STATE_FILE=''
+BOOTSTRAP_TEMP=''
+POLICY_RC_D_BACKUP=''
+POLICY_RC_D_EXISTED=0
+CREATECLUSTER_BACKUP=''
+CREATECLUSTER_EXISTED=0
+POLICY_GUARD_ACTIVE=0
+CREATECLUSTER_GUARD_ACTIVE=0
 
 COMMAND=${1:-help}
 shift || true
@@ -72,15 +82,7 @@ esac
 [[ ${EUID:-$(id -u)} -eq 0 ]] || die "'$COMMAND' must run through sudo/root"
 
 require_tool() { command -v "$1" >/dev/null 2>&1 || die "missing required tool: $1"; }
-missing_base_tools=()
-for base_tool in realpath dirname basename stat find sort awk sed grep head tr cut cmp cat date sleep env rm sha256sum jq mktemp cp mv chmod chown mkdir ln readlink openssl flock; do
-  command -v "$base_tool" >/dev/null 2>&1 || missing_base_tools+=("$base_tool")
-done
-if ((${#missing_base_tools[@]})); then
-  die "missing required tool(s): ${missing_base_tools[*]}. On Ubuntu/Debian, explicitly review and install the corresponding distro packages (commonly coreutils, findutils, grep, sed, gawk, jq, openssl, and util-linux), then rerun; this installer did not invoke apt"
-fi
-
-validate_bundle() {
+validate_bundle_transport() {
   [[ -f $BUNDLE_ROOT/MANIFEST.sha256 && ! -L $BUNDLE_ROOT/MANIFEST.sha256 ]] || die 'bundle manifest is missing or linked'
   [[ -f $RELEASE_JSON && ! -L $RELEASE_JSON ]] || die 'bundle release metadata is missing or linked'
   [[ ! -L $ARTIFACT_INSTALL && -f $ARTIFACT_INSTALL ]] || die 'Install launcher must be a regular non-symlinked file'
@@ -113,10 +115,18 @@ validate_bundle() {
   cmp -s "$manifest_paths" "$actual_paths" || { rm -f -- "$manifest_paths" "$actual_paths"; die 'bundle manifest does not exactly enumerate its files'; }
   rm -f -- "$manifest_paths" "$actual_paths"
   (cd "$BUNDLE_ROOT" && sha256sum --check --strict MANIFEST.sha256 >/dev/null) || die 'bundle checksum verification failed'
+}
 
-  jq -e 'type=="object" and keys==["applicationVersion","buildSafety","builtWithNode","nodeRange","releaseId","schemaVersion","sourceDateEpoch","sourceRevision","sourceTreeState"]
+validate_bundle() {
+  validate_bundle_transport
+  jq -e 'type=="object" and keys==["applicationVersion","buildSafety","builtWithNode","bundledNodeArchive","bundledNodeSha256","bundledNodeVersion","nodeRange","releaseId","schemaVersion","sourceDateEpoch","sourceRevision","sourceTreeState"]
     and .schemaVersion==1 and (.releaseId|test("^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9a-f]{16}$"))
-    and .nodeRange==">=22.22.0 <25" and (.sourceRevision|test("^[0-9a-f]{40}$"))
+    and .nodeRange==">=22.22.0 <23" and (.sourceRevision|test("^[0-9a-f]{40}$"))
+    and .bundledNodeVersion=="22.22.0"
+    and .bundledNodeArchive==("node-v"+.bundledNodeVersion+"-linux-x64.tar.gz")
+    and (.bundledNodeSha256|test("^[0-9a-f]{64}$"))
+    and (.buildSafety|startswith("official Node SHASUMS256 verified;"))
+    and (.sourceDateEpoch|type)=="number" and .sourceDateEpoch>=0 and .sourceDateEpoch==(.sourceDateEpoch|floor)
     and (.sourceTreeState=="clean" or .sourceTreeState=="modified")' "$RELEASE_JSON" >/dev/null \
     || die 'bundle release metadata is invalid'
   jq -e 'type=="array" and length>=3
@@ -125,9 +135,16 @@ validate_bundle() {
     "$PAYLOAD_DIR/runtime/schema-migrations.json" >/dev/null || die 'bundle migration ledger is not the reviewed production ledger'
   jq -e 'type=="array" and .==["checkers.american.v1","chess.casual.v1"]' \
     "$PAYLOAD_DIR/runtime/runtime-games.json" >/dev/null || die 'bundle production game registry is not the reviewed Chess/Checkers set'
-  for required in server/dist/src/cli.js server/dist/src/admin-cli.js server/dist/src/schema.js server/package.json; do
+  for required in server/dist/src/cli.js server/dist/src/admin-cli.js server/dist/src/operations-cli.js server/dist/src/schema.js server/package.json node/bin/node node/LICENSE node/SHASUMS256.txt node/archive.sha256; do
     [[ -f $PAYLOAD_DIR/runtime/$required && ! -L $PAYLOAD_DIR/runtime/$required ]] || die "bundle runtime is incomplete: $required"
   done
+  [[ -x $PAYLOAD_DIR/runtime/node/bin/node ]] || die 'bundled Node runtime is not executable'
+  local expected_node_record
+  expected_node_record="$(jq -r .bundledNodeSha256 "$RELEASE_JSON")  $(jq -r .bundledNodeArchive "$RELEASE_JSON")"
+  [[ $(<"$PAYLOAD_DIR/runtime/node/archive.sha256") == "$expected_node_record" ]] \
+    || die 'bundled Node provenance does not match release metadata'
+  grep -Fx "$expected_node_record" "$PAYLOAD_DIR/runtime/node/SHASUMS256.txt" >/dev/null \
+    || die 'bundled Node checksum is absent from the preserved official SHASUMS256 file'
 }
 
 cleanup_staged_bundle() {
@@ -247,6 +264,8 @@ stage_verified_bundle() {
   chown -R 0:0 "$STAGED_BUNDLE"
 }
 
+DISTRO_ID=''
+DISTRO_VERSION=''
 validate_distro() {
   local os_release resolved allowed_etc allowed_usr owner mode
   os_release=$(host_path /etc/os-release)
@@ -265,12 +284,273 @@ validate_distro() {
   owner=$(stat -c %u -- "$resolved"); mode=$(stat -c %a -- "$resolved")
   [[ $owner == 0 ]] || die 'distribution metadata must be root-owned'
   (( (8#$mode & 0022) == 0 )) || die 'distribution metadata must not be group/world writable'
-  local distro
-  distro=$(sed -n 's/^ID=//p' "$resolved" | tr -d '"' | head -n1)
-  [[ $distro == ubuntu || $distro == debian ]] || die "unsupported distribution '$distro'; only Ubuntu and Debian are supported"
+  DISTRO_ID=$(sed -n 's/^ID=//p' "$resolved" | tr -d '"' | head -n1)
+  DISTRO_VERSION=$(sed -n 's/^VERSION_ID=//p' "$resolved" | tr -d '"' | head -n1)
+  [[ $DISTRO_ID == ubuntu || $DISTRO_ID == debian ]] || die "unsupported distribution '$DISTRO_ID'; only Ubuntu and Debian are supported"
+  [[ $DISTRO_VERSION =~ ^[0-9]+(\.[0-9]+)*$ ]] || die 'distribution VERSION_ID is missing or malformed'
   if (( TEST_MODE == 0 )); then
     [[ -d /run/systemd/system ]] || die 'systemd is not PID 1; this prerelease supports systemd hosts only'
   fi
+}
+
+require_bootstrap_tools() {
+  local missing=() tool
+  for tool in realpath dirname basename stat find sort awk sed grep head tr cut cmp cat date sleep env rm sha256sum mktemp cp mv chmod chown mkdir ln readlink flock uname; do
+    command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+  done
+  ((${#missing[@]} == 0)) || die "minimal operating-system tools are missing: ${missing[*]}. Restore the Ubuntu/Debian base utilities before running this installer"
+}
+
+require_runtime_tools() {
+  local missing=() tool
+  for tool in jq openssl; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
+  if ((${#missing[@]})); then
+    die "missing runtime tool(s): ${missing[*]}. On amd64 Ubuntu 24.04, rerun install/update with --provision-prerequisites and explicitly confirm it; otherwise install jq and openssl from the supported OS repositories"
+  fi
+}
+
+restore_control_file() {
+  local path=$1 backup=$2 existed=$3 label=$4 directory temporary
+  directory=$(dirname -- "$path")
+  if (( existed == 1 )); then
+    [[ -f $backup && ! -L $backup ]] || { warn "$label backup is unavailable: $backup"; return 1; }
+    temporary=$(mktemp "$directory/.lgh-restore.XXXXXXXX") || return 1
+    rm -f -- "$temporary"
+    cp -a -- "$backup" "$temporary" || return 1
+    mv -f -- "$temporary" "$path" || return 1
+  elif [[ -e $path || -L $path ]]; then
+    [[ -f $path && ! -L $path ]] && grep -Fx "# $OWNER_MARKER temporary prerequisite guard" "$path" >/dev/null \
+      || { warn "$label changed while provisioning; refusing to remove it"; return 1; }
+    rm -f -- "$path" || return 1
+  fi
+}
+
+restore_prerequisite_guards() {
+  local failed=0
+  if (( CREATECLUSTER_GUARD_ACTIVE == 1 )); then
+    if restore_control_file "$CREATECLUSTER_CONF" "$CREATECLUSTER_BACKUP" "$CREATECLUSTER_EXISTED" 'PostgreSQL createcluster configuration'; then
+      CREATECLUSTER_BACKUP=''; CREATECLUSTER_EXISTED=0; CREATECLUSTER_GUARD_ACTIVE=0
+    else
+      failed=1
+    fi
+  fi
+  if (( POLICY_GUARD_ACTIVE == 1 )); then
+    if restore_control_file "$POLICY_RC_D" "$POLICY_RC_D_BACKUP" "$POLICY_RC_D_EXISTED" 'policy-rc.d'; then
+      POLICY_RC_D_BACKUP=''; POLICY_RC_D_EXISTED=0; POLICY_GUARD_ACTIVE=0
+    else
+      failed=1
+    fi
+  fi
+  return "$failed"
+}
+
+backup_control_file() {
+  local path=$1 backup=$2 label=$3 mode owner links
+  if [[ -e $path || -L $path ]]; then
+    [[ -f $path && ! -L $path ]] || die "$label is linked or not a regular file; automatic provisioning is unsafe"
+    owner=$(stat -c %u -- "$path"); mode=$(stat -c %a -- "$path"); links=$(stat -c %h -- "$path")
+    [[ $owner == 0 && $links == 1 ]] || die "$label must be one root-owned file for safe temporary preservation"
+    (( (8#$mode & 0022) == 0 )) || die "$label is group/world writable; automatic provisioning is unsafe"
+    cp -a -- "$path" "$backup"
+    return 0
+  fi
+  return 1
+}
+
+install_policy_guard() {
+  local directory temporary
+  directory=$(dirname -- "$POLICY_RC_D")
+  assert_no_symlink_ancestors "$POLICY_RC_D" 'temporary policy-rc.d guard'
+  [[ -d $directory && ! -L $directory && $(stat -c %u -- "$directory") == 0 ]] || die 'canonical /usr/sbin is required for safe provisioning'
+  POLICY_RC_D_BACKUP="$BOOTSTRAP_TEMP/policy-rc.d.original"
+  if backup_control_file "$POLICY_RC_D" "$POLICY_RC_D_BACKUP" 'existing policy-rc.d'; then
+    POLICY_RC_D_EXISTED=1
+    [[ -x $POLICY_RC_D_BACKUP ]] || die 'existing policy-rc.d is not executable; automatic provisioning is unsafe'
+  else
+    POLICY_RC_D_EXISTED=0; POLICY_RC_D_BACKUP=''
+  fi
+  temporary=$(mktemp "$directory/.lgh-policy-rc.d.XXXXXXXX")
+  printf '%s\n%s\n' '#!/bin/sh' "# $OWNER_MARKER temporary prerequisite guard" >"$temporary"
+  printf '%s\n' 'for argument in "$@"; do' \
+    '  case "$argument" in' \
+    '    postgresql|postgresql.service|postgresql@*|postgresql-*) exit 101 ;;' \
+    '  esac' \
+    'done' >>"$temporary"
+  if (( POLICY_RC_D_EXISTED == 1 )); then
+    [[ $POLICY_RC_D_BACKUP =~ ^/[A-Za-z0-9_./+-]+$ ]] || die 'temporary policy-rc.d backup path is unsafe'
+    printf 'exec %s "$@"\n' "$POLICY_RC_D_BACKUP" >>"$temporary"
+  else
+    printf '%s\n' 'exit 0' >>"$temporary"
+  fi
+  chown 0:0 "$temporary"; chmod 0755 "$temporary"; mv -f -- "$temporary" "$POLICY_RC_D"
+  POLICY_GUARD_ACTIVE=1
+  local policy_status
+  set +e
+  "$POLICY_RC_D" postgresql.service start >/dev/null 2>&1
+  policy_status=$?
+  set -e
+  [[ $policy_status == 101 ]] || die 'temporary policy-rc.d did not deny service starts with status 101'
+}
+
+install_createcluster_guard() {
+  local directory temporary
+  directory=$(dirname -- "$CREATECLUSTER_CONF")
+  assert_no_symlink_ancestors "$CREATECLUSTER_CONF" 'temporary PostgreSQL createcluster guard'
+  [[ -d $directory && ! -L $directory && $(stat -c %u -- "$directory") == 0 ]] || die 'postgresql-common did not create canonical /etc/postgresql-common'
+  CREATECLUSTER_BACKUP="$BOOTSTRAP_TEMP/createcluster.conf.original"
+  if backup_control_file "$CREATECLUSTER_CONF" "$CREATECLUSTER_BACKUP" 'existing createcluster.conf'; then CREATECLUSTER_EXISTED=1; else CREATECLUSTER_EXISTED=0; CREATECLUSTER_BACKUP=''; fi
+  temporary=$(mktemp "$directory/.lgh-createcluster.XXXXXXXX")
+  printf '%s\n' "# $OWNER_MARKER temporary prerequisite guard" >"$temporary"
+  if (( CREATECLUSTER_EXISTED == 1 )); then
+    awk '!/^[[:space:]]*create_main_cluster[[:space:]]*=/' "$CREATECLUSTER_BACKUP" >>"$temporary"
+  fi
+  printf '%s\n' 'create_main_cluster = false' >>"$temporary"
+  chown 0:0 "$temporary"; chmod 0644 "$temporary"; mv -f -- "$temporary" "$CREATECLUSTER_CONF"
+  CREATECLUSTER_GUARD_ACTIVE=1
+  [[ $(grep -Ec '^[[:space:]]*create_main_cluster[[:space:]]*=[[:space:]]*false[[:space:]]*$' "$CREATECLUSTER_CONF") == 1 ]] \
+    || die 'temporary createcluster configuration does not disable the default cluster exactly once'
+}
+
+PROVISION_PREREQUISITES=0
+PROVISION_CONFIRMATION=''
+DEPLOY_OPTIONS=()
+parse_prerequisite_options() {
+  while (($#)); do
+    case "$1" in
+      --provision-prerequisites) PROVISION_PREREQUISITES=1; shift ;;
+      --confirm-prerequisite-provisioning)
+        (($# >= 2)) || die '--confirm-prerequisite-provisioning requires the exact acknowledgement token'
+        PROVISION_CONFIRMATION=$2; shift 2 ;;
+      *) DEPLOY_OPTIONS+=("$1"); shift ;;
+    esac
+  done
+  (( PROVISION_PREREQUISITES == 1 )) || [[ -z $PROVISION_CONFIRMATION ]] \
+    || die '--confirm-prerequisite-provisioning requires --provision-prerequisites'
+}
+
+prerequisite_gaps() {
+  local gaps=() tool pg_candidate=''
+  if (( TEST_MODE == 1 )) && [[ -z ${LGH_TEST_FORCE_MISSING_PREREQUISITES:-} || -e $ROOT_PREFIX/prerequisites-provisioned ]]; then
+    return 0
+  fi
+  for tool in jq openssl curl ip; do command -v "$tool" >/dev/null 2>&1 || gaps+=("$tool"); done
+  if [[ -x /usr/lib/postgresql/16/bin/postgres ]]; then
+    pg_candidate=/usr/lib/postgresql/16/bin
+  elif command -v pg_config >/dev/null 2>&1; then
+    pg_candidate=$(pg_config --bindir 2>/dev/null || true)
+    [[ -x $pg_candidate/postgres ]] || pg_candidate=''
+  fi
+  [[ -n $pg_candidate ]] || gaps+=(postgresql-server)
+  if (( TEST_MODE == 1 )) && [[ -n ${LGH_TEST_FORCE_MISSING_PREREQUISITES:-} ]]; then
+    IFS=, read -r -a gaps <<<"$LGH_TEST_FORCE_MISSING_PREREQUISITES"
+  fi
+  printf '%s\n' "${gaps[@]}"
+}
+
+confirm_prerequisite_provisioning() {
+  note ''
+  note 'Optional prerequisite provisioning will install only jq, OpenSSL, curl, iproute2, postgresql-common, and PostgreSQL 16 client/server packages.'
+  note 'APT will use an isolated source list containing only archive.ubuntu.com and security.ubuntu.com for Ubuntu 24.04 (noble); configured third-party repositories are not consulted.'
+  note 'PostgreSQL maintainer-script service starts are temporarily denied, and create_main_cluster=false is applied only for the package transaction; any existing policy-rc.d remains authoritative for unrelated services.'
+  if [[ -n $PROVISION_CONFIRMATION ]]; then
+    [[ $PROVISION_CONFIRMATION == "$PROVISION_ACK" ]] || die 'prerequisite provisioning acknowledgement token is incorrect'
+    return
+  fi
+  [[ -t 0 ]] || die "prerequisite provisioning needs a terminal or --confirm-prerequisite-provisioning $PROVISION_ACK"
+  printf 'Type PROVISION to authorize these Ubuntu package changes: '
+  local answer; read -r answer
+  [[ $answer == PROVISION ]] || die 'operator declined prerequisite provisioning'
+}
+
+provision_ubuntu_2404_prerequisites() {
+  [[ $DISTRO_ID == ubuntu && $DISTRO_VERSION == 24.04 ]] \
+    || die "automatic provisioning supports only amd64 Ubuntu 24.04. On $DISTRO_ID $DISTRO_VERSION, install jq, openssl, curl, iproute2, and distro PostgreSQL server/client 15-18 without a global cluster, then rerun without --provision-prerequisites"
+  confirm_prerequisite_provisioning
+  local bootstrap_parent source_list keyring keyring_mode keyring_links apt_bin apt_cache_bin dpkg_bin dpkg_query_bin pg_lsclusters_bin before_clusters after_clusters
+  local official_server_versions official_client_versions installed_version package official_versions
+  bootstrap_parent=$(host_path /run)
+  ensure_root_directory "$bootstrap_parent" 0755 'prerequisite bootstrap runtime directory'
+  BOOTSTRAP_TEMP=$(mktemp -d "$bootstrap_parent/lgh-prerequisites.XXXXXXXX")
+  chmod 0700 "$BOOTSTRAP_TEMP"; chown 0:0 "$BOOTSTRAP_TEMP"
+
+  install_policy_guard
+  if (( TEST_MODE == 1 )); then
+    "$POLICY_RC_D" unrelated-example.service start >/dev/null 2>&1 \
+      || die 'temporary policy-rc.d did not preserve the existing unrelated-service policy result'
+    mkdir -p -- "$(dirname -- "$CREATECLUSTER_CONF")"
+    chown 0:0 "$(dirname -- "$CREATECLUSTER_CONF")"
+    install_createcluster_guard
+    printf '%s\n' 'official-ubuntu-24.04: jq openssl curl iproute2 postgresql-common postgresql-16 postgresql-client-16' >"$ROOT_PREFIX/prerequisite-actions.log"
+    [[ ${LGH_TEST_FAIL_PREREQUISITE_PROVISIONING:-0} != 1 ]] || die 'injected prerequisite provisioning failure'
+    : >"$ROOT_PREFIX/prerequisites-provisioned"
+    restore_prerequisite_guards || die 'could not restore temporary prerequisite control files after fake-host provisioning'
+    rm -rf --one-file-system -- "$BOOTSTRAP_TEMP"; BOOTSTRAP_TEMP=''
+    return
+  fi
+
+  require_tool apt-get
+  require_tool apt-cache
+  require_tool dpkg
+  require_tool dpkg-query
+  apt_bin=$(validate_executable "$(command -v apt-get)" apt-get)
+  apt_cache_bin=$(validate_executable "$(command -v apt-cache)" apt-cache)
+  dpkg_bin=$(validate_executable "$(command -v dpkg)" dpkg)
+  dpkg_query_bin=$(validate_executable "$(command -v dpkg-query)" dpkg-query)
+  [[ $($dpkg_bin --print-architecture) == amd64 ]] || die 'automatic prerequisite provisioning supports only Ubuntu 24.04 amd64'
+  keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+  [[ -f $keyring && ! -L $keyring && $(stat -c %u -- "$keyring") == 0 ]] || die 'canonical Ubuntu archive keyring is missing or unsafe'
+  keyring_mode=$(stat -c %a -- "$keyring"); keyring_links=$(stat -c %h -- "$keyring")
+  (( (8#$keyring_mode & 0022) == 0 )) && [[ $keyring_links == 1 ]] || die 'canonical Ubuntu archive keyring permissions/link count are unsafe'
+  source_list="$BOOTSTRAP_TEMP/ubuntu-noble.list"
+  printf '%s\n' \
+    "deb [arch=amd64 signed-by=$keyring] http://archive.ubuntu.com/ubuntu noble main universe" \
+    "deb [arch=amd64 signed-by=$keyring] http://archive.ubuntu.com/ubuntu noble-updates main universe" \
+    "deb [arch=amd64 signed-by=$keyring] http://security.ubuntu.com/ubuntu noble-security main universe" >"$source_list"
+  chown 0:0 "$source_list"; chmod 0600 "$source_list"
+  local apt_options=(-o "Dir::Etc::sourcelist=$source_list" -o Dir::Etc::sourceparts=- -o Dir::Etc::preferencesparts=- -o APT::Get::List-Cleanup=1)
+  "$apt_bin" "${apt_options[@]}" update
+  DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l "$apt_bin" "${apt_options[@]}" --yes --no-install-recommends --no-upgrade --no-remove \
+    -o Dpkg::Options::=--force-confold install jq openssl curl iproute2 postgresql-common
+  install_createcluster_guard
+  require_tool pg_lsclusters
+  pg_lsclusters_bin=$(validate_executable "$(command -v pg_lsclusters)" pg_lsclusters)
+  before_clusters=$($pg_lsclusters_bin --no-header 2>/dev/null || true)
+  official_server_versions=$("$apt_cache_bin" "${apt_options[@]}" madison postgresql-16 | awk '{print $3}' | LC_ALL=C sort -u)
+  official_client_versions=$("$apt_cache_bin" "${apt_options[@]}" madison postgresql-client-16 | awk '{print $3}' | LC_ALL=C sort -u)
+  [[ -n $official_server_versions && -n $official_client_versions ]] \
+    || die 'official Ubuntu 24.04 repositories did not offer the required PostgreSQL 16 packages'
+  for package in postgresql-16 postgresql-client-16; do
+    if [[ $package == postgresql-16 ]]; then official_versions=$official_server_versions; else official_versions=$official_client_versions; fi
+    installed_version=$($dpkg_query_bin -W -f='${Version}\n' "$package" 2>/dev/null || true)
+    [[ -z $installed_version ]] || grep -Fx "$installed_version" <<<"$official_versions" >/dev/null \
+      || die "$package is installed at a version absent from the isolated official Ubuntu 24.04 repositories; automatic provisioning will not use or replace it"
+  done
+  DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l "$apt_bin" "${apt_options[@]}" --yes --no-install-recommends --no-upgrade --no-remove \
+    -o Dpkg::Options::=--force-confold install postgresql-16 postgresql-client-16
+  for package in postgresql-16 postgresql-client-16; do
+    if [[ $package == postgresql-16 ]]; then official_versions=$official_server_versions; else official_versions=$official_client_versions; fi
+    installed_version=$($dpkg_query_bin -W -f='${Version}\n' "$package" 2>/dev/null || true)
+    [[ -n $installed_version ]] && grep -Fx "$installed_version" <<<"$official_versions" >/dev/null \
+      || die "$package was not installed at a version from the isolated official Ubuntu 24.04 repositories"
+  done
+  after_clusters=$($pg_lsclusters_bin --no-header 2>/dev/null || true)
+  [[ $after_clusters == "$before_clusters" ]] || die 'PostgreSQL package transaction changed the global cluster list; inspect the host before continuing'
+  [[ -x /usr/lib/postgresql/16/bin/postgres ]] || die 'official Ubuntu PostgreSQL 16 server tools were not installed'
+  restore_prerequisite_guards || die 'could not restore temporary prerequisite control files; inspect the host before continuing'
+  rm -rf --one-file-system -- "$BOOTSTRAP_TEMP"; BOOTSTRAP_TEMP=''
+}
+
+guided_prerequisite_bootstrap() {
+  local gaps
+  gaps=$(prerequisite_gaps)
+  [[ -n $gaps ]] || return 0
+  if (( PROVISION_PREREQUISITES == 0 )); then
+    if [[ $DISTRO_ID == ubuntu && $DISTRO_VERSION == 24.04 ]]; then
+      die "missing prerequisite(s): ${gaps//$'\n'/, }. Rerun with --provision-prerequisites and review the separate explicit confirmation, or install the Ubuntu 24.04 official packages jq openssl curl iproute2 postgresql-16 postgresql-client-16"
+    fi
+    die "missing prerequisite(s): ${gaps//$'\n'/, }. Automatic provisioning is unavailable on $DISTRO_ID $DISTRO_VERSION; install jq, openssl, curl, iproute2, and distro PostgreSQL server/client 15-18 without a global cluster"
+  fi
+  provision_ubuntu_2404_prerequisites
 }
 
 HOST_ID_SHA256=''
@@ -298,26 +578,23 @@ validate_executable() {
 }
 
 NODE_BIN=''
+BOOTSTRAP_NODE_BIN=''
 PG_BIN=''
-detect_prerequisites() {
-  local tool
-  for tool in openssl curl ip systemctl runuser systemd-sysusers; do
-    if (( TEST_MODE == 0 )); then require_tool "$tool"; fi
-  done
-  require_tool node
-  NODE_BIN=$(validate_executable "$(command -v node)" Node)
-  "$NODE_BIN" -e 'const [a,b]=process.versions.node.split(".").map(Number);if(a<22||(a===22&&b<22)||a>=25)process.exit(1)' \
-    || die "Node $($NODE_BIN -p 'process.versions.node') is unsupported; install >=22.22.0 and <25 without curl|sh"
+detect_postgresql_prerequisite() {
   if (( TEST_MODE == 1 )); then
     PG_BIN="$ROOT_PREFIX/fake-postgresql/bin"
     mkdir -p -- "$PG_BIN"
     return
   fi
-  local pg_config candidate
-  pg_config=$(command -v pg_config || true)
-  [[ -n $pg_config ]] || die 'PostgreSQL server tools are missing; install a supported Debian/Ubuntu PostgreSQL package (15-18) first'
-  pg_config=$(validate_executable "$pg_config" 'PostgreSQL pg_config')
-  candidate=$($pg_config --bindir)
+  local pg_config candidate=''
+  if [[ -x /usr/lib/postgresql/16/bin/postgres ]]; then
+    candidate=/usr/lib/postgresql/16/bin
+  else
+    pg_config=$(command -v pg_config || true)
+    [[ -n $pg_config ]] || die 'PostgreSQL server tools are missing; on Ubuntu 24.04 use the explicitly confirmed --provision-prerequisites path, otherwise install supported distro packages (15-18) without a global cluster'
+    pg_config=$(validate_executable "$pg_config" 'PostgreSQL pg_config')
+    candidate=$($pg_config --bindir)
+  fi
   candidate=$(realpath -- "$candidate")
   [[ $candidate =~ ^/usr/(lib/postgresql/[0-9]+/bin|bin)$ ]] || die 'PostgreSQL tools must come from a canonical system package path'
   local binary
@@ -328,6 +605,37 @@ detect_prerequisites() {
   major=$($candidate/postgres --version | sed -E 's/.* ([0-9]+)(\..*)?$/\1/')
   [[ $major =~ ^(15|16|17|18)$ ]] || die "PostgreSQL major $major is unsupported; use 15-18"
   PG_BIN=$candidate
+}
+
+detect_deploy_prerequisites() {
+  local tool
+  [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'this bundle contains the supported official Node Linux x64 runtime; target must be Linux x86_64/amd64'
+  for tool in openssl curl ip systemctl runuser systemd-sysusers; do
+    if (( TEST_MODE == 0 )); then require_tool "$tool"; fi
+  done
+  BOOTSTRAP_NODE_BIN=$(validate_executable "$PAYLOAD_DIR/runtime/node/bin/node" 'bundled Node')
+  local bundled_version actual_version
+  bundled_version=$(jq -r .bundledNodeVersion "$RELEASE_JSON")
+  actual_version=$($BOOTSTRAP_NODE_BIN -p 'process.versions.node')
+  "$BOOTSTRAP_NODE_BIN" -e 'const [a,b]=process.versions.node.split(".").map(Number);if(a!==22||b<22)process.exit(1)' \
+    || { (( TEST_MODE == 1 )) || die "bundled Node $actual_version is unsupported; artifact requires Node 22.22.0 or newer Node 22"; }
+  if (( TEST_MODE == 0 )); then
+    [[ $actual_version == "$bundled_version" ]] || die 'bundled Node executable version differs from signed release metadata'
+  fi
+  detect_postgresql_prerequisite
+}
+
+detect_installed_prerequisites() {
+  local tool resolved
+  [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'installed bundled Node requires Linux x86_64/amd64'
+  for tool in jq openssl curl ip systemctl runuser systemd-sysusers; do
+    if (( TEST_MODE == 0 )); then require_tool "$tool"; fi
+  done
+  [[ $NODE_BIN == "$CURRENT_LINK/node/bin/node" ]] || die 'installer state does not select the bundled Node runtime'
+  resolved=$(validate_executable "$NODE_BIN" 'installed bundled Node')
+  "$resolved" -e 'const [a,b]=process.versions.node.split(".").map(Number);if(a!==22||b<22)process.exit(1)' \
+    || { (( TEST_MODE == 1 )) || die 'installed bundled Node is outside the supported Node 22 range'; }
+  detect_postgresql_prerequisite
 }
 
 is_virtual_name() {
@@ -347,7 +655,8 @@ select_network() {
     ip -j -4 route show default >"$routes"
   fi
   local selected
-  if ! selected=$($NODE_BIN --input-type=module - "$addresses" "$routes" <<'NODE'
+  local selection_node=${BOOTSTRAP_NODE_BIN:-$NODE_BIN}
+  if ! selected=$($selection_node --input-type=module - "$addresses" "$routes" <<'NODE'
 import { readFileSync } from 'node:fs';
 process.on('uncaughtException',error=>{process.stderr.write(`network selection refused: ${error instanceof Error?error.message:'invalid network data'}\n`);process.exit(1);});
 const addresses=JSON.parse(readFileSync(process.argv[2],'utf8'));
@@ -713,6 +1022,7 @@ install_release() {
   chown -R 0:0 "$temporary"
   find "$temporary" -type d -exec chmod 0755 {} +
   find "$temporary" -type f -exec chmod 0644 {} +
+  chmod 0755 "$temporary/node/bin/node"
   mv -- "$temporary" "$destination"
   ROLLBACK_NEW_TEMP=''
   ROLLBACK_NEW_RELEASE_CREATED=1
@@ -1105,6 +1415,14 @@ installer_exit() {
       update) rollback_update || warn 'update rollback was incomplete; retained recovery material requires operator review' ;;
     esac
   fi
+  restore_prerequisite_guards || warn "temporary prerequisite controls could not be restored exactly; recovery copies remain at $BOOTSTRAP_TEMP"
+  if [[ -n $BOOTSTRAP_TEMP && $BOOTSTRAP_TEMP == "$ROOT_PREFIX/run/lgh-prerequisites."* && -d $BOOTSTRAP_TEMP ]]; then
+    if (( POLICY_GUARD_ACTIVE == 0 && CREATECLUSTER_GUARD_ACTIVE == 0 )); then
+      rm -rf --one-file-system -- "$BOOTSTRAP_TEMP"
+    else
+      warn "prerequisite recovery directory retained: $BOOTSTRAP_TEMP"
+    fi
+  fi
   cleanup_staged_bundle
   cleanup_pending_state
   if [[ -n $EXIT_SIGNAL ]]; then warn "installer interrupted by $EXIT_SIGNAL"; fi
@@ -1140,7 +1458,7 @@ parse_deploy_options() {
   done
   [[ $LAN_PORT =~ ^[0-9]+$ ]] && (( LAN_PORT >= 1024 && LAN_PORT <= 65535 )) || die 'port must be an unprivileged integer from 1024 through 65535'
   local normalized
-  normalized=$($NODE_BIN -e 'const s=process.argv[1].normalize("NFKC").trim();if(!s||s!==process.argv[1]||s.length>64||/[\u0000-\u001f\u007f]/.test(s))process.exit(1);process.stdout.write(s)' "$SERVER_NAME") \
+  normalized=$("${BOOTSTRAP_NODE_BIN:-$NODE_BIN}" -e 'const s=process.argv[1].normalize("NFKC").trim();if(!s||s!==process.argv[1]||s.length>64||/[\u0000-\u001f\u007f]/.test(s))process.exit(1);process.stdout.write(s)' "$SERVER_NAME") \
     || die 'server name must be normalized, trimmed, non-control text of at most 64 characters'
   SERVER_NAME=$normalized
 }
@@ -1213,17 +1531,22 @@ perform_update() {
 }
 
 deploy_command() {
+  parse_prerequisite_options "$@"
   validate_fixed_path_ancestors
+  validate_bundle_transport
+  validate_distro
+  guided_prerequisite_bootstrap
+  require_runtime_tools
   validate_bundle
   stage_verified_bundle
-  validate_distro
   detect_host_identity
-  detect_prerequisites
-  local detected_node_bin=$NODE_BIN detected_pg_bin=$PG_BIN
-  parse_deploy_options "$@"
+  detect_deploy_prerequisites
+  local detected_pg_bin=$PG_BIN
+  parse_deploy_options "${DEPLOY_OPTIONS[@]}"
   select_network
   local release_id existing=0 installed=true
   release_id=$(jq -r .releaseId "$RELEASE_JSON")
+  NODE_BIN="$CURRENT_LINK/node/bin/node"
   if [[ -e $STATE_FILE || -L $STATE_FILE ]]; then
     existing=1
     validate_state
@@ -1235,8 +1558,8 @@ deploy_command() {
     [[ $HOST_ID_SHA256 == $(state_value hostIdSha256) ]] || die 'this existing install belongs to a different machine-id; no state was changed'
     [[ $INTERFACE_NAME == "$INTERFACE_EXPECTED" && $BIND_ADDRESS == "$ADDRESS_EXPECTED" && $LAN_PORT == "$PORT_EXPECTED" ]] \
       || die 'this existing install belongs to a different host/network/port; no state was changed'
-    [[ $detected_node_bin == $(state_value nodeBinary) && $detected_pg_bin == $(state_value postgresBin) ]] \
-      || die 'installed Node/PostgreSQL tool paths differ from current supported system prerequisites'
+    [[ $NODE_BIN == $(state_value nodeBinary) && $detected_pg_bin == $(state_value postgresBin) ]] \
+      || die 'installed bundled Node/PostgreSQL tool paths differ from current supported prerequisites'
     SERVER_NAME=$(state_value serverName)
     NODE_BIN=$(state_value nodeBinary)
     PG_BIN=$(state_value postgresBin)
@@ -1307,7 +1630,7 @@ doctor_command() {
   validate_distro
   detect_host_identity
   [[ $HOST_ID_SHA256 == $(state_value hostIdSha256) ]] || die 'installed state belongs to a different machine-id'
-  detect_prerequisites
+  detect_installed_prerequisites
   [[ $NODE_BIN == $(state_value nodeBinary) && $PG_BIN == $(state_value postgresBin) ]] \
     || die 'installed Node/PostgreSQL tool paths differ from current supported system prerequisites'
   select_network
@@ -1396,14 +1719,21 @@ From an extracted, checksum-verified bundle:
   sudo ./Install install [--yes] [--server-name 'Family games'] [--port 8443]
   sudo ./Install update  [--yes]
 
+Optional Ubuntu 24.04 amd64 official-repository prerequisites (separate confirmation):
+  sudo ./Install install --provision-prerequisites
+  noninteractive acknowledgement: $PROVISION_ACK
+
 After installation:
   sudo $INSTALLED_LAUNCHER status
   sudo $INSTALLED_LAUNCHER doctor
   sudo $INSTALLED_LAUNCHER pair 'Player name'
   sudo $INSTALLED_LAUNCHER uninstall [--yes]
 
-The installer never modifies a firewall, router, proxy, unrelated service, global
-PostgreSQL cluster, or existing credential. Uninstall preserves data/config/backups.
+The artifact supplies its own verified official Node 22 runtime. Optional package
+provisioning never adds or consults third-party repositories, temporarily blocks
+PostgreSQL service starts, and disables default cluster creation. The deployment
+never modifies a firewall, router, proxy, unrelated service, global PostgreSQL
+cluster, or existing credential. Uninstall preserves data/config/backups.
 EOF
 }
 
@@ -1411,6 +1741,11 @@ trap installer_exit EXIT
 trap 'handle_signal INT 130' INT
 trap 'handle_signal TERM 143' TERM
 trap 'handle_signal HUP 129' HUP
+
+require_bootstrap_tools
+case "$COMMAND" in
+  status|doctor|pair|uninstall) require_runtime_tools ;;
+esac
 
 case "$COMMAND" in
   install|update|status|doctor|pair|uninstall) acquire_installer_lock ;;
