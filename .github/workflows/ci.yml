@@ -28,6 +28,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Test LAN installer
+        run: npm run test:lan-installer
       - run: npm run check:expo
       - run: npm run export:android
       - run: npm run export:web
