@@ -984,8 +984,7 @@ test('transport keeps one timeout lifecycle per keepalive socket', async () => {
   }
 });
 
-test('transport bounds handshakes, pending upgrades, message queues, session lifetime, and shutdown', { timeout: 10_000 }, async () => {
-  const match = await setupMatch(services, false);
+test('transport bounds incomplete TLS handshakes with an absolute deadline', async () => {
   const tls = await tlsMaterial();
   const transport = new LoopbackTlsTransport({
     tls,
@@ -994,21 +993,10 @@ test('transport bounds handshakes, pending upgrades, message queues, session lif
     lobby: services.lobby,
     coordinator: services.coordinator,
     limits: {
-      maxTcpConnections: 4,
-      maxConnections: 3,
-      maxPendingUpgrades: 1,
-      maxQueuedMessages: 1,
       tlsHandshakeTimeoutMs: 60,
-      requestTimeoutMs: 2_000,
-      webSocketHeartbeatMs: 40,
-      webSocketIdleTimeoutMs: 2_000,
-      shutdownGraceMs: 60,
     },
   });
   const listener = await transport.listen();
-  let silentWebSocket: TLSSocket | undefined;
-  let pendingUpgradeSocket: TLSSocket | undefined;
-  let deniedUpgradeSocket: TLSSocket | undefined;
   try {
     const silentTcp = netConnect({ host: listener.host, port: listener.port });
     const silentClosed = once(silentTcp, 'close');
@@ -1042,6 +1030,36 @@ test('transport bounds handshakes, pending upgrades, message queues, session lif
     }
     assert.ok(dripWrites >= 3, 'peer did not drip long enough to exercise an absolute deadline');
     assert.ok(Date.now() - dripStartedAt < 300, 'drip TLS handshake exceeded its absolute deadline');
+  } finally {
+    await transport.close();
+  }
+});
+
+test('transport bounds pending upgrades, message queues, session lifetime, and shutdown', { timeout: 10_000 }, async () => {
+  const match = await setupMatch(services, false);
+  const tls = await tlsMaterial();
+  const transport = new LoopbackTlsTransport({
+    tls,
+    allowedOrigin: 'https://app.test',
+    identities: services.identities,
+    lobby: services.lobby,
+    coordinator: services.coordinator,
+    limits: {
+      maxTcpConnections: 4,
+      maxConnections: 3,
+      maxPendingUpgrades: 1,
+      maxQueuedMessages: 1,
+      requestTimeoutMs: 2_000,
+      webSocketHeartbeatMs: 40,
+      webSocketIdleTimeoutMs: 2_000,
+      shutdownGraceMs: 60,
+    },
+  });
+  const listener = await transport.listen();
+  let silentWebSocket: TLSSocket | undefined;
+  let pendingUpgradeSocket: TLSSocket | undefined;
+  let deniedUpgradeSocket: TLSSocket | undefined;
+  try {
 
     const blocker = await services.pool.connect();
     try {
@@ -1049,7 +1067,15 @@ test('transport bounds handshakes, pending upgrades, message queues, session lif
       await blocker.query('SELECT id FROM sessions WHERE id = $1 FOR UPDATE', [match.host.sessionId]);
       const firstUpgrade = beginRawWebSocket(listener.origin, tls.cert, match.host.sessionToken);
       pendingUpgradeSocket = firstUpgrade.socket;
-      await delay(40);
+      await waitFor(async () => {
+        const waiting = await services.pool.query<{ count: string }>(
+          `SELECT count(*)::text AS count FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock'
+              AND query LIKE '%FROM sessions s%'
+              AND query LIKE '%FOR SHARE OF s, d%'`,
+        );
+        return Number(waiting.rows[0]?.count ?? 0) >= 1;
+      });
       const secondUpgrade = beginRawWebSocket(listener.origin, tls.cert, match.guest.sessionToken);
       deniedUpgradeSocket = secondUpgrade.socket;
       const secondResponse = await Promise.race([
@@ -1143,15 +1169,29 @@ function beginRawWebSocket(origin: string, cert: Buffer, token: string): {
   });
   const response = new Promise<string>((resolve, reject) => {
     let headers = '';
+    const cleanup = () => {
+      socket.off('data', onData);
+      socket.off('error', onError);
+      socket.off('close', onClose);
+    };
     const onData = (chunk: Buffer) => {
       headers += chunk.toString('latin1');
       if (headers.includes('\r\n\r\n')) {
-        socket.off('data', onData);
+        cleanup();
         resolve(headers.slice(0, headers.indexOf('\r\n\r\n') + 4));
       }
     };
+    const onError = (error: Error) => {
+      cleanup();
+      reject(error);
+    };
+    const onClose = () => {
+      cleanup();
+      reject(new Error('raw WebSocket peer closed before sending complete response headers'));
+    };
     socket.on('data', onData);
-    socket.once('error', reject);
+    socket.once('error', onError);
+    socket.once('close', onClose);
     socket.once('secureConnect', () => {
       const key = randomBytes(16).toString('base64');
       socket.write([
