@@ -2,7 +2,7 @@
 
 This TypeScript workspace contains the authoritative server plus its fail-closed operations boundary. Automated transport remains hard-coded to TLS on exact `127.0.0.1` with an ephemeral port. The separate production launcher requires an exact acknowledgement at both parser and API boundaries, verifies the selected local RFC1918 interface/CIDR, TLS/key/IP SAN and bounded private secret files, and uses only explicit private Unix-socket PostgreSQL settings. Startup signals are captured before awaited initialization; shutdown drains transport work before ending the pool and exits nonzero if its hard deadline is exceeded.
 
-See [`docs/multiplayer/SERVER.md`](../docs/multiplayer/SERVER.md) for protocol semantics and [`docs/multiplayer/OPERATIONS.md`](../docs/multiplayer/OPERATIONS.md) for production configuration, inactive service templates, backup/restore, and remaining physical/release gates.
+See [`docs/multiplayer/SERVER.md`](../docs/multiplayer/SERVER.md) for protocol semantics and [`docs/multiplayer/OPERATIONS.md`](../docs/multiplayer/OPERATIONS.md) for production configuration, the guided Ubuntu/Debian prerelease installer, service templates, backup/restore, and remaining physical/release gates.
 
 Useful commands from the repository root:
 

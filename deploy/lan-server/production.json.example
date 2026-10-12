@@ -17,10 +17,10 @@
     "credentialHashKeyFile": "/etc/little-game-hub/credential-hash.key"
   },
   "database": {
-    "socketDirectory": "/run/postgresql-lgh",
-    "port": 5432,
+    "socketDirectory": "/run/little-game-hub",
+    "port": 55432,
     "database": "little_game_hub",
-    "user": "little_game_hub",
+    "user": "little-game-hub",
     "maxConnections": 12,
     "connectTimeoutMs": 2000,
     "queryTimeoutMs": 2000

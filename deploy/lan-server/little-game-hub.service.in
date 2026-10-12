@@ -1,8 +1,9 @@
 [Unit]
 Description=Little Game Hub private-LAN authoritative server
-Documentation=@@INSTALL_ROOT@@/docs/multiplayer/OPERATIONS.md
-After=network.target
-ConditionPathIsRegular=/etc/little-game-hub/server.json
+Documentation=file:@@INSTALL_ROOT@@/docs/multiplayer/OPERATIONS.md
+Requires=little-game-hub-db.service
+After=network.target little-game-hub-db.service
+ConditionPathExists=/etc/little-game-hub/server.json
 
 [Service]
 Type=simple

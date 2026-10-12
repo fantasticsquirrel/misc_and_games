@@ -15,6 +15,11 @@ import {
   validateTlsMaterial,
 } from '../src/index.js';
 import { parseProductionStartArguments, startProductionServer } from '../src/production.js';
+import {
+  LOCAL_PAIRING_ACKNOWLEDGEMENT,
+  issueLocalPairing,
+  parseLocalPairingArguments,
+} from '../src/admin-cli.js';
 
 const temporaryDirectories: string[] = [];
 
@@ -120,6 +125,36 @@ test('production start syntax requires an explicit exact acknowledgement and rej
   });
   assert.equal(typeof pool.options.password, 'function', 'production pool must suppress ~/.pgpass fallback');
   await pool.end();
+});
+
+test('local pairing is an exact acknowledged, non-root, local-only admin command', async () => {
+  assert.deepEqual(parseLocalPairingArguments([
+    'pair',
+    '--display-name', 'Alex',
+    '--config', '/etc/little-game-hub/server.json',
+    '--acknowledgement', LOCAL_PAIRING_ACKNOWLEDGEMENT,
+  ]), {
+    configPath: '/etc/little-game-hub/server.json',
+    displayName: 'Alex',
+    acknowledgement: LOCAL_PAIRING_ACKNOWLEDGEMENT,
+  });
+  for (const invalid of [
+    ['pair', '--config', '/tmp/config'],
+    ['pair', '--config', '/tmp/config', '--display-name', 'Alex', '--acknowledgement', 'yes'],
+    ['pair', '--config', '/tmp/config', '--display-name', 'Alex', '--unknown', 'value'],
+  ]) assert.throws(() => parseLocalPairingArguments(invalid), /Usage|acknowledgement|Unknown/);
+  await assert.rejects(issueLocalPairing({
+    configPath: '/does/not/matter',
+    displayName: 'Alex',
+    acknowledgement: 'not-the-acknowledgement' as typeof LOCAL_PAIRING_ACKNOWLEDGEMENT,
+  }), /acknowledgement/);
+  if (process.geteuid?.() === 0) {
+    await assert.rejects(issueLocalPairing({
+      configPath: '/does/not/matter',
+      displayName: 'Alex',
+      acknowledgement: LOCAL_PAIRING_ACKNOWLEDGEMENT,
+    }), /refuses to run as root/);
+  }
 });
 
 async function productionFixture(): Promise<{ directory: string; configPath: string; config: Record<string, unknown> }> {

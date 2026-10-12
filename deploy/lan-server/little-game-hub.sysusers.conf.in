@@ -1,3 +1,5 @@
 g @@SERVICE_GROUP@@ -
+u @@DATABASE_USER@@ - "Little Game Hub private database" /var/lib/little-game-hub /usr/sbin/nologin
 u @@SERVICE_USER@@ - "Little Game Hub server" /nonexistent /usr/sbin/nologin
+m @@DATABASE_USER@@ @@SERVICE_GROUP@@
 m @@SERVICE_USER@@ @@SERVICE_GROUP@@

@@ -20,14 +20,14 @@ The `server/` npm workspace is a modular TypeScript/Node service library backed 
 - concrete bundled adapters for casual Chess and American/English Checkers, plus an independently implemented test-only private counter module that is absent from the production registry;
 - TLS-only loopback HTTP/WSS integration proof with Origin/auth checks, bounded inputs/resources, post-commit ACK/update delivery, heartbeats, current-session cleanup, and explicit reconciliation.
 - a production-only CLI/config boundary requiring exact acknowledgement, canonical selected-interface RFC1918 IPv4/CIDR policy, pre-TLS direct-source admission, deliberate IPv6/mapped-IPv6 and forwarding-header rejection, verified TLS/key/IP-SAN/secrets, explicit private Unix-socket PostgreSQL, schema readiness, and graceful signals;
-- inactive deployment templates and explicit bounded logical backup/restore tooling, with real disposable-cluster restoration of sessions, matches, events, receipts, duplicate replay, and continued play over exact-loopback TLS.
+- a manifest-verified guided Ubuntu/Debian systemd prerelease installer, review templates, and explicit bounded logical backup/restore tooling, with fake-host install/update/rollback proof and real disposable-cluster restoration of sessions, matches, events, receipts, duplicate replay, and continued play over exact-loopback TLS.
 
 The existing mobile offline engines, save version 1 formats, compatibility wrappers, AI, and no-network behavior are unchanged. Chess and Checkers now expose a separate Local network UI backed by the reusable app client and Android pinned transport described in `docs/multiplayer/APP.md`.
 
 ## Deliberately not delivered
 
 - A production `npm start --workspace server -- ...` entry point now exists but was not invoked against a LAN address. It rejects loopback/wildcard/public/DNS/IPv6 configuration. Tests bind only exact `127.0.0.1` on ephemeral ports.
-- No IPv4/IPv6 host firewall proof, container publishing, service installation/activation, deployment, or capacity claim exists. Deployment files are inactive templates only.
+- No IPv4/IPv6 host firewall proof, container publishing, actual host service installation/activation, deployment, or capacity claim exists. The guided installer was exercised only against an explicit disposable fake-host boundary on this VPS.
 - Production Android pairing/trust source exists and builds, but no installed-device evidence exists. Phase A hardware validation remains pending.
 - No release, main-branch merge, public service, telemetry, external login, credential rotation, or changes to `.hermes/` are part of this work.
 - Scheduled deadlines and multi-worker delivery remain later milestones.
