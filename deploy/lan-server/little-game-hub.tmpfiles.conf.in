@@ -1,0 +1,2 @@
+d /etc/little-game-hub 0710 root @@SERVICE_GROUP@@ -
+d /var/backups/little-game-hub 0700 @@SERVICE_USER@@ @@SERVICE_GROUP@@ -

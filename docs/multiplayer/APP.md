@@ -4,6 +4,8 @@ Date: 2026-10-12
 
 Status: **implemented source and automated loopback/build proof; not released or deployed**. Installed-device validation remains **PENDING**. A debug APK/JVM test, web screenshot, or loopback PostgreSQL test is not evidence that two installed phones can connect over the intended LAN.
 
+The server operations-readiness milestone did not edit mobile UI, Android source, build numbers, signing, credentials, or release configuration. Its availability-only Android preparation and future exact-artifact verification runbook are in [`OPERATIONS.md`](./OPERATIONS.md). No emulator or installed-device result was substituted for the pending hardware gate.
+
 ## User flow
 
 Chess and Checkers keep their existing computer and same-device modes. From **New game**, choose **Play on local network** to enter the separate network flow. Opening or leaving it does not replace the offline position or write a remote position into an offline save.
@@ -137,7 +139,7 @@ Validation after the final lockfile:
 - UI local: baseline and matching library captures, externally labeled setup/pair/lobby/match/reconnect fixture evidence, and real offline-mode entry at phone/tablet widths.
 - **PENDING installed device:** two installed Android clients; intended subnet success; unintended routed/VPN/guest rejection; wrong-pin and expired/wrong-SAN behavior on device; background/resume/cancel; internet-disconnected play; actual listener/firewall inspection.
 
-No production LAN bind/host policy, listener/service, deployment, release signing, main merge, public preview, backup/restore, monitoring, or load claim is delivered here. Installed two-device behavior remains unproved.
+Production LAN bind/source policy, inactive service templates, and backup/restore software now exist as a separate server-operations milestone, but no listener/service/deployment/firewall/release action occurred. Release signing, main merge, public preview, monitoring, load, and installed two-device behavior remain unproved.
 
 ## Scoped OWASP evidence
 

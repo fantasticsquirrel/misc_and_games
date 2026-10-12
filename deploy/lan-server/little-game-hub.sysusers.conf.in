@@ -1,0 +1,3 @@
+g @@SERVICE_GROUP@@ -
+u @@SERVICE_USER@@ - "Little Game Hub server" /nonexistent /usr/sbin/nologin
+m @@SERVICE_USER@@ @@SERVICE_GROUP@@

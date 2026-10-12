@@ -8,6 +8,8 @@ App-integration execution note (2026-10-12): after being asked which next work r
 
 Lifecycle execution note (2026-10-12): Jon separately authorized the next LAN milestone. The feature branch now implements server-authoritative resign/draw decisions, mutually agreed fresh rematches with optional agreed seat swap, and explicit generation-idempotent room leave with deterministic host replacement. Real two-client exact-loopback TLS/disposable-PostgreSQL tests cover lost acknowledgements, reconstruction, races, authorization, revocation, and rollback. This still does not satisfy the **PENDING** installed-device, production listener/firewall, merge, deployment, or release gates.
 
+Operations-readiness execution note (2026-10-12): Jon explicitly authorized the bounded LAN server operations milestone. The feature branch now includes a fail-closed production CLI/config boundary, canonical selected-interface RFC1918 IPv4/source-CIDR admission before TLS, deliberate IPv6/mapped/proxy rejection, validated TLS/secrets/private Unix-socket PostgreSQL, readiness and graceful shutdown, inactive service templates, and bounded logical backup/restore with real disposable-cluster replay proof. No production LAN listener/service/firewall/gateway/credential/release action was performed. Physical LAN, two-device, firewall/routing, encrypted backup custody, load, merge, deployment, and release gates remain **PENDING**.
+
 ## 1. Architecture and scope
 
 Build an authoritative TypeScript/Node modular monolith on Linux with PostgreSQL, HTTP for setup/lobbies and WebSockets for live commands/updates. Reuse the existing pure TypeScript Chess and Checkers engines rather than duplicating their rules in Python. Start with one process and one database, without Redis, microservices or Kubernetes.
@@ -162,6 +164,8 @@ Test-only 3–4-player module with private hands, seeded test randomness, trade 
 ### F — Linux release
 
 Versioned image/config, binding validation, health/log rotation/resource limits, backup/restore/upgrade instructions. Exit: allow/deny network tests, internet-disconnected play, fresh-database restore and actual installed APK tests.
+
+Implementation record: the non-container production config/start boundary, health/readiness, signal shutdown, inactive native-service templates, and safe logical backup/restore/reconstruction proof are delivered in software. Phase F is not complete: no service was installed or activated, no real LAN/firewall/gateway/IPv6 path was exercised, no load target was measured, no encrypted off-host retention or upgrade/rollback rehearsal occurred, and no installed APK/device gate passed.
 
 ## 17. Verification matrix
 

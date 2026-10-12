@@ -1,4 +1,3 @@
-import { setTimeout as delay } from 'node:timers/promises';
 import { createHash, X509Certificate } from 'node:crypto';
 import { createServer, type Server as HttpsServer } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -11,6 +10,7 @@ import { MatchCoordinator } from './coordinator.js';
 import { DomainError, isDomainError } from './errors.js';
 import { IdentityService } from './identity.js';
 import { LobbyService } from './lobby.js';
+import { ProductionNetworkPolicy } from './network-policy.js';
 
 const MAX_HTTP_BODY_BYTES = 16 * 1024;
 const MAX_JSON_DEPTH = 12;
@@ -27,6 +27,7 @@ export interface SecurityLogRecord {
 export interface TransportLimits {
   readonly rateLimitPerMinute: number;
   readonly liveMessagesPerMinute: number;
+  readonly maxSourceKeys: number;
   readonly maxTcpConnections: number;
   readonly maxConnections: number;
   readonly maxPendingUpgrades: number;
@@ -43,6 +44,7 @@ export interface TransportLimits {
 const DEFAULT_LIMITS: TransportLimits = {
   rateLimitPerMinute: 120,
   liveMessagesPerMinute: 120,
+  maxSourceKeys: 1024,
   maxTcpConnections: 48,
   maxConnections: 32,
   maxPendingUpgrades: 8,
@@ -56,7 +58,7 @@ const DEFAULT_LIMITS: TransportLimits = {
   shutdownGraceMs: 500,
 };
 
-export interface LoopbackTransportOptions {
+interface CommonTransportOptions {
   readonly tls: Pick<SecureContextOptions, 'key' | 'cert' | 'ca'>;
   readonly allowedOrigin: string;
   readonly identities: IdentityService;
@@ -65,8 +67,22 @@ export interface LoopbackTransportOptions {
   readonly serverName?: string;
   readonly log?: (record: SecurityLogRecord) => void;
   readonly limits?: Partial<TransportLimits>;
+  readonly readiness?: () => Promise<boolean>;
   /** Deprecated compatibility shorthand; prefer limits.rateLimitPerMinute. */
   readonly rateLimitPerMinute?: number;
+}
+
+export interface LoopbackTransportOptions extends CommonTransportOptions {}
+
+export interface ProductionLanTransportOptions extends CommonTransportOptions {
+  readonly networkPolicy: ProductionNetworkPolicy;
+  readonly port: number;
+}
+
+interface TransportBoundary {
+  readonly host: string;
+  readonly port: number;
+  readonly allowsSource: (address: string | undefined) => boolean;
 }
 
 export interface ServerIdentityView {
@@ -91,12 +107,19 @@ interface LiveConnection {
 
 class SlidingWindowLimiter {
   readonly #attempts = new Map<string, number[]>();
-  constructor(readonly limit: number, readonly windowMs = 60_000) {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 10_000) throw new Error('Invalid rate limit');
+  constructor(readonly limit: number, readonly windowMs = 60_000, readonly maxKeys = 1024) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 10_000
+      || !Number.isInteger(maxKeys) || maxKeys < 1 || maxKeys > 100_000) throw new Error('Invalid rate limit');
   }
 
   take(key: string): boolean {
     const now = Date.now();
+    if (!this.#attempts.has(key) && this.#attempts.size >= this.maxKeys) {
+      for (const [existingKey, timestamps] of this.#attempts) {
+        if (timestamps.every(timestamp => now - timestamp >= this.windowMs)) this.#attempts.delete(existingKey);
+      }
+      if (this.#attempts.size >= this.maxKeys) return false;
+    }
     const existing = this.#attempts.get(key) ?? [];
     const current = existing.filter(timestamp => now - timestamp < this.windowMs);
     if (current.length >= this.limit) {
@@ -109,14 +132,14 @@ class SlidingWindowLimiter {
   }
 }
 
-function checkedLimits(options: LoopbackTransportOptions): TransportLimits {
+function checkedLimits(options: CommonTransportOptions): TransportLimits {
   const limits = {
     ...DEFAULT_LIMITS,
     ...options.limits,
     ...(options.rateLimitPerMinute === undefined ? {} : { rateLimitPerMinute: options.rateLimitPerMinute }),
   };
   const positiveIntegers: Array<keyof TransportLimits> = [
-    'rateLimitPerMinute', 'liveMessagesPerMinute', 'maxTcpConnections', 'maxConnections',
+    'rateLimitPerMinute', 'liveMessagesPerMinute', 'maxSourceKeys', 'maxTcpConnections', 'maxConnections',
     'maxPendingUpgrades', 'maxQueuedMessages', 'maxSubscriptions', 'maxBufferedBytes',
     'tlsHandshakeTimeoutMs', 'requestTimeoutMs', 'webSocketHeartbeatMs',
     'webSocketIdleTimeoutMs', 'shutdownGraceMs',
@@ -143,6 +166,17 @@ function headerValues(request: IncomingMessage, name: string): string[] {
     if (request.rawHeaders[index]?.toLowerCase() === name.toLowerCase()) values.push(request.rawHeaders[index + 1] ?? '');
   }
   return values;
+}
+
+function hasForwardingHeaders(request: IncomingMessage): boolean {
+  return request.rawHeaders.some((name, index) => index % 2 === 0 && (
+    name.toLowerCase() === 'forwarded'
+    || name.toLowerCase() === 'via'
+    || name.toLowerCase() === 'x-real-ip'
+    || name.toLowerCase() === 'cf-connecting-ip'
+    || name.toLowerCase() === 'true-client-ip'
+    || name.toLowerCase().startsWith('x-forwarded-')
+  ));
 }
 
 function bearerToken(request: IncomingMessage): string {
@@ -233,11 +267,24 @@ function publicError(error: unknown): { status: number; code: string } {
   return { status: 500, code: 'internal-error' };
 }
 
-export class LoopbackTlsTransport {
+async function waitAtMost(task: Promise<unknown>, timeoutMs: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      task,
+      new Promise<void>(resolve => { timer = setTimeout(resolve, timeoutMs); }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+class TlsTransportCore {
   readonly #server: HttpsServer;
   readonly #webSockets = new WebSocketServer({ noServer: true, maxPayload: MAX_COMMAND_BYTES });
   readonly #connections = new Set<LiveConnection>();
   readonly #tcpSockets = new Set<Socket>();
+  readonly #applicationTasks = new Set<Promise<unknown>>();
   readonly #timeoutSockets = new WeakSet<Socket>();
   readonly #limiter: SlidingWindowLimiter;
   readonly #log: (record: SecurityLogRecord) => void;
@@ -246,8 +293,10 @@ export class LoopbackTlsTransport {
   readonly #serverIdentity: ServerIdentityView;
   #pendingUpgrades = 0;
   #closing = false;
+  #closePromise: Promise<void> | undefined;
+  #readinessInFlight: Promise<boolean> | undefined;
 
-  constructor(readonly options: LoopbackTransportOptions) {
+  constructor(readonly options: CommonTransportOptions, readonly boundary: TransportBoundary) {
     const origin = new URL(options.allowedOrigin);
     const loopbackPreview = origin.protocol === 'http:' && origin.hostname === '127.0.0.1' && !!origin.port;
     if ((origin.protocol !== 'https:' && !loopbackPreview) || origin.origin !== options.allowedOrigin) {
@@ -272,7 +321,9 @@ export class LoopbackTlsTransport {
       certificatePin,
       games: options.coordinator.registry.manifests(),
     };
-    this.#limiter = new SlidingWindowLimiter(this.#limits.rateLimitPerMinute);
+    this.#limiter = new SlidingWindowLimiter(
+      this.#limits.rateLimitPerMinute, 60_000, this.#limits.maxSourceKeys,
+    );
     this.#log = options.log ?? (() => undefined);
     this.#server = createServer({
       ...options.tls,
@@ -280,14 +331,17 @@ export class LoopbackTlsTransport {
       maxVersion: 'TLSv1.3',
       handshakeTimeout: this.#limits.tlsHandshakeTimeoutMs,
       requestCert: false,
-    }, (request, response) => void this.#handleHttp(request, response));
+    }, (request, response) => this.#track(this.#handleHttp(request, response)));
     this.#server.headersTimeout = Math.min(5_000, this.#limits.requestTimeoutMs);
     this.#server.requestTimeout = this.#limits.requestTimeoutMs;
     this.#server.keepAliveTimeout = Math.min(5_000, this.#limits.requestTimeoutMs);
     this.#server.maxRequestsPerSocket = 100;
-    this.#server.on('connection', socket => {
+    // prependListener is deliberate: reject the TCP peer before Node's HTTPS
+    // connection listener can begin TLS parsing or allocate HTTP/WSS work.
+    this.#server.prependListener('connection', socket => {
       const networkSocket = socket as Socket;
-      if (this.#closing || this.#tcpSockets.size >= this.#limits.maxTcpConnections) {
+      if (this.#closing || !this.boundary.allowsSource(networkSocket.remoteAddress)
+        || this.#tcpSockets.size >= this.#limits.maxTcpConnections) {
         networkSocket.destroy();
         return;
       }
@@ -298,28 +352,32 @@ export class LoopbackTlsTransport {
     this.#server.on('secureConnection', socket => {
       this.#armSocketTimeout(socket, this.#limits.requestTimeoutMs);
     });
-    this.#server.on('upgrade', (request, socket, head) => void this.#handleUpgrade(request, socket, head));
-    this.#heartbeat = setInterval(() => void this.#heartbeatConnections(), this.#limits.webSocketHeartbeatMs);
+    this.#server.on('upgrade', (request, socket, head) => this.#track(this.#handleUpgrade(request, socket, head)));
+    this.#heartbeat = setInterval(() => this.#track(this.#heartbeatConnections()), this.#limits.webSocketHeartbeatMs);
     this.#heartbeat.unref();
   }
 
-  async listen(): Promise<{ readonly host: '127.0.0.1'; readonly port: number; readonly origin: string }> {
+  async listen(): Promise<{ readonly host: string; readonly port: number; readonly origin: string }> {
     if (this.#closing) throw new Error('Transport is closed');
     if (this.#server.listening) throw new Error('Already listening');
     await new Promise<void>((resolve, reject) => {
       this.#server.once('error', reject);
-      this.#server.listen({ host: '127.0.0.1', port: 0, exclusive: true }, () => {
+      this.#server.listen({ host: this.boundary.host, port: this.boundary.port, exclusive: true }, () => {
         this.#server.off('error', reject);
         resolve();
       });
     });
     const address = this.#server.address() as AddressInfo;
-    this.#log({ event: 'listening', source: '127.0.0.1' });
-    return { host: '127.0.0.1', port: address.port, origin: `https://127.0.0.1:${address.port}` };
+    this.#log({ event: 'listening', source: this.boundary.host });
+    return { host: this.boundary.host, port: address.port, origin: `https://${this.boundary.host}:${address.port}` };
   }
 
-  async close(): Promise<void> {
-    if (this.#closing) return;
+  close(): Promise<void> {
+    this.#closePromise ??= this.#performClose();
+    return this.#closePromise;
+  }
+
+  async #performClose(): Promise<void> {
     this.#closing = true;
     clearInterval(this.#heartbeat);
     const serverClosed = this.#server.listening
@@ -327,22 +385,47 @@ export class LoopbackTlsTransport {
       : Promise.resolve();
     const webSocketsClosed = new Promise<void>(resolve => this.#webSockets.close(() => resolve()));
     for (const connection of this.#connections) connection.socket.close(1001, 'server shutdown');
-    await Promise.race([
-      Promise.all([serverClosed, webSocketsClosed]).then(() => undefined),
-      delay(this.#limits.shutdownGraceMs),
-    ]);
+    const listenersClosed = Promise.all([serverClosed, webSocketsClosed]).then(() => undefined);
+    await waitAtMost(listenersClosed, this.#limits.shutdownGraceMs);
     for (const connection of this.#connections) connection.socket.terminate();
     this.#connections.clear();
     this.#server.closeAllConnections();
     for (const socket of this.#tcpSockets) socket.destroy();
     this.#tcpSockets.clear();
-    await Promise.race([serverClosed, delay(this.#limits.shutdownGraceMs)]);
+    await listenersClosed;
+    await this.#drainApplicationTasks();
+  }
+
+  #track(task: Promise<unknown>): void {
+    this.#applicationTasks.add(task);
+    void task.catch(() => undefined).finally(() => this.#applicationTasks.delete(task));
+  }
+
+  async #drainApplicationTasks(): Promise<void> {
+    while (this.#applicationTasks.size > 0) {
+      await Promise.allSettled([...this.#applicationTasks]);
+    }
+  }
+
+  #checkReadiness(): Promise<boolean> {
+    if (!this.options.readiness) return Promise.resolve(false);
+    if (!this.#readinessInFlight) {
+      const check = Promise.resolve()
+        .then(() => this.options.readiness!())
+        .catch(() => false)
+        .finally(() => {
+          if (this.#readinessInFlight === check) this.#readinessInFlight = undefined;
+        });
+      this.#readinessInFlight = check;
+    }
+    return this.#readinessInFlight;
   }
 
   async #handleHttp(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const source = sourceOf(request);
     try {
-      if (this.#closing || source !== '127.0.0.1') throw new DomainError('authentication-required', 403);
+      if (this.#closing || !this.boundary.allowsSource(source)) throw new DomainError('authentication-required', 403);
+      if (hasForwardingHeaders(request)) throw new DomainError('invalid-request', 400);
       if (!this.#limiter.take(source)) {
         this.#log({ event: 'rate-denied', source, code: 'rate-limited' });
         throw new DomainError('rate-limited', 429);
@@ -357,6 +440,16 @@ export class LoopbackTlsTransport {
         if (/token|credential|code|secret/i.test(name)) throw new DomainError('invalid-request', 400);
       }
       const method = request.method ?? '';
+
+      if (method === 'GET' && url.pathname === '/healthz' && !url.search) {
+        sendJson(response, 200, { status: 'ok' });
+        return;
+      }
+      if (method === 'GET' && url.pathname === '/readyz' && !url.search) {
+        const ready = await this.#checkReadiness();
+        sendJson(response, ready ? 200 : 503, { status: ready ? 'ready' : 'not-ready' });
+        return;
+      }
 
       if (origins.length === 1) {
         response.setHeader('Access-Control-Allow-Origin', origins[0]!);
@@ -519,8 +612,10 @@ export class LoopbackTlsTransport {
     }
     this.#pendingUpgrades += 1;
     try {
-      if (this.#closing || source !== '127.0.0.1' || this.#connections.size >= this.#limits.maxConnections
-        || !this.#limiter.take(source)) throw new DomainError('rate-limited', 429);
+      if (this.#closing || !this.boundary.allowsSource(source) || hasForwardingHeaders(request)
+        || this.#connections.size >= this.#limits.maxConnections || !this.#limiter.take(source)) {
+        throw new DomainError('rate-limited', 429);
+      }
       const url = new URL(request.url ?? '/', 'https://loopback.invalid');
       if (url.pathname !== '/v1/live' || url.search) throw new DomainError('invalid-request', 400);
       const origins = headerValues(request, 'origin');
@@ -581,6 +676,7 @@ export class LoopbackTlsTransport {
       .then(() => this.#handleLiveMessage(connection, data, isBinary))
       .catch(() => undefined)
       .finally(() => { connection.pendingMessages -= 1; });
+    this.#track(connection.messageChain);
   }
 
   async #handleLiveMessage(connection: LiveConnection, data: import('ws').RawData, isBinary: boolean): Promise<void> {
@@ -673,6 +769,7 @@ export class LoopbackTlsTransport {
   async #heartbeatConnections(): Promise<void> {
     if (this.#closing) return;
     const now = Date.now();
+    const authenticationChecks: Promise<unknown>[] = [];
     for (const connection of this.#connections) {
       if (now - connection.lastPongAt > this.#limits.webSocketIdleTimeoutMs) {
         connection.socket.terminate();
@@ -681,10 +778,56 @@ export class LoopbackTlsTransport {
       if (connection.socket.readyState === WebSocket.OPEN) connection.socket.ping();
       if (!connection.authCheckInFlight) {
         connection.authCheckInFlight = true;
-        void this.options.identities.validateSession(connection.sessionToken)
+        authenticationChecks.push(this.options.identities.validateSession(connection.sessionToken)
           .catch(() => connection.socket.terminate())
-          .finally(() => { connection.authCheckInFlight = false; });
+          .finally(() => { connection.authCheckInFlight = false; }));
       }
     }
+    await Promise.allSettled(authenticationChecks);
+  }
+}
+
+export class LoopbackTlsTransport {
+  readonly #core: TlsTransportCore;
+
+  constructor(options: LoopbackTransportOptions) {
+    this.#core = new TlsTransportCore(options, {
+      host: '127.0.0.1',
+      port: 0,
+      allowsSource: address => address === '127.0.0.1',
+    });
+  }
+
+  async listen(): Promise<{ readonly host: '127.0.0.1'; readonly port: number; readonly origin: string }> {
+    const listener = await this.#core.listen();
+    return { host: '127.0.0.1', port: listener.port, origin: listener.origin };
+  }
+
+  close(): Promise<void> {
+    return this.#core.close();
+  }
+}
+
+export class ProductionLanTlsTransport {
+  readonly #core: TlsTransportCore;
+
+  constructor(options: ProductionLanTransportOptions) {
+    if (!(options.networkPolicy instanceof ProductionNetworkPolicy)) throw new Error('Validated production network policy is required');
+    if (!Number.isInteger(options.port) || options.port < 1024 || options.port > 65535) {
+      throw new Error('Production port must be explicit and unprivileged');
+    }
+    this.#core = new TlsTransportCore(options, {
+      host: options.networkPolicy.bindAddress,
+      port: options.port,
+      allowsSource: address => options.networkPolicy.allowsSource(address),
+    });
+  }
+
+  listen(): Promise<{ readonly host: string; readonly port: number; readonly origin: string }> {
+    return this.#core.listen();
+  }
+
+  close(): Promise<void> {
+    return this.#core.close();
   }
 }

@@ -816,6 +816,7 @@ test('loopback TLS/WSS commits before ACK/broadcast and reconciliation repairs a
     identities: services.identities,
     lobby: services.lobby,
     coordinator: services.coordinator,
+    readiness: async () => true,
     log: record => logs.push(record),
   });
   const listener = await transport.listen();
@@ -825,6 +826,23 @@ test('loopback TLS/WSS commits before ACK/broadcast and reconciliation repairs a
   let guestSocket: WebSocket | undefined;
   let spectatorSocket: WebSocket | undefined;
   try {
+    const health = await httpsJson({ origin: listener.origin, method: 'GET', path: '/healthz', ca: tls.cert });
+    assert.deepEqual({ status: health.status, body: health.body }, { status: 200, body: { status: 'ok' } });
+    const ready = await httpsJson({ origin: listener.origin, method: 'GET', path: '/readyz', ca: tls.cert });
+    assert.deepEqual({ status: ready.status, body: ready.body }, { status: 200, body: { status: 'ready' } });
+    const forwarded = await httpsJson({
+      origin: listener.origin, method: 'GET', path: '/healthz', ca: tls.cert,
+      headers: { 'X-Forwarded-For': '127.0.0.1' },
+    });
+    assert.equal(forwarded.status, 400);
+    const alternateLoopback = netConnect({
+      host: listener.host, port: listener.port, localAddress: '127.0.0.2',
+    });
+    alternateLoopback.on('error', () => undefined);
+    await Promise.race([
+      once(alternateLoopback, 'close'),
+      delay(500).then(() => { alternateLoopback.destroy(); throw new Error('non-exact-loopback peer was not rejected'); }),
+    ]);
     await assert.rejects(httpsJson({ origin: listener.origin, method: 'GET', path: `/v1/matches/${match.matchId}` }));
     const hardened = await httpsJson({
       origin: listener.origin, method: 'GET', path: `/v1/matches/${match.matchId}`,
@@ -966,7 +984,7 @@ test('transport keeps one timeout lifecycle per keepalive socket', async () => {
   }
 });
 
-test('transport bounds handshakes, pending upgrades, message queues, session lifetime, and shutdown', async () => {
+test('transport bounds handshakes, pending upgrades, message queues, session lifetime, and shutdown', { timeout: 10_000 }, async () => {
   const match = await setupMatch(services, false);
   const tls = await tlsMaterial();
   const transport = new LoopbackTlsTransport({
@@ -989,6 +1007,8 @@ test('transport bounds handshakes, pending upgrades, message queues, session lif
   });
   const listener = await transport.listen();
   let silentWebSocket: TLSSocket | undefined;
+  let pendingUpgradeSocket: TLSSocket | undefined;
+  let deniedUpgradeSocket: TLSSocket | undefined;
   try {
     const silentTcp = netConnect({ host: listener.host, port: listener.port });
     const silentClosed = once(silentTcp, 'close');
@@ -1028,15 +1048,32 @@ test('transport bounds handshakes, pending upgrades, message queues, session lif
       await blocker.query('BEGIN');
       await blocker.query('SELECT id FROM sessions WHERE id = $1 FOR UPDATE', [match.host.sessionId]);
       const firstUpgrade = beginRawWebSocket(listener.origin, tls.cert, match.host.sessionToken);
+      pendingUpgradeSocket = firstUpgrade.socket;
       await delay(40);
       const secondUpgrade = beginRawWebSocket(listener.origin, tls.cert, match.guest.sessionToken);
-      const secondResponse = await secondUpgrade.response;
+      deniedUpgradeSocket = secondUpgrade.socket;
+      const secondResponse = await Promise.race([
+        secondUpgrade.response,
+        delay(1_000).then(() => { throw new Error('saturated upgrade was not answered within its bound'); }),
+      ]);
       assert.match(secondResponse, /^HTTP\/1\.1 429 /);
-      secondUpgrade.socket.destroy();
+      if (!secondUpgrade.socket.closed) {
+        const deniedClosed = once(secondUpgrade.socket, 'close');
+        secondUpgrade.socket.destroy();
+        await Promise.race([
+          deniedClosed,
+          delay(500).then(() => { throw new Error('denied upgrade socket did not close'); }),
+        ]);
+      }
+      deniedUpgradeSocket = undefined;
       await blocker.query('COMMIT');
-      const firstResponse = await firstUpgrade.response;
+      const firstResponse = await Promise.race([
+        firstUpgrade.response,
+        delay(1_000).then(() => { throw new Error('admitted upgrade did not finish after its session lock released'); }),
+      ]);
       assert.match(firstResponse, /^HTTP\/1\.1 101 /);
       silentWebSocket = firstUpgrade.socket;
+      pendingUpgradeSocket = undefined;
     } finally {
       try { await blocker.query('ROLLBACK'); } catch { /* transaction may already be closed */ }
       blocker.release();
@@ -1051,6 +1088,10 @@ test('transport bounds handshakes, pending upgrades, message queues, session lif
       delay(1_000).then(() => { throw new Error('message queue flood did not close'); }),
     ]);
     assert.equal(queueCode, 1013);
+    // The client close is observed before the server-side TCP close callback is
+    // guaranteed to update its admission set. Give that callback one turn so
+    // the deliberately tiny TCP cap is tested deterministically.
+    await delay(20);
 
     const expiring = await openWebSocket(listener.origin, tls.cert, match.guest.sessionToken);
     const expiredClose = once(expiring, 'close');
@@ -1067,6 +1108,8 @@ test('transport bounds handshakes, pending upgrades, message queues, session lif
     await transport.close();
     assert.ok(Date.now() - startedAt < 500, 'shutdown exceeded bounded grace');
   } finally {
+    pendingUpgradeSocket?.destroy();
+    deniedUpgradeSocket?.destroy();
     silentWebSocket?.destroy();
     await transport.close();
   }

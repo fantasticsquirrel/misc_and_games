@@ -6,9 +6,9 @@ Branch: `feature/lan-multiplayer-foundation`
 
 ## Overall state
 
-Jon explicitly authorized the app-integration milestone after the Phase B foundation, the LAN lifecycle milestone, and this dependency-remediation milestone. The feature branch now contains real setup/pairing, lobbies, resumable authoritative Chess/Checkers, durable resign/draw/rematch/leave flows, a reusable client, an authenticated HTTPS app surface, production Android pinned-transport/SecureStore source, and a verified reduction of the inherited dependency advisories.
+Jon explicitly authorized the app-integration milestone after the Phase B foundation, the LAN lifecycle milestone, dependency remediation, and the bounded LAN server operations-readiness milestone. The feature branch now also contains a fail-closed production LAN CLI/config boundary, inactive deployment templates, health/readiness and graceful shutdown, plus safe logical backup/restore tooling with real isolated restoration proof.
 
-Status is **IMPLEMENTED ON THE FEATURE BRANCH / NOT A RELEASE**. This status does not claim a main merge, release, deployment, production LAN listener, public preview, firewall change, credential change, or installed-device proof. The existing server still has only its exact-loopback test launch boundary.
+Status is **IMPLEMENTED ON THE FEATURE BRANCH / NOT A RELEASE**. This status does not claim a main merge, release, deployment, activated production LAN listener, public preview, firewall change, credential change, or installed-device proof. Automated listeners remain exact loopback; the production CLI structurally rejects loopback and was not started on this VPS.
 
 Installed-device native evidence remains **PENDING**. Debug APK assembly, JVM tests, strict Android lint, loopback TLS/PostgreSQL tests, browser screenshots, and exports are different evidence and are not represented as two-phone or real-LAN passes.
 
@@ -22,12 +22,15 @@ Installed-device native evidence remains **PENDING**. Debug APK assembly, JVM te
 - Long-lived native credentials use Expo SecureStore with a bounded full-server-identity envelope. Browser credentials are memory-only; browser requests use real trusted HTTPS, header auth, exact-Origin CORS, abort bounds, and streamed response caps.
 - Server discovery plus authenticated action, lifecycle-command, and room-leave routes preserve authorization, strict protocol allowlists, payload/rate/Origin bounds, and durable receipts. App HTTP mutations rely on periodic reconciliation; lack of WSS fan-out for HTTP action/lifecycle commits is documented and tested.
 - Dependency remediation keeps Expo SDK 56/React Native 0.85 aligned, updates three vulnerable leaves within their parents' declared ranges, and removes two more advisory chains through registry-only parent-scoped overrides whose exact consumed APIs were checked. The critical and all moderate findings are removed. Two upstream high advisories without published patched releases remain an explicit release gate.
+- Production startup requires one exact command-line acknowledgement plus one private, strict JSON config; canonical RFC1918 IPv4 on the selected non-loopback interface; a canonical contained source CIDR; exact HTTPS IPv4 Origin; verified certificate/private-key/IP-SAN/validity/key strength; protected secret files; and explicit private Unix-socket PostgreSQL settings. Wildcard/public/DNS/loopback-production/IPv6/mapped-IPv6/forwarded-header and ambient-database paths fail closed.
+- Raw source admission precedes TLS handling and is repeated for HTTP/WSS. Bounded single-flight `/readyz`, pre-listen readiness, pre-initialization signal capture, application-work drain before pool close, cancellable shutdown deadlines, and fatal nonzero hard-deadline escalation are implemented. Inactive systemd/sysusers/tmpfiles/config templates are present but were not installed or activated.
+- Explicit bounded `pg_dump`/`pg_restore` operations refuse archive overwrite and any observed custom relation/function/type/extension/non-public schema in a restore target, enforce private custom archives and Unix sockets, and preserve no ambient database fallback. Real disposable-cluster proof includes function-only dirty-target refusal, restores session/match/events/receipt, replays the original command over exact-loopback TLS, and accepts a new post-restore command. External identity-key/certificate preservation and restore limitations are documented in `OPERATIONS.md`.
 
 ## Verification record
 
 | Proof | Result |
 | --- | --- |
-| Full server/client suite using fresh disposable PostgreSQL/TLS/credentials | **39/39 passed**; includes two independent real app clients, lost action/lifecycle/leave ACKs, revoked-membership reconstruction and same-command leave retry, draw/resign, exactly one fresh seat-swapped rematch, races/authorization/revocation/rollback, Chess promotion, Checkers forced chain, auth expiry/resume, private projections, and cleanup |
+| Full server/client suite using fresh disposable PostgreSQL/TLS/credentials | **49/49 passed**; includes adversarial production policy/config/TLS/secret checks, startup-signal and hard-deadline child termination, cancellable timer proof, and real backup/restore/replay with a function-only dirty target. Evidence: `/tmp/lan-operations-final-review-evidence` and `/tmp/lan-operations-codex-report.md` |
 | Focused lifecycle UI/protocol checks after final review | **31/31 passed** across 3 suites; includes every dotted lifecycle protocol form, visible open/leave retries, active-spectator leave, authoritative disabled controls, result recomputation, and new-match orientation/dialog reset |
 | Parent-requested product-copy cleanup | **21/21 affected UI tests passed** across 3 suites; mobile typecheck, Android Hermes export, fixture web export, and six-fixture copy/overflow assertions passed. Unaffected server/full-mobile suites were not repeated |
 | Full mobile Jest regression | **67/67 suites, 1,199/1,199 tests passed**; includes the protocol and game-core package suites selected by the mobile Jest roots |
@@ -66,7 +69,9 @@ The repository has no `dev-gate`, `preflight`, `install-hooks`, `check-skills`, 
 ## Open boundaries
 
 - **PENDING:** two installed Android devices, intended-subnet success, unintended routed/VPN/guest denial, on-device wrong-pin/expiry/SAN and background/resume/cancel, internet-disconnected play, and actual listener/firewall inspection.
-- No production LAN host/interface/subnet/IPv6/firewall policy or listener/service, deployment, release signing, backup/restore, capacity/load evidence, monitoring, or alerting.
+- Production host/interface/subnet policy and inactive service templates now exist in software, but no LAN listener/service was activated and no firewall/gateway/container/proxy/device gate passed. IPv6 is deliberately rejected by this release boundary; host IPv6/firewall inspection remains pending.
+- Backup/restore tooling and isolated logical restoration proof now exist. Encrypted off-host custody, retention, WAL/PITR, disaster recovery, and upgrade/rollback rehearsal remain pending.
+- No deployment, release signing, capacity/load evidence, monitoring, or alerting.
 - No scheduled match deadline or multi-worker fan-out.
 - HTTP action/lifecycle WSS fan-out is not implemented; the app uses tested periodic HTTP reconciliation.
 - The two unresolved upstream dependency advisories remain a release gate; adopt patched releases or an aligned Expo update when available and rerun the complete matrix.

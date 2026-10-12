@@ -17,6 +17,12 @@ const pgLog = join(clusterRoot, 'postgresql.log');
 const tlsDir = join(clusterRoot, 'tls');
 const keyPath = join(tlsDir, 'loopback.key');
 const certPath = join(tlsDir, 'loopback.crt');
+const productionKeyPath = join(tlsDir, 'production-test.key');
+const productionCertPath = join(tlsDir, 'production-test.crt');
+const otherKeyPath = join(tlsDir, 'other-test.key');
+const wrongSanKeyPath = join(tlsDir, 'wrong-san-test.key');
+const wrongSanCertPath = join(tlsDir, 'wrong-san-test.crt');
+const hashKeyPath = join(tlsDir, 'credential-hash.key');
 let pgStarted = false;
 
 function command(binary, args, options = {}) {
@@ -85,6 +91,26 @@ try {
   ]);
   await chmod(keyPath, 0o600);
   await chmod(certPath, 0o600);
+  command('openssl', [
+    'req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-nodes', '-days', '1',
+    '-subj', '/CN=192.168.50.10', '-addext', 'subjectAltName=IP:192.168.50.10',
+    '-keyout', productionKeyPath, '-out', productionCertPath,
+  ]);
+  command('openssl', [
+    'genpkey', '-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:2048', '-out', otherKeyPath,
+  ]);
+  command('openssl', [
+    'req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-nodes', '-days', '1',
+    '-subj', '/CN=192.168.50.10', '-addext', 'subjectAltName=IP:192.168.50.11',
+    '-keyout', wrongSanKeyPath, '-out', wrongSanCertPath,
+  ]);
+  await chmod(productionKeyPath, 0o600);
+  await chmod(productionCertPath, 0o600);
+  await chmod(otherKeyPath, 0o600);
+  await chmod(wrongSanKeyPath, 0o600);
+  await chmod(wrongSanCertPath, 0o600);
+  const hashKey = randomBytes(32);
+  await writeFile(hashKeyPath, hashKey, { mode: 0o600 });
   await writeFile(join(evidenceDir, 'tls-generation.log'), openssl.output.replace(/[.+*]+/g, ''), { mode: 0o600 });
 
   const tests = command(process.execPath, [
@@ -94,12 +120,19 @@ try {
     env: {
       TEST_PG_SOCKET: socketDir,
       TEST_PG_USER: pgUser,
-      TEST_HASH_KEY_B64: randomBytes(32).toString('base64'),
+      TEST_HASH_KEY_B64: hashKey.toString('base64'),
+      TEST_HASH_KEY_FILE: hashKeyPath,
       TEST_TLS_KEY: keyPath,
       TEST_TLS_CERT: certPath,
+      TEST_PRODUCTION_TLS_KEY: productionKeyPath,
+      TEST_PRODUCTION_TLS_CERT: productionCertPath,
+      TEST_OTHER_TLS_KEY: otherKeyPath,
+      TEST_WRONG_SAN_TLS_KEY: wrongSanKeyPath,
+      TEST_WRONG_SAN_TLS_CERT: wrongSanCertPath,
+      TEST_PG_BIN: pgBin,
     },
     allowFailure: true,
-    timeout: 120_000,
+    timeout: 180_000,
   });
   await writeFile(join(evidenceDir, 'server-tests.tap'), tests.output, { mode: 0o600 });
   process.stdout.write(tests.output);

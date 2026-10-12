@@ -116,6 +116,7 @@ export async function httpsJson(options: {
   body?: unknown;
   requestOrigin?: string;
   requestOrigins?: string[];
+  headers?: Readonly<Record<string, string>>;
   agent?: HttpsAgent;
 }): Promise<{
   status: number;
@@ -139,6 +140,7 @@ export async function httpsJson(options: {
         ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
         ...(options.requestOrigins ? { Origin: options.requestOrigins }
           : options.requestOrigin ? { Origin: options.requestOrigin } : {}),
+        ...options.headers,
       },
     }, response => {
       const chunks: Buffer[] = [];

@@ -1,0 +1,38 @@
+[Unit]
+Description=Little Game Hub private-LAN authoritative server
+Documentation=@@INSTALL_ROOT@@/docs/multiplayer/OPERATIONS.md
+After=network.target
+ConditionPathIsRegular=/etc/little-game-hub/server.json
+
+[Service]
+Type=simple
+User=@@SERVICE_USER@@
+Group=@@SERVICE_GROUP@@
+WorkingDirectory=@@INSTALL_ROOT@@
+UMask=0077
+Environment=NODE_ENV=production
+UnsetEnvironment=DATABASE_URL PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD PGSERVICE PGSERVICEFILE PGPASSFILE PGOPTIONS PGSSLMODE NODE_OPTIONS
+ExecStart=/usr/bin/node @@INSTALL_ROOT@@/server/dist/src/cli.js start --config /etc/little-game-hub/server.json --acknowledgement I_ACKNOWLEDGE_PRIVATE_LAN_LISTENING
+KillSignal=SIGTERM
+TimeoutStopSec=20s
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHome=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX AF_INET
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

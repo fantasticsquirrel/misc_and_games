@@ -1,8 +1,8 @@
-# Authoritative server and app HTTP integration
+# Authoritative server, app HTTP integration, and operations boundary
 
 Date: 2026-10-12
 
-Status: **server plus app integration proof, not a release**. Jon explicitly authorized the app-integration milestone while Phase A installed-device LAN tests remain **PENDING**. Nothing here claims that Android hardware, permitted/denied LAN, wrong-pin, background/resume, or internet-disconnected gates passed.
+Status: **server/app integration plus operations-readiness software proof, not a release**. Phase A installed-device LAN tests remain **PENDING**. Nothing here claims that Android hardware, physical permitted/denied LAN, firewall, wrong-pin, background/resume, or internet-disconnected gates passed.
 
 ## Delivered boundary
 
@@ -19,17 +19,21 @@ The `server/` npm workspace is a modular TypeScript/Node service library backed 
 - reconnect snapshots with an explicit event-window completeness flag and restart recovery from the committed database state;
 - concrete bundled adapters for casual Chess and American/English Checkers, plus an independently implemented test-only private counter module that is absent from the production registry;
 - TLS-only loopback HTTP/WSS integration proof with Origin/auth checks, bounded inputs/resources, post-commit ACK/update delivery, heartbeats, current-session cleanup, and explicit reconciliation.
+- a production-only CLI/config boundary requiring exact acknowledgement, canonical selected-interface RFC1918 IPv4/CIDR policy, pre-TLS direct-source admission, deliberate IPv6/mapped-IPv6 and forwarding-header rejection, verified TLS/key/IP-SAN/secrets, explicit private Unix-socket PostgreSQL, schema readiness, and graceful signals;
+- inactive deployment templates and explicit bounded logical backup/restore tooling, with real disposable-cluster restoration of sessions, matches, events, receipts, duplicate replay, and continued play over exact-loopback TLS.
 
 The existing mobile offline engines, save version 1 formats, compatibility wrappers, AI, and no-network behavior are unchanged. Chess and Checkers now expose a separate Local network UI backed by the reusable app client and Android pinned transport described in `docs/multiplayer/APP.md`.
 
 ## Deliberately not delivered
 
-- No production listener or `npm start` entry point exists. Tests can bind only exact `127.0.0.1` on an ephemeral port.
-- No LAN interface/subnet selection, IPv4/IPv6 firewall proof, container publishing, service installation, deployment, backup/restore tooling, or capacity claim exists.
+- A production `npm start --workspace server -- ...` entry point now exists but was not invoked against a LAN address. It rejects loopback/wildcard/public/DNS/IPv6 configuration. Tests bind only exact `127.0.0.1` on ephemeral ports.
+- No IPv4/IPv6 host firewall proof, container publishing, service installation/activation, deployment, or capacity claim exists. Deployment files are inactive templates only.
 - Production Android pairing/trust source exists and builds, but no installed-device evidence exists. Phase A hardware validation remains pending.
 - No release, main-branch merge, public service, telemetry, external login, credential rotation, or changes to `.hermes/` are part of this work.
 - Scheduled deadlines and multi-worker delivery remain later milestones.
-- The test transport is proof of server behavior, not approval to expose it on a LAN. A production transport must fail closed on explicit interface/subnet policy and pass the hardware/firewall gates in the plan.
+- Software policy and exact-loopback tests are not approval to expose the service on a LAN. Physical interface, allow/deny routing, firewall, gateway, offline, and installed-device gates remain pending.
+
+Full production configuration, service-template, backup/restore, identity-key preservation, Android preparation, and pending-gate instructions are in [`OPERATIONS.md`](./OPERATIONS.md).
 
 ## Data model and transaction boundary
 
@@ -107,7 +111,7 @@ The app uses authenticated HTTPS actions/commands because browser WebSocket APIs
 
 ## Resource and transport limits
 
-The test transport has explicit defaults for source requests, active TCP/TLS and WSS connections, pending asynchronous upgrades, per-socket messages, queued message work, subscriptions, outbound buffered bytes, TLS/request timeouts, heartbeat/idle lifetime, and shutdown grace. Duplicate sensitive headers are rejected. Generic JSON bodies share depth/value/key/string bounds, so room settings cannot bypass action limits. TLS has both an absolute handshake deadline and an accepted-socket inactivity timeout, so a drip-fed incomplete handshake cannot remain open. One lifecycle-safe timeout destroyer is installed per socket; keepalive requests do not accumulate listeners. Expired/revoked live sessions are terminated by heartbeat validation; queue floods close the socket; shutdown escalates from close to terminate/destroy after a bounded grace.
+The transports have explicit defaults for source requests, active TCP/TLS and WSS connections, pending asynchronous upgrades, per-socket messages, queued message work, subscriptions, outbound buffered bytes, TLS/request timeouts, heartbeat/idle lifetime, and shutdown grace. Production installs a direct-source check before TLS and repeats it at HTTP/WSS; it never trusts proxy headers. Duplicate sensitive headers are rejected. Generic JSON bodies share depth/value/key/string bounds, so room settings cannot bypass action limits. TLS has both an absolute handshake deadline and an accepted-socket inactivity timeout, so a drip-fed incomplete handshake cannot remain open. One lifecycle-safe timeout destroyer is installed per socket; keepalive requests do not accumulate listeners. Expired/revoked live sessions are terminated by heartbeat validation; queue floods close the socket. Shutdown stops admission, escalates socket closure after a bounded grace, drains tracked request/WSS/heartbeat work, and only then permits the database pool to end.
 
 These are initial safety bounds, not measured production capacity. They must be re-evaluated during the deployment/load milestone.
 
@@ -130,7 +134,7 @@ The runner:
 5. generates a fresh one-day self-signed certificate containing only the `127.0.0.1` IP SAN and a fresh 32-byte credential-hash key;
 6. records non-secret Node/PostgreSQL/OpenSSL versions, runs tests sequentially, stops PostgreSQL, copies redacted logs/TAP evidence, then deletes the database cluster, TLS private key, and hash key.
 
-The current suite has 39 server/client checks. Its app portion boots the real transport and services with two independent clients and covers server identity/CORS, pair/create/join/seat/ready/start, stable retry after lost action/lifecycle/leave acknowledgements, revoked-membership reconstruction, draw decline, resignation, exactly one fresh seat-swapped rematch, changed-payload protection, legal and out-of-turn play, Chess promotion, Checkers forced continuation, auth expiry/resume, malformed/version-incompatible projections, leave/start and lifecycle races, revocation/authorization, rollback, and private projections.
+The current **49/49** suite expands the original 39 server/client checks with production policy/config/TLS/secret adversarial cases, bounded health/schema readiness, child-process normal/startup signal shutdown, cancellable deadline-timer and fatal hard-deadline proofs, plus real `pg_dump`/`pg_restore` reconstruction/replay and function-only dirty-target refusal. Runtime evidence is recorded in `/tmp/lan-operations-final-review-evidence` and `/tmp/lan-operations-codex-report.md`.
 
 Never point these tests at a shared `DATABASE_URL`, installed service, or existing database. The runner does not read one.
 
@@ -150,7 +154,7 @@ On 2026-10-12 the current tree and pristine `56782ee` manifests/lockfile both re
 | A02 Cryptographic Failures | TLS 1.2–1.3; 256-bit random credentials; keyed hashes at rest; no URL/log secrets or trust-disable fallback. Android source pins SPKI and checks validity/IP SAN, while SecureStore protects long-lived credentials. Installed-device proof remains pending. |
 | A03 Injection | Runtime SQL is parameterized. Protocol and generic JSON enforce byte/depth/value/key/string/shape bounds and reject prototype-sensitive keys. No command input reaches shell execution. |
 | A04 Insecure Design | Row locks, scoped receipts, payload-change detection, room-first start/leave serialization, generation-safe departures, unique atomic rematches, source/message/queue/connection/subscription/buffer limits, terminal-state refusal, complete/incomplete resync, and database-failure rollback are tested. |
-| A05 Security Misconfiguration | Only a hard-coded test-loopback ephemeral listener exists; exact Origin, hardened headers, TLS minimum, absolute/drip handshake deadline, keepalive-safe timeouts, connection caps, and bounded shutdown are tested. Production LAN launch is absent, not implicitly open. |
+| A05 Security Misconfiguration | Automated listeners are hard-coded test-loopback and ephemeral; exact Origin, hardened headers, TLS minimum, absolute/drip handshake deadline, keepalive-safe timeouts, connection caps, and bounded shutdown are tested. A fail-closed production launcher exists but was not invoked against a LAN address or installed as a service. |
 | A06 Vulnerable Components | Server additions remain pinned and neither unresolved leaf is in the server runtime dependency paths. Root audit remediation removes the critical and all moderate findings but leaves two no-patch high advisories propagated as 47 affected-package records; none is waived or represented as clean, and no forced downgrade/migration was applied. |
 | A07 Identification/Authentication | Expiry and revocation are checked at entry and before commit; a lock-wait expiry regression proves no late commit. Pairing redemption, resume, revoke, rate denial, duplicate auth/Origin handling, and heartbeat cleanup are covered. |
 | A08 Software/Data Integrity | Modules are bundled and version-pinned; no uploaded executable modules. PostgreSQL constraints, state validation, lockfile integrity entries, and adapter malformed-state tests protect persisted data paths. |
@@ -159,4 +163,4 @@ On 2026-10-12 the current tree and pristine `56782ee` manifests/lockfile both re
 
 ## Next steps
 
-Merge and release remain pending. Operators still need the Phase A two-device checklist. Later work can add explicit fail-closed production LAN interface/subnet policy, backup/restore, firewall tests, load measurements, scheduled deadlines, multi-worker fan-out, and adoption of official patched dependency leaves or a separately authorized aligned SDK migration. See `docs/multiplayer/APP.md` for the app runbook and proof boundaries.
+Merge, deployment, and release remain pending. Operators still need the Phase A two-device checklist, physical LAN/firewall/gateway inspection, encrypted off-host backup/restore rehearsal, and load measurements. Scheduled deadlines, multi-worker fan-out, and adoption of official patched dependency leaves or a separately authorized aligned SDK migration remain later work. See `OPERATIONS.md` and `APP.md` for the separate operations, Android, and app proof boundaries.
