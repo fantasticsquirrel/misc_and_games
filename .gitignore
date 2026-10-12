@@ -1,6 +1,12 @@
 node_modules/
 .expo/
 android/
+!mobile/modules/expo-lan-client/android/
+!mobile/modules/expo-lan-client/android/**
+mobile/modules/expo-lan-client/android/.gradle/
+mobile/modules/expo-lan-client/android/build/
+!spikes/001-native-lan/android/
+!spikes/001-native-lan/android/**
 ios/
 dist/
 dist-*/

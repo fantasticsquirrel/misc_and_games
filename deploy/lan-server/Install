@@ -1,0 +1,1761 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+IFS=$'\n\t'
+umask 077
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+readonly OWNER_MARKER='little-game-hub-lan-installer-v1'
+readonly APP_USER='little-game-hub'
+readonly DB_USER='little-game-hub-db'
+readonly SERVICE_GROUP='little-game-hub'
+readonly DB_NAME='little_game_hub'
+readonly DB_PORT='55432'
+readonly DEFAULT_PORT='8443'
+readonly PAIR_ACK='I_ACKNOWLEDGE_LOCAL_PAIRING_CODE'
+readonly TEST_ACK='I_ACKNOWLEDGE_DISPOSABLE_FAKE_HOST'
+readonly PROVISION_ACK='I_ACKNOWLEDGE_UBUNTU_24_04_OFFICIAL_REPOSITORY_PROVISIONING'
+
+die() { printf 'Little Game Hub installer refused: %s\n' "$*" >&2; exit 1; }
+warn() { printf 'WARNING: %s\n' "$*" >&2; }
+note() { printf '%s\n' "$*"; }
+
+TEST_MODE=0
+ROOT_PREFIX=''
+if [[ -n ${LGH_INSTALLER_TEST_MODE:-} || -n ${LGH_TEST_ROOT:-} ]]; then
+  [[ ${LGH_INSTALLER_TEST_MODE:-} == "$TEST_ACK" ]] || die 'invalid disposable fake-host acknowledgement'
+  [[ ${LGH_TEST_ROOT:-} == /tmp/lgh-installer-test.* ]] || die 'fake-host root must match /tmp/lgh-installer-test.*'
+  [[ -d $LGH_TEST_ROOT && ! -L $LGH_TEST_ROOT ]] || die 'fake-host root must be an existing real directory'
+  ROOT_PREFIX=$(realpath -- "$LGH_TEST_ROOT")
+  [[ $ROOT_PREFIX == /tmp/lgh-installer-test.* ]] || die 'fake-host root resolved outside the disposable test boundary'
+  TEST_MODE=1
+fi
+
+host_path() { printf '%s%s\n' "$ROOT_PREFIX" "$1"; }
+readonly APP_ROOT=$(host_path /opt/little-game-hub)
+readonly RELEASES_DIR="$APP_ROOT/releases"
+readonly CURRENT_LINK="$APP_ROOT/current"
+readonly CONFIG_DIR=$(host_path /etc/little-game-hub)
+readonly CONFIG_FILE="$CONFIG_DIR/server.json"
+readonly TLS_CERT="$CONFIG_DIR/server.crt"
+readonly TLS_KEY="$CONFIG_DIR/server.key"
+readonly HASH_KEY="$CONFIG_DIR/credential-hash.key"
+readonly DATA_ROOT=$(host_path /var/lib/little-game-hub)
+readonly PGDATA="$DATA_ROOT/postgresql"
+readonly STATE_FILE="$DATA_ROOT/installer-state.json"
+readonly SOCKET_DIR=$(host_path /run/little-game-hub)
+readonly BACKUP_ROOT=$(host_path /var/backups/little-game-hub)
+readonly LOGICAL_BACKUP_DIR="$BACKUP_ROOT/logical"
+readonly APP_UNIT=$(host_path /etc/systemd/system/little-game-hub.service)
+readonly DB_UNIT=$(host_path /etc/systemd/system/little-game-hub-db.service)
+readonly SYSUSERS_FILE=$(host_path /etc/sysusers.d/little-game-hub.conf)
+readonly INSTALLED_LAUNCHER=$(host_path /usr/local/sbin/little-game-hub)
+readonly FAKE_SERVICE_DIR="$DATA_ROOT/fake-systemd"
+readonly FAKE_ACCOUNT_FILE=$(host_path /fake-system-accounts.json)
+readonly LOCK_FILE=$(host_path /run/lock/little-game-hub-installer.lock)
+readonly POLICY_RC_D=$(host_path /usr/sbin/policy-rc.d)
+readonly CREATECLUSTER_CONF=$(host_path /etc/postgresql-common/createcluster.conf)
+
+SCRIPT_PATH=$(realpath -- "$0")
+SCRIPT_DIR=$(dirname -- "$SCRIPT_PATH")
+BUNDLE_ROOT=$SCRIPT_DIR
+PAYLOAD_DIR="$BUNDLE_ROOT/payload"
+RELEASE_JSON="$PAYLOAD_DIR/release.json"
+ARTIFACT_INSTALL=$SCRIPT_PATH
+STAGED_BUNDLE=''
+PENDING_STATE_FILE=''
+BOOTSTRAP_TEMP=''
+POLICY_RC_D_BACKUP=''
+POLICY_RC_D_EXISTED=0
+CREATECLUSTER_BACKUP=''
+CREATECLUSTER_EXISTED=0
+POLICY_GUARD_ACTIVE=0
+CREATECLUSTER_GUARD_ACTIVE=0
+
+COMMAND=${1:-help}
+shift || true
+case "$COMMAND" in
+  install|update|status|doctor|pair|uninstall|help|--help|-h) ;;
+  *) die "unknown command '$COMMAND' (use help)" ;;
+esac
+
+[[ ${EUID:-$(id -u)} -eq 0 ]] || die "'$COMMAND' must run through sudo/root"
+
+require_tool() { command -v "$1" >/dev/null 2>&1 || die "missing required tool: $1"; }
+validate_bundle_transport() {
+  [[ -f $BUNDLE_ROOT/MANIFEST.sha256 && ! -L $BUNDLE_ROOT/MANIFEST.sha256 ]] || die 'bundle manifest is missing or linked'
+  [[ -f $RELEASE_JSON && ! -L $RELEASE_JSON ]] || die 'bundle release metadata is missing or linked'
+  [[ ! -L $ARTIFACT_INSTALL && -f $ARTIFACT_INSTALL ]] || die 'Install launcher must be a regular non-symlinked file'
+  local expected_owner=${SUDO_UID:-0}
+  local root_owner root_mode
+  root_owner=$(stat -c %u -- "$BUNDLE_ROOT")
+  root_mode=$(stat -c %a -- "$BUNDLE_ROOT")
+  [[ $root_owner == 0 || $root_owner == "$expected_owner" ]] || die 'bundle directory has an unexpected owner'
+  (( (8#$root_mode & 0022) == 0 )) || die 'bundle directory must not be group/world writable'
+  [[ -z $(find "$BUNDLE_ROOT" -mindepth 1 ! -type d ! -type f -print -quit) ]] || die 'bundle contains a symlink or special file'
+  [[ -z $(find "$BUNDLE_ROOT" -type f -links +1 -print -quit) ]] || die 'bundle contains hard-linked files'
+  while IFS= read -r file; do
+    local owner mode
+    owner=$(stat -c %u -- "$file")
+    mode=$(stat -c %a -- "$file")
+    [[ $owner == 0 || $owner == "$expected_owner" ]] || die "bundle file has an unexpected owner: $file"
+    (( (8#$mode & 0022) == 0 )) || die "bundle file is group/world writable: $file"
+  done < <(find "$BUNDLE_ROOT" -type f -print)
+
+  local manifest_paths actual_paths
+  manifest_paths=$(mktemp)
+  actual_paths=$(mktemp)
+  while IFS= read -r line; do
+    [[ $line =~ ^[0-9a-f]{64}[[:space:]][[:space:]](Install|payload/[A-Za-z0-9@._/+:-]+)$ ]] \
+      || { rm -f -- "$manifest_paths" "$actual_paths"; die 'bundle manifest contains an unsafe record'; }
+    printf '%s\n' "${BASH_REMATCH[1]}" >>"$manifest_paths"
+  done <"$BUNDLE_ROOT/MANIFEST.sha256"
+  LC_ALL=C sort -u "$manifest_paths" -o "$manifest_paths"
+  (cd "$BUNDLE_ROOT" && find Install payload -type f -print | LC_ALL=C sort) >"$actual_paths"
+  cmp -s "$manifest_paths" "$actual_paths" || { rm -f -- "$manifest_paths" "$actual_paths"; die 'bundle manifest does not exactly enumerate its files'; }
+  rm -f -- "$manifest_paths" "$actual_paths"
+  (cd "$BUNDLE_ROOT" && sha256sum --check --strict MANIFEST.sha256 >/dev/null) || die 'bundle checksum verification failed'
+}
+
+validate_bundle() {
+  validate_bundle_transport
+  jq -e 'type=="object" and keys==["applicationVersion","buildSafety","builtWithNode","bundledNodeArchive","bundledNodeSha256","bundledNodeVersion","nodeRange","releaseId","schemaVersion","sourceDateEpoch","sourceRevision","sourceTreeState"]
+    and .schemaVersion==1 and (.releaseId|test("^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9a-f]{16}$"))
+    and .nodeRange==">=22.22.0 <23" and (.sourceRevision|test("^[0-9a-f]{40}$"))
+    and .bundledNodeVersion=="22.22.0"
+    and .bundledNodeArchive==("node-v"+.bundledNodeVersion+"-linux-x64.tar.gz")
+    and (.bundledNodeSha256|test("^[0-9a-f]{64}$"))
+    and (.buildSafety|startswith("official Node SHASUMS256 verified;"))
+    and (.sourceDateEpoch|type)=="number" and .sourceDateEpoch>=0 and .sourceDateEpoch==(.sourceDateEpoch|floor)
+    and (.sourceTreeState=="clean" or .sourceTreeState=="modified")' "$RELEASE_JSON" >/dev/null \
+    || die 'bundle release metadata is invalid'
+  jq -e 'type=="array" and length>=3
+    and .[0:3]==["001_phase_b.sql","002_match_lifecycle.sql","003_operations_readiness.sql"]
+    and all(.[]; test("^[0-9]{3}_[a-z0-9_]+\\.sql$")) and (length==(unique|length)) and (.==sort)' \
+    "$PAYLOAD_DIR/runtime/schema-migrations.json" >/dev/null || die 'bundle migration ledger is not the reviewed production ledger'
+  jq -e 'type=="array" and .==["checkers.american.v1","chess.casual.v1"]' \
+    "$PAYLOAD_DIR/runtime/runtime-games.json" >/dev/null || die 'bundle production game registry is not the reviewed Chess/Checkers set'
+  for required in server/dist/src/cli.js server/dist/src/admin-cli.js server/dist/src/operations-cli.js server/dist/src/schema.js server/package.json node/bin/node node/LICENSE node/SHASUMS256.txt node/archive.sha256; do
+    [[ -f $PAYLOAD_DIR/runtime/$required && ! -L $PAYLOAD_DIR/runtime/$required ]] || die "bundle runtime is incomplete: $required"
+  done
+  [[ -x $PAYLOAD_DIR/runtime/node/bin/node ]] || die 'bundled Node runtime is not executable'
+  local expected_node_record
+  expected_node_record="$(jq -r .bundledNodeSha256 "$RELEASE_JSON")  $(jq -r .bundledNodeArchive "$RELEASE_JSON")"
+  [[ $(<"$PAYLOAD_DIR/runtime/node/archive.sha256") == "$expected_node_record" ]] \
+    || die 'bundled Node provenance does not match release metadata'
+  grep -Fx "$expected_node_record" "$PAYLOAD_DIR/runtime/node/SHASUMS256.txt" >/dev/null \
+    || die 'bundled Node checksum is absent from the preserved official SHASUMS256 file'
+}
+
+cleanup_staged_bundle() {
+  if [[ -n $STAGED_BUNDLE && $STAGED_BUNDLE == "$ROOT_PREFIX/var/tmp/lgh-installer-artifact."* && -d $STAGED_BUNDLE ]]; then
+    rm -rf --one-file-system -- "$STAGED_BUNDLE"
+  fi
+}
+
+cleanup_pending_state() {
+  if [[ -n $PENDING_STATE_FILE && $PENDING_STATE_FILE == "$DATA_ROOT/.installer-state-pending-$$" ]]; then
+    rm -f -- "$PENDING_STATE_FILE"
+  fi
+}
+
+assert_no_symlink_ancestors() {
+  local path=$1 label=$2 sticky_exception=${3:-} parent relative current component mode
+  [[ $path == /* ]] || die "$label must be an absolute path"
+  parent=$(dirname -- "$path")
+  if (( TEST_MODE == 1 )); then
+    [[ $parent == "$ROOT_PREFIX" || $parent == "$ROOT_PREFIX"/* ]] || die "$label escapes the fake-host root"
+    current=$ROOT_PREFIX
+    relative=${parent#"$ROOT_PREFIX"}
+  else
+    current=/
+    relative=${parent#/}
+  fi
+  [[ -d $current && ! -L $current ]] || die "$label has a linked or non-directory root ancestor"
+  [[ $(stat -c %u -- "$current") == 0 ]] || die "$label has a non-root-owned root ancestor"
+  mode=$(stat -c %a -- "$current")
+  if (( (8#$mode & 0022) != 0 )); then
+    (( (8#$mode & 01000) != 0 )) && [[ $current == "$sticky_exception" ]] \
+      || die "$label has a group/world-writable root ancestor"
+  fi
+  while IFS= read -r component; do
+    [[ -n $component ]] || continue
+    if [[ $current == / ]]; then current="/$component"; else current="$current/$component"; fi
+    if [[ -e $current || -L $current ]]; then
+      [[ -d $current && ! -L $current ]] || die "$label has a linked or non-directory ancestor: $current"
+      [[ $(stat -c %u -- "$current") == 0 ]] || die "$label has a non-root-owned ancestor: $current"
+      mode=$(stat -c %a -- "$current")
+      if (( (8#$mode & 0022) != 0 )); then
+        (( (8#$mode & 01000) != 0 )) && [[ $current == "$sticky_exception" ]] \
+          || die "$label has a group/world-writable ancestor: $current"
+      fi
+    fi
+  done < <(tr / '\n' <<<"$relative")
+}
+
+ensure_root_directory() {
+  local path=$1 mode=$2 label=$3 sticky_exception=${4:-} existed=0 actual_mode actual_gid
+  [[ -e $path || -L $path ]] && existed=1
+  assert_no_symlink_ancestors "$path" "$label" "$sticky_exception"
+  if (( existed == 0 )); then
+    mkdir -p -- "$path"
+    chmod "$mode" "$path"
+    chown 0:0 "$path"
+  fi
+  assert_no_symlink_ancestors "$path/child" "$label" "$sticky_exception"
+  [[ -d $path && ! -L $path && $(stat -c %u -- "$path") == 0 ]] || die "$label must be one real root-owned directory"
+  actual_mode=$(stat -c %a -- "$path"); actual_gid=$(stat -c %g -- "$path")
+  (( (8#$actual_mode & 0002) == 0 || (8#$actual_mode & 01000) != 0 )) \
+    || die "$label is world-writable without the sticky bit"
+  (( (8#$actual_mode & 0020) == 0 || actual_gid == 0 || (8#$actual_mode & 01000) != 0 )) \
+    || die "$label is writable by an untrusted group"
+}
+
+LOCK_FD=''
+acquire_installer_lock() {
+  local lock_directory mode
+  lock_directory=$(dirname -- "$LOCK_FILE")
+  case "$COMMAND" in
+    status|doctor)
+      [[ -e $LOCK_FILE || -L $LOCK_FILE ]] || die 'installer lock is missing; status and doctor are read-only'
+      assert_no_symlink_ancestors "$LOCK_FILE" 'installer lock'
+      ;;
+    *)
+      ensure_root_directory "$lock_directory" 0755 'installer lock directory'
+      if [[ ! -e $LOCK_FILE && ! -L $LOCK_FILE ]]; then
+        if ! (set -o noclobber; umask 077; printf '%s\n' "$OWNER_MARKER" >"$LOCK_FILE") 2>/dev/null; then
+          [[ -e $LOCK_FILE || -L $LOCK_FILE ]] || die 'could not create the installer lock'
+        fi
+      fi
+      ;;
+  esac
+  [[ -f $LOCK_FILE && ! -L $LOCK_FILE && $(stat -c %u -- "$LOCK_FILE") == 0 && $(stat -c %h -- "$LOCK_FILE") == 1 ]] \
+    || die 'installer lock is linked, non-regular, hard-linked, or not root-owned'
+  mode=$(stat -c %a -- "$LOCK_FILE")
+  (( (8#$mode & 0077) == 0 )) || die 'installer lock permissions are unsafe'
+  [[ $(<"$LOCK_FILE") == "$OWNER_MARKER" ]] || die 'installer lock belongs to another application'
+  exec {LOCK_FD}<>"$LOCK_FILE"
+  case "$COMMAND" in
+    status|doctor) flock -n -s "$LOCK_FD" || die 'another installer operation is in progress' ;;
+    install|update|pair|uninstall) flock -n -x "$LOCK_FD" || die 'another installer operation is in progress' ;;
+  esac
+}
+
+validate_fixed_path_ancestors() {
+  local path
+  for path in "$APP_ROOT" "$RELEASES_DIR" "$CURRENT_LINK" "$CONFIG_DIR" "$CONFIG_FILE" "$DATA_ROOT" "$PGDATA" "$STATE_FILE" \
+    "$SOCKET_DIR" "$BACKUP_ROOT" "$LOGICAL_BACKUP_DIR" "$APP_UNIT" "$DB_UNIT" "$SYSUSERS_FILE" "$INSTALLED_LAUNCHER"; do
+    assert_no_symlink_ancestors "$path" "fixed installer path $path"
+  done
+}
+
+stage_verified_bundle() {
+  local staging_parent
+  staging_parent=$(host_path /var/tmp)
+  ensure_root_directory "$staging_parent" 0700 'installer staging directory' "$staging_parent"
+  STAGED_BUNDLE=$(mktemp -d "$staging_parent/lgh-installer-artifact.XXXXXXXX")
+  chmod 0700 "$STAGED_BUNDLE"
+  cp -a -- "$BUNDLE_ROOT/." "$STAGED_BUNDLE/"
+  BUNDLE_ROOT=$STAGED_BUNDLE
+  PAYLOAD_DIR="$BUNDLE_ROOT/payload"
+  RELEASE_JSON="$PAYLOAD_DIR/release.json"
+  ARTIFACT_INSTALL="$BUNDLE_ROOT/Install"
+  validate_bundle
+  chown -R 0:0 "$STAGED_BUNDLE"
+}
+
+DISTRO_ID=''
+DISTRO_VERSION=''
+validate_distro() {
+  local os_release resolved allowed_etc allowed_usr owner mode
+  os_release=$(host_path /etc/os-release)
+  allowed_etc=$(host_path /etc/os-release)
+  allowed_usr=$(host_path /usr/lib/os-release)
+  [[ -e $os_release || -L $os_release ]] || die 'only Ubuntu/Debian hosts with /etc/os-release are supported'
+  assert_no_symlink_ancestors "$os_release" 'distribution metadata'
+  resolved=$(realpath -e -- "$os_release") || die 'distribution metadata does not resolve to a file'
+  if [[ -L $os_release ]]; then
+    [[ $resolved == "$allowed_usr" ]] || die '/etc/os-release may link only to canonical /usr/lib/os-release'
+  else
+    [[ $resolved == "$allowed_etc" ]] || die '/etc/os-release is not canonical'
+  fi
+  [[ -f $resolved && ! -L $resolved ]] || die 'distribution metadata must resolve to one regular file'
+  assert_no_symlink_ancestors "$resolved" 'resolved distribution metadata'
+  owner=$(stat -c %u -- "$resolved"); mode=$(stat -c %a -- "$resolved")
+  [[ $owner == 0 ]] || die 'distribution metadata must be root-owned'
+  (( (8#$mode & 0022) == 0 )) || die 'distribution metadata must not be group/world writable'
+  DISTRO_ID=$(sed -n 's/^ID=//p' "$resolved" | tr -d '"' | head -n1)
+  DISTRO_VERSION=$(sed -n 's/^VERSION_ID=//p' "$resolved" | tr -d '"' | head -n1)
+  [[ $DISTRO_ID == ubuntu || $DISTRO_ID == debian ]] || die "unsupported distribution '$DISTRO_ID'; only Ubuntu and Debian are supported"
+  [[ $DISTRO_VERSION =~ ^[0-9]+(\.[0-9]+)*$ ]] || die 'distribution VERSION_ID is missing or malformed'
+  if (( TEST_MODE == 0 )); then
+    [[ -d /run/systemd/system ]] || die 'systemd is not PID 1; this prerelease supports systemd hosts only'
+  fi
+}
+
+require_bootstrap_tools() {
+  local missing=() tool
+  for tool in realpath dirname basename stat find sort awk sed grep head tr cut cmp cat date sleep env rm sha256sum mktemp cp mv chmod chown mkdir ln readlink flock uname; do
+    command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+  done
+  ((${#missing[@]} == 0)) || die "minimal operating-system tools are missing: ${missing[*]}. Restore the Ubuntu/Debian base utilities before running this installer"
+}
+
+require_runtime_tools() {
+  local missing=() tool
+  for tool in jq openssl; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
+  if ((${#missing[@]})); then
+    die "missing runtime tool(s): ${missing[*]}. On amd64 Ubuntu 24.04, rerun install/update with --provision-prerequisites and explicitly confirm it; otherwise install jq and openssl from the supported OS repositories"
+  fi
+}
+
+restore_control_file() {
+  local path=$1 backup=$2 existed=$3 label=$4 directory temporary
+  directory=$(dirname -- "$path")
+  if (( existed == 1 )); then
+    [[ -f $backup && ! -L $backup ]] || { warn "$label backup is unavailable: $backup"; return 1; }
+    temporary=$(mktemp "$directory/.lgh-restore.XXXXXXXX") || return 1
+    rm -f -- "$temporary"
+    cp -a -- "$backup" "$temporary" || return 1
+    mv -f -- "$temporary" "$path" || return 1
+  elif [[ -e $path || -L $path ]]; then
+    [[ -f $path && ! -L $path ]] && grep -Fx "# $OWNER_MARKER temporary prerequisite guard" "$path" >/dev/null \
+      || { warn "$label changed while provisioning; refusing to remove it"; return 1; }
+    rm -f -- "$path" || return 1
+  fi
+}
+
+restore_prerequisite_guards() {
+  local failed=0
+  if (( CREATECLUSTER_GUARD_ACTIVE == 1 )); then
+    if restore_control_file "$CREATECLUSTER_CONF" "$CREATECLUSTER_BACKUP" "$CREATECLUSTER_EXISTED" 'PostgreSQL createcluster configuration'; then
+      CREATECLUSTER_BACKUP=''; CREATECLUSTER_EXISTED=0; CREATECLUSTER_GUARD_ACTIVE=0
+    else
+      failed=1
+    fi
+  fi
+  if (( POLICY_GUARD_ACTIVE == 1 )); then
+    if restore_control_file "$POLICY_RC_D" "$POLICY_RC_D_BACKUP" "$POLICY_RC_D_EXISTED" 'policy-rc.d'; then
+      POLICY_RC_D_BACKUP=''; POLICY_RC_D_EXISTED=0; POLICY_GUARD_ACTIVE=0
+    else
+      failed=1
+    fi
+  fi
+  return "$failed"
+}
+
+backup_control_file() {
+  local path=$1 backup=$2 label=$3 mode owner links
+  if [[ -e $path || -L $path ]]; then
+    [[ -f $path && ! -L $path ]] || die "$label is linked or not a regular file; automatic provisioning is unsafe"
+    owner=$(stat -c %u -- "$path"); mode=$(stat -c %a -- "$path"); links=$(stat -c %h -- "$path")
+    [[ $owner == 0 && $links == 1 ]] || die "$label must be one root-owned file for safe temporary preservation"
+    (( (8#$mode & 0022) == 0 )) || die "$label is group/world writable; automatic provisioning is unsafe"
+    cp -a -- "$path" "$backup"
+    return 0
+  fi
+  return 1
+}
+
+install_policy_guard() {
+  local directory temporary
+  directory=$(dirname -- "$POLICY_RC_D")
+  assert_no_symlink_ancestors "$POLICY_RC_D" 'temporary policy-rc.d guard'
+  [[ -d $directory && ! -L $directory && $(stat -c %u -- "$directory") == 0 ]] || die 'canonical /usr/sbin is required for safe provisioning'
+  POLICY_RC_D_BACKUP="$BOOTSTRAP_TEMP/policy-rc.d.original"
+  if backup_control_file "$POLICY_RC_D" "$POLICY_RC_D_BACKUP" 'existing policy-rc.d'; then
+    POLICY_RC_D_EXISTED=1
+    [[ -x $POLICY_RC_D_BACKUP ]] || die 'existing policy-rc.d is not executable; automatic provisioning is unsafe'
+  else
+    POLICY_RC_D_EXISTED=0; POLICY_RC_D_BACKUP=''
+  fi
+  temporary=$(mktemp "$directory/.lgh-policy-rc.d.XXXXXXXX")
+  printf '%s\n%s\n' '#!/bin/sh' "# $OWNER_MARKER temporary prerequisite guard" >"$temporary"
+  printf '%s\n' 'for argument in "$@"; do' \
+    '  case "$argument" in' \
+    '    postgresql|postgresql.service|postgresql@*|postgresql-*) exit 101 ;;' \
+    '  esac' \
+    'done' >>"$temporary"
+  if (( POLICY_RC_D_EXISTED == 1 )); then
+    [[ $POLICY_RC_D_BACKUP =~ ^/[A-Za-z0-9_./+-]+$ ]] || die 'temporary policy-rc.d backup path is unsafe'
+    printf 'exec %s "$@"\n' "$POLICY_RC_D_BACKUP" >>"$temporary"
+  else
+    printf '%s\n' 'exit 0' >>"$temporary"
+  fi
+  chown 0:0 "$temporary"; chmod 0755 "$temporary"; mv -f -- "$temporary" "$POLICY_RC_D"
+  POLICY_GUARD_ACTIVE=1
+  local policy_status
+  set +e
+  "$POLICY_RC_D" postgresql.service start >/dev/null 2>&1
+  policy_status=$?
+  set -e
+  [[ $policy_status == 101 ]] || die 'temporary policy-rc.d did not deny service starts with status 101'
+}
+
+install_createcluster_guard() {
+  local directory temporary
+  directory=$(dirname -- "$CREATECLUSTER_CONF")
+  assert_no_symlink_ancestors "$CREATECLUSTER_CONF" 'temporary PostgreSQL createcluster guard'
+  [[ -d $directory && ! -L $directory && $(stat -c %u -- "$directory") == 0 ]] || die 'postgresql-common did not create canonical /etc/postgresql-common'
+  CREATECLUSTER_BACKUP="$BOOTSTRAP_TEMP/createcluster.conf.original"
+  if backup_control_file "$CREATECLUSTER_CONF" "$CREATECLUSTER_BACKUP" 'existing createcluster.conf'; then CREATECLUSTER_EXISTED=1; else CREATECLUSTER_EXISTED=0; CREATECLUSTER_BACKUP=''; fi
+  temporary=$(mktemp "$directory/.lgh-createcluster.XXXXXXXX")
+  printf '%s\n' "# $OWNER_MARKER temporary prerequisite guard" >"$temporary"
+  if (( CREATECLUSTER_EXISTED == 1 )); then
+    awk '!/^[[:space:]]*create_main_cluster[[:space:]]*=/' "$CREATECLUSTER_BACKUP" >>"$temporary"
+  fi
+  printf '%s\n' 'create_main_cluster = false' >>"$temporary"
+  chown 0:0 "$temporary"; chmod 0644 "$temporary"; mv -f -- "$temporary" "$CREATECLUSTER_CONF"
+  CREATECLUSTER_GUARD_ACTIVE=1
+  [[ $(grep -Ec '^[[:space:]]*create_main_cluster[[:space:]]*=[[:space:]]*false[[:space:]]*$' "$CREATECLUSTER_CONF") == 1 ]] \
+    || die 'temporary createcluster configuration does not disable the default cluster exactly once'
+}
+
+PROVISION_PREREQUISITES=0
+PROVISION_CONFIRMATION=''
+DEPLOY_OPTIONS=()
+parse_prerequisite_options() {
+  while (($#)); do
+    case "$1" in
+      --provision-prerequisites) PROVISION_PREREQUISITES=1; shift ;;
+      --confirm-prerequisite-provisioning)
+        (($# >= 2)) || die '--confirm-prerequisite-provisioning requires the exact acknowledgement token'
+        PROVISION_CONFIRMATION=$2; shift 2 ;;
+      *) DEPLOY_OPTIONS+=("$1"); shift ;;
+    esac
+  done
+  (( PROVISION_PREREQUISITES == 1 )) || [[ -z $PROVISION_CONFIRMATION ]] \
+    || die '--confirm-prerequisite-provisioning requires --provision-prerequisites'
+}
+
+prerequisite_gaps() {
+  local gaps=() tool pg_candidate=''
+  if (( TEST_MODE == 1 )) && [[ -z ${LGH_TEST_FORCE_MISSING_PREREQUISITES:-} || -e $ROOT_PREFIX/prerequisites-provisioned ]]; then
+    return 0
+  fi
+  for tool in jq openssl curl ip; do command -v "$tool" >/dev/null 2>&1 || gaps+=("$tool"); done
+  if [[ -x /usr/lib/postgresql/16/bin/postgres ]]; then
+    pg_candidate=/usr/lib/postgresql/16/bin
+  elif command -v pg_config >/dev/null 2>&1; then
+    pg_candidate=$(pg_config --bindir 2>/dev/null || true)
+    [[ -x $pg_candidate/postgres ]] || pg_candidate=''
+  fi
+  [[ -n $pg_candidate ]] || gaps+=(postgresql-server)
+  if (( TEST_MODE == 1 )) && [[ -n ${LGH_TEST_FORCE_MISSING_PREREQUISITES:-} ]]; then
+    IFS=, read -r -a gaps <<<"$LGH_TEST_FORCE_MISSING_PREREQUISITES"
+  fi
+  printf '%s\n' "${gaps[@]}"
+}
+
+confirm_prerequisite_provisioning() {
+  note ''
+  note 'Optional prerequisite provisioning will install only jq, OpenSSL, curl, iproute2, postgresql-common, and PostgreSQL 16 client/server packages.'
+  note 'APT will use an isolated source list containing only archive.ubuntu.com and security.ubuntu.com for Ubuntu 24.04 (noble); configured third-party repositories are not consulted.'
+  note 'PostgreSQL maintainer-script service starts are temporarily denied, and create_main_cluster=false is applied only for the package transaction; any existing policy-rc.d remains authoritative for unrelated services.'
+  if [[ -n $PROVISION_CONFIRMATION ]]; then
+    [[ $PROVISION_CONFIRMATION == "$PROVISION_ACK" ]] || die 'prerequisite provisioning acknowledgement token is incorrect'
+    return
+  fi
+  [[ -t 0 ]] || die "prerequisite provisioning needs a terminal or --confirm-prerequisite-provisioning $PROVISION_ACK"
+  printf 'Type PROVISION to authorize these Ubuntu package changes: '
+  local answer; read -r answer
+  [[ $answer == PROVISION ]] || die 'operator declined prerequisite provisioning'
+}
+
+provision_ubuntu_2404_prerequisites() {
+  [[ $DISTRO_ID == ubuntu && $DISTRO_VERSION == 24.04 ]] \
+    || die "automatic provisioning supports only amd64 Ubuntu 24.04. On $DISTRO_ID $DISTRO_VERSION, install jq, openssl, curl, iproute2, and distro PostgreSQL server/client 15-18 without a global cluster, then rerun without --provision-prerequisites"
+  confirm_prerequisite_provisioning
+  local bootstrap_parent source_list keyring keyring_mode keyring_links apt_bin apt_cache_bin dpkg_bin dpkg_query_bin pg_lsclusters_bin before_clusters after_clusters
+  local official_server_versions official_client_versions installed_version package official_versions
+  bootstrap_parent=$(host_path /run)
+  ensure_root_directory "$bootstrap_parent" 0755 'prerequisite bootstrap runtime directory'
+  BOOTSTRAP_TEMP=$(mktemp -d "$bootstrap_parent/lgh-prerequisites.XXXXXXXX")
+  chmod 0700 "$BOOTSTRAP_TEMP"; chown 0:0 "$BOOTSTRAP_TEMP"
+
+  install_policy_guard
+  if (( TEST_MODE == 1 )); then
+    "$POLICY_RC_D" unrelated-example.service start >/dev/null 2>&1 \
+      || die 'temporary policy-rc.d did not preserve the existing unrelated-service policy result'
+    mkdir -p -- "$(dirname -- "$CREATECLUSTER_CONF")"
+    chown 0:0 "$(dirname -- "$CREATECLUSTER_CONF")"
+    install_createcluster_guard
+    printf '%s\n' 'official-ubuntu-24.04: jq openssl curl iproute2 postgresql-common postgresql-16 postgresql-client-16' >"$ROOT_PREFIX/prerequisite-actions.log"
+    [[ ${LGH_TEST_FAIL_PREREQUISITE_PROVISIONING:-0} != 1 ]] || die 'injected prerequisite provisioning failure'
+    : >"$ROOT_PREFIX/prerequisites-provisioned"
+    restore_prerequisite_guards || die 'could not restore temporary prerequisite control files after fake-host provisioning'
+    rm -rf --one-file-system -- "$BOOTSTRAP_TEMP"; BOOTSTRAP_TEMP=''
+    return
+  fi
+
+  require_tool apt-get
+  require_tool apt-cache
+  require_tool dpkg
+  require_tool dpkg-query
+  apt_bin=$(validate_executable "$(command -v apt-get)" apt-get)
+  apt_cache_bin=$(validate_executable "$(command -v apt-cache)" apt-cache)
+  dpkg_bin=$(validate_executable "$(command -v dpkg)" dpkg)
+  dpkg_query_bin=$(validate_executable "$(command -v dpkg-query)" dpkg-query)
+  [[ $($dpkg_bin --print-architecture) == amd64 ]] || die 'automatic prerequisite provisioning supports only Ubuntu 24.04 amd64'
+  keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+  [[ -f $keyring && ! -L $keyring && $(stat -c %u -- "$keyring") == 0 ]] || die 'canonical Ubuntu archive keyring is missing or unsafe'
+  keyring_mode=$(stat -c %a -- "$keyring"); keyring_links=$(stat -c %h -- "$keyring")
+  (( (8#$keyring_mode & 0022) == 0 )) && [[ $keyring_links == 1 ]] || die 'canonical Ubuntu archive keyring permissions/link count are unsafe'
+  source_list="$BOOTSTRAP_TEMP/ubuntu-noble.list"
+  printf '%s\n' \
+    "deb [arch=amd64 signed-by=$keyring] http://archive.ubuntu.com/ubuntu noble main universe" \
+    "deb [arch=amd64 signed-by=$keyring] http://archive.ubuntu.com/ubuntu noble-updates main universe" \
+    "deb [arch=amd64 signed-by=$keyring] http://security.ubuntu.com/ubuntu noble-security main universe" >"$source_list"
+  chown 0:0 "$source_list"; chmod 0600 "$source_list"
+  local apt_options=(-o "Dir::Etc::sourcelist=$source_list" -o Dir::Etc::sourceparts=- -o Dir::Etc::preferencesparts=- -o APT::Get::List-Cleanup=1)
+  "$apt_bin" "${apt_options[@]}" update
+  DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l "$apt_bin" "${apt_options[@]}" --yes --no-install-recommends --no-upgrade --no-remove \
+    -o Dpkg::Options::=--force-confold install jq openssl curl iproute2 postgresql-common
+  install_createcluster_guard
+  require_tool pg_lsclusters
+  pg_lsclusters_bin=$(validate_executable "$(command -v pg_lsclusters)" pg_lsclusters)
+  before_clusters=$($pg_lsclusters_bin --no-header 2>/dev/null || true)
+  official_server_versions=$("$apt_cache_bin" "${apt_options[@]}" madison postgresql-16 | awk '{print $3}' | LC_ALL=C sort -u)
+  official_client_versions=$("$apt_cache_bin" "${apt_options[@]}" madison postgresql-client-16 | awk '{print $3}' | LC_ALL=C sort -u)
+  [[ -n $official_server_versions && -n $official_client_versions ]] \
+    || die 'official Ubuntu 24.04 repositories did not offer the required PostgreSQL 16 packages'
+  for package in postgresql-16 postgresql-client-16; do
+    if [[ $package == postgresql-16 ]]; then official_versions=$official_server_versions; else official_versions=$official_client_versions; fi
+    installed_version=$($dpkg_query_bin -W -f='${Version}\n' "$package" 2>/dev/null || true)
+    [[ -z $installed_version ]] || grep -Fx "$installed_version" <<<"$official_versions" >/dev/null \
+      || die "$package is installed at a version absent from the isolated official Ubuntu 24.04 repositories; automatic provisioning will not use or replace it"
+  done
+  DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l "$apt_bin" "${apt_options[@]}" --yes --no-install-recommends --no-upgrade --no-remove \
+    -o Dpkg::Options::=--force-confold install postgresql-16 postgresql-client-16
+  for package in postgresql-16 postgresql-client-16; do
+    if [[ $package == postgresql-16 ]]; then official_versions=$official_server_versions; else official_versions=$official_client_versions; fi
+    installed_version=$($dpkg_query_bin -W -f='${Version}\n' "$package" 2>/dev/null || true)
+    [[ -n $installed_version ]] && grep -Fx "$installed_version" <<<"$official_versions" >/dev/null \
+      || die "$package was not installed at a version from the isolated official Ubuntu 24.04 repositories"
+  done
+  after_clusters=$($pg_lsclusters_bin --no-header 2>/dev/null || true)
+  [[ $after_clusters == "$before_clusters" ]] || die 'PostgreSQL package transaction changed the global cluster list; inspect the host before continuing'
+  [[ -x /usr/lib/postgresql/16/bin/postgres ]] || die 'official Ubuntu PostgreSQL 16 server tools were not installed'
+  restore_prerequisite_guards || die 'could not restore temporary prerequisite control files; inspect the host before continuing'
+  rm -rf --one-file-system -- "$BOOTSTRAP_TEMP"; BOOTSTRAP_TEMP=''
+}
+
+guided_prerequisite_bootstrap() {
+  local gaps
+  gaps=$(prerequisite_gaps)
+  [[ -n $gaps ]] || return 0
+  if (( PROVISION_PREREQUISITES == 0 )); then
+    if [[ $DISTRO_ID == ubuntu && $DISTRO_VERSION == 24.04 ]]; then
+      die "missing prerequisite(s): ${gaps//$'\n'/, }. Rerun with --provision-prerequisites and review the separate explicit confirmation, or install the Ubuntu 24.04 official packages jq openssl curl iproute2 postgresql-16 postgresql-client-16"
+    fi
+    die "missing prerequisite(s): ${gaps//$'\n'/, }. Automatic provisioning is unavailable on $DISTRO_ID $DISTRO_VERSION; install jq, openssl, curl, iproute2, and distro PostgreSQL server/client 15-18 without a global cluster"
+  fi
+  provision_ubuntu_2404_prerequisites
+}
+
+HOST_ID_SHA256=''
+detect_host_identity() {
+  local machine_id
+  machine_id=$(host_path /etc/machine-id)
+  [[ -f $machine_id && ! -L $machine_id ]] || die 'canonical /etc/machine-id is required to prevent cross-host state reuse'
+  local value
+  value=$(tr -d '\n' <"$machine_id")
+  [[ $value =~ ^[0-9a-f]{32}$ && $value != 00000000000000000000000000000000 ]] || die 'machine-id is empty or malformed'
+  HOST_ID_SHA256=$(printf '%s' "$value" | sha256sum | awk '{print $1}')
+}
+
+validate_executable() {
+  local path=$1 label=$2
+  [[ $path == /* && $path =~ ^/[A-Za-z0-9_./+-]+$ ]] || die "$label path is unsafe"
+  path=$(realpath -- "$path")
+  [[ -f $path && ! -L $path && -x $path ]] || die "$label is not one canonical executable file"
+  local mode owner
+  mode=$(stat -c %a -- "$path")
+  owner=$(stat -c %u -- "$path")
+  [[ $owner == 0 ]] || die "$label must be root-owned"
+  (( (8#$mode & 0022) == 0 )) || die "$label must not be group/world writable"
+  printf '%s\n' "$path"
+}
+
+NODE_BIN=''
+BOOTSTRAP_NODE_BIN=''
+PG_BIN=''
+detect_postgresql_prerequisite() {
+  if (( TEST_MODE == 1 )); then
+    PG_BIN="$ROOT_PREFIX/fake-postgresql/bin"
+    mkdir -p -- "$PG_BIN"
+    return
+  fi
+  local pg_config candidate=''
+  if [[ -x /usr/lib/postgresql/16/bin/postgres ]]; then
+    candidate=/usr/lib/postgresql/16/bin
+  else
+    pg_config=$(command -v pg_config || true)
+    [[ -n $pg_config ]] || die 'PostgreSQL server tools are missing; on Ubuntu 24.04 use the explicitly confirmed --provision-prerequisites path, otherwise install supported distro packages (15-18) without a global cluster'
+    pg_config=$(validate_executable "$pg_config" 'PostgreSQL pg_config')
+    candidate=$($pg_config --bindir)
+  fi
+  candidate=$(realpath -- "$candidate")
+  [[ $candidate =~ ^/usr/(lib/postgresql/[0-9]+/bin|bin)$ ]] || die 'PostgreSQL tools must come from a canonical system package path'
+  local binary
+  for binary in postgres initdb psql createdb pg_dump pg_restore; do
+    validate_executable "$candidate/$binary" "PostgreSQL $binary" >/dev/null
+  done
+  local major
+  major=$($candidate/postgres --version | sed -E 's/.* ([0-9]+)(\..*)?$/\1/')
+  [[ $major =~ ^(15|16|17|18)$ ]] || die "PostgreSQL major $major is unsupported; use 15-18"
+  PG_BIN=$candidate
+}
+
+detect_deploy_prerequisites() {
+  local tool
+  [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'this bundle contains the supported official Node Linux x64 runtime; target must be Linux x86_64/amd64'
+  for tool in openssl curl ip systemctl runuser systemd-sysusers; do
+    if (( TEST_MODE == 0 )); then require_tool "$tool"; fi
+  done
+  BOOTSTRAP_NODE_BIN=$(validate_executable "$PAYLOAD_DIR/runtime/node/bin/node" 'bundled Node')
+  local bundled_version actual_version
+  bundled_version=$(jq -r .bundledNodeVersion "$RELEASE_JSON")
+  actual_version=$($BOOTSTRAP_NODE_BIN -p 'process.versions.node')
+  "$BOOTSTRAP_NODE_BIN" -e 'const [a,b]=process.versions.node.split(".").map(Number);if(a!==22||b<22)process.exit(1)' \
+    || { (( TEST_MODE == 1 )) || die "bundled Node $actual_version is unsupported; artifact requires Node 22.22.0 or newer Node 22"; }
+  if (( TEST_MODE == 0 )); then
+    [[ $actual_version == "$bundled_version" ]] || die 'bundled Node executable version differs from signed release metadata'
+  fi
+  detect_postgresql_prerequisite
+}
+
+detect_installed_prerequisites() {
+  local tool resolved
+  [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'installed bundled Node requires Linux x86_64/amd64'
+  for tool in jq openssl curl ip systemctl runuser systemd-sysusers; do
+    if (( TEST_MODE == 0 )); then require_tool "$tool"; fi
+  done
+  [[ $NODE_BIN == "$CURRENT_LINK/node/bin/node" ]] || die 'installer state does not select the bundled Node runtime'
+  resolved=$(validate_executable "$NODE_BIN" 'installed bundled Node')
+  "$resolved" -e 'const [a,b]=process.versions.node.split(".").map(Number);if(a!==22||b<22)process.exit(1)' \
+    || { (( TEST_MODE == 1 )) || die 'installed bundled Node is outside the supported Node 22 range'; }
+  detect_postgresql_prerequisite
+}
+
+is_virtual_name() {
+  [[ $1 =~ ^(lo|docker[0-9]*|br-|veth|virbr|tun|tap|wg|tailscale|zt|cni|flannel|cali|podman|vmnet|vboxnet|lxc|lxd|macvlan|ipvlan|dummy|bond) ]]
+}
+
+select_network() {
+  local addresses routes
+  if (( TEST_MODE == 1 )); then
+    addresses="$ROOT_PREFIX/network-addresses.json"
+    routes="$ROOT_PREFIX/network-routes.json"
+    [[ -f $addresses && -f $routes ]] || die 'disposable fake-host network fixtures are missing'
+  else
+    addresses=$(mktemp)
+    routes=$(mktemp)
+    ip -j -4 address show up scope global >"$addresses"
+    ip -j -4 route show default >"$routes"
+  fi
+  local selected
+  local selection_node=${BOOTSTRAP_NODE_BIN:-$NODE_BIN}
+  if ! selected=$($selection_node --input-type=module - "$addresses" "$routes" <<'NODE'
+import { readFileSync } from 'node:fs';
+process.on('uncaughtException',error=>{process.stderr.write(`network selection refused: ${error instanceof Error?error.message:'invalid network data'}\n`);process.exit(1);});
+const addresses=JSON.parse(readFileSync(process.argv[2],'utf8'));
+const routes=JSON.parse(readFileSync(process.argv[3],'utf8'));
+const virtual=/^(lo|docker\d*|br-|veth|virbr|tun|tap|wg|tailscale|zt|cni|flannel|cali|podman|vmnet|vboxnet|lxc|lxd|macvlan|ipvlan|dummy|bond)/;
+const vpn=/^(tun|tap|wg|tailscale|zt)/;
+const parse=value=>{if(typeof value!=='string'||!/^(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){3}$/.test(value))throw Error(`noncanonical IPv4: ${value}`);const p=value.split('.').map(Number);if(p.some(x=>x>255))throw Error(`invalid IPv4: ${value}`);return p.reduce((n,x)=>(n*256+x)>>>0,0)>>>0};
+const privateBlock=n=>((n>>>24)===10)?[0x0a000000,8]:((n>>>20)===0xac1)?[0xac100000,12]:((n>>>16)===0xc0a8)?[0xc0a80000,16]:null;
+const infos=[];
+for(const link of addresses){
+  if(typeof link.ifname!=='string')throw Error('address record has no interface');
+  const global=(link.addr_info??[]).filter(x=>x.family==='inet'&&x.scope==='global');
+  if(vpn.test(link.ifname)&&global.length)throw Error(`active VPN interface is ambiguous: ${link.ifname}`);
+  for(const info of global){
+    const n=parse(info.local);
+    if(!privateBlock(n))throw Error(`public/non-RFC1918 address present on ${link.ifname}`);
+    if(!virtual.test(link.ifname))infos.push({name:link.ifname,address:info.local,n,prefix:info.prefixlen});
+  }
+}
+if(infos.length!==1)throw Error(`expected exactly one physical RFC1918 IPv4 candidate, found ${infos.length}`);
+const info=infos[0],block=privateBlock(info.n);
+if(!Number.isInteger(info.prefix)||info.prefix<block[1]||info.prefix>30)throw Error('LAN prefix must remain within its RFC1918 block and leave peer addresses');
+if(!Array.isArray(routes)||routes.length!==1)throw Error(`expected exactly one IPv4 default route, found ${routes.length}`);
+const route=routes[0];
+if(route.dev!==info.name||typeof route.gateway!=='string')throw Error('default route does not use the selected LAN interface and explicit gateway');
+const gateway=parse(route.gateway),mask=(0xffffffff<<(32-info.prefix))>>>0,network=(info.n&mask)>>>0,broadcast=(network|(~mask>>>0))>>>0;
+if(!privateBlock(gateway)||((gateway&mask)>>>0)!==network||gateway===network||gateway===broadcast)throw Error('default gateway is outside the selected private subnet');
+if(info.n===network||info.n===broadcast)throw Error('selected host address is a network/broadcast address');
+const dotted=n=>[24,16,8,0].map(s=>(n>>>s)&255).join('.');
+process.stdout.write(JSON.stringify({interfaceName:info.name,bindAddress:info.address,allowedSubnet:`${dotted(network)}/${info.prefix}`,gateway:route.gateway}));
+NODE
+  ); then
+    (( TEST_MODE == 0 )) && rm -f -- "$addresses" "$routes"
+    die 'network auto-detection rejected this host (ambiguous, public, VPN, virtual, or malformed network)'
+  fi
+  (( TEST_MODE == 0 )) && rm -f -- "$addresses" "$routes"
+  INTERFACE_NAME=$(jq -r .interfaceName <<<"$selected")
+  BIND_ADDRESS=$(jq -r .bindAddress <<<"$selected")
+  ALLOWED_SUBNET=$(jq -r .allowedSubnet <<<"$selected")
+  GATEWAY=$(jq -r .gateway <<<"$selected")
+  is_virtual_name "$INTERFACE_NAME" && die 'selected interface name is virtual/VPN-like'
+  local device driver
+  device=$(host_path "/sys/class/net/$INTERFACE_NAME/device")
+  [[ -e $device ]] || die "selected interface $INTERFACE_NAME has no physical device"
+  device=$(realpath -- "$device")
+  [[ $device != *'/virtual/'* ]] || die "selected interface $INTERFACE_NAME is virtual"
+  driver=$(host_path "/sys/class/net/$INTERFACE_NAME/device/driver")
+  [[ -e $driver ]] || die "selected interface $INTERFACE_NAME has no verifiable hardware driver"
+  driver=$(basename -- "$(realpath -- "$driver")")
+  [[ ! $driver =~ ^(virtio_net|vmxnet3|hv_netvsc|xen-netfront|ena|gve|veth|tun|wireguard|bridge|bonding|dummy|macvlan|ipvlan|openvswitch)$ ]] \
+    || die "selected interface uses virtual driver $driver"
+}
+
+mode_private() {
+  local mode
+  mode=$(stat -c %a -- "$1")
+  (( (8#$mode & 0077) == 0 ))
+}
+
+validate_state() {
+  [[ -f $STATE_FILE && ! -L $STATE_FILE ]] || die 'installer state is missing or linked'
+  [[ $(stat -c %u -- "$STATE_FILE") == 0 ]] || die 'installer state is not root-owned'
+  mode_private "$STATE_FILE" || die 'installer state is not mode-private'
+  jq -e 'type=="object" and keys==["appGid","appUid","appUnitSha256","bindAddress","dbUid","dbUnitSha256","hostIdSha256","installed","interfaceName","launcherSha256","migrationManifestSha256","nodeBinary","port","postgresBin","releaseId","releaseManifestSha256","schemaVersion","serverName","sysusersSha256"]
+    and .schemaVersion==1 and (.installed|type)=="boolean" and (.port|type)=="number"
+    and (.appUid|type)=="number" and .appUid>=0 and (.dbUid|type)=="number" and .dbUid>=0 and (.appGid|type)=="number" and .appGid>=0
+    and (.hostIdSha256|test("^[0-9a-f]{64}$"))
+    and (.releaseId|test("^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9a-f]{16}$"))' "$STATE_FILE" >/dev/null \
+    || die 'installer state schema is invalid'
+}
+
+state_value() { jq -r ".$1" "$STATE_FILE"; }
+file_sha() { sha256sum -- "$1" | awk '{print $1}'; }
+
+validate_owned_file_hash() {
+  local path=$1 expected=$2 label=$3
+  [[ -f $path && ! -L $path && $(stat -c %u -- "$path") == 0 ]] || die "$label is missing, linked, or not root-owned"
+  [[ $(file_sha "$path") == "$expected" ]] || die "$label differs from the installer-owned version; refusing to overwrite it"
+}
+
+validate_owned_directory() {
+  local path=$1 label=$2 expected_uid=$3 expected_gid=$4 mode owner group
+  [[ -d $path && ! -L $path ]] || die "$label is missing, linked, or not a directory"
+  owner=$(stat -c %u -- "$path"); group=$(stat -c %g -- "$path"); mode=$(stat -c %a -- "$path")
+  [[ $owner == "$expected_uid" && $group == "$expected_gid" ]] || die "$label has unexpected ownership"
+  (( (8#$mode & 0022) == 0 )) || die "$label is group/world writable"
+  [[ -f $path/.installer-owner && ! -L $path/.installer-owner && $(<"$path/.installer-owner") == "$OWNER_MARKER" ]] \
+    || die "$label ownership marker is missing or invalid"
+}
+
+validate_installed_directories() {
+  validate_owned_directory "$APP_ROOT" 'application root' 0 0
+  [[ -d $RELEASES_DIR && ! -L $RELEASES_DIR && $(stat -c %u -- "$RELEASES_DIR") == 0 ]] \
+    || die 'release root is missing, linked, or not root-owned'
+  validate_owned_directory "$CONFIG_DIR" 'configuration root' 0 "$APP_GID"
+  validate_owned_directory "$DATA_ROOT" 'data root' 0 "$APP_GID"
+  validate_owned_directory "$BACKUP_ROOT" 'backup root' 0 "$APP_GID"
+  if [[ -e $SOCKET_DIR || -L $SOCKET_DIR ]]; then
+    local mode
+    [[ -d $SOCKET_DIR && ! -L $SOCKET_DIR && $(stat -c %u -- "$SOCKET_DIR") == "$DB_UID" && $(stat -c %g -- "$SOCKET_DIR") == "$APP_GID" ]] \
+      || die 'runtime socket directory collides with an unexpected object or owner'
+    mode=$(stat -c %a -- "$SOCKET_DIR")
+    (( (8#$mode & 0007) == 0 )) || die 'runtime socket directory is accessible to other users'
+  fi
+}
+
+validate_existing_install() {
+  validate_state
+  [[ $(state_value installed) == true ]] || return 0
+  validate_installed_directories
+  validate_owned_file_hash "$APP_UNIT" "$(state_value appUnitSha256)" 'application unit'
+  validate_owned_file_hash "$DB_UNIT" "$(state_value dbUnitSha256)" 'database unit'
+  validate_owned_file_hash "$SYSUSERS_FILE" "$(state_value sysusersSha256)" 'sysusers configuration'
+  validate_owned_file_hash "$INSTALLED_LAUNCHER" "$(state_value launcherSha256)" 'installed management launcher'
+  local release_id
+  release_id=$(state_value releaseId)
+  [[ -L $CURRENT_LINK && $(readlink -- "$CURRENT_LINK") == "releases/$release_id" ]] || die 'current release link is missing or unexpected'
+  [[ -f $RELEASES_DIR/$release_id/.installer-owner && $(<"$RELEASES_DIR/$release_id/.installer-owner") == "$OWNER_MARKER" ]] \
+    || die 'current release ownership marker is missing'
+  validate_installed_release "$RELEASES_DIR/$release_id"
+  [[ $(file_sha "$RELEASES_DIR/$release_id/.release-manifest.sha256") == $(state_value releaseManifestSha256) ]] \
+    || die 'installed release manifest differs from installer state'
+}
+
+assert_no_fresh_collisions() {
+  local target
+  for target in "$APP_ROOT" "$CONFIG_DIR" "$DATA_ROOT" "$SOCKET_DIR" "$BACKUP_ROOT" "$APP_UNIT" "$DB_UNIT" "$SYSUSERS_FILE" "$INSTALLED_LAUNCHER"; do
+    [[ ! -e $target && ! -L $target ]] || die "fresh install target already exists: $target"
+  done
+  if (( TEST_MODE == 0 )); then
+    getent passwd "$APP_USER" >/dev/null && die "fresh install user already exists: $APP_USER"
+    getent passwd "$DB_USER" >/dev/null && die "fresh install user already exists: $DB_USER"
+    getent group "$SERVICE_GROUP" >/dev/null && die "fresh install group already exists: $SERVICE_GROUP"
+  fi
+}
+
+APP_UID=0
+APP_GID=0
+DB_UID=0
+FRESH_ACCOUNTS_CREATED=0
+validate_accounts_readonly() {
+  local compare_state=${1:-true} app_record db_record group_record
+  if (( TEST_MODE == 1 )); then
+    if [[ $compare_state == true ]]; then
+      [[ -f $FAKE_ACCOUNT_FILE && ! -L $FAKE_ACCOUNT_FILE ]] || die 'fake-host dedicated accounts are missing; read-only validation will not recreate them'
+      jq -e --arg app "$APP_USER" --arg db "$DB_USER" --arg group "$SERVICE_GROUP" \
+        '.=={app:$app,db:$db,group:$group,appUid:0,dbUid:0,appGid:0}' "$FAKE_ACCOUNT_FILE" >/dev/null \
+        || die 'fake-host dedicated account identities changed'
+      APP_UID=$(state_value appUid); APP_GID=$(state_value appGid); DB_UID=$(state_value dbUid)
+      [[ $APP_UID == 0 && $APP_GID == 0 && $DB_UID == 0 ]] || die 'fake-host account IDs differ from installer state'
+    else
+      APP_UID=0; APP_GID=0; DB_UID=0
+    fi
+    return
+  fi
+  app_record=$(getent passwd "$APP_USER") || die 'application service account is missing; refusing to recreate an existing-install identity'
+  db_record=$(getent passwd "$DB_USER") || die 'database service account is missing; refusing to recreate an existing-install identity'
+  group_record=$(getent group "$SERVICE_GROUP") || die 'service group is missing; refusing to recreate an existing-install identity'
+  [[ $(cut -d: -f6 <<<"$app_record") == /nonexistent && $(cut -d: -f7 <<<"$app_record") == /usr/sbin/nologin ]] \
+    || die 'application account has unexpected home/shell metadata'
+  [[ $(cut -d: -f6 <<<"$db_record") == "$DATA_ROOT" && $(cut -d: -f7 <<<"$db_record") == /usr/sbin/nologin ]] \
+    || die 'database account has unexpected home/shell metadata'
+  id -Gn "$APP_USER" | tr ' ' '\n' | grep -Fx "$SERVICE_GROUP" >/dev/null || die 'application account is outside its dedicated group'
+  id -Gn "$DB_USER" | tr ' ' '\n' | grep -Fx "$SERVICE_GROUP" >/dev/null || die 'database account is outside its dedicated group'
+  APP_UID=$(cut -d: -f3 <<<"$app_record"); APP_GID=$(cut -d: -f3 <<<"$group_record"); DB_UID=$(cut -d: -f3 <<<"$db_record")
+  (( APP_UID > 0 && DB_UID > 0 && APP_GID > 0 && APP_UID != DB_UID )) || die 'dedicated account IDs are invalid or not distinct'
+  if [[ $compare_state == true ]]; then
+    [[ $APP_UID == $(state_value appUid) && $APP_GID == $(state_value appGid) && $DB_UID == $(state_value dbUid) ]] \
+      || die 'dedicated account IDs differ from installer state; refusing mutation'
+  fi
+}
+
+create_fresh_accounts() {
+  write_sysusers_file
+  if (( TEST_MODE == 1 )); then
+    [[ ! -e $FAKE_ACCOUNT_FILE && ! -L $FAKE_ACCOUNT_FILE ]] || die 'fresh fake-host account identity collision'
+    jq -n --arg app "$APP_USER" --arg db "$DB_USER" --arg group "$SERVICE_GROUP" \
+      '{app:$app,db:$db,group:$group,appUid:0,dbUid:0,appGid:0}' >"$FAKE_ACCOUNT_FILE"
+    chmod 0600 "$FAKE_ACCOUNT_FILE"
+    FRESH_ACCOUNTS_CREATED=1
+    validate_accounts_readonly false
+    return
+  fi
+  FRESH_ACCOUNTS_CREATED=1
+  systemd-sysusers "$SYSUSERS_FILE"
+  validate_accounts_readonly false
+}
+
+run_as_app() {
+  if (( TEST_MODE == 1 )); then env -i PATH=/usr/bin:/bin HOME=/nonexistent "$@";
+  else env -i PATH=/usr/bin:/bin HOME=/nonexistent /usr/sbin/runuser -u "$APP_USER" -- "$@"; fi
+}
+run_as_db() {
+  if (( TEST_MODE == 1 )); then env -i PATH=/usr/bin:/bin HOME=/nonexistent "$@";
+  else env -i PATH=/usr/bin:/bin HOME=/nonexistent /usr/sbin/runuser -u "$DB_USER" -- "$@"; fi
+}
+
+service_command() {
+  if (( TEST_MODE == 0 )); then systemctl "$@"; return; fi
+  local action=$1 unit=${*: -1}
+  if [[ $action == is-active ]]; then
+    [[ -f $FAKE_SERVICE_DIR/$unit.active ]]
+    return
+  fi
+  mkdir -p -- "$FAKE_SERVICE_DIR"
+  printf '%s\n' "$*" >>"$FAKE_SERVICE_DIR/actions.log"
+  if [[ $action == stop && ${LGH_TEST_FAIL_STOP_ONCE:-} == "$unit" && ! -e $FAKE_SERVICE_DIR/stop-failure-injected ]]; then
+    : >"$FAKE_SERVICE_DIR/stop-failure-injected"
+    return 1
+  fi
+  case "$action" in
+    start|restart) : >"$FAKE_SERVICE_DIR/$unit.active" ;;
+    stop) rm -f -- "$FAKE_SERVICE_DIR/$unit.active" ;;
+    disable) : ;;
+    daemon-reload|enable) ;;
+  esac
+}
+
+write_sysusers_file() {
+  mkdir -p -- "$(dirname -- "$SYSUSERS_FILE")"
+  cat >"$SYSUSERS_FILE" <<EOF
+# $OWNER_MARKER
+g $SERVICE_GROUP -
+u $DB_USER - "Little Game Hub private database" $DATA_ROOT /usr/sbin/nologin
+u $APP_USER - "Little Game Hub LAN server" /nonexistent /usr/sbin/nologin
+m $DB_USER $SERVICE_GROUP
+m $APP_USER $SERVICE_GROUP
+EOF
+  chmod 0644 "$SYSUSERS_FILE"
+  chown 0:0 "$SYSUSERS_FILE"
+}
+
+write_units() {
+  mkdir -p -- "$(dirname -- "$APP_UNIT")"
+  cat >"$DB_UNIT" <<EOF
+# $OWNER_MARKER
+[Unit]
+Description=Little Game Hub isolated PostgreSQL cluster
+After=local-fs.target
+ConditionPathIsDirectory=$PGDATA
+
+[Service]
+Type=notify
+User=$DB_USER
+Group=$SERVICE_GROUP
+RuntimeDirectory=little-game-hub
+RuntimeDirectoryMode=0770
+UMask=0077
+ExecStart=$PG_BIN/postgres -D $PGDATA -p $DB_PORT -k $SOCKET_DIR -c listen_addresses= -c unix_socket_group=$SERVICE_GROUP -c unix_socket_permissions=0770
+TimeoutStartSec=60s
+TimeoutStopSec=60s
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=$PGDATA $SOCKET_DIR
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat >"$APP_UNIT" <<EOF
+# $OWNER_MARKER
+[Unit]
+Description=Little Game Hub private-LAN authoritative server
+Documentation=file:$CURRENT_LINK/docs/OPERATIONS.md
+Requires=little-game-hub-db.service
+After=network.target little-game-hub-db.service
+ConditionPathExists=$CONFIG_FILE
+
+[Service]
+Type=simple
+User=$APP_USER
+Group=$SERVICE_GROUP
+WorkingDirectory=$CURRENT_LINK
+UMask=0077
+Environment=NODE_ENV=production
+UnsetEnvironment=DATABASE_URL PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD PGSERVICE PGSERVICEFILE PGPASSFILE PGOPTIONS PGSSLMODE NODE_OPTIONS
+ExecStart=$NODE_BIN $CURRENT_LINK/server/dist/src/cli.js start --config $CONFIG_FILE --acknowledgement I_ACKNOWLEDGE_PRIVATE_LAN_LISTENING
+KillSignal=SIGTERM
+TimeoutStopSec=20s
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHome=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX AF_INET
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  chmod 0644 "$APP_UNIT" "$DB_UNIT"
+  chown 0:0 "$APP_UNIT" "$DB_UNIT"
+}
+
+write_incoming_release_manifest() {
+  local output=$1 records path digest
+  records=$(mktemp)
+  while IFS= read -r path; do
+    digest=$(file_sha "$PAYLOAD_DIR/runtime/$path")
+    printf '%s  %s\n' "$digest" "$path" >>"$records"
+  done < <(cd "$PAYLOAD_DIR/runtime" && find . -type f -print | sed 's#^./##' | LC_ALL=C sort)
+  while IFS= read -r path; do
+    digest=$(file_sha "$PAYLOAD_DIR/docs/$path")
+    printf '%s  docs/%s\n' "$digest" "$path" >>"$records"
+  done < <(cd "$PAYLOAD_DIR/docs" && find . -type f -print | sed 's#^./##' | LC_ALL=C sort)
+  printf '%s  release.json\n' "$(file_sha "$RELEASE_JSON")" >>"$records"
+  LC_ALL=C sort -k2,2 "$records" >"$output"
+  rm -f -- "$records"
+}
+
+validate_incoming_release_matches() {
+  local release=$1 expected
+  expected=$(mktemp)
+  write_incoming_release_manifest "$expected"
+  cmp -s "$expected" "$release/.release-manifest.sha256" \
+    || { rm -f -- "$expected"; die 'release identifier collision has different bundled content'; }
+  rm -f -- "$expected"
+}
+
+ROLLBACK_NEW_RELEASE_CREATED=0
+ROLLBACK_NEW_TEMP=''
+install_release() {
+  local release_id=$1 destination="$RELEASES_DIR/$1" temporary="$RELEASES_DIR/.new-$1-$$" manifest_temporary
+  manifest_temporary="$temporary/.release-manifest.incomplete"
+  mkdir -p -- "$RELEASES_DIR"
+  if [[ -e $destination ]]; then
+    validate_installed_release "$destination"
+    cmp -s "$destination/release.json" "$RELEASE_JSON" || die 'release identifier collision has different metadata'
+    validate_incoming_release_matches "$destination"
+    return
+  fi
+  [[ ! -e $temporary ]] || die 'temporary release path collision'
+  mkdir -p -- "$temporary"
+  ROLLBACK_NEW_TEMP=$temporary
+  printf '%s\n' "$OWNER_MARKER" >"$temporary/.installer-owner"
+  cp -a -- "$PAYLOAD_DIR/runtime/." "$temporary/"
+  mkdir -p -- "$temporary/docs"
+  cp -a -- "$PAYLOAD_DIR/docs/." "$temporary/docs/"
+  cp -- "$RELEASE_JSON" "$temporary/release.json"
+  (cd "$temporary" && find . -type f ! -name .installer-owner ! -name .release-manifest.incomplete -print | LC_ALL=C sort | sed 's#^./##' | while IFS= read -r path; do sha256sum -- "$path"; done) \
+    >"$manifest_temporary"
+  mv -- "$manifest_temporary" "$temporary/.release-manifest.sha256"
+  [[ -z $(find "$temporary" ! -type d ! -type f -print -quit) ]] || die 'staged release contains a linked or special file'
+  chown -R 0:0 "$temporary"
+  find "$temporary" -type d -exec chmod 0755 {} +
+  find "$temporary" -type f -exec chmod 0644 {} +
+  chmod 0755 "$temporary/node/bin/node"
+  mv -- "$temporary" "$destination"
+  ROLLBACK_NEW_TEMP=''
+  ROLLBACK_NEW_RELEASE_CREATED=1
+}
+
+validate_installed_release() {
+  local release=$1 listed actual
+  [[ -d $release && ! -L $release && -f $release/.installer-owner && $(<"$release/.installer-owner") == "$OWNER_MARKER" ]] \
+    || die 'installed release ownership marker is invalid'
+  [[ -f $release/.release-manifest.sha256 && ! -L $release/.release-manifest.sha256 ]] || die 'installed release manifest is missing or linked'
+  [[ -z $(find "$release" ! -type d ! -type f -print -quit) ]] || die 'installed release contains a linked or special file'
+  listed=$(mktemp); actual=$(mktemp)
+  awk '{print $2}' "$release/.release-manifest.sha256" | LC_ALL=C sort -u >"$listed"
+  (cd "$release" && find . -type f ! -name .installer-owner ! -name .release-manifest.sha256 -print | sed 's#^./##' | LC_ALL=C sort) >"$actual"
+  cmp -s "$listed" "$actual" || { rm -f -- "$listed" "$actual"; die 'installed release manifest does not enumerate exact files'; }
+  rm -f -- "$listed" "$actual"
+  (cd "$release" && sha256sum --check --strict .release-manifest.sha256 >/dev/null) || die 'installed release checksum verification failed'
+}
+
+switch_release() {
+  local release_id=$1 temporary="$APP_ROOT/.current-$$"
+  [[ -d $RELEASES_DIR/$release_id && -f $RELEASES_DIR/$release_id/.installer-owner ]] || die 'cannot switch to an unowned release'
+  ln -s -- "releases/$release_id" "$temporary"
+  mv -Tf -- "$temporary" "$CURRENT_LINK"
+}
+
+release_migration_hash() {
+  local release=$1
+  (cd "$release" && while IFS= read -r name; do sha256sum -- "server/migrations/$name"; done < <(jq -r '.[]' schema-migrations.json)) | sha256sum | awk '{print $1}'
+}
+
+assert_historical_migrations_unchanged() {
+  local old_release=$1 new_release=$2 name
+  while IFS= read -r name; do
+    [[ -f $new_release/server/migrations/$name ]] || die "update removed applied migration $name"
+    cmp -s "$old_release/server/migrations/$name" "$new_release/server/migrations/$name" || die "update changed applied migration $name"
+  done < <(jq -r '.[]' "$old_release/schema-migrations.json")
+}
+
+prepare_directories() {
+  mkdir -p -- "$APP_ROOT" "$RELEASES_DIR" "$CONFIG_DIR" "$DATA_ROOT" "$BACKUP_ROOT" "$LOGICAL_BACKUP_DIR"
+  printf '%s\n' "$OWNER_MARKER" >"$APP_ROOT/.installer-owner"
+  printf '%s\n' "$OWNER_MARKER" >"$CONFIG_DIR/.installer-owner"
+  printf '%s\n' "$OWNER_MARKER" >"$DATA_ROOT/.installer-owner"
+  printf '%s\n' "$OWNER_MARKER" >"$BACKUP_ROOT/.installer-owner"
+  chown 0:"$APP_GID" "$CONFIG_DIR"
+  chmod 0710 "$CONFIG_DIR"
+  chown 0:0 "$APP_ROOT" "$RELEASES_DIR"
+  chown 0:"$APP_GID" "$DATA_ROOT"
+  chown 0:"$APP_GID" "$BACKUP_ROOT"
+  chown "$APP_UID:$APP_GID" "$LOGICAL_BACKUP_DIR"
+  chmod 0755 "$APP_ROOT" "$RELEASES_DIR"
+  chmod 0710 "$DATA_ROOT"
+  chmod 0700 "$LOGICAL_BACKUP_DIR"
+  chmod 0710 "$BACKUP_ROOT"
+  chmod 0644 "$APP_ROOT/.installer-owner"
+  chmod 0600 "$CONFIG_DIR/.installer-owner" "$DATA_ROOT/.installer-owner" "$BACKUP_ROOT/.installer-owner"
+}
+
+generate_first_install_secrets() {
+  [[ ! -e $TLS_CERT && ! -e $TLS_KEY && ! -e $HASH_KEY && ! -e $CONFIG_FILE ]] || die 'first-install credentials/config already exist'
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -sha256 -nodes -days 3650 \
+    -subj '/CN=Little Game Hub LAN' -addext "subjectAltName=IP:$BIND_ADDRESS" \
+    -keyout "$TLS_KEY" -out "$TLS_CERT" >/dev/null 2>&1
+  openssl rand -out "$HASH_KEY" 32
+  jq -n \
+    --arg serverName "$SERVER_NAME" --arg interfaceName "$INTERFACE_NAME" --arg bindAddress "$BIND_ADDRESS" \
+    --arg allowedSubnet "$ALLOWED_SUBNET" --argjson port "$LAN_PORT" --arg certificateFile "$TLS_CERT" \
+    --arg privateKeyFile "$TLS_KEY" --arg hashKeyFile "$HASH_KEY" --arg socketDirectory "$SOCKET_DIR" \
+    --argjson databasePort "$DB_PORT" --arg database "$DB_NAME" --arg databaseUser "$APP_USER" \
+    '{schemaVersion:1,mode:"production-lan",serverName:$serverName,network:{interfaceName:$interfaceName,bindAddress:$bindAddress,allowedSubnet:$allowedSubnet,port:$port,allowedOrigin:("https://"+$bindAddress+":"+($port|tostring))},tls:{certificateFile:$certificateFile,privateKeyFile:$privateKeyFile},secrets:{credentialHashKeyFile:$hashKeyFile},database:{socketDirectory:$socketDirectory,port:$databasePort,database:$database,user:$databaseUser,maxConnections:12,connectTimeoutMs:2000,queryTimeoutMs:2000}}' \
+    >"$CONFIG_FILE"
+  chown "$APP_UID:$APP_GID" "$TLS_CERT" "$TLS_KEY" "$HASH_KEY" "$CONFIG_FILE"
+  chmod 0600 "$TLS_CERT" "$TLS_KEY" "$HASH_KEY" "$CONFIG_FILE"
+}
+
+validate_preserved_config() {
+  local file
+  for file in "$TLS_CERT" "$TLS_KEY" "$HASH_KEY" "$CONFIG_FILE"; do
+    [[ -f $file && ! -L $file && $(stat -c %u -- "$file") == "$APP_UID" ]] || die "preserved config/secret is missing, linked, or has the wrong owner: $file"
+    mode_private "$file" || die "preserved config/secret permissions are unsafe: $file"
+  done
+  [[ $(stat -c %s -- "$HASH_KEY") == 32 ]] || die 'preserved credential hash key is not exactly 32 bytes'
+  jq -e --arg i "$INTERFACE_NAME" --arg a "$BIND_ADDRESS" --arg s "$ALLOWED_SUBNET" --argjson p "$LAN_PORT" \
+    '.schemaVersion==1 and .mode=="production-lan" and .network.interfaceName==$i and .network.bindAddress==$a and .network.allowedSubnet==$s and .network.port==$p' \
+    "$CONFIG_FILE" >/dev/null || die 'preserved production config does not match the detected host/network'
+  openssl x509 -in "$TLS_CERT" -noout -checkend 0 >/dev/null || die 'preserved TLS certificate is expired'
+  local cert_key private_key
+  cert_key=$(openssl x509 -in "$TLS_CERT" -pubkey -noout | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum | awk '{print $1}')
+  private_key=$(openssl pkey -in "$TLS_KEY" -pubout -outform DER 2>/dev/null | sha256sum | awk '{print $1}')
+  [[ $cert_key == "$private_key" ]] || die 'preserved TLS certificate/private key do not match'
+}
+
+initialize_database_cluster() {
+  if (( TEST_MODE == 1 )); then
+    mkdir -p -- "$PGDATA"
+    printf '16\n' >"$PGDATA/PG_VERSION"
+    printf 'game-state-initial\n' >"$PGDATA/game-state"
+    chown -R "$DB_UID:$APP_GID" "$PGDATA"
+    chmod 0700 "$PGDATA"
+    return
+  fi
+  mkdir -p -- "$PGDATA"
+  chown "$DB_UID:$APP_GID" "$PGDATA"
+  chmod 0700 "$PGDATA"
+  run_as_db "$PG_BIN/initdb" -D "$PGDATA" --no-locale --encoding=UTF8 --auth-local=peer --auth-host=reject --username="$DB_USER" >/dev/null
+  cat >"$PGDATA/pg_hba.conf" <<EOF
+local $DB_NAME $APP_USER peer
+local all $DB_USER peer
+local all all reject
+host all all 0.0.0.0/0 reject
+host all all ::0/0 reject
+EOF
+  chown "$DB_UID:$APP_GID" "$PGDATA/pg_hba.conf"
+  chmod 0600 "$PGDATA/pg_hba.conf"
+}
+
+wait_for_database() {
+  if (( TEST_MODE == 1 )); then mkdir -p -- "$SOCKET_DIR"; chmod 0770 "$SOCKET_DIR"; return 0; fi
+  local attempt
+  for attempt in {1..50}; do
+    if run_as_db "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$DB_USER" --dbname=postgres -Atqc 'SELECT 1' >/dev/null 2>&1; then return; fi
+    sleep 0.2
+  done
+  return 1
+}
+
+provision_application_database() {
+  if (( TEST_MODE == 1 )); then : >"$DATA_ROOT/fake-database-provisioned"; return; fi
+  local exists
+  exists=$(run_as_db "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$DB_USER" --dbname=postgres -Atqc "SELECT 1 FROM pg_roles WHERE rolname = '$APP_USER'")
+  if [[ $exists != 1 ]]; then
+    run_as_db "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$DB_USER" --dbname=postgres \
+      -v ON_ERROR_STOP=1 -c "CREATE ROLE \"$APP_USER\" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION" >/dev/null
+  fi
+  exists=$(run_as_db "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$DB_USER" --dbname=postgres -Atqc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'")
+  if [[ $exists != 1 ]]; then
+    run_as_db "$PG_BIN/createdb" --host="$SOCKET_DIR" --port="$DB_PORT" --username="$DB_USER" --owner="$APP_USER" "$DB_NAME"
+  fi
+}
+
+apply_migrations() {
+  local release=$1 name
+  if (( TEST_MODE == 1 )); then
+    jq -r '.[]' "$release/schema-migrations.json" >"$DATA_ROOT/fake-migration-ledger"
+    if [[ ${LGH_TEST_FAIL_MIGRATION:-0} == 1 ]]; then
+      printf 'migration-mutated-state\n' >"$PGDATA/game-state"
+      if [[ ${LGH_TEST_MUTATE_CONFIG_BEFORE_FAIL:-0} == 1 ]]; then printf '\n' >>"$CONFIG_FILE"; fi
+      return 1
+    fi
+    return
+  fi
+  while IFS= read -r name; do
+    [[ $name =~ ^[0-9]{3}_[a-z0-9_]+\.sql$ && -f $release/server/migrations/$name ]] || return 1
+    run_as_app "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$APP_USER" --dbname="$DB_NAME" \
+      -v ON_ERROR_STOP=1 -f "$release/server/migrations/$name" >/dev/null
+  done < <(jq -r '.[]' "$release/schema-migrations.json")
+}
+
+database_ledger() {
+  if (( TEST_MODE == 1 )); then cat "$DATA_ROOT/fake-migration-ledger" 2>/dev/null || true; return; fi
+  run_as_app "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$APP_USER" --dbname="$DB_NAME" \
+    -Atqc 'SELECT name FROM server_schema_migrations ORDER BY name'
+}
+
+verify_database_ledger() {
+  local release=$1 expected actual
+  expected=$(jq -r '.[]' "$release/schema-migrations.json")
+  actual=$(database_ledger)
+  if [[ $actual != "$expected" ]]; then
+    warn 'database migration ledger does not exactly match the release schema'
+    return 1
+  fi
+}
+
+readiness_check_once() {
+  if (( TEST_MODE == 1 )); then
+    [[ ${LGH_TEST_FAIL_READINESS:-0} != 1 ]] || return 1
+    if [[ ${LGH_TEST_FAIL_READINESS_ONCE:-0} == 1 && ! -e $FAKE_SERVICE_DIR/readiness-failure-injected ]]; then
+      : >"$FAKE_SERVICE_DIR/readiness-failure-injected"
+      return 1
+    fi
+    if [[ ${LGH_TEST_READINESS_FAILURES:-0} =~ ^[0-9]+$ && ${LGH_TEST_READINESS_FAILURES:-0} -gt 0 ]]; then
+      local count=0 counter="$FAKE_SERVICE_DIR/readiness-attempts"
+      [[ -f $counter ]] && count=$(<"$counter")
+      count=$((count + 1)); printf '%s\n' "$count" >"$counter"
+      (( count > LGH_TEST_READINESS_FAILURES )) || return 1
+    fi
+    [[ -L $CURRENT_LINK && -f $CONFIG_FILE && -f $PGDATA/game-state ]]
+    return
+  fi
+  curl --fail --silent --show-error --noproxy '*' --proto '=https' --tlsv1.2 --max-time 2 \
+    --cacert "$TLS_CERT" "https://$BIND_ADDRESS:$LAN_PORT/readyz" | jq -e '.status=="ready"' >/dev/null
+}
+
+readiness_check() {
+  local attempt attempts=40 delay=0.5
+  if (( TEST_MODE == 1 )); then attempts=8; delay=0.05; fi
+  for ((attempt=1; attempt<=attempts; attempt++)); do
+    readiness_check_once && return 0
+    (( attempt == attempts )) || sleep "$delay"
+  done
+  return 1
+}
+
+certificate_pin() {
+  printf 'sha256/'
+  openssl x509 -in "$TLS_CERT" -pubkey -noout \
+    | openssl pkey -pubin -outform DER 2>/dev/null \
+    | openssl dgst -sha256 -binary \
+    | openssl base64 -A
+  printf '\n'
+}
+
+write_state() {
+  local installed=$1 release_id=$2 release=$3 temporary="$DATA_ROOT/.installer-state-$$"
+  local migration_hash
+  migration_hash=$(release_migration_hash "$release")
+  jq -n \
+    --argjson installed "$installed" --arg releaseId "$release_id" --arg interfaceName "$INTERFACE_NAME" \
+    --arg bindAddress "$BIND_ADDRESS" --arg serverName "$SERVER_NAME" --argjson port "$LAN_PORT" \
+    --arg hostIdSha256 "$HOST_ID_SHA256" \
+    --arg nodeBinary "$NODE_BIN" --arg postgresBin "$PG_BIN" --arg migrationManifestSha256 "$migration_hash" \
+    --arg appUnitSha256 "$(file_sha "$APP_UNIT")" --arg dbUnitSha256 "$(file_sha "$DB_UNIT")" \
+    --arg releaseManifestSha256 "$(file_sha "$release/.release-manifest.sha256")" \
+    --arg sysusersSha256 "$(file_sha "$SYSUSERS_FILE")" --arg launcherSha256 "$(file_sha "$INSTALLED_LAUNCHER")" \
+    --argjson appUid "$APP_UID" --argjson dbUid "$DB_UID" --argjson appGid "$APP_GID" \
+    '{schemaVersion:1,installed:$installed,releaseId:$releaseId,releaseManifestSha256:$releaseManifestSha256,hostIdSha256:$hostIdSha256,interfaceName:$interfaceName,bindAddress:$bindAddress,port:$port,serverName:$serverName,nodeBinary:$nodeBinary,postgresBin:$postgresBin,migrationManifestSha256:$migrationManifestSha256,appUid:$appUid,dbUid:$dbUid,appGid:$appGid,appUnitSha256:$appUnitSha256,dbUnitSha256:$dbUnitSha256,sysusersSha256:$sysusersSha256,launcherSha256:$launcherSha256}' \
+    >"$temporary"
+  chown 0:0 "$temporary"; chmod 0600 "$temporary"; mv -f -- "$temporary" "$STATE_FILE"
+  [[ ${LGH_TEST_FAIL_STATE_WRITE:-0} != 1 ]] || return 1
+}
+
+copy_management_launcher() {
+  mkdir -p -- "$(dirname -- "$INSTALLED_LAUNCHER")"
+  cp -- "$ARTIFACT_INSTALL" "$INSTALLED_LAUNCHER.new"
+  chown 0:0 "$INSTALLED_LAUNCHER.new"; chmod 0755 "$INSTALLED_LAUNCHER.new"
+  mv -f -- "$INSTALLED_LAUNCHER.new" "$INSTALLED_LAUNCHER"
+  [[ ${LGH_TEST_FAIL_LAUNCHER_WRITE:-0} != 1 ]] || return 1
+}
+
+test_pause() {
+  local name=$1 attempt
+  (( TEST_MODE == 1 )) || return 0
+  [[ ${LGH_TEST_PAUSE_AT:-} == "$name" ]] || return 0
+  : >"$ROOT_PREFIX/test-pause-$name.ready"
+  for attempt in {1..400}; do
+    [[ -e $ROOT_PREFIX/test-pause-$name.resume ]] && return 0
+    sleep 0.05
+  done
+  return 1
+}
+
+safe_remove_tree() {
+  local target=$1 marker=$2
+  [[ $target == "$ROOT_PREFIX"/* && $target != "$ROOT_PREFIX/" && -f $target/$marker && $(<"$target/$marker") == "$OWNER_MARKER" ]] \
+    || die "refusing to remove unowned tree: $target"
+  rm -rf --one-file-system -- "$target"
+}
+
+ROLLBACK_BACKUP=''
+ROLLBACK_OLD_RELEASE=''
+ROLLBACK_NEW_RELEASE=''
+ROLLBACK_MANAGEMENT_BACKUP_READY=0
+ROLLBACK_CLUSTER_SNAPSHOT_READY=0
+ROLLBACK_IN_PROGRESS=0
+TRANSACTION_KIND=''
+TRANSACTION_COMPLETE=0
+EXIT_SIGNAL=''
+
+service_is_inactive() {
+  ! service_command is-active "$1" >/dev/null 2>&1
+}
+
+stop_and_verify_owned_services() {
+  if [[ -f $APP_UNIT ]]; then service_command stop little-game-hub.service || return 1; fi
+  service_is_inactive little-game-hub.service || return 1
+  if [[ -f $DB_UNIT ]]; then service_command stop little-game-hub-db.service || return 1; fi
+  service_is_inactive little-game-hub-db.service || return 1
+}
+
+start_owned_services() {
+  service_command start little-game-hub-db.service || { warn 'database service failed to start during recovery'; return 1; }
+  wait_for_database || { warn 'database readiness failed during recovery'; return 1; }
+  service_command start little-game-hub.service || { warn 'application service failed to start during recovery'; return 1; }
+  readiness_check || { warn 'application readiness failed during recovery'; return 1; }
+}
+
+restore_file_atomically() {
+  local source=$1 destination=$2 temporary
+  temporary="$destination.rollback-$$"
+  [[ -f $source && ! -L $source ]] || return 1
+  cp -a -- "$source" "$temporary" || return 1
+  mv -f -- "$temporary" "$destination"
+}
+
+restore_update_management() {
+  local failed_config="$ROLLBACK_BACKUP/failed-config-$$"
+  (( ROLLBACK_MANAGEMENT_BACKUP_READY == 1 )) || return 0
+  [[ -d $ROLLBACK_BACKUP/config && ! -L $ROLLBACK_BACKUP/config ]] || return 1
+  [[ -f $ROLLBACK_BACKUP/installer-state.json && -f $ROLLBACK_BACKUP/management-launcher ]] || return 1
+  if [[ -e $CONFIG_DIR || -L $CONFIG_DIR ]]; then
+    [[ -d $CONFIG_DIR && ! -L $CONFIG_DIR && -f $CONFIG_DIR/.installer-owner && $(<"$CONFIG_DIR/.installer-owner") == "$OWNER_MARKER" ]] || return 1
+    mv -- "$CONFIG_DIR" "$failed_config" || return 1
+  fi
+  if ! cp -a -- "$ROLLBACK_BACKUP/config" "$CONFIG_DIR"; then
+    [[ ! -e $CONFIG_DIR && -d $failed_config ]] && mv -- "$failed_config" "$CONFIG_DIR" || true
+    return 1
+  fi
+  switch_release "$ROLLBACK_OLD_RELEASE" || return 1
+  restore_file_atomically "$ROLLBACK_BACKUP/management-launcher" "$INSTALLED_LAUNCHER" || return 1
+  restore_file_atomically "$ROLLBACK_BACKUP/installer-state.json" "$STATE_FILE" || return 1
+}
+
+cleanup_new_release_temp() {
+  if [[ -n $ROLLBACK_NEW_TEMP && -n $ROLLBACK_NEW_RELEASE \
+    && $ROLLBACK_NEW_TEMP == "$RELEASES_DIR/.new-$ROLLBACK_NEW_RELEASE-$$" \
+    && -d $ROLLBACK_NEW_TEMP && ! -L $ROLLBACK_NEW_TEMP && $(stat -c %u -- "$ROLLBACK_NEW_TEMP") == 0 ]]; then
+    rm -rf --one-file-system -- "$ROLLBACK_NEW_TEMP"
+  fi
+  ROLLBACK_NEW_TEMP=''
+}
+
+rollback_update() {
+  ROLLBACK_IN_PROGRESS=1
+  cleanup_new_release_temp
+  if (( ROLLBACK_MANAGEMENT_BACKUP_READY == 0 )); then
+    if (( ROLLBACK_NEW_RELEASE_CREATED == 1 )) && [[ -n $ROLLBACK_NEW_RELEASE && -f $RELEASES_DIR/$ROLLBACK_NEW_RELEASE/.installer-owner ]]; then
+      safe_remove_tree "$RELEASES_DIR/$ROLLBACK_NEW_RELEASE" .installer-owner || true
+    fi
+    return
+  fi
+  warn 'update failed; attempting a verified-stop rollback of cluster and management state'
+  if ! stop_and_verify_owned_services; then
+    warn "rollback could not prove both owned services stopped; no cluster, config, launcher, state, or release path was replaced. Snapshot retained at $ROLLBACK_BACKUP"
+    return 1
+  fi
+  if (( ROLLBACK_CLUSTER_SNAPSHOT_READY == 1 )); then
+    [[ -d $ROLLBACK_BACKUP/postgresql && ! -L $ROLLBACK_BACKUP/postgresql ]] || return 1
+    if [[ -e $PGDATA || -L $PGDATA ]]; then
+      [[ -d $PGDATA && ! -L $PGDATA ]] || return 1
+      mv -- "$PGDATA" "$ROLLBACK_BACKUP/failed-postgresql-$$" || return 1
+    fi
+    cp -a -- "$ROLLBACK_BACKUP/postgresql" "$PGDATA" || return 1
+  fi
+  restore_update_management || { warn "management-state restore failed; recovery material remains at $ROLLBACK_BACKUP"; return 1; }
+  start_owned_services || { warn "restored services did not become ready; recovery material remains at $ROLLBACK_BACKUP"; return 1; }
+  if (( ROLLBACK_NEW_RELEASE_CREATED == 1 )) && [[ -n $ROLLBACK_NEW_RELEASE && -f $RELEASES_DIR/$ROLLBACK_NEW_RELEASE/.installer-owner ]]; then
+    safe_remove_tree "$RELEASES_DIR/$ROLLBACK_NEW_RELEASE" .installer-owner || true
+  fi
+  warn 'prior release, cluster, config, launcher, and installer state were restored'
+}
+
+rollback_fresh() {
+  warn 'first install failed; removing only paths created and marked by this installer'
+  if ! stop_and_verify_owned_services; then
+    warn 'first-install rollback could not prove both owned services stopped; installer-owned paths were preserved for manual recovery'
+    return 1
+  fi
+  if [[ -f $APP_UNIT ]]; then service_command disable little-game-hub.service >/dev/null 2>&1 || return 1; fi
+  if [[ -f $DB_UNIT ]]; then service_command disable little-game-hub-db.service >/dev/null 2>&1 || return 1; fi
+  [[ -f $APP_UNIT && $(head -n1 "$APP_UNIT") == "# $OWNER_MARKER" ]] && rm -f -- "$APP_UNIT"
+  [[ -f $DB_UNIT && $(head -n1 "$DB_UNIT") == "# $OWNER_MARKER" ]] && rm -f -- "$DB_UNIT"
+  [[ -f $SYSUSERS_FILE && $(head -n1 "$SYSUSERS_FILE") == "# $OWNER_MARKER" ]] && rm -f -- "$SYSUSERS_FILE"
+  [[ -f $INSTALLED_LAUNCHER && $(file_sha "$INSTALLED_LAUNCHER") == $(file_sha "$ARTIFACT_INSTALL") ]] && rm -f -- "$INSTALLED_LAUNCHER"
+  [[ -f $CONFIG_DIR/.installer-owner ]] && safe_remove_tree "$CONFIG_DIR" .installer-owner
+  [[ -f $APP_ROOT/.installer-owner ]] && safe_remove_tree "$APP_ROOT" .installer-owner
+  [[ -f $DATA_ROOT/.installer-owner ]] && safe_remove_tree "$DATA_ROOT" .installer-owner
+  [[ -f $BACKUP_ROOT/.installer-owner ]] && safe_remove_tree "$BACKUP_ROOT" .installer-owner
+  if (( TEST_MODE == 0 && FRESH_ACCOUNTS_CREATED == 1 )); then
+    userdel "$APP_USER" >/dev/null 2>&1 || true
+    userdel "$DB_USER" >/dev/null 2>&1 || true
+    groupdel "$SERVICE_GROUP" >/dev/null 2>&1 || true
+  fi
+  if (( TEST_MODE == 1 && FRESH_ACCOUNTS_CREATED == 1 )); then rm -f -- "$FAKE_ACCOUNT_FILE"; fi
+}
+
+handle_signal() {
+  EXIT_SIGNAL=$1
+  exit "$2"
+}
+
+installer_exit() {
+  local status=$?
+  trap - EXIT
+  trap '' INT TERM HUP
+  if (( status != 0 && TRANSACTION_COMPLETE == 0 )); then
+    case "$TRANSACTION_KIND" in
+      fresh) rollback_fresh || warn 'first-install rollback was incomplete' ;;
+      update) rollback_update || warn 'update rollback was incomplete; retained recovery material requires operator review' ;;
+    esac
+  fi
+  restore_prerequisite_guards || warn "temporary prerequisite controls could not be restored exactly; recovery copies remain at $BOOTSTRAP_TEMP"
+  if [[ -n $BOOTSTRAP_TEMP && $BOOTSTRAP_TEMP == "$ROOT_PREFIX/run/lgh-prerequisites."* && -d $BOOTSTRAP_TEMP ]]; then
+    if (( POLICY_GUARD_ACTIVE == 0 && CREATECLUSTER_GUARD_ACTIVE == 0 )); then
+      rm -rf --one-file-system -- "$BOOTSTRAP_TEMP"
+    else
+      warn "prerequisite recovery directory retained: $BOOTSTRAP_TEMP"
+    fi
+  fi
+  cleanup_staged_bundle
+  cleanup_pending_state
+  if [[ -n $EXIT_SIGNAL ]]; then warn "installer interrupted by $EXIT_SIGNAL"; fi
+  exit "$status"
+}
+
+confirm_deployment() {
+  note ''
+  note "Detected physical LAN: $INTERFACE_NAME  $BIND_ADDRESS  ($ALLOWED_SUBNET; gateway $GATEWAY)"
+  note "HTTPS endpoint: https://$BIND_ADDRESS:$LAN_PORT"
+  note "Persistent data: $DATA_ROOT"
+  note 'No firewall, router, proxy, unrelated service, or global PostgreSQL configuration will be changed.'
+  if (( ASSUME_YES == 0 )); then
+    [[ -t 0 ]] || die 'interactive confirmation requires a terminal; pass --yes after reviewing the detected values'
+    printf 'Continue with this private-LAN deployment? [y/N] '
+    local answer; read -r answer
+    [[ $answer == y || $answer == Y || $answer == yes || $answer == YES ]] || die 'operator declined deployment'
+  fi
+}
+
+ASSUME_YES=0
+SERVER_NAME='Little Game Hub'
+LAN_PORT=$DEFAULT_PORT
+PORT_EXPLICIT=0
+parse_deploy_options() {
+  while (($#)); do
+    case "$1" in
+      --yes) ASSUME_YES=1; shift ;;
+      --server-name) (($# >= 2)) || die '--server-name requires a value'; SERVER_NAME=$2; shift 2 ;;
+      --port) (($# >= 2)) || die '--port requires a value'; LAN_PORT=$2; PORT_EXPLICIT=1; shift 2 ;;
+      *) die "unknown deployment option: $1" ;;
+    esac
+  done
+  [[ $LAN_PORT =~ ^[0-9]+$ ]] && (( LAN_PORT >= 1024 && LAN_PORT <= 65535 )) || die 'port must be an unprivileged integer from 1024 through 65535'
+  local normalized
+  normalized=$("${BOOTSTRAP_NODE_BIN:-$NODE_BIN}" -e 'const s=process.argv[1].normalize("NFKC").trim();if(!s||s!==process.argv[1]||s.length>64||/[\u0000-\u001f\u007f]/.test(s))process.exit(1);process.stdout.write(s)' "$SERVER_NAME") \
+    || die 'server name must be normalized, trimmed, non-control text of at most 64 characters'
+  SERVER_NAME=$normalized
+}
+
+perform_fresh_install() {
+  local release_id=$1 release="$RELEASES_DIR/$1"
+  create_fresh_accounts || return
+  prepare_directories || return
+  install_release "$release_id" || return
+  generate_first_install_secrets || return
+  initialize_database_cluster || return
+  write_units || return
+  switch_release "$release_id" || return
+  copy_management_launcher || return
+  service_command daemon-reload || return
+  service_command enable little-game-hub-db.service || return
+  service_command enable little-game-hub.service || return
+  service_command start little-game-hub-db.service || return
+  wait_for_database || return
+  provision_application_database || return
+  apply_migrations "$release" || return
+  verify_database_ledger "$release" || return
+  service_command start little-game-hub.service || return
+  readiness_check || return
+  write_state true "$release_id" "$release" || return
+}
+
+perform_update() {
+  local release_id=$1 release="$RELEASES_DIR/$1" old_release_id old_release timestamp backup
+  old_release_id=$(state_value releaseId)
+  old_release="$RELEASES_DIR/$old_release_id"
+  if [[ $release_id == "$old_release_id" ]]; then
+    validate_incoming_release_matches "$old_release"
+    validate_preserved_config
+    readiness_check || die 'same-release rerun found the installed service not ready; use doctor'
+    note "Release $release_id is already installed; credentials and data were unchanged."
+    return
+  fi
+  ROLLBACK_NEW_RELEASE=$release_id
+  install_release "$release_id"
+  assert_historical_migrations_unchanged "$old_release" "$release"
+  [[ $(release_migration_hash "$old_release") == $(state_value migrationManifestSha256) ]] || die 'installed migration files differ from recorded state'
+  validate_preserved_config
+  verify_database_ledger "$old_release"
+  timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+  backup=$(mktemp -d "$BACKUP_ROOT/update-$timestamp-$old_release_id.XXXXXXXX")
+  printf '%s\n' "$OWNER_MARKER" >"$backup/.installer-owner"
+  chmod 0700 "$backup"
+  ROLLBACK_BACKUP=$backup; ROLLBACK_OLD_RELEASE=$old_release_id; ROLLBACK_NEW_RELEASE=$release_id
+  cp -a -- "$CONFIG_DIR" "$backup/config" || return
+  cp -a -- "$STATE_FILE" "$backup/installer-state.json" || return
+  cp -a -- "$INSTALLED_LAUNCHER" "$backup/management-launcher" || return
+  ROLLBACK_MANAGEMENT_BACKUP_READY=1
+  stop_and_verify_owned_services || return
+  cp -a --reflink=auto -- "$PGDATA" "$backup/postgresql.incomplete" || return
+  mv -- "$backup/postgresql.incomplete" "$backup/postgresql" || return
+  ROLLBACK_CLUSTER_SNAPSHOT_READY=1
+  test_pause after_snapshot || return
+  service_command start little-game-hub-db.service || return
+  wait_for_database || return
+  apply_migrations "$release" || return
+  verify_database_ledger "$release" || return
+  switch_release "$release_id" || return
+  service_command start little-game-hub.service || return
+  readiness_check || return
+  copy_management_launcher || return
+  write_state true "$release_id" "$release" || return
+  test_pause after_state || return
+  note "Rollback snapshot retained at $backup"
+}
+
+deploy_command() {
+  parse_prerequisite_options "$@"
+  validate_fixed_path_ancestors
+  validate_bundle_transport
+  validate_distro
+  guided_prerequisite_bootstrap
+  require_runtime_tools
+  validate_bundle
+  stage_verified_bundle
+  detect_host_identity
+  detect_deploy_prerequisites
+  local detected_pg_bin=$PG_BIN
+  parse_deploy_options "${DEPLOY_OPTIONS[@]}"
+  select_network
+  local release_id existing=0 installed=true
+  release_id=$(jq -r .releaseId "$RELEASE_JSON")
+  NODE_BIN="$CURRENT_LINK/node/bin/node"
+  if [[ -e $STATE_FILE || -L $STATE_FILE ]]; then
+    existing=1
+    validate_state
+    installed=$(state_value installed)
+    INTERFACE_EXPECTED=$(state_value interfaceName)
+    ADDRESS_EXPECTED=$(state_value bindAddress)
+    PORT_EXPECTED=$(state_value port)
+    if (( PORT_EXPLICIT == 0 )); then LAN_PORT=$PORT_EXPECTED; fi
+    [[ $HOST_ID_SHA256 == $(state_value hostIdSha256) ]] || die 'this existing install belongs to a different machine-id; no state was changed'
+    [[ $INTERFACE_NAME == "$INTERFACE_EXPECTED" && $BIND_ADDRESS == "$ADDRESS_EXPECTED" && $LAN_PORT == "$PORT_EXPECTED" ]] \
+      || die 'this existing install belongs to a different host/network/port; no state was changed'
+    [[ $NODE_BIN == $(state_value nodeBinary) && $detected_pg_bin == $(state_value postgresBin) ]] \
+      || die 'installed bundled Node/PostgreSQL tool paths differ from current supported prerequisites'
+    SERVER_NAME=$(state_value serverName)
+    NODE_BIN=$(state_value nodeBinary)
+    PG_BIN=$(state_value postgresBin)
+    validate_accounts_readonly true
+    if [[ $installed == true ]]; then validate_existing_install; fi
+    validate_preserved_config
+  else
+    [[ $COMMAND == install ]] || die 'update requires an installer-owned existing installation'
+    assert_no_fresh_collisions
+  fi
+  confirm_deployment
+  if (( existing == 0 )); then
+    TRANSACTION_KIND=fresh
+    perform_fresh_install "$release_id"
+  elif [[ $installed == true ]]; then
+    TRANSACTION_KIND=update
+    perform_update "$release_id"
+  else
+    die 'reinstallation after uninstall is intentionally not automatic in this prerelease; preserved data/config remain untouched'
+  fi
+  TRANSACTION_COMPLETE=1
+  note ''
+  note "Little Game Hub is ready at https://$BIND_ADDRESS:$LAN_PORT"
+  note "Certificate PIN: $(certificate_pin)"
+  note "Issue a five-minute phone code with: sudo $INSTALLED_LAUNCHER pair 'Player name'"
+  note 'Physical phone/network/firewall gates and unresolved braces/node-forge advisories remain release blockers.'
+}
+
+load_installed_context() {
+  validate_fixed_path_ancestors
+  validate_state
+  INTERFACE_NAME=$(state_value interfaceName)
+  BIND_ADDRESS=$(state_value bindAddress)
+  LAN_PORT=$(state_value port)
+  SERVER_NAME=$(state_value serverName)
+  HOST_ID_SHA256=$(state_value hostIdSha256)
+  NODE_BIN=$(state_value nodeBinary)
+  PG_BIN=$(state_value postgresBin)
+  local prefix
+  prefix=${BIND_ADDRESS%.*}
+  ALLOWED_SUBNET=$(jq -r .network.allowedSubnet "$CONFIG_FILE" 2>/dev/null || true)
+  validate_accounts_readonly true
+  validate_existing_install
+}
+
+status_command() {
+  (($# == 0)) || die 'status accepts no options'
+  load_installed_context
+  [[ $(state_value installed) == true ]] || { note 'Little Game Hub is uninstalled; persistent data/config are preserved.'; return 1; }
+  local app_state=inactive db_state=inactive ready=no
+  service_command is-active little-game-hub-db.service >/dev/null 2>&1 && db_state=active || true
+  service_command is-active little-game-hub.service >/dev/null 2>&1 && app_state=active || true
+  readiness_check && ready=yes || true
+  note "Release: $(state_value releaseId)"
+  note "Database service: $db_state"
+  note "Application service: $app_state"
+  note "HTTPS readiness: $ready"
+  note "Address: $BIND_ADDRESS"
+  note "Port: $LAN_PORT"
+  note "Certificate PIN: $(certificate_pin)"
+  [[ $db_state == active && $app_state == active && $ready == yes ]]
+}
+
+doctor_command() {
+  (($# == 0)) || die 'doctor accepts no options'
+  load_installed_context
+  [[ $(state_value installed) == true ]] || die 'installation is currently removed; persistent data/config were preserved'
+  validate_distro
+  detect_host_identity
+  [[ $HOST_ID_SHA256 == $(state_value hostIdSha256) ]] || die 'installed state belongs to a different machine-id'
+  detect_installed_prerequisites
+  [[ $NODE_BIN == $(state_value nodeBinary) && $PG_BIN == $(state_value postgresBin) ]] \
+    || die 'installed Node/PostgreSQL tool paths differ from current supported system prerequisites'
+  select_network
+  [[ $INTERFACE_NAME == $(state_value interfaceName) && $BIND_ADDRESS == $(state_value bindAddress) && $LAN_PORT == $(state_value port) ]] \
+    || die 'current physical LAN identity differs from installed state'
+  validate_preserved_config
+  [[ $(release_migration_hash "$RELEASES_DIR/$(state_value releaseId)") == $(state_value migrationManifestSha256) ]] \
+    || die 'installed migration manifest changed'
+  verify_database_ledger "$RELEASES_DIR/$(state_value releaseId)"
+  if (( TEST_MODE == 0 )); then
+    local listen
+    listen=$(run_as_app "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$APP_USER" --dbname="$DB_NAME" -Atqc 'SHOW listen_addresses')
+    [[ -z $listen ]] || die 'isolated PostgreSQL unexpectedly has a TCP listen address'
+    run_as_app "$NODE_BIN" --input-type=module - "$CURRENT_LINK/server/dist/src/production-config.js" "$CONFIG_FILE" <<'NODE'
+const [{loadProductionConfig}]=await Promise.all([import(`file://${process.argv[2]}`)]);const loaded=await loadProductionConfig(process.argv[3]);loaded.credentialHashKey.fill(0);
+NODE
+  fi
+  status_command
+  note 'Doctor: production config, owned files, physical network, private database ledger/socket, TLS identity, and CA-verified readiness passed.'
+  note 'Doctor does not prove host/router firewall isolation or installed-phone behavior.'
+}
+
+pair_command() {
+  (($# == 1)) || die "usage: sudo $INSTALLED_LAUNCHER pair 'Player name'"
+  local display_name=$1 output code expires
+  load_installed_context
+  [[ $(state_value installed) == true ]] || die 'cannot pair while uninstalled'
+  readiness_check || die 'server is not ready; run doctor'
+  if (( TEST_MODE == 1 )); then
+    output='{"event":"pairing-issued","pairingCode":"pair_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","expiresAt":"2099-01-01T00:00:00.000Z"}'
+  else
+    output=$(run_as_app "$NODE_BIN" "$CURRENT_LINK/server/dist/src/admin-cli.js" pair \
+      --config "$CONFIG_FILE" --display-name "$display_name" --acknowledgement "$PAIR_ACK")
+  fi
+  code=$(jq -er 'select(.event=="pairing-issued")|.pairingCode|select(test("^pair_[A-Za-z0-9_-]{43}$"))' <<<"$output") \
+    || die 'local pairing command returned an invalid response'
+  expires=$(jq -er .expiresAt <<<"$output") || die 'local pairing command omitted expiry'
+  note "On the phone, open Local network and enter exactly:"
+  note "  Server address: $BIND_ADDRESS"
+  note "  Port: $LAN_PORT"
+  note "  Certificate PIN: $(certificate_pin)"
+  note "  One-time pairing code: $code"
+  note "The code expires at $expires and is redeemed through POST /v1/pairings/redeem over pinned HTTPS."
+}
+
+uninstall_command() {
+  local assume=0 purge=0
+  while (($#)); do
+    case "$1" in
+      --yes) assume=1; shift ;;
+      --purge-data) purge=1; shift ;;
+      *) die "unknown uninstall option: $1" ;;
+    esac
+  done
+  (( purge == 0 )) || die 'this prerelease intentionally has no automated data purge; uninstall preserves data, TLS identity, and credential hashes'
+  load_installed_context
+  [[ $(state_value installed) == true ]] || { note 'Already uninstalled; persistent data/config remain.'; return; }
+  if (( assume == 0 )); then
+    [[ -t 0 ]] || die 'interactive confirmation requires a terminal; pass --yes'
+    printf 'Stop/remove only installer-owned units and releases, preserving data/config? [y/N] '
+    local answer; read -r answer
+    [[ $answer == y || $answer == Y || $answer == yes || $answer == YES ]] || die 'operator declined uninstall'
+  fi
+  service_command disable little-game-hub.service || die 'could not disable the application service; nothing was deleted'
+  service_command disable little-game-hub-db.service || die 'could not disable the database service; nothing was deleted'
+  stop_and_verify_owned_services || die 'could not prove both owned services stopped; nothing was deleted'
+  PENDING_STATE_FILE="$DATA_ROOT/.installer-state-pending-$$"
+  jq '.installed=false' "$STATE_FILE" >"$PENDING_STATE_FILE"
+  chown 0:0 "$PENDING_STATE_FILE"; chmod 0600 "$PENDING_STATE_FILE"
+  rm -f -- "$APP_UNIT" "$DB_UNIT"
+  service_command daemon-reload || die 'owned unit files were removed but systemd reload failed; persistent data and releases were preserved'
+  [[ -f $APP_ROOT/.installer-owner ]] && safe_remove_tree "$APP_ROOT" .installer-owner
+  rm -f -- "$INSTALLED_LAUNCHER"
+  mv -f -- "$PENDING_STATE_FILE" "$STATE_FILE"
+  PENDING_STATE_FILE=''
+  note "Uninstalled services/releases. Preserved config: $CONFIG_DIR"
+  note "Preserved database/state: $DATA_ROOT"
+  note "Preserved backups: $BACKUP_ROOT"
+}
+
+show_help() {
+  cat <<EOF
+Little Game Hub LAN prerelease installer (Ubuntu/Debian systemd only)
+
+From an extracted, checksum-verified bundle:
+  sudo ./Install install [--yes] [--server-name 'Family games'] [--port 8443]
+  sudo ./Install update  [--yes]
+
+Optional Ubuntu 24.04 amd64 official-repository prerequisites (separate confirmation):
+  sudo ./Install install --provision-prerequisites
+  noninteractive acknowledgement: $PROVISION_ACK
+
+After installation:
+  sudo $INSTALLED_LAUNCHER status
+  sudo $INSTALLED_LAUNCHER doctor
+  sudo $INSTALLED_LAUNCHER pair 'Player name'
+  sudo $INSTALLED_LAUNCHER uninstall [--yes]
+
+The artifact supplies its own verified official Node 22 runtime. Optional package
+provisioning never adds or consults third-party repositories, temporarily blocks
+PostgreSQL service starts, and disables default cluster creation. The deployment
+never modifies a firewall, router, proxy, unrelated service, global PostgreSQL
+cluster, or existing credential. Uninstall preserves data/config/backups.
+EOF
+}
+
+trap installer_exit EXIT
+trap 'handle_signal INT 130' INT
+trap 'handle_signal TERM 143' TERM
+trap 'handle_signal HUP 129' HUP
+
+require_bootstrap_tools
+case "$COMMAND" in
+  status|doctor|pair|uninstall) require_runtime_tools ;;
+esac
+
+case "$COMMAND" in
+  install|update|status|doctor|pair|uninstall) acquire_installer_lock ;;
+esac
+
+case "$COMMAND" in
+  install|update) deploy_command "$@" ;;
+  status) status_command "$@" ;;
+  doctor) doctor_command "$@" ;;
+  pair) pair_command "$@" ;;
+  uninstall) uninstall_command "$@" ;;
+  help|--help|-h) show_help ;;
+esac

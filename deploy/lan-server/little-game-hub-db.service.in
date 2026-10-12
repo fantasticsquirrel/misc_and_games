@@ -1,0 +1,30 @@
+[Unit]
+Description=Little Game Hub isolated PostgreSQL cluster
+After=local-fs.target
+ConditionPathIsDirectory=@@DATABASE_DATA_DIRECTORY@@
+
+[Service]
+Type=notify
+User=@@DATABASE_USER@@
+Group=@@SERVICE_GROUP@@
+RuntimeDirectory=little-game-hub
+RuntimeDirectoryMode=0770
+UMask=0077
+ExecStart=@@POSTGRES_BIN@@/postgres -D @@DATABASE_DATA_DIRECTORY@@ -p @@DATABASE_PORT@@ -k /run/little-game-hub -c listen_addresses= -c unix_socket_group=@@SERVICE_GROUP@@ -c unix_socket_permissions=0770
+TimeoutStartSec=60s
+TimeoutStopSec=60s
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=@@DATABASE_DATA_DIRECTORY@@ /run/little-game-hub
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

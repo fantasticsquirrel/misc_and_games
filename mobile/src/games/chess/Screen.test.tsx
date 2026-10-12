@@ -4,6 +4,7 @@ import { AppState, Modal, ScrollView } from 'react-native';
 import ChessScreen, { PreviewChess } from './Screen';
 import * as engine from './engine';
 import { createStore, emptyData } from '../../storage/store';
+import { LanMultiplayerClient, createMemoryVault } from '@little-game-hub/multiplayer-client';
 
 function setup(fen?:string) {
   if(fen) { const state=engine.createChess(fen); jest.spyOn(engine,'createChess').mockReturnValueOnce(state); }
@@ -113,4 +114,12 @@ test('backgrounding has no automatic gameplay and preview is decorative',()=>{
   expect(square('e4').props.accessibilityLabel).toMatch(/White pawn/i);
   view.unmount();expect(remove).toHaveBeenCalledTimes(1);
   const preview=render(<PreviewChess/>); expect(preview.queryAllByRole('button')).toHaveLength(0);
+});
+test('entering and leaving local-network mode never replaces the offline position or save',()=>{
+  const driver={getItem:async()=>null,setItem:jest.fn()},store=createStore(driver),progress=jest.spyOn(store,'saveProgress');
+  const multiplayer=new LanMultiplayerClient(()=>{throw new Error('not connected');},createMemoryVault());
+  const view=render(<ChessScreen store={store} data={emptyData()} multiplayer={multiplayer}/>);
+  fireEvent.press(view.getByRole('button',{name:'New game'}));fireEvent.press(view.getByRole('button',{name:'Play on local network'}));
+  expect(view.getByText(/Chess · Local network/)).toBeTruthy();fireEvent.press(view.getByRole('button',{name:'Back to offline game'}));
+  expect(view.getByTestId('chess-square-e2').props.accessibilityLabel).toMatch(/White pawn/i);expect(progress).not.toHaveBeenCalled();expect(driver.setItem).not.toHaveBeenCalled();multiplayer.changeServer();
 });

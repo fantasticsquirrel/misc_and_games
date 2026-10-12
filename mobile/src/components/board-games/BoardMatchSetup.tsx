@@ -17,8 +17,8 @@ function Choice({label,checked,onPress}: {label:string;checked:boolean;onPress:(
     <Copy maxFontSizeMultiplier={1.3} style={{fontWeight:checked?'800':'500'}}>{checked?'✓ ':''}{label}</Copy>
   </Pressable>;
 }
-export function BoardMatchSetup({options,sides,onStart,onCancel}: {
-  options:BoardMatchOptions;sides:readonly [string,string];onStart:(options:BoardMatchOptions)=>void;onCancel:()=>void;
+export function BoardMatchSetup({options,sides,onStart,onCancel,onLocalNetwork}: {
+  options:BoardMatchOptions;sides:readonly [string,string];onStart:(options:BoardMatchOptions)=>void;onCancel:()=>void;onLocalNetwork?:()=>void;
 }) {
   const [draft,setDraft]=useState(()=>({...options}));
   return <>
@@ -37,6 +37,11 @@ export function BoardMatchSetup({options,sides,onStart,onCancel}: {
         {sides.map((side,index)=><Choice key={side} label={`Play ${side}`} checked={draft.humanFirst===(index===0)} onPress={()=>setDraft(s=>({...s,humanFirst:index===0}))}/>)}
       </View>
     </>}
+    {onLocalNetwork && <View style={{gap:8,padding:12,borderRadius:14,backgroundColor:colors.blue}}>
+      <Copy style={{fontWeight:'800'}}>Local network</Copy>
+      <Copy>Play on two devices through a trusted Little Game Hub server. Your saved offline game stays unchanged.</Copy>
+      <Button label="Play on local network" secondary onPress={onLocalNetwork}/>
+    </View>}
     <Button label="Cancel" secondary onPress={onCancel}/>
     <Button label="Start new game" onPress={()=>onStart({...draft})}/>
   </>;

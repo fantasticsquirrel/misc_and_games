@@ -13,6 +13,7 @@ import type { BoardMatchOptions } from '../board-ai/types';
 import { useComputerTurn } from '../board-ai/useComputerTurn';
 import { searchCheckers } from './ai';
 import { createCheckers, legalCheckersMoves, moveCheckers, type CheckersMove, type CheckersPiece, type CheckersState } from './engine';
+import { LocalNetworkScreen } from '../../multiplayer/LocalNetworkScreen';
 
 type Session = {position:CheckersState;selected:number|null;flipped:boolean;dialog:'help'|'new'|null;options:BoardMatchOptions;held:boolean};
 const coordinate = (index:number) => `${'abcdefgh'[index%8]}${8-Math.floor(index/8)}`;
@@ -26,7 +27,8 @@ function Piece({piece,size}: {piece:CheckersPiece;size:number}) {
   </View>;
 }
 
-export default function CheckersScreen({store,data,registerSession}:GameProps) {
+export default function CheckersScreen({store,data,registerSession,multiplayer}:GameProps) {
+  const [remote,setRemote]=useState(false);
   const [session,setSession]=useState<Session>(()=>{
     const saved=readSavedGame(data.sessions,checkersSessionCodec);
     return {position:saved?restoreCheckersPosition(saved):createCheckers(),
@@ -114,6 +116,7 @@ export default function CheckersScreen({store,data,registerSession}:GameProps) {
     }));
     return <Board gameId="checkers" size={size} cells={cells} flipped={session.flipped} winner={winner} onPress={press}/>;
   };
+  if(remote&&multiplayer)return <LocalNetworkScreen client={multiplayer} gameId="checkers.american.v1" onClose={()=>setRemote(false)}/>;
   return <>
     <BoardGameLayout title="Checkers" status={status} board={board}
       onResume={computerMode && paused?resume:undefined}
@@ -126,7 +129,8 @@ export default function CheckersScreen({store,data,registerSession}:GameProps) {
         <Copy>A capture is mandatory whenever available. Choose any jump, then keep jumping with that piece until no capture remains. Crowning at the far row ends the turn immediately.</Copy>
         <Copy>Win by taking every opposing piece or blocking all their moves. Draws are automatic at the third repeated turn position, or after 40 moves each with no capture or man advance.</Copy>
         <Copy>Moves cannot be undone in either mode, including unfinished jumps. Flip board changes only the view. Backgrounding pauses the computer until Resume computer. The position, unfinished jumps and options are saved when returning to the library or closing the app. Restored computer games wait for Resume computer.</Copy>
-      </>:<BoardMatchSetup options={session.options} sides={['Black','Red']} onCancel={close} onStart={options=>{
+      </>:<BoardMatchSetup options={session.options} sides={['Black','Red']} onCancel={close}
+        onLocalNetwork={multiplayer?()=>{computer.cancel();update({...current.current,held:computerMode,selected:null,dialog:null});setRemote(true);}:undefined} onStart={options=>{
         if(current.current.dialog!=='new') return;
         change({position:createCheckers(),selected:null,flipped:options.opponent==='computer'?!options.humanFirst:current.current.flipped,dialog:null,options,held:false});
       }}/>}

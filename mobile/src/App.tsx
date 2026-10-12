@@ -10,6 +10,10 @@ import { gameModules } from './games/registry';
 import type { SessionParticipant, SessionRegistrar } from './games/session';
 import { isSnakeDifficultyScoreKey } from './games/snake/modes';
 import { createStore, type GameStore } from './storage/store';
+import { createAppMultiplayerClient } from './multiplayer/client';
+import type { LanMultiplayerClient } from '@little-game-hub/multiplayer-client';
+import { screenshotFixture } from './multiplayer/fixtures';
+import { LocalNetworkScreen } from './multiplayer/LocalNetworkScreen';
 
 const localStore = createStore(AsyncStorage);
 function highestModeBest(best: Record<string, number>, legacyKey: string, isModeScoreKey: (id: string) => boolean) {
@@ -21,7 +25,8 @@ function libraryBest(gameId: string, best: Record<string, number>) {
   if (gameId === 'kaleidrift') return highestModeBest(best,'kaleidrift',isKaleidriftScoreKey);
   return best[gameId] ?? 0;
 }
-export default function App({ store = localStore }: { store?: GameStore }) {
+export default function App({ store = localStore, multiplayer }: { store?: GameStore; multiplayer?: LanMultiplayerClient }) {
+  const networkClient = useRef(multiplayer ?? createAppMultiplayerClient()).current;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const [selection, setSelection] = useState<{ id: string; owner: number } | null>(null);
   const activeId = selection?.id ?? null;
@@ -78,6 +83,8 @@ export default function App({ store = localStore }: { store?: GameStore }) {
     setSystemBackSignal(0);
     setSelection({ id, owner: ++owner.current });
   }
+  const lanFixture = screenshotFixture();
+  if (lanFixture) return <SafeAreaProvider><SafeAreaView style={local.safe}><View style={local.page}><LocalNetworkScreen client={networkClient} gameId={lanFixture.gameId} fixture={lanFixture.snapshot} onClose={()=>undefined}/></View></SafeAreaView></SafeAreaProvider>;
   return <SafeAreaProvider><SafeAreaView testID="app-safe" style={[local.safe, immersive && local.immersiveSafe]}>
     <StatusBar style={immersive ? "light" : "dark"}/>
     <View testID="app-page" style={[local.page, immersive && local.immersivePage]}>
@@ -89,7 +96,7 @@ export default function App({ store = localStore }: { store?: GameStore }) {
       {!snapshot.ready ? <Copy>Loading…</Copy> : <>
         {snapshot.error && <View style={local.warning}><Copy style={{ flexShrink: 1 }}>{snapshot.error}</Copy><Button label="Try saving again" secondary onPress={store.retrySave}/></View>}
         {active ? <View testID="session-input-boundary" style={local.session} pointerEvents={exiting ? 'none' : 'auto'} accessibilityElementsHidden={exiting} importantForAccessibility={exiting ? 'no-hide-descendants' : 'auto'}>
-          <active.Screen key={selection!.owner} store={store} data={snapshot.data} onExit={exitGame} registerSession={registerSession} systemBackSignal={systemBackSignal}/>
+          <active.Screen key={selection!.owner} store={store} data={snapshot.data} onExit={exitGame} registerSession={registerSession} systemBackSignal={systemBackSignal} multiplayer={networkClient}/>
         </View> :
           <ScrollView testID="library-scroll" contentContainerStyle={local.libraryScroll}>
             <View testID="library-grid" style={[local.library, wideGrid && local.libraryWide]}>

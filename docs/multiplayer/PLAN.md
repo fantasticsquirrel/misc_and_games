@@ -2,6 +2,14 @@
 
 Date: 2026-10-11. Approved direction: save this plan, merge the documentation to main, then begin implementation on a feature branch. This document describes intended behavior, not delivered capabilities. Implementation merges require separate authorization.
 
+Provisional execution note (2026-10-11): Jon explicitly authorized the bounded Phase B server-foundation work to proceed on `feature/lan-multiplayer-foundation` while the Phase A installed-hardware tests remain **PENDING**. This exception overrides the earlier stop-before-lobbies sequencing gate only; it is not evidence that the hardware checks passed and does not authorize merge, deployment, a live LAN listener, release, or production Android pairing.
+
+App-integration execution note (2026-10-12): after being asked which next work required no phone, Jon explicitly said “Alright implement it.” The resulting Local network setup/pairing, lobbies, resumable authoritative Chess/Checkers, shared client, and maintainable Android pinned-transport source are implemented on the feature branch. Automated loopback/service, JVM, lint, export, APK assembly, and UI evidence do not change the **PENDING** installed-device gate and do not authorize a main merge, deployment, production LAN listener, or release.
+
+Lifecycle execution note (2026-10-12): Jon separately authorized the next LAN milestone. The feature branch now implements server-authoritative resign/draw decisions, mutually agreed fresh rematches with optional agreed seat swap, and explicit generation-idempotent room leave with deterministic host replacement. Real two-client exact-loopback TLS/disposable-PostgreSQL tests cover lost acknowledgements, reconstruction, races, authorization, revocation, and rollback. This still does not satisfy the **PENDING** installed-device, production listener/firewall, merge, deployment, or release gates.
+
+Operations-readiness execution note (2026-10-12): Jon explicitly authorized the bounded LAN server operations milestone. The feature branch now includes a fail-closed production CLI/config boundary, canonical selected-interface RFC1918 IPv4/source-CIDR admission before TLS, deliberate IPv6/mapped/proxy rejection, validated TLS/secrets/private Unix-socket PostgreSQL, readiness and graceful shutdown, inactive service templates, and bounded logical backup/restore with real disposable-cluster replay proof. No production LAN listener/service/firewall/gateway/credential/release action was performed. Physical LAN, two-device, firewall/routing, encrypted backup custody, load, merge, deployment, and release gates remain **PENDING**.
+
 ## 1. Architecture and scope
 
 Build an authoritative TypeScript/Node modular monolith on Linux with PostgreSQL, HTTP for setup/lobbies and WebSockets for live commands/updates. Reuse the existing pure TypeScript Chess and Checkers engines rather than duplicating their rules in Python. Start with one process and one database, without Redis, microservices or Kubernetes.
@@ -89,13 +97,15 @@ Store server identity, match ID and secure credentials separately from offline s
 
 Restart loads committed state. Database failure rejects moves rather than accepting in memory. Periodic heartbeat/revision reconciliation recovers broadcasts missed after commit even when sockets remain connected.
 
-Start untimed: disconnection/backgrounding does not resign, remove seats or end matches. Leaving a screen differs from resignation. Future deadlines must be durable and server-enforced with a documented server-outage policy.
+Start untimed: disconnection/backgrounding does not resign, remove seats or end matches. Leaving a screen differs from explicit room leave and resignation. Implemented room leave denies active actors until the match is resolved, permits active spectators, deterministically replaces a departing host by longest membership then player ID, and closes an empty room. Future deadlines must be durable and server-enforced with a documented server-outage policy.
 
 ## 10. Lobby lifecycle
 
 Create room, choose game/settings, join by room code, choose seats, all players ready, host starts. Support resume, resignation, explicit draw offer/acceptance and mutually agreed rematches. Rematch creates a new match and preserves history. No undo.
 
-Host controls setup, not legal moves/outcomes. Elect a connected lobby replacement if host disappears; existing matches do not depend on the creator's device. Admission codes are not seat credentials.
+Host controls setup, not legal moves/outcomes. Host replacement occurs only on explicit leave, not transient disconnect/navigation: the longest-present active member wins, with player ID as the deterministic tie-breaker. Existing matches do not depend on the creator's device. Admission codes are not seat credentials.
+
+Implementation record: resign and draw/rematch offers are strict coordinator commands available only to exactly two current actors. Offer owners cannot answer their own offers. Accepted decisions advance one durable revision/system event. Rematch acceptance creates one uniquely linked, fresh revision-0 match and started room; an agreed two-seat swap reverses player assignments without reusing the prior board. Natural game completion clears a pending draw. Explicit leave uses generation-bound durable receipts so a lost acknowledgement is safely replayed and an old retry cannot remove a later rejoin.
 
 ## 11. Linux deployment and initial capacity
 
@@ -127,6 +137,8 @@ Authorize every room/match/action; bound message size/depth, rate and connection
 
 Reusable remote-session layer supplies authoritative projected views and sends typed actions. Show server, opponent presence, seat, eligible action, pending move, reconnection and resumable matches. Selections/animations stay responsive, but board changes require server acceptance. Normally one pending command at a time unless a module explicitly supports more. Orientation, accessibility and display preferences remain local.
 
+Implementation record: this layer now lives in `packages/multiplayer-client/` and `mobile/src/multiplayer/`. Chess/Checkers expose it as a third mode without changing offline games/saves. It validates server/module versions, projections, and server-advertised lifecycle controls; derives intentions from the authenticated seat; keeps stable IDs for uncertain action/lifecycle/leave retries; reconciles gaps periodically; generation-guards async side effects; and renders promotion/forced-jump/result/draw/rematch/leave states. Android uses scoped native pinning/SecureStore; web uses browser-trusted HTTPS with header auth. See `docs/multiplayer/APP.md`. Installed-device/LAN-release gates remain open, so this record does not mark all of Phases C/D/F complete.
+
 ## 16. Delivery phases and exit gates
 
 ### A — Shared rules and connectivity spike
@@ -139,7 +151,7 @@ Implement identities/pairing, rooms/seats/readiness, authoritative commands, rev
 
 ### C — Chess end to end
 
-Remote-screen adapter, two-device moves, promotion, castling, en passant, checkmate/draw, resignation/rematch. Name the existing casual automatic threefold/fifty-move ruleset; do not claim tournament compliance. Exit: full two-device game with reconnect and restart, identical accepted state.
+Remote-screen adapter, moves, promotion, castling, en passant, checkmate/draw, resignation/rematch are implemented in source and automated real-client loopback tests. Name the existing casual automatic threefold/fifty-move ruleset; do not claim tournament compliance. Exit still requires a full two-installed-device game with reconnect and restart, identical accepted state.
 
 ### D — Checkers end to end
 
@@ -152,6 +164,8 @@ Test-only 3–4-player module with private hands, seeded test randomness, trade 
 ### F — Linux release
 
 Versioned image/config, binding validation, health/log rotation/resource limits, backup/restore/upgrade instructions. Exit: allow/deny network tests, internet-disconnected play, fresh-database restore and actual installed APK tests.
+
+Implementation record: the non-container production config/start boundary, health/readiness, signal shutdown, inactive native-service templates, and safe logical backup/restore/reconstruction proof are delivered in software. Phase F is not complete: no service was installed or activated, no real LAN/firewall/gateway/IPv6 path was exercised, no load target was measured, no encrypted off-host retention or upgrade/rollback rehearsal occurred, and no installed APK/device gate passed.
 
 ## 17. Verification matrix
 
@@ -180,6 +194,14 @@ AI players submit ordinary authenticated actions through the same rules pipeline
 
 Back up database and necessary identity/configuration; test restoration. Record match/command/revision, latency and rejection reason without credentials/private hands. Monitor matches, connections, failures and database health. Upgrades drain or preserve active games, back up first and verify schema compatibility. Container rollback alone cannot reverse incompatible database migration.
 
-## Documentation merge security review
+## 20. Phase A native connectivity spike boundary
 
-This commit introduces documentation only: no executable changes, dependencies, credentials, routes or network bindings. OWASP A01–A10 reviewed against the workspace checklist; implementation controls and adversarial tests are specified above. Runtime tests are not applicable to this documentation-only change. Verify with `git diff --check` and staged-file review before merge. Repo currently has no `dev-gate`, `preflight`, `install-hooks`, `check-skills` or `check-owasp` scripts; do not claim these ran. Implementation must use existing repository checks and document evidence.
+The isolated implementation under `spikes/001-native-lan/` remains the bounded connectivity experiment for the Phase A device gate. Production app pairing, identities, lobbies, gameplay transport, and UI now live outside the spike; the spike is still the operator checklist for hardware/network validation and is not promoted into production code.
+
+The probe uses explicit RFC1918 IPv4 bind/source policy, short-lived header admission, TLS-only HTTPS/WSS, build-scoped Android SPKI pinning, nonce echo/reconnect evidence, and Android `onStop`/`onStart` handling. Automated tests are restricted to exact loopback and ephemeral ports; live LAN startup is an operator-only step. Self-generated certificate/token material stays outside the repository and is never allowed to replace existing material.
+
+Server tests and APK assembly are different evidence from installed-device proof. Phase A remains partial until two installed Android clients pass allowed/denied LAN, wrong-trust, internet-disconnected, and hardware background/resume gates using the recorded operator checklist. The spike's IPv4-only refusal is not a decision to omit IPv6 from a release; release networking must define and test explicit IPv4 and IPv6 interface/subnet policies.
+
+## Historical documentation merge security review
+
+The earlier plan-only commit introduced documentation only: no executable changes, dependencies, credentials, routes or network bindings. OWASP A01–A10 were reviewed against the workspace checklist; implementation controls and adversarial tests were specified above. Runtime tests were not applicable to that documentation-only change. The repo had no `dev-gate`, `preflight`, `install-hooks`, `check-skills` or `check-owasp` scripts; later implementation must use existing repository checks and document evidence.

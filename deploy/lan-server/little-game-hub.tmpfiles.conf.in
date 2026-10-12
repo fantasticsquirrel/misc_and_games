@@ -1,0 +1,5 @@
+d /etc/little-game-hub 0710 root @@SERVICE_GROUP@@ -
+d /var/lib/little-game-hub 0700 root root -
+d /var/lib/little-game-hub/postgresql 0700 @@DATABASE_USER@@ @@SERVICE_GROUP@@ -
+d /var/backups/little-game-hub 0710 root @@SERVICE_GROUP@@ -
+d /var/backups/little-game-hub/logical 0700 @@SERVICE_USER@@ @@SERVICE_GROUP@@ -

@@ -1,0 +1,95 @@
+# Guided LAN server installer (developer prerelease)
+
+This directory builds and installs a reviewable **developer prerelease** for a private household LAN. It is not a universal GUI installer and does not clear the installed-phone, physical-network, firewall/router, or dependency-advisory release gates.
+
+The supported target is x86_64/amd64 Ubuntu or Debian with systemd, one unambiguous hardware-backed interface with one RFC1918 IPv4/default route, PostgreSQL server tools 15–18, OpenSSL, curl, iproute2, jq, util-linux, and systemd-sysusers. Node is not a target-host prerequisite: every artifact contains a pinned official Node 22 Linux x64 runtime fetched as the unprivileged builder and checked against Node's official `SHASUMS256.txt` before packaging.
+
+Missing prerequisites fail with a precise manual instruction. An optional guided provisioning path is intentionally narrower: **Ubuntu 24.04 amd64 only**, and only after a separate explicit confirmation. It uses an isolated APT source list containing the official Ubuntu noble, noble-updates, and noble-security archives, so configured third-party repositories are neither added nor consulted. It temporarily installs a PostgreSQL-specific `policy-rc.d` denial (chaining any existing policy for unrelated services) and sets `create_main_cluster=false` while installing PostgreSQL 16, preserving and restoring either existing file exactly. It verifies the global PostgreSQL cluster list is unchanged. Other Ubuntu/Debian versions must be prepared through the operator's normal OS process without creating a global cluster.
+
+## Build one reproducible bundle
+
+Build from the reviewed checkout as a normal user—never with `sudo`:
+
+```sh
+./deploy/lan-server/make-bundle.sh ./artifacts
+sha256sum --check ./artifacts/little-game-hub-lan-*.tar.gz.sha256
+```
+
+The builder refuses UID 0, runs `npm ci --ignore-scripts`, typechecks/builds only reviewed local scripts as that unprivileged user, assembles the exact runtime dependency closure from the integrity-pinned lockfile, compiles the internal game packages, checks the production migration ledger and Chess/Checkers registry, and emits a normalized tar/gzip archive. Rebuilding the same source with the same Node/npm/tool versions and `SOURCE_DATE_EPOCH` produces the reproducibility boundary; `payload/release.json` records the source revision, whether relevant inputs were modified, and the build Node version.
+
+For a disposable build with no host Node or jq prerequisite, run as a non-root user with Docker access:
+
+```sh
+./deploy/lan-server/build-in-docker.sh ./artifacts
+```
+
+The script constructs its context only through `git archive` from a private temporary index, excluding `.git`, ignored files, and `.hermes`. It uses the official `node:22.22.0-bookworm-slim` image, installs jq only inside that disposable image, runs the bundle builder as the caller's non-root UID/GID, exports only the artifact directory, and removes the temporary image on exit.
+
+The archive contains a small `Install` launcher and a SHA-256 manifest of every launcher/payload file. Both `Install` and the payload contribute to the release ID, so an installer-only change cannot be mistaken for the same release. The launcher accepts only regular, single-link, non-writable bundle files owned by root or the invoking sudo user and verifies the exact manifest before privileged mutation. The separately distributed `.tar.gz.sha256` detects transfer corruption; it is not a publisher signature.
+
+## Install in one guided command
+
+Transfer the tar and checksum through the site's approved channel, verify the checksum, extract it, then run:
+
+```sh
+tar -xzf little-game-hub-lan-<release>.tar.gz
+cd little-game-hub-lan
+sudo ./Install install
+```
+
+The single prompt shows the detected interface, RFC1918 address/subnet, gateway, HTTPS endpoint, and persistent-data path. Noninteractive use after reviewing those values is:
+
+```sh
+sudo ./Install install --yes --server-name 'Family games' --port 8443
+```
+
+If an Ubuntu 24.04 amd64 host reports missing supported prerequisites, rerun interactively and review the separate package-change prompt:
+
+```sh
+sudo ./Install install --provision-prerequisites
+```
+
+Deployment `--yes` never authorizes package changes. Automation must additionally pass the exact acknowledgement token printed by `Install help` through `--confirm-prerequisite-provisioning`; this is deliberately separate from deployment confirmation. The provisioning transaction installs only `jq`, `openssl`, `curl`, `iproute2`, `postgresql-common`, `postgresql-16`, and `postgresql-client-16` from the isolated official source list. It does not add a repository or enable/start a global PostgreSQL service.
+
+Detection refuses multiple physical private addresses/default routes, public addresses, a VPN/default virtual interface, known container/VM drivers, network/broadcast addresses, an out-of-subnet gateway, a changed machine ID, and a changed existing network. There is no force/unsafe override.
+
+The first install creates dedicated `little-game-hub` and `little-game-hub-db` system users, a private group, a separate PostgreSQL data directory and service, fresh EC TLS identity with the exact IPv4 SAN, and a fresh 32-byte credential-hash key. PostgreSQL has `listen_addresses=` plus an `AF_UNIX`-only systemd sandbox; it accepts the app role only over its private Unix socket and does not touch a distro/global cluster. The app and release are root-owned, while private config/key files are app-user-owned mode `0600`.
+
+The deployment itself never changes a host firewall, router, UPnP, proxy, unrelated service/account/configuration, global PostgreSQL cluster, or existing app credential. Optional prerequisite provisioning changes the package database and temporarily replaces only the two documented package controls, restoring their prior bytes, ownership, and modes even on failure/signal. Fixed deployment paths reject symlink ancestors and unrelated runtime/backup collisions. Operations take a fail-fast process lock, and existing installs validate the recorded account UIDs/group read-only rather than recreating a missing identity. A successful start requires bounded HTTPS `/readyz` retries through curl with the generated certificate as the CA/trust anchor and exact IP identity verification.
+
+## Pair phones using the implemented protocol
+
+Once an installed Android build is on a phone, issue a five-minute, single-use code locally:
+
+```sh
+sudo /usr/local/sbin/little-game-hub pair 'Alex'
+```
+
+In **Local network** on the phone, enter the printed numeric server address, port, `sha256/...` certificate PIN, one-time pairing code, and device name. The app pins the certificate SPKI and redeems the code in the JSON body of `POST /v1/pairings/redeem` over HTTPS. The certificate PIN and pairing code are different values. The command never exposes code issuance over the LAN.
+
+## Operate, update, and uninstall
+
+```sh
+sudo /usr/local/sbin/little-game-hub status
+sudo /usr/local/sbin/little-game-hub doctor
+sudo ./Install update                 # from a newly verified/extracted bundle
+sudo /usr/local/sbin/little-game-hub uninstall
+```
+
+`doctor` is read-only. It checks owned installer state/units/release, current machine and physical LAN, private config/TLS identity, the exact migration ledger, Unix-socket PostgreSQL with no TCP listen address, service state, and CA-verified HTTPS readiness. It does not claim firewall/router or installed-phone proof.
+
+An update preserves TLS and credential-hash keys, app configuration, PostgreSQL data, sessions, rooms, and games. It rejects modified historical migrations and same-ID content changes, proves both owned units stopped before taking a cluster snapshot, and also snapshots config, launcher, and installer state under `/var/backups/little-game-hub`. Failure or `INT`/`TERM`/`HUP` triggers rollback of all five surfaces. Rollback again proves both units stopped before replacing the cluster; if that proof fails, it leaves live paths untouched and retains recovery material for manual handling. Successful snapshots are retained for deliberate operator retention handling.
+
+Uninstall disables and proves both owned services stopped before deleting any unit/release/launcher path. It preserves `/etc/little-game-hub`, `/var/lib/little-game-hub`, `/var/backups/little-game-hub`, the dedicated accounts, TLS/hash identities, and all database/game data by default. This prerelease deliberately has no automated purge flag.
+
+## Isolated proof
+
+Docker or a clean disposable Ubuntu/Debian VM is preferred for final host proof. The repository harness exercises file/state/network/update logic against an explicitly acknowledged `/tmp/lgh-installer-test.*` fake-host root; service/account/database process mutations are mocked at that boundary, while production configuration is loaded by the real `loadProductionConfig` implementation. It covers early missing-jq guidance, separate provisioning refusal/confirmation, unsupported-version refusal, exact prerequisite-control restoration and unrelated-service preservation, plus lock contention, read-only doctor, canonical distro links, path/collision refusal, bounded readiness, same-release tamper, injected stop/migration/launcher/state failures, signal rollback, and fail-closed uninstall:
+
+```sh
+./deploy/lan-server/test/installer.integration.sh
+```
+
+That passing harness is not evidence of a real clean-machine `systemd-sysusers`, systemd service lifecycle, PostgreSQL cluster, firewall path, or phone connection. Those remain target-host review gates.
+
+See [`docs/multiplayer/OPERATIONS.md`](../../docs/multiplayer/OPERATIONS.md) for backup/restore limitations, physical gates, OWASP review, and unresolved `braces`/`node-forge` advisories.

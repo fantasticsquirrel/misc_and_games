@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "mode": "production-lan",
+  "serverName": "Family game server",
+  "network": {
+    "interfaceName": "enp1s0",
+    "bindAddress": "192.168.50.10",
+    "allowedSubnet": "192.168.50.0/24",
+    "port": 8443,
+    "allowedOrigin": "https://192.168.50.10:8443"
+  },
+  "tls": {
+    "certificateFile": "/etc/little-game-hub/server.crt",
+    "privateKeyFile": "/etc/little-game-hub/server.key"
+  },
+  "secrets": {
+    "credentialHashKeyFile": "/etc/little-game-hub/credential-hash.key"
+  },
+  "database": {
+    "socketDirectory": "/run/little-game-hub",
+    "port": 55432,
+    "database": "little_game_hub",
+    "user": "little-game-hub",
+    "maxConnections": 12,
+    "connectTimeoutMs": 2000,
+    "queryTimeoutMs": 2000
+  }
+}

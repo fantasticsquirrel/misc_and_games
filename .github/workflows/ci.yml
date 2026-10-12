@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -15,9 +15,21 @@ jobs:
         with:
           node-version: 22.22.0
           cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Phase B PostgreSQL/TLS prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-16 openssl
+          test -x /usr/lib/postgresql/16/bin/initdb
+          openssl version
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Test LAN installer
+        run: sudo env PATH="$PATH" npm run test:lan-installer
       - run: npm run check:expo
       - run: npm run export:android
       - run: npm run export:web
