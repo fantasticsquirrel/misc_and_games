@@ -3,7 +3,13 @@ import { createServer, type Server as HttpsServer } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import type { SecureContextOptions } from 'node:tls';
-import { PROTOCOL_VERSION, MAX_COMMAND_BYTES, parseClientCommand, parseRoomLeaveCommand } from '@little-game-hub/protocol';
+import {
+  PROTOCOL_VERSION,
+  MAX_COMMAND_BYTES,
+  parseClientCommand,
+  parseComputerAdvanceCommand,
+  parseRoomLeaveCommand,
+} from '@little-game-hub/protocol';
 import type { GameModuleManifest, JsonValue } from '@little-game-hub/game-core';
 import { WebSocket, WebSocketServer } from 'ws';
 import { MatchCoordinator } from './coordinator.js';
@@ -530,6 +536,18 @@ class TlsTransportCore {
         sendJson(response, 200, await this.options.lobby.claimSeat(token, seatMatch[1]!, Number(seatMatch[2])));
         return;
       }
+      const computerSeat = /^\/v1\/rooms\/([0-9a-f-]{36})\/computers\/(\d+)$/.exec(url.pathname);
+      if (method === 'PUT' && computerSeat && !url.search) {
+        const body = await readJson(request);
+        if (!isObject(body) || !exactKeys(body, ['level'])
+          || !(body.level === null || (Number.isInteger(body.level) && Number(body.level) >= 1 && Number(body.level) <= 5))) {
+          throw new DomainError('invalid-request', 400);
+        }
+        sendJson(response, 200, await this.options.lobby.setComputerSeat(
+          token, computerSeat[1]!, Number(computerSeat[2]), body.level as 1 | 2 | 3 | 4 | 5 | null,
+        ));
+        return;
+      }
       const readinessMatch = /^\/v1\/rooms\/([0-9a-f-]{36})\/readiness$/.exec(url.pathname);
       if (method === 'PUT' && readinessMatch && !url.search) {
         const body = await readJson(request);
@@ -575,6 +593,16 @@ class TlsTransportCore {
           throw new DomainError('invalid-request', 400);
         }
         sendJson(response, 200, await this.options.coordinator.executeAction(token, parsed.command));
+        return;
+      }
+      const computerAdvance = /^\/v1\/matches\/([0-9a-f-]{36})\/computers\/advance$/.exec(url.pathname);
+      if (method === 'POST' && computerAdvance && !url.search) {
+        const body = await readJson(request);
+        const parsed = parseComputerAdvanceCommand(JSON.stringify(body));
+        if (!parsed.accepted || parsed.command.matchId !== computerAdvance[1]) {
+          throw new DomainError('invalid-request', 400);
+        }
+        sendJson(response, 200, await this.options.coordinator.advanceComputers(token, parsed.command));
         return;
       }
       const matchCommand = /^\/v1\/matches\/([0-9a-f-]{36})\/commands$/.exec(url.pathname);

@@ -5,8 +5,9 @@ const ACTOR = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const SQUARE = /^[a-h][1-8]$/;
 
 export const SUPPORTED_GAMES = {
-  'chess.casual.v1': { title: 'Chess', moduleVersion: '1.0.0', rulesVersion: 'casual-1', stateSchemaVersion: '1', capabilities: ['square-board', 'chess-casual-v1'] },
-  'checkers.american.v1': { title: 'Checkers', moduleVersion: '1.0.0', rulesVersion: 'american-english-1', stateSchemaVersion: '1', capabilities: ['square-board', 'checkers-american-v1'] },
+  'chess.casual.v1': { title: 'Chess', moduleVersion: '1.0.0', rulesVersion: 'casual-1', stateSchemaVersion: '1', playerCount:{min:2,max:2}, capabilities: ['square-board', 'chess-casual-v1'] },
+  'checkers.american.v1': { title: 'Checkers', moduleVersion: '1.0.0', rulesVersion: 'american-english-1', stateSchemaVersion: '1', playerCount:{min:2,max:2}, capabilities: ['square-board', 'checkers-american-v1'] },
+  'capture-globe.conquest.v1': { title: 'Capture the Globe', moduleVersion: '1.0.0', rulesVersion: 'conquest-1', stateSchemaVersion: '1', playerCount:{min:2,max:8}, capabilities: ['capture-map','capture-conquest-v1','private-hands','computer-seats','module-resignation','server-seeded-rng'] },
 } as const;
 
 export type SupportedGameId = keyof typeof SUPPORTED_GAMES;
@@ -22,20 +23,21 @@ export interface CredentialVault { load(key: string): Promise<StoredCredentials 
 export interface ServerGameManifest { readonly gameId: string; readonly moduleVersion: string; readonly rulesVersion: string; readonly stateSchemaVersion: string; readonly playerCount: { readonly min: number; readonly max: number }; readonly spectatorPolicy: string; readonly clientCapabilities: readonly string[] }
 export interface ServerIdentity { readonly protocolVersion: 1; readonly serverId: string; readonly serverName: string; readonly certificatePin: string; readonly games: readonly ServerGameManifest[] }
 export interface RoomMember { readonly playerId: string; readonly displayName: string; readonly role: 'host' | 'member'; readonly ready: boolean; readonly seatIndex: number | null; readonly actorId: string | null }
-export interface RoomView { readonly id: string; readonly gameId: string; readonly status: 'lobby' | 'started' | 'closed'; readonly hostPlayerId: string; readonly members: readonly RoomMember[]; readonly minSeats: number; readonly maxSeats: number; readonly matchId?: string }
+export interface RoomSeat { readonly seatIndex:number; readonly actorId:string; readonly kind:'human'|'computer'; readonly playerId:string|null; readonly displayName:string; readonly ready:boolean; readonly aiLevel:1|2|3|4|5|null }
+export interface RoomView { readonly id: string; readonly gameId: string; readonly status: 'lobby' | 'started' | 'closed'; readonly hostPlayerId: string; readonly members: readonly RoomMember[]; readonly seats:readonly RoomSeat[]; readonly minSeats: number; readonly maxSeats: number; readonly matchId?: string }
 export interface ResumableMatch { readonly matchId: string; readonly roomId: string; readonly gameId: string; readonly revision: number; readonly lifecycle: 'active' | 'completed' | 'abandoned'; readonly actorId: string; readonly createdAt: string }
 export interface MatchView {
   readonly matchId: string; readonly roomId: string; readonly gameId: SupportedGameId; readonly revision: number; readonly lifecycle: 'active' | 'completed' | 'abandoned';
   readonly viewer: { readonly kind: 'actor'; readonly actorId: string } | { readonly kind: 'spectator' };
   readonly state: Json; readonly phase: { readonly id: string; readonly eligibleActors: readonly string[]; readonly pendingActors: readonly string[] };
-  readonly availableActions: readonly Json[]; readonly outcome: Json;
+  readonly availableActions: readonly Json[]; readonly outcome: Json; readonly computerTurn?:null|{readonly actorId:string;readonly level:1|2|3|4|5};
   readonly controls: { readonly drawOffer: null | { readonly actorId: string }; readonly rematchOffer: null | { readonly actorId: string; readonly swapSeats: boolean }; readonly rematchMatchId: string | null; readonly available: readonly LifecycleActionType[] };
   readonly events: readonly { readonly revision: number; readonly ordinal: number; readonly event: Json }[];
   readonly reconciliation: { readonly requestedRevision: number; readonly currentRevision: number; readonly completeEventWindow: boolean };
 }
 export type LifecycleActionType = 'resign' | 'draw.offer' | 'draw.accept' | 'draw.decline' | 'rematch.offer' | 'rematch.accept' | 'rematch.decline';
 export type LifecycleAction = { readonly type: Exclude<LifecycleActionType, 'rematch.offer'> } | { readonly type: 'rematch.offer'; readonly swapSeats: boolean };
-export interface PendingCommand { readonly commandId: string; readonly commandType: 'game.action' | 'match.lifecycle'; readonly matchId: string; readonly expectedRevision: number; readonly action: { readonly type: string; readonly [key: string]: Json }; readonly state: 'sending' | 'uncertain' | 'reconciling' }
+export interface PendingCommand { readonly commandId: string; readonly commandType: 'game.action' | 'match.lifecycle' | 'match.computers.advance'; readonly matchId: string; readonly expectedRevision: number; readonly action: { readonly type: string; readonly [key: string]: Json }; readonly state: 'sending' | 'uncertain' | 'reconciling' }
 export interface ClientSnapshot {
   readonly stage: 'setup' | 'connecting' | 'pairing-required' | 'home' | 'lobby' | 'match'; readonly connectivity: 'offline' | 'connecting' | 'connected' | 'reconnecting' | 'paused';
   readonly gameId: SupportedGameId | null; readonly server: ServerIdentity | null; readonly identity: { readonly playerId: string; readonly displayName: string } | null;
@@ -91,7 +93,7 @@ function requireSupported(identity: ServerIdentity, gameId: SupportedGameId): vo
   const expected = SUPPORTED_GAMES[gameId], actual = identity.games.find(game => game.gameId === gameId);
   if (!actual) throw new ClientError('game-not-supported');
   if (actual.moduleVersion !== expected.moduleVersion || actual.rulesVersion !== expected.rulesVersion || actual.stateSchemaVersion !== expected.stateSchemaVersion
-    || actual.playerCount.min !== 2 || actual.playerCount.max !== 2 || actual.spectatorPolicy !== 'allowed'
+    || actual.playerCount.min !== expected.playerCount.min || actual.playerCount.max !== expected.playerCount.max || actual.spectatorPolicy !== 'allowed'
     || expected.capabilities.some(capability => !actual.clientCapabilities.includes(capability))) throw new ClientError('game-update-required');
 }
 function parseCredentials(value: unknown): StoredCredentials {
@@ -102,21 +104,34 @@ function parseCredentials(value: unknown): StoredCredentials {
   return value as unknown as StoredCredentials;
 }
 function parseRoom(value: unknown, expectedGame: SupportedGameId): RoomView {
+  const expected=SUPPORTED_GAMES[expectedGame].playerCount;
   if (!record(value) || typeof value.id !== 'string' || !UUID.test(value.id) || value.gameId !== expectedGame || !['lobby', 'started', 'closed'].includes(String(value.status))
-    || typeof value.hostPlayerId !== 'string' || !UUID.test(value.hostPlayerId) || value.minSeats !== 2 || value.maxSeats !== 2 || !Array.isArray(value.members)
-    || value.members.length > 10 || (value.matchId !== undefined && (typeof value.matchId !== 'string' || !UUID.test(value.matchId)))) throw new ClientError('invalid-room-response');
-  const seats = new Set<number>(), players = new Set<string>();
+    || typeof value.hostPlayerId !== 'string' || !UUID.test(value.hostPlayerId) || value.minSeats !== expected.min || value.maxSeats !== expected.max || !Array.isArray(value.members)
+    || value.members.length > 24 || !(value.seats===undefined||Array.isArray(value.seats))
+    || (value.matchId !== undefined && (typeof value.matchId !== 'string' || !UUID.test(value.matchId)))) throw new ClientError('invalid-room-response');
+  const occupied = new Set<number>(), players = new Set<string>();
   const members = value.members.map(member => {
     if (!record(member) || typeof member.playerId !== 'string' || !UUID.test(member.playerId) || players.has(member.playerId) || typeof member.displayName !== 'string'
       || member.displayName.length > 40 || !['host', 'member'].includes(String(member.role)) || typeof member.ready !== 'boolean'
-      || !(member.seatIndex === null || (Number.isInteger(member.seatIndex) && Number(member.seatIndex) >= 0 && Number(member.seatIndex) < 2))
+      || !(member.seatIndex === null || (Number.isInteger(member.seatIndex) && Number(member.seatIndex) >= 0 && Number(member.seatIndex) < expected.max))
       || !(member.actorId === null || (typeof member.actorId === 'string' && ACTOR.test(member.actorId)))) throw new ClientError('invalid-room-response');
-    if ((member.seatIndex === null) !== (member.actorId === null) || (member.seatIndex !== null && seats.has(member.seatIndex as number))) throw new ClientError('invalid-room-response');
-    players.add(member.playerId); if (member.seatIndex !== null) seats.add(member.seatIndex as number);
+    if ((member.seatIndex === null) !== (member.actorId === null) || (member.seatIndex !== null && occupied.has(member.seatIndex as number))) throw new ClientError('invalid-room-response');
+    players.add(member.playerId); if (member.seatIndex !== null) occupied.add(member.seatIndex as number);
     return member as unknown as RoomMember;
   });
   if (!players.has(value.hostPlayerId)) throw new ClientError('invalid-room-response');
-  return { ...(value as unknown as Omit<RoomView, 'members'>), members };
+  const rawSeats=value.seats??members.filter(member=>member.seatIndex!==null).map(member=>({seatIndex:member.seatIndex,actorId:member.actorId,kind:'human',playerId:member.playerId,displayName:member.displayName,ready:member.ready,aiLevel:null}));
+  const seatIndexes=new Set<number>(),actors=new Set<string>();
+  const seats=(rawSeats as unknown[]).map(seat=>{
+    if(!record(seat)||!Number.isInteger(seat.seatIndex)||Number(seat.seatIndex)<0||Number(seat.seatIndex)>=expected.max||seatIndexes.has(Number(seat.seatIndex))
+      ||typeof seat.actorId!=='string'||!ACTOR.test(seat.actorId)||actors.has(seat.actorId)||!['human','computer'].includes(String(seat.kind))
+      ||typeof seat.displayName!=='string'||seat.displayName.length>64||typeof seat.ready!=='boolean'
+      ||!(seat.kind==='human'&&typeof seat.playerId==='string'&&UUID.test(seat.playerId)&&seat.aiLevel===null&&players.has(seat.playerId)
+        ||seat.kind==='computer'&&seat.playerId===null&&Number.isInteger(seat.aiLevel)&&Number(seat.aiLevel)>=1&&Number(seat.aiLevel)<=5))throw new ClientError('invalid-room-response');
+    seatIndexes.add(Number(seat.seatIndex));actors.add(seat.actorId);return seat as unknown as RoomSeat;
+  });
+  for(const member of members)if(member.seatIndex!==null&&!seats.some(seat=>seat.seatIndex===member.seatIndex&&seat.playerId===member.playerId&&seat.actorId===member.actorId))throw new ClientError('invalid-room-response');
+  return { ...(value as unknown as Omit<RoomView, 'members'|'seats'>), members, seats };
 }
 function parseMatches(value: unknown): ResumableMatch[] {
   if (!record(value) || !Array.isArray(value.matches) || value.matches.length > 100) throw new ClientError('invalid-match-list');
@@ -156,6 +171,48 @@ function checkersProjection(state: Record<string, unknown>, actions: unknown[]):
   }
   return state.lastTurn.every(validProjectedMove) && actions.every(validProjectedMove);
 }
+const CAPTURE_REGION_IDS={globe:['aurora','ember','jade','sable','brass','azure'],archipelago:['gale','orchid','lantern','mangrove','mirror','thunder'],ringlands:['outer-north','second-ring','third-ring','fourth-ring','inner-ring','core']} as const;
+function captureIds(mapId:keyof typeof CAPTURE_REGION_IDS):Set<string>{return new Set(CAPTURE_REGION_IDS[mapId].flatMap(region=>Array.from({length:8},(_,index)=>`${region}-${index+1}`)));}
+function captureCard(value:unknown,ids:Set<string>):boolean{return record(value)&&exact(value,['id','territoryId','symbol'])&&Number.isInteger(value.id)&&Number(value.id)>=0&&Number(value.id)<50
+  &&(value.territoryId===null||(typeof value.territoryId==='string'&&ids.has(value.territoryId)))&&['chevron','diamond','circle','wild'].includes(String(value.symbol));}
+function captureActionHint(value:unknown,ids:Set<string>):boolean{
+  if(!record(value)||typeof value.type!=='string')return false;
+  const territoryIds=(items:unknown)=>Array.isArray(items)&&items.length<=48&&new Set(items).size===items.length&&items.every(id=>typeof id==='string'&&ids.has(id));
+  if(value.type==='trade')return exact(value,['type','required','cardIds'])&&typeof value.required==='boolean'&&Array.isArray(value.cardIds)&&value.cardIds.length<=50&&new Set(value.cardIds).size===value.cardIds.length&&value.cardIds.every(id=>Number.isInteger(id)&&Number(id)>=0&&Number(id)<50);
+  if(value.type==='begin-deploy'||value.type==='finish-deploy'||value.type==='end-attack'||value.type==='end-turn')return exact(value,['type']);
+  if(value.type==='deploy')return exact(value,['type','territoryIds','remaining'])&&territoryIds(value.territoryIds)&&revision(value.remaining);
+  if(value.type==='occupy')return exact(value,['type','minimum','maximum'])&&Number.isInteger(value.minimum)&&Number(value.minimum)>=1&&Number.isInteger(value.maximum)&&Number(value.maximum)>=Number(value.minimum);
+  if(value.type==='fortify')return exact(value,['type','territoryIds'])&&territoryIds(value.territoryIds);
+  if(value.type!=='attack'||!exact(value,['type','sources'])||!Array.isArray(value.sources)||value.sources.length>48)return false;
+  return value.sources.every(source=>record(source)&&exact(source,['id','targets','maxDice'])&&typeof source.id==='string'&&ids.has(source.id)&&territoryIds(source.targets)
+    &&Number.isInteger(source.maxDice)&&Number(source.maxDice)>=1&&Number(source.maxDice)<=3);
+}
+function captureProjection(state:Record<string,unknown>,actions:unknown[],viewerActor:string|null):boolean{
+  if(!exact(state,['mapId','turnActorId','phase','reinforcements','pendingOccupation','territories','players','hand','tradeCount','turnNumber','winner','conqueredThisTurn'])
+    ||!['globe','archipelago','ringlands'].includes(String(state.mapId))||!(state.turnActorId===null||(typeof state.turnActorId==='string'&&ACTOR.test(state.turnActorId)))
+    ||!['trade','deploy','attack','occupy','fortify','completed'].includes(String(state.phase))||!revision(state.reinforcements)||!revision(state.tradeCount)||!revision(state.turnNumber)
+    ||typeof state.conqueredThisTurn!=='boolean'||!(state.winner===null||(typeof state.winner==='string'&&ACTOR.test(state.winner)))||!record(state.territories)
+    ||Object.keys(state.territories).length!==48||!Array.isArray(state.players)||state.players.length<2||state.players.length>8||!Array.isArray(state.hand)||state.hand.length>50)return false;
+  const mapId=state.mapId as keyof typeof CAPTURE_REGION_IDS,ids=captureIds(mapId);
+  if(new Set(Object.keys(state.territories)).size!==ids.size||Object.keys(state.territories).some(id=>!ids.has(id)))return false;
+  if(!(state.pendingOccupation===null||(record(state.pendingOccupation)&&exact(state.pendingOccupation,['from','to','minimum','maximum'])
+    &&typeof state.pendingOccupation.from==='string'&&ids.has(state.pendingOccupation.from)&&typeof state.pendingOccupation.to==='string'&&ids.has(state.pendingOccupation.to)
+    &&Number.isInteger(state.pendingOccupation.minimum)&&Number(state.pendingOccupation.minimum)>=1&&Number.isInteger(state.pendingOccupation.maximum)
+    &&Number(state.pendingOccupation.maximum)>=Number(state.pendingOccupation.minimum))))return false;
+  const actors=new Set<string>(),stats=new Map<string,{territoryCount:number;troopCount:number;cardCount:number}>();
+  for(const player of state.players){if(!record(player)||!exact(player,['actorId','eliminated','territoryCount','troopCount','cardCount'])||typeof player.actorId!=='string'||!ACTOR.test(player.actorId)||actors.has(player.actorId)
+    ||typeof player.eliminated!=='boolean'||![player.territoryCount,player.troopCount,player.cardCount].every(value=>Number.isInteger(value)&&Number(value)>=0))return false;
+    actors.add(player.actorId);stats.set(player.actorId,{territoryCount:Number(player.territoryCount),troopCount:Number(player.troopCount),cardCount:Number(player.cardCount)});}
+  const observed=new Map([...actors].map(actor=>[actor,{territoryCount:0,troopCount:0}]));
+  for(const [id,territory] of Object.entries(state.territories)){if(!ids.has(id)||!record(territory)||!exact(territory,['owner','troops'])||typeof territory.owner!=='string'
+    ||(!actors.has(territory.owner)&&territory.owner!=='neutral-buffer')||!Number.isInteger(territory.troops)||Number(territory.troops)<1)return false;
+    const current=observed.get(territory.owner);if(current){current.territoryCount+=1;current.troopCount+=Number(territory.troops);}}
+  for(const actor of actors){const publicStats=stats.get(actor)!,actual=observed.get(actor)!;if(publicStats.territoryCount!==actual.territoryCount||publicStats.troopCount!==actual.troopCount)return false;}
+  if((state.turnActorId!==null&&!actors.has(String(state.turnActorId)))||(state.winner!==null&&!actors.has(String(state.winner))))return false;
+  if(!state.hand.every(card=>captureCard(card,ids))||new Set((state.hand as Array<{id:number}>).map(card=>card.id)).size!==state.hand.length)return false;
+  if(viewerActor!==null&&stats.get(viewerActor)?.cardCount!==state.hand.length)return false;
+  return actions.every(action=>captureActionHint(action,ids)&&isJson(action));
+}
 function parseMatch(value: unknown, expectedMatchId: string, expectedGame: SupportedGameId): MatchView {
   if (!record(value) || value.matchId !== expectedMatchId || !UUID.test(expectedMatchId) || typeof value.roomId !== 'string' || !UUID.test(value.roomId) || value.gameId !== expectedGame || !revision(value.revision)
     || !['active', 'completed', 'abandoned'].includes(String(value.lifecycle)) || !record(value.viewer) || !['actor', 'spectator'].includes(String(value.viewer.kind))
@@ -164,8 +221,11 @@ function parseMatch(value: unknown, expectedMatchId: string, expectedGame: Suppo
     || value.availableActions.length > 256 || !Array.isArray(value.events) || value.events.length > 256 || !record(value.reconciliation)
     || !revision(value.reconciliation.requestedRevision) || value.reconciliation.currentRevision !== value.revision
     || typeof value.reconciliation.completeEventWindow !== 'boolean' || !isJson(value.outcome) || !validControls(value.controls, value.viewer, value.lifecycle)) throw new ClientError('invalid-match-response');
+  if(!(value.computerTurn===undefined||value.computerTurn===null||(record(value.computerTurn)&&exact(value.computerTurn,['actorId','level'])&&typeof value.computerTurn.actorId==='string'
+    &&ACTOR.test(value.computerTurn.actorId)&&Number.isInteger(value.computerTurn.level)&&Number(value.computerTurn.level)>=1&&Number(value.computerTurn.level)<=5)))throw new ClientError('invalid-match-response');
   if (expectedGame === 'chess.casual.v1') { if (value.phase.id !== 'move' || !chessProjection(value.state, value.availableActions)) throw new ClientError('invalid-match-response'); }
-  else if (!['move', 'forced-continuation'].includes(value.phase.id) || !checkersProjection(value.state, value.availableActions)) throw new ClientError('invalid-match-response');
+  else if(expectedGame==='checkers.american.v1'){if (!['move', 'forced-continuation'].includes(value.phase.id) || !checkersProjection(value.state, value.availableActions)) throw new ClientError('invalid-match-response');}
+  else if(value.phase.id!==(value.state as Record<string,unknown>).phase||!captureProjection(value.state,value.availableActions,value.viewer.kind==='actor'?String(value.viewer.actorId):null))throw new ClientError('invalid-match-response');
   if ((value.viewer.kind === 'spectator' || value.lifecycle !== 'active') && value.availableActions.length) throw new ClientError('invalid-match-response');
   for (const item of value.events) if (!record(item) || !revision(item.revision) || Number(item.revision) > Number(value.revision) || !Number.isInteger(item.ordinal) || Number(item.ordinal) < 0 || !isJson(item.event)) throw new ClientError('invalid-match-response');
   const actorId = value.viewer.kind === 'actor' ? String(value.viewer.actorId) : null, turnActor = value.state.turnActorId;
@@ -306,9 +366,10 @@ export class LanMultiplayerClient {
     this.#publish({ stage: 'home', connectivity: 'connected', matches: gameId ? matches.filter(match => match.gameId === gameId) : matches, room: null, roomCode: null, match: null, pending: null, notice: null, error: null });
   }
   async refreshMatches(): Promise<void> { const context = this.#context; if (!context) return; const navigation = ++this.#navigation; await this.#refreshMatches(context, navigation, this.#snapshot.stage); }
-  async createRoom(): Promise<void> {
+  async createRoom(settings:Json={}): Promise<void> {
     const context = this.#context, gameId = this.#snapshot.gameId; if (!context || !gameId) return; const navigation = ++this.#navigation;
-    const value = await this.#raw(context, 'POST', '/v1/rooms', { gameId, settings: {} }); this.#assertView(context, navigation, 'home');
+    if(!isJson(settings))throw new ClientError('invalid-room-response');
+    const value = await this.#raw(context, 'POST', '/v1/rooms', { gameId, settings }); this.#assertView(context, navigation, 'home');
     if (!record(value) || typeof value.roomCode !== 'string' || !/^[A-HJ-NP-Z2-9]{10}$/.test(value.roomCode)) throw new ClientError('invalid-room-response');
     const room = parseRoom(value.room, gameId); this.#publish({ stage: 'lobby', room, roomCode: value.roomCode, error: null, notice: 'Room created. Share the room code with the other player.' }); this.#schedulePoll();
   }
@@ -332,6 +393,11 @@ export class LanMultiplayerClient {
     const context = this.#context, room = this.#snapshot.room; if (!context || !room) return; const navigation = ++this.#navigation;
     try { await this.#updateRoom(context, navigation, room.id, 'PUT', `/v1/rooms/${room.id}/readiness`, { ready }); }
     finally { if (this.#context === context && this.#navigation === navigation && this.#snapshot.stage === 'lobby') this.#schedulePoll(); }
+  }
+  async setComputerSeat(index:number,level:1|2|3|4|5|null):Promise<void>{
+    const context=this.#context,room=this.#snapshot.room;if(!context||!room)return;const navigation=++this.#navigation;
+    try{await this.#updateRoom(context,navigation,room.id,'PUT',`/v1/rooms/${room.id}/computers/${index}`,{level});}
+    finally{if(this.#context===context&&this.#navigation===navigation&&this.#snapshot.stage==='lobby')this.#schedulePoll();}
   }
   async startMatch(): Promise<void> {
     const context = this.#context, room = this.#snapshot.room; if (!context || !room) return; const navigation = ++this.#navigation;
@@ -399,6 +465,11 @@ export class LanMultiplayerClient {
     const pending: PendingCommand = { commandId: this.commandId(), commandType: 'match.lifecycle', matchId: match.matchId, expectedRevision: match.revision, action: { ...action }, state: 'sending' };
     await this.#sendPending(context, pending, 'Waiting for the server to confirm this match decision.');
   }
+  async advanceComputers():Promise<void>{
+    const context=this.#context,match=this.#snapshot.match;if(!context||!match||this.#snapshot.pending||match.lifecycle!=='active')return;
+    const pending:PendingCommand={commandId:this.commandId(),commandType:'match.computers.advance',matchId:match.matchId,expectedRevision:match.revision,action:{type:'advance'},state:'sending'};
+    await this.#sendPending(context,pending,'Waiting for the server to finish bounded computer work.');
+  }
   async #sendPending(context: OperationContext, pending: PendingCommand, notice: string): Promise<void> {
     const owner = Symbol(pending.commandId); this.#deliveryOwners.set(pending.matchId, owner);
     this.#pendingByMatch.set(pending.matchId, pending); this.#publish({ pending, error: null, notice }); await this.#deliver(context, this.#navigation, pending, owner);
@@ -412,15 +483,20 @@ export class LanMultiplayerClient {
   }
   async #deliver(context: OperationContext, navigation: number, pending: PendingCommand, owner: symbol): Promise<void> {
     try {
-      const path = pending.commandType === 'game.action' ? 'actions' : 'commands';
-      const body = await this.#raw(context, 'POST', `/v1/matches/${pending.matchId}/${path}`, { protocolVersion: APP_PROTOCOL_VERSION, type: pending.commandType, matchId: pending.matchId, commandId: pending.commandId, expectedRevision: pending.expectedRevision, action: pending.action });
+      const path = pending.commandType === 'game.action' ? 'actions' : pending.commandType==='match.lifecycle'?'commands':'computers/advance';
+      const requestBody=pending.commandType==='match.computers.advance'
+        ?{protocolVersion:APP_PROTOCOL_VERSION,type:pending.commandType,matchId:pending.matchId,commandId:pending.commandId,expectedRevision:pending.expectedRevision}
+        :{protocolVersion: APP_PROTOCOL_VERSION, type: pending.commandType, matchId: pending.matchId, commandId: pending.commandId, expectedRevision: pending.expectedRevision, action: pending.action};
+      const body = await this.#raw(context, 'POST', `/v1/matches/${pending.matchId}/${path}`, requestBody);
       this.#assertView(context, navigation, 'match', pending.matchId);
       if (this.#deliveryOwners.get(pending.matchId) !== owner || this.#snapshot.pending?.commandId !== pending.commandId) return;
       if (!record(body) || body.commandId !== pending.commandId || !['accepted', 'rejected'].includes(String(body.status))) throw new ClientError('invalid-command-response');
+      if(pending.commandType==='match.computers.advance'&&body.status==='accepted'
+        &&(!Number.isInteger(body.actions)||Number(body.actions)<1||Number(body.actions)>64||typeof body.complete!=='boolean'))throw new ClientError('invalid-command-response');
       const minimumRevision = body.status === 'accepted' && revision(body.revision) ? body.revision : body.status === 'rejected' && revision(body.currentRevision) ? body.currentRevision : null;
       if (minimumRevision === null) throw new ClientError('invalid-command-response');
       const reconciling = { ...pending, state: 'reconciling' as const }; this.#pendingByMatch.set(pending.matchId, reconciling);
-      this.#publish({ pending: reconciling, notice: body.status === 'accepted' ? (pending.commandType === 'game.action' ? 'Move confirmed.' : 'Match decision confirmed.') : 'The server refused that request. Restoring the current match.' });
+      this.#publish({ pending: reconciling, notice: body.status === 'accepted' ? (pending.commandType === 'game.action' ? 'Move confirmed.' : pending.commandType==='match.lifecycle'?'Match decision confirmed.':'Computer work confirmed.') : 'The server refused that request. Restoring the current match.' });
       await this.#reconcile(context, navigation, pending.matchId, { commandId: pending.commandId, minimumRevision });
     } catch {
       try { this.#assertView(context, navigation, 'match', pending.matchId); } catch { return; }

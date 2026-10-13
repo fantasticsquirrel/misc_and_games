@@ -12,17 +12,17 @@ The `server/` npm workspace is a modular TypeScript/Node service library backed 
 - expiring/revocable sessions checked under row locks at transaction entry and immediately before commit;
 - room admission codes separate from credentials, membership, bounded seats, readiness, host-only start, room reads, and resumable-match listing;
 - a module-independent authoritative coordinator with locked match rows, expected revisions, actor derivation from match seats, version-pinned state, canonical snapshots, ordered events, outcomes, and actor-scoped command receipts;
-- server-authoritative resign, draw offer/accept/decline, and mutually agreed rematch commands for exactly two current actors, with durable offers/results and controls projected from the server;
+- server-authoritative lifecycle controls: generic draw/rematch for exactly two human actors, plus module-owned Capture resignation for 2–8 seats, with durable results and controls projected from the server;
 - explicit generation-idempotent room departure, active-actor protection, active-spectator departure, deterministic host replacement by `(joined_at, player_id)`, and closure when the last active member leaves;
 - stable command hashing, exact duplicate replay, changed-payload rejection, same-revision serialization, and atomic snapshot/event/outcome/receipt commits;
 - actor/spectator projections for snapshots, action hints, and events; canonical state and canonical events never cross the transport;
 - reconnect snapshots with an explicit event-window completeness flag and restart recovery from the committed database state;
-- concrete bundled adapters for casual Chess and American/English Checkers, plus an independently implemented test-only private counter module that is absent from the production registry;
+- concrete bundled adapters for casual Chess, American/English Checkers and Capture the Globe conquest, plus an independently implemented test-only private counter module that is absent from the production registry;
 - TLS-only loopback HTTP/WSS integration proof with Origin/auth checks, bounded inputs/resources, post-commit ACK/update delivery, heartbeats, current-session cleanup, and explicit reconciliation.
 - a production-only CLI/config boundary requiring exact acknowledgement, canonical selected-interface RFC1918 IPv4/CIDR policy, pre-TLS direct-source admission, deliberate IPv6/mapped-IPv6 and forwarding-header rejection, verified TLS/key/IP-SAN/secrets, explicit private Unix-socket PostgreSQL, schema readiness, and graceful signals;
 - a manifest-verified guided Ubuntu/Debian systemd prerelease installer, review templates, and explicit bounded logical backup/restore tooling, with fake-host install/update/rollback proof and real disposable-cluster restoration of sessions, matches, events, receipts, duplicate replay, and continued play over exact-loopback TLS.
 
-The existing mobile offline engines, save version 1 formats, compatibility wrappers, AI, and no-network behavior are unchanged. Chess and Checkers now expose a separate Local network UI backed by the reusable app client and Android pinned transport described in `docs/multiplayer/APP.md`.
+The existing mobile offline engines and no-network behavior remain independent of LAN state. Chess, Checkers and Capture the Globe expose a separate Local network UI backed by the reusable app client and Android pinned transport described in `docs/multiplayer/APP.md`.
 
 ## Deliberately not delivered
 
@@ -37,7 +37,7 @@ Full production configuration, service-template, backup/restore, identity-key pr
 
 ## Data model and transaction boundary
 
-Migration `server/migrations/001_phase_b.sql` creates players, devices, pairing codes, sessions, rooms, room members/seats, matches, match seats, ordered events, and scoped command receipts. Migration `002_match_lifecycle.sql` adds durable lifecycle offers, one-to-one rematch links, membership generations, and departure receipts. Runtime values are passed as PostgreSQL parameters. Static migration DDL is the only non-parameterized SQL.
+Migration `server/migrations/001_phase_b.sql` creates players, devices, pairing codes, sessions, rooms, room members/seats, matches, match seats, ordered events, and scoped command receipts. Migration `002_match_lifecycle.sql` adds durable lifecycle offers, one-to-one rematch links, membership generations, and departure receipts. Migration `004_capture_globe.sql` adds constrained nullable computer occupants, five-level AI metadata and player-scoped durable bot-advance receipts. Runtime values are passed as PostgreSQL parameters. Static migration DDL is the only non-parameterized SQL.
 
 Accepted action processing is:
 
@@ -77,6 +77,7 @@ Loopback proof routes:
 | `POST /v1/rooms/join` | bearer session + code in JSON body | admitted member view |
 | `GET /v1/rooms/:roomId` | active room member | current room/member/seat view |
 | `PUT /v1/rooms/:roomId/seats/:index` | active room member | claim one empty seat |
+| `PUT /v1/rooms/:roomId/computers/:index` | host; module advertises computer seats | add, change or remove a level 1–5 computer seat |
 | `PUT /v1/rooms/:roomId/readiness` | seated member | set readiness |
 | `POST /v1/rooms/:roomId/start` | host | create active match when seated players are ready |
 | `POST /v1/rooms/:roomId/leave` | active member | explicit idempotent departure; active actors must resolve the match first |
@@ -84,8 +85,11 @@ Loopback proof routes:
 | `GET /v1/matches/:matchId?sinceRevision=N` | authorized actor or admitted spectator | projected authoritative snapshot and bounded projected events |
 | `POST /v1/matches/:matchId/actions` | bearer session | bounded authoritative command/receipt response for header-capable HTTP clients |
 | `POST /v1/matches/:matchId/commands` | current match actor | strict resign/draw/rematch allowlist through the same receipt/revision transaction |
+| `POST /v1/matches/:matchId/computers/advance` | current human match actor | explicitly advance bounded bot actions with a durable player-scoped receipt |
 
 All mutation authorization is repeated in its database transaction. Room codes grant admission only; they never grant a seat, identity, or action authority. Browser access requires one exact configured Origin; CORS preflight allows only the required GET/POST/PUT and Authorization/Content-Type fields. An explicit exact `http://127.0.0.1:<port>` Origin is allowed only when configured for loopback preview proof; wildcard and other cleartext origins are refused.
+
+Capture room creation removes any client-supplied deterministic seed before settings are stored; authoritative setup draws entropy from the server and persists the resulting RNG state/draw count only in canonical match state. Computer advancement requires a durable human actor seat, locks the same match row, reconstructs from that state, applies and validates every action, and commits the snapshot, events, outcome and bot receipt atomically. Spectators can observe only their private projection and cannot advance the game. There are no background bot workers or untracked timers. A transaction is capped at 64 actions and also stops at each policy’s smaller per-actor action budget (20/28/36/48/64); `complete: false` means another explicit command at the new revision is required.
 
 ## Live protocol and recovery
 

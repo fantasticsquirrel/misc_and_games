@@ -133,8 +133,8 @@ validate_bundle() {
     and .[0:3]==["001_phase_b.sql","002_match_lifecycle.sql","003_operations_readiness.sql"]
     and all(.[]; test("^[0-9]{3}_[a-z0-9_]+\\.sql$")) and (length==(unique|length)) and (.==sort)' \
     "$PAYLOAD_DIR/runtime/schema-migrations.json" >/dev/null || die 'bundle migration ledger is not the reviewed production ledger'
-  jq -e 'type=="array" and .==["checkers.american.v1","chess.casual.v1"]' \
-    "$PAYLOAD_DIR/runtime/runtime-games.json" >/dev/null || die 'bundle production game registry is not the reviewed Chess/Checkers set'
+  jq -e 'type=="array" and .==["capture-globe.conquest.v1","checkers.american.v1","chess.casual.v1"]' \
+    "$PAYLOAD_DIR/runtime/runtime-games.json" >/dev/null || die 'bundle production game registry is not the reviewed Capture/Checkers/Chess set'
   for required in server/dist/src/cli.js server/dist/src/admin-cli.js server/dist/src/operations-cli.js server/dist/src/schema.js server/package.json node/bin/node node/LICENSE node/SHASUMS256.txt node/archive.sha256; do
     [[ -f $PAYLOAD_DIR/runtime/$required && ! -L $PAYLOAD_DIR/runtime/$required ]] || die "bundle runtime is incomplete: $required"
   done

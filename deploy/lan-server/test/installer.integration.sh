@@ -44,7 +44,7 @@ identity_after=$(cd "$identity_probe" && find Install payload -type f -print0 | 
 [[ $identity_before != "$identity_after" ]]
 
 make_bundle() {
-  local destination=$1 release_id=$2 games=${3:-'["checkers.american.v1","chess.casual.v1"]'} launcher_tag=${4:-}
+  local destination=$1 release_id=$2 games=${3:-'["capture-globe.conquest.v1","checkers.american.v1","chess.casual.v1"]'} launcher_tag=${4:-}
   mkdir -p -- "$destination/payload/runtime/server/dist/src" "$destination/payload/runtime/server/migrations" "$destination/payload/runtime/node/bin" "$destination/payload/docs"
   cp -- "$repository/deploy/lan-server/Install" "$destination/Install"
   [[ -z $launcher_tag ]] || printf '\n# test launcher variant: %s\n' "$launcher_tag" >>"$destination/Install"
@@ -55,7 +55,7 @@ make_bundle() {
   printf 'export const SCHEMA_MIGRATIONS=[];\n' >"$destination/payload/runtime/server/dist/src/schema.js"
   printf '{"name":"@little-game-hub/server","type":"module"}\n' >"$destination/payload/runtime/server/package.json"
   cp -- "$repository"/server/migrations/*.sql "$destination/payload/runtime/server/migrations/"
-  printf '%s\n' '["001_phase_b.sql","002_match_lifecycle.sql","003_operations_readiness.sql"]' >"$destination/payload/runtime/schema-migrations.json"
+  printf '%s\n' '["001_phase_b.sql","002_match_lifecycle.sql","003_operations_readiness.sql","004_capture_globe.sql"]' >"$destination/payload/runtime/schema-migrations.json"
   printf '%s\n' "$games" >"$destination/payload/runtime/runtime-games.json"
   printf '%s\n' '[]' >"$destination/payload/runtime/runtime-dependencies.json"
   cp -- "$(command -v node)" "$destination/payload/runtime/node/bin/node"
@@ -84,9 +84,9 @@ make_bundle "$bundle_two" '0.1.14-2222222222222222'
 make_bundle "$bundle_three" '0.1.14-3333333333333333'
 make_bundle "$bundle_stop" '0.1.14-4444444444444444'
 make_bundle "$bundle_migration" '0.1.14-5555555555555555'
-make_bundle "$bundle_launcher" '0.1.14-6666666666666666' '["checkers.american.v1","chess.casual.v1"]' launcher-failure
-make_bundle "$bundle_state" '0.1.14-7777777777777777' '["checkers.american.v1","chess.casual.v1"]' state-failure
-make_bundle "$bundle_signal" '0.1.14-8888888888888888' '["checkers.american.v1","chess.casual.v1"]' signal-failure
+make_bundle "$bundle_launcher" '0.1.14-6666666666666666' '["capture-globe.conquest.v1","checkers.american.v1","chess.casual.v1"]' launcher-failure
+make_bundle "$bundle_state" '0.1.14-7777777777777777' '["capture-globe.conquest.v1","checkers.american.v1","chess.casual.v1"]' state-failure
+make_bundle "$bundle_signal" '0.1.14-8888888888888888' '["capture-globe.conquest.v1","checkers.american.v1","chess.casual.v1"]' signal-failure
 make_bundle "$bundle_wrong_game" '0.1.14-9999999999999999' '["chess.casual.v1"]'
 make_bundle "$bundle_unsupported_node" '0.1.14-aaaaaaaaaaaaaaaa'
 jq '.bundledNodeVersion="23.0.0" | .bundledNodeArchive="node-v23.0.0-linux-x64.tar.gz"' \

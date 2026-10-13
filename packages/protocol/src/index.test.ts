@@ -1,6 +1,6 @@
 import {
   MAX_COMMAND_BYTES, MAX_COMMAND_DEPTH, MAX_COMMAND_VALUES, PROTOCOL_VERSION, parseClientCommand,
-  parseRoomLeaveCommand,
+  parseComputerAdvanceCommand, parseRoomLeaveCommand,
 } from './index';
 
 const valid = (action: unknown = { type: 'move', from: 'e2', to: 'e4' }) => JSON.stringify({
@@ -95,5 +95,19 @@ test('validates a bounded actor-free room leave command', () => {
   });
   expect(parseRoomLeaveCommand(JSON.stringify({ ...command, commandId: '../retry' }))).toEqual({
     accepted: false, error: { code: 'invalid-id' },
+  });
+});
+
+test('validates receipt-scoped explicit computer advancement without accepting extra authority', () => {
+  const command = {
+    protocolVersion: 1, type: 'match.computers.advance', matchId: 'match_01',
+    commandId: 'computer_01', expectedRevision: 7,
+  };
+  expect(parseComputerAdvanceCommand(JSON.stringify(command))).toEqual({ accepted: true, command });
+  expect(parseComputerAdvanceCommand(JSON.stringify({ ...command, actorId: 'seat_2' }))).toEqual({
+    accepted: false, error: { code: 'unknown-field' },
+  });
+  expect(parseComputerAdvanceCommand(JSON.stringify({ ...command, expectedRevision: -1 }))).toEqual({
+    accepted: false, error: { code: 'invalid-revision' },
   });
 });

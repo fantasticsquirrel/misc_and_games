@@ -10,6 +10,7 @@ const armorySmoke = require('./armory-smoke.cjs');
 const boardGamesSmoke = require('./board-games-smoke.cjs');
 const boardAiSmoke = require('./board-ai-smoke.cjs');
 const sessionsSmoke = require('./sessions-smoke.cjs');
+const captureGlobeSmoke = require('./capture-globe-smoke.cjs');
 
 const output = path.resolve(process.env.GAME_HUB_EVIDENCE || 'evidence/tablet');
 const url = process.env.GAME_HUB_URL || 'http://127.0.0.1:8127';
@@ -130,7 +131,7 @@ async function assertLibraryFits(page, viewport) {
       }
       assert(ready,'Preview server readiness failed');
     }
-    browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+    browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
     for (const viewport of sizes) {
       const context=await browser.newContext({viewport:{width:viewport.width,height:viewport.height}});
       const page=await context.newPage();
@@ -248,9 +249,10 @@ async function assertLibraryFits(page, viewport) {
       const armory=await armorySmoke(page,viewport,output);
       const boardGames=await boardGamesSmoke(page,viewport,output,gameFits);
       const boardAi=await boardAiSmoke(page,viewport,output,gameFits);
+      const captureGlobe=await captureGlobeSmoke(page,viewport,output);
       const sessions=await sessionsSmoke(page,viewport,output);
       assert.deepEqual(errors,[],'no browser errors');
-      results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,breakout,modes,polygonPanic,armory,boardGames,boardAi,sessions,errors});
+      results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,breakout,modes,polygonPanic,armory,boardGames,boardAi,captureGlobe,sessions,errors});
       fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(results,null,2));
       await context.close();
     }

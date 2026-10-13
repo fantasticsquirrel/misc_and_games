@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const KEY='little-game-hub:v1';
-const variants=[['2048','2048','default'],...['Classic','Power Run','Survival','Rival'].map(mode=>['snake','Snake',mode]),...['Classic','Arcade'].map(mode=>['breakout','Breakout',mode]),['kaleidrift','Polygon Panic','Arcade'],['kaleidrift','Polygon Panic','Campaign'],['chess','Chess','Two players'],['checkers','Checkers','Two players']];
+const variants=[['2048','2048','default'],...['Classic','Power Run','Survival','Rival'].map(mode=>['snake','Snake',mode]),...['Classic','Arcade'].map(mode=>['breakout','Breakout',mode]),['kaleidrift','Polygon Panic','Arcade'],['kaleidrift','Polygon Panic','Campaign'],['chess','Chess','Two players'],['checkers','Checkers','Two players'],['capture-globe','Capture the Globe','Same device']];
 
 // Real-clock isolated contexts: earlier mode QA installs a fake context clock.
 module.exports=async function sessionsSmoke(parent,viewport,output){
@@ -23,6 +23,7 @@ module.exports=async function sessionsSmoke(parent,viewport,output){
    const session=async()=>(await read()).sessions[id];
    const ui=async()=>{
     if(id==='chess'||id==='checkers')return page.locator(`[data-testid^="${id}-square-"]`).evaluateAll(nodes=>nodes.map(n=>[n.dataset.testid,n.getAttribute('aria-label')]));
+    if(id==='capture-globe')return page.locator('[data-testid^="territory-"]').evaluateAll(nodes=>nodes.map(n=>[n.dataset.testid,n.getAttribute('aria-label')]));
     if(id==='2048')return page.locator('[data-testid^="tile-"]').evaluateAll(nodes=>nodes.map(n=>[n.dataset.testid,n.getAttribute('aria-label')]));
     return page.getByTestId(id==='kaleidrift'?'polygon-panic-glassfield':`${id}-board`).getAttribute('aria-label');
    };
@@ -45,6 +46,8 @@ module.exports=async function sessionsSmoke(parent,viewport,output){
     await page.waitForTimeout(360);await button('Pause Polygon Panic').click();
    }else if(id==='2048'){
     await button('Move left').click();await page.waitForFunction(()=>document.querySelector('[data-testid="tile-0"]')?.getAttribute('aria-label')?.endsWith(': 4'));
+   }else if(id==='capture-globe'){
+    await button('Deploy troops').click();await page.locator('[data-testid^="territory-"][aria-label*="seat 1"]').first().click({force:true});
    }else{
     const [from,to]=id==='chess'?['d2','d3']:['c3','d4'];
     await page.getByTestId(`${id}-square-${from}`).click();await page.getByTestId(`${id}-square-${to}`).click();await button('Flip board').click();
@@ -74,6 +77,6 @@ module.exports=async function sessionsSmoke(parent,viewport,output){
   }finally{await context.close();}
  }
  assert.equal(results.length,variants.length*4);
- assert.equal(new Set(results.map(r=>r.game)).size,6);
+ assert.equal(new Set(results.map(r=>r.game)).size,7);
  return results;
 };

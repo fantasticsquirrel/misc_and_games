@@ -10,12 +10,19 @@ test('board-game journeys are wired into the existing CI browser runner',()=>{
   assert.match(runner,/await boardGamesSmoke\(page,viewport,output,gameFits\)/);
   assert.match(runner,/require\('\.\/board-ai-smoke\.cjs'\)/);
   assert.match(runner,/await boardAiSmoke\(page,viewport,output,gameFits\)/);
-  assert.match(runner,/boardGames,boardAi,sessions,errors/);
+  assert.match(runner,/boardGames,boardAi,captureGlobe,sessions,errors/);
   assert.match(runner,/await sessionsSmoke\(page,viewport,output\)/);
+  assert.match(runner,/require\('\.\/capture-globe-smoke\.cjs'\)/);
+  assert.match(runner,/await captureGlobeSmoke\(page,viewport,output\)/);
   const sessions=text('qa/sessions-smoke.cjs');
-  for(const id of ['2048','snake','breakout','kaleidrift','chess','checkers']) assert.ok(sessions.includes(`'${id}'`));
+  for(const id of ['2048','snake','breakout','kaleidrift','chess','checkers','capture-globe']) assert.ok(sessions.includes(`'${id}'`));
   for(const lifecycle of ['All games','mounted reload','page close/new page','browser visibility']) assert.ok(sessions.includes(`'${lifecycle}'`));
   assert.match(sessions,/context\.close\(\)/);
+});
+test('Capture browser journey measures distinct contacts, bounded transforms, and before/after full plus component screenshots',()=>{
+  const source=text('qa/capture-globe-smoke.cjs');
+  for(const evidence of ['touchStart','touchMove','touchEnd','Fit map','before-full-','before-component-','after-full-','after-component-'])assert.ok(source.includes(evidence));
+  assert.match(source,/pinch never accepts a territory tap/);assert.match(source,/pan does not move the page/);assert.match(source,/renderer:'chromium-headless-software'/);
 });
 test('both board cards advertise the five-level computer and two-player modes',()=>{
   const registry=text('mobile/src/games/registry.ts');

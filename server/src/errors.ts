@@ -18,6 +18,7 @@ export type ErrorCode =
   | 'seat-required'
   | 'host-required'
   | 'players-not-ready'
+  | 'computer-seats-not-supported'
   | 'active-match-requires-resign'
   | 'game-not-supported'
   | 'invalid-game-settings'

@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { transaction } from './database.js';
 import { DomainError } from './errors.js';
 import { IdentityService, type AuthenticatedSession } from './identity.js';
-import { GameRegistry } from './modules.js';
+import { authoritativeGameSettings, GameRegistry } from './modules.js';
 import {
   createRoomCode,
   randomId,
@@ -24,6 +24,15 @@ export interface RoomView {
     readonly ready: boolean;
     readonly seatIndex: number | null;
     readonly actorId: string | null;
+  }[];
+  readonly seats: readonly {
+    readonly seatIndex: number;
+    readonly actorId: string;
+    readonly kind: 'human' | 'computer';
+    readonly playerId: string | null;
+    readonly displayName: string;
+    readonly ready: boolean;
+    readonly aiLevel: 1 | 2 | 3 | 4 | 5 | null;
   }[];
   readonly minSeats: number;
   readonly maxSeats: number;
@@ -56,6 +65,7 @@ export class LobbyService {
 
   async createRoom(sessionToken: string, gameId: string, settings: JsonValue): Promise<CreatedRoom> {
     const module = this.registry.get(gameId);
+    const authoritativeSettings = authoritativeGameSettings(module, settings);
     const roomCode = createRoomCode();
     const roomId = randomId();
     await transaction(this.pool, async client => {
@@ -69,7 +79,7 @@ export class LobbyService {
           this.hasher.hash('room', roomCode),
           new Date(Date.now() + this.roomCodeTtlMs),
           gameId,
-          JSON.stringify(settings),
+          JSON.stringify(authoritativeSettings),
           session.playerId,
           module.manifest.playerCount.min,
           module.manifest.playerCount.max,
@@ -142,12 +152,13 @@ export class LobbyService {
         if (ownSeat.rows[0].seat_index !== seatIndex) throw new DomainError('already-seated', 409);
       } else {
         const occupied = await client.query(
-          'SELECT player_id FROM room_seats WHERE room_id = $1 AND seat_index = $2 FOR UPDATE',
+          'SELECT player_id, seat_kind FROM room_seats WHERE room_id = $1 AND seat_index = $2 FOR UPDATE',
           [roomId, seatIndex],
         );
         if (occupied.rowCount) throw new DomainError('seat-occupied', 409);
         await client.query(
-          `INSERT INTO room_seats (room_id, seat_index, actor_id, player_id) VALUES ($1, $2, $3, $4)`,
+          `INSERT INTO room_seats (room_id, seat_index, actor_id, player_id, seat_kind, ai_level)
+           VALUES ($1, $2, $3, $4, 'human', NULL)`,
           [roomId, seatIndex, `seat_${seatIndex + 1}`, session.playerId],
         );
       }
@@ -155,6 +166,49 @@ export class LobbyService {
         'UPDATE room_members SET ready = false WHERE room_id = $1 AND player_id = $2',
         [roomId, session.playerId],
       );
+      await this.identities.assertSessionCurrent(client, session.sessionId);
+    });
+    return this.getRoom(sessionToken, roomId);
+  }
+
+  async setComputerSeat(
+    sessionToken: string,
+    roomId: string,
+    seatIndex: number,
+    level: 1 | 2 | 3 | 4 | 5 | null,
+  ): Promise<RoomView> {
+    if (!Number.isInteger(seatIndex) || seatIndex < 0 || seatIndex >= 16
+      || !(level === null || (Number.isInteger(level) && level >= 1 && level <= 5))) {
+      throw new DomainError('seat-out-of-range', 400);
+    }
+    await transaction(this.pool, async client => {
+      const session = await this.identities.lockSession(client, sessionToken);
+      const room = await this.#lockLobby(client, roomId);
+      if (room.host_player_id !== session.playerId) throw new DomainError('host-required', 403);
+      if (seatIndex >= room.max_seats) throw new DomainError('seat-out-of-range', 400);
+      const module = this.registry.get(room.game_id);
+      if (!module.manifest.clientCapabilities.includes('computer-seats')) {
+        throw new DomainError('computer-seats-not-supported', 409);
+      }
+      const existing = await client.query<{ seat_kind: 'human' | 'computer' }>(
+        'SELECT seat_kind FROM room_seats WHERE room_id = $1 AND seat_index = $2 FOR UPDATE',
+        [roomId, seatIndex],
+      );
+      if (existing.rows[0]?.seat_kind === 'human') throw new DomainError('seat-occupied', 409);
+      if (level === null) {
+        await client.query(
+          "DELETE FROM room_seats WHERE room_id = $1 AND seat_index = $2 AND seat_kind = 'computer'",
+          [roomId, seatIndex],
+        );
+      } else {
+        await client.query(
+          `INSERT INTO room_seats (room_id, seat_index, actor_id, player_id, seat_kind, ai_level)
+           VALUES ($1, $2, $3, NULL, 'computer', $4)
+           ON CONFLICT (room_id, seat_index) DO UPDATE
+             SET actor_id = EXCLUDED.actor_id, player_id = NULL, seat_kind = 'computer', ai_level = EXCLUDED.ai_level`,
+          [roomId, seatIndex, `seat_${seatIndex + 1}`, level],
+        );
+      }
       await this.identities.assertSessionCurrent(client, session.sessionId);
     });
     return this.getRoom(sessionToken, roomId);
@@ -185,20 +239,28 @@ export class LobbyService {
       const room = await this.#lockLobby(client, roomId);
       if (room.host_player_id !== session.playerId) throw new DomainError('host-required', 403);
       const seats = await client.query<{
-        seat_index: number; actor_id: string; player_id: string; ready: boolean; active: boolean;
+        seat_index: number; actor_id: string; player_id: string | null; seat_kind: 'human' | 'computer';
+        ai_level: 1 | 2 | 3 | 4 | 5 | null; ready: boolean | null; active: boolean | null;
       }>(
-        `SELECT s.seat_index, s.actor_id, s.player_id, m.ready, m.active
-           FROM room_seats s JOIN room_members m ON m.room_id = s.room_id AND m.player_id = s.player_id
-          WHERE s.room_id = $1 ORDER BY s.seat_index FOR UPDATE OF s, m`,
+        `SELECT s.seat_index, s.actor_id, s.player_id, s.seat_kind, s.ai_level, m.ready, m.active
+           FROM room_seats s LEFT JOIN room_members m ON m.room_id = s.room_id AND m.player_id = s.player_id
+          WHERE s.room_id = $1 ORDER BY s.seat_index FOR UPDATE OF s`,
         [roomId],
       );
       if (seats.rowCount === null || seats.rowCount < room.min_seats || seats.rowCount > room.max_seats
-        || seats.rows.some(seat => !seat.active || !seat.ready)) throw new DomainError('players-not-ready', 409);
+        || !seats.rows.some(seat => seat.seat_kind === 'human')
+        || seats.rows.some(seat => seat.seat_kind === 'human' ? !seat.active || !seat.ready || !seat.player_id : seat.ai_level === null)) {
+        throw new DomainError('players-not-ready', 409);
+      }
 
       const module = this.registry.get(room.game_id);
       let state: unknown;
       try {
-        state = module.createGame(room.settings, seats.rows.map(seat => seat.actor_id), { random: secureRandom });
+        state = module.createGame(
+          authoritativeGameSettings(module, room.settings),
+          seats.rows.map(seat => seat.actor_id),
+          { random: secureRandom },
+        );
       } catch {
         throw new DomainError('invalid-game-settings', 400);
       }
@@ -220,8 +282,9 @@ export class LobbyService {
       );
       for (const seat of seats.rows) {
         await client.query(
-          `INSERT INTO match_seats (match_id, seat_index, actor_id, player_id) VALUES ($1, $2, $3, $4)`,
-          [matchId, seat.seat_index, seat.actor_id, seat.player_id],
+          `INSERT INTO match_seats (match_id, seat_index, actor_id, player_id, seat_kind, ai_level)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [matchId, seat.seat_index, seat.actor_id, seat.player_id, seat.seat_kind, seat.ai_level],
         );
       }
       await client.query(
@@ -416,6 +479,17 @@ export class LobbyService {
         ORDER BY s.seat_index NULLS LAST, m.joined_at`,
       [roomId],
     );
+    const seats = await client.query<{
+      seat_index: number; actor_id: string; seat_kind: 'human' | 'computer'; player_id: string | null;
+      ai_level: 1 | 2 | 3 | 4 | 5 | null; display_name: string | null; ready: boolean | null;
+    }>(
+      `SELECT s.seat_index, s.actor_id, s.seat_kind, s.player_id, s.ai_level, p.display_name, m.ready
+         FROM room_seats s
+         LEFT JOIN players p ON p.id = s.player_id
+         LEFT JOIN room_members m ON m.room_id = s.room_id AND m.player_id = s.player_id
+        WHERE s.room_id = $1 ORDER BY s.seat_index`,
+      [roomId],
+    );
     return {
       id: room.id,
       gameId: room.game_id,
@@ -430,6 +504,15 @@ export class LobbyService {
         ready: member.ready,
         seatIndex: member.seat_index,
         actorId: member.actor_id,
+      })),
+      seats: seats.rows.map(seat => ({
+        seatIndex: seat.seat_index,
+        actorId: seat.actor_id,
+        kind: seat.seat_kind,
+        playerId: seat.player_id,
+        displayName: seat.seat_kind === 'computer' ? `Computer · level ${seat.ai_level}` : seat.display_name ?? 'Player',
+        ready: seat.seat_kind === 'computer' ? true : seat.ready === true,
+        aiLevel: seat.ai_level,
       })),
       ...(room.match_id ? { matchId: room.match_id } : {}),
     };

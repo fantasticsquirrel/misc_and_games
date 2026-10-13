@@ -12,6 +12,7 @@ import type {
 } from '@little-game-hub/game-core';
 import { checkersGameModule } from '@little-game-hub/game-checkers/module';
 import { chessGameModule } from '@little-game-hub/game-chess/module';
+import { captureGlobeGameModule } from '@little-game-hub/game-capture-globe/module';
 import { DomainError } from './errors.js';
 
 export interface RegisteredGameModule {
@@ -28,6 +29,11 @@ export interface RegisteredGameModule {
   projectState(state: unknown, viewer: GameViewer): JsonValue;
   projectEvent(event: unknown, viewer: GameViewer): JsonValue | null;
   getOutcome(state: unknown): GameOutcome;
+  applyResignation?(state: unknown, actorId: string, context: ApplyActionContext):
+    | { readonly accepted: true; readonly state: unknown; readonly events: readonly unknown[]; readonly scheduled: readonly unknown[] }
+    | { readonly accepted: false; readonly rejection: { readonly code: string; readonly message?: string } };
+  chooseComputerAction?(state: unknown, actorId: string, level: 1 | 2 | 3 | 4 | 5): JsonValue | null;
+  computerActionBudget?(level: 1 | 2 | 3 | 4 | 5): number;
 }
 
 export function registerGameModule<
@@ -49,6 +55,20 @@ export function registerGameModule<
   PhaseId, Scheduled, RejectionCode, SerializedData
 >): RegisteredGameModule {
   return module as unknown as RegisteredGameModule;
+}
+
+/**
+ * Games declaring server-seeded-rng may offer a deterministic seed to offline
+ * tools, but an untrusted room creator must never select the authoritative
+ * multiplayer random stream. Keep the sanitization beside module registration
+ * so starts and future lifecycle entry points use the same trust boundary.
+ */
+export function authoritativeGameSettings(module: RegisteredGameModule, settings: JsonValue): JsonValue {
+  if (!module.manifest.clientCapabilities.includes('server-seeded-rng')
+    || typeof settings !== 'object' || settings === null || Array.isArray(settings)) return settings;
+  const sanitized = { ...settings } as Record<string, JsonValue>;
+  delete sanitized.seed;
+  return sanitized;
 }
 
 export class GameRegistry {
@@ -77,5 +97,6 @@ export function createProductionRegistry(): GameRegistry {
   return new GameRegistry([
     registerGameModule(chessGameModule),
     registerGameModule(checkersGameModule),
+    registerGameModule(captureGlobeGameModule),
   ]);
 }

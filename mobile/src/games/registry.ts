@@ -4,6 +4,7 @@ import BreakoutScreen, { PreviewBreakout } from './breakout/Screen';
 import PolygonPanicScreen, { PreviewPolygonPanic } from './kaleidrift/Screen';
 import ChessScreen, { PreviewChess } from './chess/Screen';
 import CheckersScreen, { PreviewCheckers } from './checkers/Screen';
+import CaptureGlobeScreen, { PreviewCaptureGlobe } from './capture-globe/Screen';
 import type { GameModule } from './types';
 import { codec2048 } from './2048/session';
 import { snakeSessionCodec } from './snake/session';
@@ -11,6 +12,7 @@ import { breakoutSessionCodec } from './breakout/session';
 import { kaleidriftSessionCodec } from './kaleidrift/session';
 import { chessSessionCodec } from './chess/session';
 import { checkersSessionCodec } from './checkers/session';
+import { captureGlobeSessionCodec } from './capture-globe/session';
 
 export const gameModules: readonly GameModule[] = [
   { id: '2048', session: codec2048, title: '2048', accent: '#f6e3cb', Screen: Game2048, Preview: Preview2048 },
@@ -19,4 +21,5 @@ export const gameModules: readonly GameModule[] = [
   { id: 'kaleidrift', session: kaleidriftSessionCodec, title: 'Polygon Panic', accent: '#102342', immersive: true, Screen: PolygonPanicScreen, Preview: PreviewPolygonPanic },
   { id: 'chess', session: chessSessionCodec, title: 'Chess', accent: '#e9eedf', description: 'Computer · 5 levels · 2 players', showBest: false, Screen: ChessScreen, Preview: PreviewChess },
   { id: 'checkers', session: checkersSessionCodec, title: 'Checkers', accent: '#f4ded1', description: 'Computer · 5 levels · 2 players', showBest: false, Screen: CheckersScreen, Preview: PreviewCheckers },
+  { id: 'capture-globe', session: captureGlobeSessionCodec, title: 'Capture the Globe', accent: '#e8dfc7', description: '2–8 seats · 3 maps · 5 AI levels', showBest: false, Screen: CaptureGlobeScreen, Preview: PreviewCaptureGlobe },
 ];

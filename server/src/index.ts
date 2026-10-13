@@ -1,7 +1,7 @@
 export { applySchema } from './schema.js';
 export { checkDatabaseReadiness, createProductionPool } from './database.js';
 export { MatchCoordinator } from './coordinator.js';
-export type { CommandResponse, MatchView, ProjectedEvent, ResumableMatch } from './coordinator.js';
+export type { BotAdvanceResponse, CommandResponse, MatchView, ProjectedEvent, ResumableMatch } from './coordinator.js';
 export { DomainError, isDomainError } from './errors.js';
 export { IdentityService } from './identity.js';
 export type { AuthenticatedSession, IssuedPairing, PairedIdentity } from './identity.js';
