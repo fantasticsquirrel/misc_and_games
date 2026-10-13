@@ -8,7 +8,7 @@ import {
   runCaptureAiTurn,
 } from '@little-game-hub/game-capture-globe';
 
-const allMaps=['globe','archipelago','ringlands'];
+const allMaps=['globe','archipelago','ringlands','ringlands-v2'];
 const allSeatCounts=[2,3,4,5,6,7,8];
 const seedsPerPair=Number(process.env.CAPTURE_TOURNAMENT_SEEDS??1);
 const maxActionsPerGame=Number(process.env.CAPTURE_TOURNAMENT_MAX_ACTIONS??8_000);
@@ -90,4 +90,4 @@ export const evidence={kind:'paired-seeded-software-tournament',rulesVersion:'co
   completion:{games:results.length,completed:completed.length,censored:incomplete.length,interval:wilson(completed.length,results.length),pacingClasses:Object.fromEntries(['completed','policy-stopped','long-no-conquest-window','still-changing-at-cap'].map(value=>[value,results.filter(result=>result.pacingClass===value).length]))},
   configuredBudgets:CAPTURE_AI_BUDGETS,perLevel,strengthComparisons,regionEvidence,cases,bounds:{allRunsWithinDeclaredBudget:results.every(result=>result.allRunsWithinBudget),maxObservedRunActions:Math.max(...results.map(result=>result.maxRunActions)),maxObservedGameActions:Math.max(...results.map(result=>result.actions))},results};
 
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)process.stdout.write(`${JSON.stringify(evidence,null,2)}\n`);
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const printable=process.env.CAPTURE_TOURNAMENT_OUTPUT==='summary'?Object.fromEntries(Object.entries(evidence).filter(([key])=>key!=='results')):evidence;process.stdout.write(`${JSON.stringify(printable,null,2)}\n`);}

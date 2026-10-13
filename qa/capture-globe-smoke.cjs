@@ -22,7 +22,7 @@ module.exports=async function captureGlobeSmoke(page,viewport,output){
   const cdp=await page.context().newCDPSession(page);
   try{
     const button=name=>page.getByRole('button',{name,exact:true});
-    const screenshotAndCrop=async(locator,fullFile,componentFile)=>{const box=await locator.boundingBox();assert(box,`screenshot target is visible: ${componentFile}`);await page.screenshot({path:fullFile,timeout:120000});cropPng(fullFile,componentFile,box);};
+    const screenshotAndCrop=async(locator,fullFile,componentFile)=>{const box=await locator.boundingBox();assert(box,`screenshot target is visible: ${componentFile}`);await page.screenshot({path:fullFile,timeout:180000});cropPng(fullFile,componentFile,box);};
     await button('Play Capture the Globe').waitFor();
     const beforeDir=path.join(output,'capture-globe');fs.mkdirSync(beforeDir,{recursive:true});
     await page.screenshot({path:path.join(beforeDir,`before-full-${viewport.name}.png`)});
@@ -64,18 +64,28 @@ module.exports=async function captureGlobeSmoke(page,viewport,output){
     await button('Reset map and selection').click();
 
     await button('New').click();await page.getByTestId('board-game-dialog').waitFor();for(let count=2;count<=8;count+=1)assert(await button(`${count} seats`).isVisible());
-    await page.getByRole('radio',{name:'Ringlands',exact:true}).click();await button('8 seats').click();assert.equal(await page.getByText(/^Seat [1-8]$/).count(),8);
+    await page.getByRole('radio',{name:'Ringlands Continents',exact:true}).click();assert.equal(await page.getByRole('radio',{name:'Ringlands',exact:true}).count(),0,'legacy Ringlands is restore-only');await button('8 seats').click();assert.equal(await page.getByText(/^Seat [1-8]$/).count(),8);
     await button('Cancel').click();
     const globeFull=path.join(beforeDir,`after-full-${viewport.name}.png`),globeComponent=path.join(beforeDir,`after-component-${viewport.name}.png`);await screenshotAndCrop(page.getByTestId('capture-map'),globeFull,globeComponent);
     fs.copyFileSync(globeFull,path.join(beforeDir,`after-globe-full-${viewport.name}.png`));fs.copyFileSync(globeComponent,path.join(beforeDir,`after-globe-component-${viewport.name}.png`));
-    for(const [mapId,mapName] of [['archipelago','Far Archipelagos'],['ringlands','Ringlands']]){
+    for(const [mapId,mapName] of [['archipelago','Far Archipelagos'],['ringlands-v2','Ringlands Continents']]){
       await button('New').click();await page.getByTestId('board-game-dialog').waitFor();await page.getByRole('radio',{name:mapName,exact:true}).click();await button('Start new match').click();
       await page.getByTestId('capture-map').waitFor();await page.getByText(new RegExp(mapName.toUpperCase())).waitFor();
+      assert.equal(await page.locator(territorySelector).count(),48,`${mapName} renders all controls`);for(const control of await page.locator(territorySelector).all()){const box=await control.boundingBox();assert(box&&box.width>=48&&box.height>=48,`${mapName} territory keeps a 48px target`);}
       await screenshotAndCrop(page.getByTestId('capture-map'),path.join(beforeDir,`after-${mapId}-full-${viewport.name}.png`),path.join(beforeDir,`after-${mapId}-component-${viewport.name}.png`));
+      if(mapId==='ringlands-v2'){
+        await button('Deploy troops').click();const continentalHit=await exposedTerritoryHit(page,`${territorySelector}[aria-label*="seat 1"]`);assert(continentalHit?.testId,'continental territory exposes a touch point');
+        await touch(cdp,'touchStart',[{id:71,x:continentalHit.x,y:continentalHit.y}]);await touch(cdp,'touchEnd',[]);await page.waitForFunction(id=>[...document.querySelector(`[data-testid="${id}"]`)?.children??[]].some(child=>{const style=getComputedStyle(child);return parseFloat(style.borderTopWidth)>0&&style.borderTopColor==='rgb(255, 243, 196)';}),continentalHit.testId);
+        const selectedBeforeGesture=await visiblySelectedTerritories(page);assert.deepEqual(selectedBeforeGesture,[continentalHit.testId]);await screenshotAndCrop(page.getByTestId('capture-map'),path.join(beforeDir,`selected-${mapId}-full-${viewport.name}.png`),path.join(beforeDir,`selected-${mapId}-component-${viewport.name}.png`));
+        const continentalBox=await page.getByTestId('capture-map').boundingBox();assert(continentalBox);const cx=continentalBox.x+continentalBox.width*.5,cy=continentalBox.y+continentalBox.height*.5,cspan=Math.min(52,continentalBox.width*.17);
+        await touch(cdp,'touchStart',[{id:72,x:cx-cspan,y:cy},{id:73,x:cx+cspan,y:cy}]);for(let step=1;step<=4;step+=1)await touch(cdp,'touchMove',[{id:72,x:cx-cspan-step*11,y:cy},{id:73,x:cx+cspan+step*11,y:cy}]);await touch(cdp,'touchEnd',[]);await pause(40);const continentalPinch=await matrix(page);assert(continentalPinch.a>1,'continental two-contact pinch zooms');assert.deepEqual(await visiblySelectedTerritories(page),selectedBeforeGesture,'continental pinch preserves the existing selection without accepting another tap');
+        await touch(cdp,'touchStart',[{id:74,x:cx,y:cy}]);for(let step=1;step<=4;step+=1)await touch(cdp,'touchMove',[{id:74,x:cx+step*18,y:cy+step*7}]);await touch(cdp,'touchEnd',[]);await pause(40);const continentalPan=await matrix(page);assert(Math.hypot(continentalPan.e-continentalPinch.e,continentalPan.f-continentalPinch.f)>5,'continental one-contact pan translates');assert.deepEqual(await visiblySelectedTerritories(page),selectedBeforeGesture,'continental pan preserves selection without accepting another tap');
+        await button('Fit map').click();const continentalFit=await matrix(page);assert(Math.abs(continentalFit.a-1)<.01&&Math.abs(continentalFit.e)<.01&&Math.abs(continentalFit.f)<.01,'continental Fit restores the fitted transform');await button('Reset map and selection').click();assert.deepEqual(await visiblySelectedTerritories(page),[]);
+      }
       await button('Zoom in').click();await button('Zoom in').click();await pause(40);const detail=await matrix(page);assert(detail.a>1.4&&detail.a<1.45,`${mapName} detail evidence uses the expected 1.44x zoom`);
       await screenshotAndCrop(page.getByTestId('capture-map'),path.join(beforeDir,`zoom-${mapId}-full-${viewport.name}.png`),path.join(beforeDir,`zoom-${mapId}-component-${viewport.name}.png`));await button('Fit map').click();
     }
     await button('All games').click();await button('Play Capture the Globe').waitFor();
-    return{viewport:viewport.name,territories:48,touch:true,pinch:true,pan:true,wheel:true,fit:true,setupSeats:[2,8],renderer:'chromium-headless-software',screenshots:{before:true,after:true,component:true,fictionalZoomDetail:true,maps:['globe','archipelago','ringlands']}};
+    return{viewport:viewport.name,territories:48,touch:true,pinch:true,pan:true,wheel:true,fit:true,continentalSelection:true,continentalTouchPinchPanFit:true,setupSeats:[2,8],renderer:'chromium-headless-software',screenshots:{before:true,after:true,component:true,fictionalZoomDetail:true,maps:['globe','archipelago','ringlands-v2']}};
   }finally{await cdp.detach();}
 };

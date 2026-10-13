@@ -15,7 +15,7 @@ test('production registry exposes concrete Chess, Checkers, and Capture modules 
 
 test('Capture adapter accepts a complete setup transition and privately projects hands', () => {
   const state = captureGlobeGameModule.createGame(
-    { mapId: 'ringlands', seed: 19 }, ['seat_1', 'seat_2', 'seat_3'], { random: noRandom },
+    { mapId: 'ringlands-v2', seed: 19 }, ['seat_1', 'seat_2', 'seat_3'], { random: noRandom },
   );
   assert.deepEqual(captureGlobeGameModule.getPhase(state).eligibleActors, ['seat_1']);
   const started = captureGlobeGameModule.applyAction(
@@ -30,6 +30,8 @@ test('Capture adapter accepts a complete setup transition and privately projects
   assert.equal('deck' in spectator, false);
   assert.equal('rngState' in spectator, false);
   assert.deepEqual(([1,2,3,4,5] as const).map(level=>captureGlobeGameModule.computerActionBudget(level)),[20,28,36,48,64]);
+  const legacy=captureGlobeGameModule.createGame({mapId:'ringlands',seed:19},['seat_1','seat_2'],{random:noRandom});
+  assert.equal(captureGlobeGameModule.deserializeState(captureGlobeGameModule.serializeState(legacy)).valid,true);
 });
 
 test('Chess adapter explicitly rejects legacy-engine no-ops and accepts a legal move', () => {

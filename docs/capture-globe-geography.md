@@ -62,7 +62,7 @@ Regeneration and byte comparison commands are in the package
 
 ## Fictional coasts and shared-edge refinement
 
-Far Archipelagos and Ringlands are separate islands, not a tessellation. Each
+Far Archipelagos and legacy Ringlands are separate islands, not a tessellation. Each
 current coast comes from `buildCaptureIslandCoast`, keyed by the versioned map
 seed and stable territory ID. It densely samples 72 angles around the unchanged
 interior marker. Frequencies 2 and 3 establish the large-scale silhouette;
@@ -105,6 +105,43 @@ wind behind a headland. Very tightly spaced Ringlands core islands are reduced
 by the safety cap and are substantially covered by their preserved gameplay
 markers. Those constraints are preferable to overlap or moving the markers.
 
+## Ringlands Continents v2
+
+The selectable successor is the separately versioned `ringlands-v2` map,
+**Ringlands Continents**. Legacy `ringlands` remains in the runtime validator
+and map registry so existing schema-1 offline saves, cards, and LAN canonical
+states retain their original IDs and island/radial graph without migration or
+reinterpretation. New offline and LAN setup screens expose `ringlands-v2`, not
+the legacy option. The game rules version (`conquest-1`) and state schema
+version (`1`) remain valid because the change adds a map identity rather than
+changing the meaning of a persisted one.
+
+The offline Shapely 2.1.2 authoring path starts from six individually authored
+continuous organic silhouettes. Coarse vertices create the large bay,
+peninsula, gulf and headland structure; deterministic multi-frequency edge
+detail supplies the finer coast. Eight irregular sites partition each
+continent on a 0.01-unit grid. Every pair uses the same clipped geometry, so a
+land border is shared exactly rather than independently drawn. Adjacency is
+derived from shared boundary length. Seven explicit routes are added only
+between land-disconnected continents and are separately audited.
+
+The stable audit records 48 territories, six equal eight-territory regions,
+equal +4 bonuses, 84 land edges, seven sea routes, 91 total edges, six
+single-piece continents, two retained holes, 840 coast coordinates and 1,102
+emitted territory coordinates. All regions and the full graph are connected.
+Measured overlap, gap, excess and symmetric difference are all zero. The
+smallest territory is 2,837.35 square units, the max/min area ratio is 1.956,
+minimum marker boundary clearance is 16.77 units, and the closest marker pair
+is 42.86 units apart. This is neither 48 islands, a radial diagram, nor an
+identical hex mosaic.
+
+At fit, territory names remain hidden and the v2 troop dots use a compact 12px
+visual marker, while every semantic territory control remains at least 48dp.
+Names appear under the collision-filtered zoom label policy. Generator tests
+cover deterministic bytes, topology/holes, graph and region balance, sea/land
+classification and a five-second performance ceiling; observed authoring time
+in the checked evidence was below 0.2 seconds.
+
 ## Visual and interaction evidence
 
 The preserved Natural Earth evidence remains under
@@ -120,6 +157,16 @@ card art, no nested gameplay scrolling, and no browser/page/HTTP errors over
 These are software Chromium and exported-app proofs, not physical-device,
 installed Android, GPU-driver, or household-LAN claims.
 
+The continental increment is under
+`evidence/capture-globe/continental-geography/`. Its `before` run was made
+from untouched commit `242ff137` with the original runner. The `after` run has
+fitted full/component captures at 320×640 and 1024×768 for Atlas Front, Far
+Archipelagos and Ringlands Continents, plus selected and 1.44× continental
+views. CDP-dispatched real touch contacts verify continental selection,
+two-contact pinch, one-contact pan and fit/reset without accepting a gesture as
+another territory tap. Atlas and archipelago remain regression subjects and
+their source geometry/frozen fingerprints are unchanged.
+
 ## Scoped security review
 
 The geography increment adds no runtime fetch, URL input, SQL, authentication,
@@ -132,3 +179,9 @@ the map viewport and passed through local point-in-polygon tests; they are not
 interpreted as code or markup. The existing dependency advisory gate remains
 separate: this work does not claim to resolve inherited advisories or provide a
 blanket OWASP clearance.
+
+The v2 addition has the same narrow security surface. Its checked-in runtime
+artifact is parsed locally and contains fixed finite numbers/IDs only. The
+authoring input is not accepted from players or the network. Sea routes and
+land adjacency are generator output, while save and LAN state still pass the
+existing exact-key, territory/card, actor and rules-envelope validation.

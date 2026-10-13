@@ -62,7 +62,7 @@ export function GlobeMap({mapId,territories,players,selected,legalTargets=[],dis
   const fit=()=>setTransform({scale:1,x:0,y:0});
   const reset=()=>{fit();onResetSelection?.();};
   const canvasWidth=viewport.width,canvasHeight=viewport.height,fitScale=Math.min(canvasWidth/map.width,canvasHeight/map.height),mapWidth=map.width*fitScale,mapHeight=map.height*fitScale,mapLeft=(canvasWidth-mapWidth)/2,mapTop=(canvasHeight-mapHeight)/2;
-  const visibleLabels=labelIds(map.territories,transform.scale,fitScale,selected,legalTargets),hitSize=TOUCH_SIZE/transform.scale,markerSize=18/transform.scale,labelWidth=84/transform.scale;
+  const visibleLabels=labelIds(map.territories,transform.scale,fitScale,selected,legalTargets),hitSize=TOUCH_SIZE/transform.scale,markerSize=(mapId==='ringlands-v2'?12:18)/transform.scale,labelWidth=84/transform.scale;
   const markerPriority=(id:string)=>id===selected?2:legalTargets.includes(id)?1:0,definitions=[...map.territories].sort((left,right)=>markerPriority(left.id)-markerPriority(right.id));
   return <View testID={`${testID}-shell`} style={styles.shell}>
     <View ref={viewportNode} testID={testID} onLayout={({nativeEvent:{layout}})=>{const next={width:Math.max(1,layout.width),height:Math.max(1,layout.height)};setViewport(next);setTransform(current=>clampMapTransform(current,next));}}

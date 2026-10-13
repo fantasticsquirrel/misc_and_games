@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+"""Generate the deterministic Ringlands Continents v2 partition and graph."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from shapely import make_valid, set_precision
+from shapely.geometry import GeometryCollection, MultiPolygon, Point, Polygon, box
+from shapely.ops import polylabel, unary_union
+
+
+HERE = Path(__file__).resolve().parent
+LAYOUT = HERE / "ringlands-v2-layout.json"
+OUTPUT = HERE.parent / "src" / "generated" / "ringlands-v2-geography.ts"
+
+
+def read_json(path: Path) -> Any:
+    with path.open("r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def compact_json(value: Any) -> str:
+    return json.dumps(value, allow_nan=False, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+def sha256_bytes(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def rounded(value: float) -> float:
+    result = round(float(value), 2)
+    return 0.0 if result == -0.0 else result
+
+
+def polygons(geometry: Any) -> list[Polygon]:
+    if geometry.is_empty:
+        return []
+    if isinstance(geometry, Polygon):
+        return [geometry]
+    if isinstance(geometry, MultiPolygon):
+        return list(geometry.geoms)
+    if isinstance(geometry, GeometryCollection):
+        return [polygon for child in geometry.geoms for polygon in polygons(child)]
+    return []
+
+
+def polygonal(geometry: Any) -> Polygon | MultiPolygon:
+    parts = polygons(make_valid(geometry))
+    if not parts:
+        return MultiPolygon([])
+    merged = unary_union(parts)
+    if isinstance(merged, (Polygon, MultiPolygon)):
+        return merged
+    return MultiPolygon(polygons(merged))
+
+
+def stable_unit(*parts: object) -> float:
+    digest = hashlib.sha256("|".join(map(str, parts)).encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big") / (2**64 - 1)
+
+
+def organic_ring(region: dict[str, Any], samples_per_segment: int) -> list[tuple[float, float]]:
+    """Densify authored capes/bays and add small deterministic multi-scale coast detail."""
+    origin_x, origin_y = map(float, region["origin"])
+    scale_x, scale_y = map(float, region["scale"])
+    authored = [(origin_x + float(x) * scale_x, origin_y + float(y) * scale_y) for x, y in region["outline"]]
+    result: list[tuple[float, float]] = []
+    for index, start in enumerate(authored):
+        end = authored[(index + 1) % len(authored)]
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        length = math.hypot(dx, dy)
+        normal_x, normal_y = -dy / length, dx / length
+        phase_a = stable_unit(region["id"], index, "a") * math.tau
+        phase_b = stable_unit(region["id"], index, "b") * math.tau
+        amplitude = min(3.2, length * 0.065)
+        for step in range(samples_per_segment):
+            fraction = step / samples_per_segment
+            envelope = math.sin(math.pi * fraction)
+            detail = (
+                0.62 * math.sin(math.tau * 2 * fraction + phase_a)
+                + 0.27 * math.sin(math.tau * 5 * fraction + phase_b)
+                + 0.11 * math.sin(math.tau * 9 * fraction + phase_a - phase_b)
+            )
+            result.append((
+                start[0] + dx * fraction + normal_x * amplitude * envelope * detail,
+                start[1] + dy * fraction + normal_y * amplitude * envelope * detail,
+            ))
+    return result
+
+
+def lake_ring(region: dict[str, Any], lake: dict[str, Any]) -> list[tuple[float, float]]:
+    origin_x, origin_y = map(float, region["origin"])
+    scale_x, scale_y = map(float, region["scale"])
+    center_x, center_y = lake["center"]
+    radius_x, radius_y = lake["radius"]
+    samples = int(lake["samples"])
+    return [(
+        origin_x + (float(center_x) + float(radius_x) * math.cos(index * math.tau / samples)) * scale_x,
+        origin_y + (float(center_y) + float(radius_y) * math.sin(index * math.tau / samples)) * scale_y,
+    ) for index in range(samples)]
+
+
+def clip_half_plane(vertices: list[tuple[float, float]], nx: float, ny: float, limit: float) -> list[tuple[float, float]]:
+    if not vertices:
+        return []
+    result: list[tuple[float, float]] = []
+    previous = vertices[-1]
+    previous_distance = previous[0] * nx + previous[1] * ny - limit
+    for current in vertices:
+        current_distance = current[0] * nx + current[1] * ny - limit
+        previous_inside, current_inside = previous_distance <= 1e-9, current_distance <= 1e-9
+        if previous_inside != current_inside:
+            fraction = previous_distance / (previous_distance - current_distance)
+            result.append((previous[0] + (current[0] - previous[0]) * fraction, previous[1] + (current[1] - previous[1]) * fraction))
+        if current_inside:
+            result.append(current)
+        previous, previous_distance = current, current_distance
+    return result
+
+
+def voronoi_cell(index: int, sites: list[tuple[str, float, float]], width: int, height: int) -> Polygon:
+    _, site_x, site_y = sites[index]
+    vertices = [(0.0, 0.0), (float(width), 0.0), (float(width), float(height)), (0.0, float(height))]
+    for other_index, (_, other_x, other_y) in enumerate(sites):
+        if index == other_index:
+            continue
+        nx, ny = other_x - site_x, other_y - site_y
+        limit = (other_x * other_x + other_y * other_y - site_x * site_x - site_y * site_y) / 2
+        vertices = clip_half_plane(vertices, nx, ny, limit)
+    return Polygon(vertices)
+
+
+def ring_coordinates(ring: Any) -> list[list[float]]:
+    coordinates = [[rounded(x), rounded(y)] for x, y in ring.coords[:-1]]
+    if len(coordinates) < 3:
+        raise ValueError("collapsed output ring")
+    return coordinates
+
+
+def geometry_coordinates(geometry: Any) -> list[list[list[list[float]]]]:
+    ordered = sorted(polygons(geometry), key=lambda value: (-value.area, *map(rounded, value.bounds)))
+    return [[ring_coordinates(polygon.exterior)] + [ring_coordinates(interior) for interior in polygon.interiors] for polygon in ordered]
+
+
+def connected(ids: set[str], edges: set[tuple[str, str]]) -> bool:
+    if not ids:
+        return False
+    seen = {next(iter(ids))}
+    queue = list(seen)
+    while queue:
+        current = queue.pop(0)
+        for edge in edges:
+            if current not in edge:
+                continue
+            other = edge[1] if edge[0] == current else edge[0]
+            if other in ids and other not in seen:
+                seen.add(other)
+                queue.append(other)
+    return seen == ids
+
+
+def build() -> tuple[str, dict[str, Any]]:
+    started = time.perf_counter()
+    layout_bytes = LAYOUT.read_bytes()
+    layout = json.loads(layout_bytes)
+    width, height, precision = int(layout["width"]), int(layout["height"]), float(layout["precision"])
+    regions = layout["regions"]
+    if len(regions) != 6 or any(len(region["territories"]) != 8 for region in regions):
+        raise ValueError("Ringlands v2 requires six equal eight-territory regions")
+
+    continents: dict[str, Any] = {}
+    sites_by_region: dict[str, list[tuple[str, float, float]]] = {}
+    territory_metadata: dict[str, dict[str, str]] = {}
+    for region in regions:
+        outer = organic_ring(region, int(layout["coastSamplesPerSegment"]))
+        holes = [lake_ring(region, lake) for lake in region["holes"]]
+        continent = set_precision(Polygon(outer, holes), precision, mode="valid_output")
+        if not isinstance(continent, Polygon) or continent.is_empty or not continent.is_valid:
+            raise ValueError(f"continent is not one valid continuous polygon: {region['id']}")
+        if not box(0, 0, width, height).contains(continent):
+            raise ValueError(f"continent leaves map bounds: {region['id']}")
+        continents[region["id"]] = continent
+        origin_x, origin_y = map(float, region["origin"])
+        scale_x, scale_y = map(float, region["scale"])
+        sites = [(territory["id"], origin_x + float(territory["site"][0]) * scale_x, origin_y + float(territory["site"][1]) * scale_y) for territory in region["territories"]]
+        for territory_id, site_x, site_y in sites:
+            if not continent.contains(Point(site_x, site_y)):
+                raise ValueError(f"partition site is not inside its continent: {territory_id}")
+            territory = next(value for value in region["territories"] if value["id"] == territory_id)
+            territory_metadata[territory_id] = {"name": territory["name"], "regionId": region["id"]}
+        sites_by_region[region["id"]] = sites
+
+    for left_index, left in enumerate(regions):
+        for right in regions[left_index + 1:]:
+            if not continents[left["id"]].disjoint(continents[right["id"]]):
+                raise ValueError(f"continents overlap or touch: {left['id']}:{right['id']}")
+
+    territories: dict[str, Any] = {}
+    centers: dict[str, list[float]] = {}
+    marker_clearance: dict[str, float] = {}
+    for region in regions:
+        continent = continents[region["id"]]
+        sites = sites_by_region[region["id"]]
+        for site_index, (territory_id, _, _) in enumerate(sites):
+            cell = set_precision(voronoi_cell(site_index, sites, width, height), precision, mode="valid_output")
+            territory = polygonal(continent.intersection(cell, grid_size=precision))
+            if territory.is_empty or not territory.is_valid:
+                raise ValueError(f"empty or invalid territory: {territory_id}")
+            largest = max(polygons(territory), key=lambda value: value.area)
+            center = polylabel(largest, tolerance=0.05)
+            clearance = center.distance(largest.boundary)
+            if not territory.contains(center) or clearance < 9:
+                raise ValueError(f"territory has no safe interior marker: {territory_id} ({clearance:.2f})")
+            territories[territory_id] = territory
+            centers[territory_id] = [rounded(center.x), rounded(center.y)]
+            marker_clearance[territory_id] = rounded(clearance)
+
+    territory_ids = list(territory_metadata)
+    overlap_area = sum(territories[left].intersection(territories[right], grid_size=precision).area for index, left in enumerate(territory_ids) for right in territory_ids[index + 1:])
+    continent_union = polygonal(unary_union(list(continents.values())))
+    territory_union = polygonal(unary_union(list(territories.values())))
+    gap_area = continent_union.difference(territory_union, grid_size=precision).area
+    excess_area = territory_union.difference(continent_union, grid_size=precision).area
+    symmetric_difference_area = continent_union.symmetric_difference(territory_union, grid_size=precision).area
+    if max(overlap_area, gap_area, excess_area, symmetric_difference_area) > 0.02:
+        raise ValueError(f"partition mismatch overlap={overlap_area} gap={gap_area} excess={excess_area} symmetric={symmetric_difference_area}")
+
+    shared_lengths: dict[str, float] = {}
+    land_edges: set[tuple[str, str]] = set()
+    for index, left in enumerate(territory_ids):
+        for right in territory_ids[index + 1:]:
+            if territory_metadata[left]["regionId"] != territory_metadata[right]["regionId"]:
+                continue
+            length = territories[left].boundary.intersection(territories[right].boundary, grid_size=precision).length
+            if length >= 2:
+                edge = tuple(sorted((left, right)))
+                land_edges.add(edge)
+                shared_lengths[":".join(edge)] = rounded(length)
+
+    sea_routes = {tuple(sorted(route)) for route in layout["seaRoutes"]}
+    if len(sea_routes) != len(layout["seaRoutes"]) or not 3 <= len(sea_routes) <= 8:
+        raise ValueError("sea routes must be a unique handful")
+    for left, right in sea_routes:
+        if left not in territories or right not in territories or territory_metadata[left]["regionId"] == territory_metadata[right]["regionId"]:
+            raise ValueError(f"invalid sea route: {left}:{right}")
+        shared = territories[left].boundary.intersection(territories[right].boundary, grid_size=precision).length
+        if shared > 0:
+            raise ValueError(f"sea route has a land border: {left}:{right}")
+
+    all_edges = land_edges | sea_routes
+    if not connected(set(territory_ids), all_edges):
+        raise ValueError("combined land/sea graph is disconnected")
+    region_edge_counts: dict[str, int] = {}
+    for region in regions:
+        ids = {territory["id"] for territory in region["territories"]}
+        if not connected(ids, land_edges):
+            raise ValueError(f"region land graph is disconnected: {region['id']}")
+        region_edge_counts[region["id"]] = sum(1 for edge in land_edges if set(edge) <= ids)
+
+    areas = {territory_id: rounded(territory.area) for territory_id, territory in territories.items()}
+    minimum_area, maximum_area = min(areas.values()), max(areas.values())
+    if minimum_area < 800 or maximum_area / minimum_area > 3.5:
+        raise ValueError(f"sliver or excessive area imbalance: min={minimum_area} ratio={maximum_area / minimum_area}")
+
+    minimum_center_distance = min(math.dist(centers[left], centers[right]) for index, left in enumerate(territory_ids) for right in territory_ids[index + 1:])
+    adjacency = {territory_id: [] for territory_id in territory_ids}
+    for left, right in sorted(all_edges):
+        adjacency[left].append(right)
+        adjacency[right].append(left)
+    encoded = {territory_id: {**territory_metadata[territory_id], "center": centers[territory_id], "polygons": geometry_coordinates(territories[territory_id]), "adjacent": sorted(adjacency[territory_id])} for territory_id in territory_ids}
+    geometry_json = compact_json(encoded)
+    elapsed_ms = round((time.perf_counter() - started) * 1000, 3)
+    audit = {
+        "layoutSha256": sha256_bytes(layout_bytes),
+        "geometrySha256": sha256_bytes(geometry_json.encode("utf-8")),
+        "generator": "deterministic-authored-organic-coasts-plus-clipped-voronoi",
+        "mapVersion": layout["version"],
+        "continentCount": len(continents),
+        "continuousContinentCount": sum(isinstance(value, Polygon) for value in continents.values()),
+        "territoryCount": len(territories),
+        "regionCount": len(regions),
+        "regionTerritoryCounts": {region["id"]: len(region["territories"]) for region in regions},
+        "regionBonuses": {region["id"]: region["bonus"] for region in regions},
+        "regionLandEdgeCounts": region_edge_counts,
+        "landEdges": len(land_edges),
+        "landAdjacencyDerivedFromSharedBorders": True,
+        "seaRoutes": len(sea_routes),
+        "seaRoutesWithoutLandBorder": True,
+        "totalEdges": len(all_edges),
+        "graphConnected": connected(set(territory_ids), all_edges),
+        "regionsLandConnected": all(connected({territory["id"] for territory in region["territories"]}, land_edges) for region in regions),
+        "holeCount": sum(len(polygon.interiors) for value in territories.values() for polygon in polygons(value)),
+        "coastCoordinateCount": sum(len(polygon.exterior.coords) - 1 for polygon in continents.values()),
+        "outputCoordinateCount": sum(len(polygon.exterior.coords) - 1 + sum(len(interior.coords) - 1 for interior in polygon.interiors) for value in territories.values() for polygon in polygons(value)),
+        "continentArea": rounded(continent_union.area),
+        "territoryArea": rounded(sum(value.area for value in territories.values())),
+        "unionArea": rounded(territory_union.area),
+        "overlapArea": rounded(overlap_area),
+        "gapArea": rounded(gap_area),
+        "excessArea": rounded(excess_area),
+        "symmetricDifferenceArea": rounded(symmetric_difference_area),
+        "allValid": all(value.is_valid for value in territories.values()),
+        "allCentersInterior": all(territories[key].contains(Point(*centers[key])) for key in territory_ids),
+        "minimumTerritoryArea": minimum_area,
+        "maximumTerritoryArea": maximum_area,
+        "areaRatio": round(maximum_area / minimum_area, 4),
+        "minimumMarkerClearance": min(marker_clearance.values()),
+        "minimumCenterDistance": rounded(minimum_center_distance),
+        "territoryAreas": areas,
+        "markerClearance": marker_clearance,
+        "sharedBorderLengths": shared_lengths,
+        "generationElapsedMs": elapsed_ms,
+    }
+    regions_output = [{key: region[key] for key in ("id", "name", "bonus", "color")} | {"territoryIds": [territory["id"] for territory in region["territories"]]} for region in regions]
+    source = {"kind": "original-fictional-geography", "mapId": layout["id"], "name": layout["name"], "version": layout["version"], "layoutSha256": audit["layoutSha256"], "offline": True}
+    checked_in_audit = {key: value for key, value in audit.items() if key != "generationElapsedMs"}
+    rendered = (
+        "/* Generated by authoring/generate_ringlands_v2.py; do not hand edit. */\n"
+        f"export const RINGLANDS_V2_SOURCE={compact_json(source)} as const;\n"
+        f"export const RINGLANDS_V2_AUDIT={compact_json(checked_in_audit)} as const;\n"
+        f"export const RINGLANDS_V2_REGIONS={compact_json(regions_output)} as const;\n"
+        f"export const RINGLANDS_V2_ROUTES={compact_json(layout['seaRoutes'])} as const;\n"
+        "type EncodedCoordinate=readonly [number,number];\n"
+        "type EncodedRing=readonly EncodedCoordinate[];\n"
+        "type EncodedPolygon=readonly EncodedRing[];\n"
+        "type EncodedTerritory=Readonly<{name:string;regionId:string;center:EncodedCoordinate;polygons:readonly EncodedPolygon[];adjacent:readonly string[]}>;\n"
+        f"const RAW_RINGLANDS_V2_TERRITORIES=`{geometry_json}`;\n"
+        "export const RINGLANDS_V2_TERRITORIES=JSON.parse(RAW_RINGLANDS_V2_TERRITORIES) as Readonly<Record<string,EncodedTerritory>>;\n"
+    )
+    return rendered, audit
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true", help="fail if checked-in output differs")
+    arguments = parser.parse_args()
+    rendered, audit = build()
+    if arguments.check:
+        if not OUTPUT.exists() or OUTPUT.read_text(encoding="utf-8") != rendered:
+            print(f"generated geography differs: {OUTPUT}", file=sys.stderr)
+            return 1
+    else:
+        OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+        OUTPUT.write_text(rendered, encoding="utf-8")
+    print(json.dumps(audit, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

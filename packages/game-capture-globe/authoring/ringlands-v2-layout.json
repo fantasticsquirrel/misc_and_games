@@ -1,0 +1,140 @@
+{
+  "id": "ringlands-v2",
+  "name": "Ringlands Continents",
+  "version": 2,
+  "width": 1000,
+  "height": 620,
+  "precision": 0.01,
+  "coastSamplesPerSegment": 7,
+  "regions": [
+    {
+      "id": "boreal-expanse",
+      "name": "Boreal Expanse",
+      "bonus": 4,
+      "color": "#78968b",
+      "origin": [178, 152],
+      "scale": [150, 112],
+      "outline": [[-0.92,-0.18],[-0.82,-0.58],[-0.5,-0.78],[-0.18,-0.72],[0.0,-0.92],[0.18,-0.69],[0.55,-0.76],[0.88,-0.48],[0.73,-0.15],[0.96,0.05],[0.67,0.2],[0.79,0.58],[0.43,0.72],[0.18,0.58],[-0.03,0.88],[-0.28,0.62],[-0.63,0.71],[-0.88,0.42],[-0.69,0.13],[-0.98,0.02]],
+      "holes": [],
+      "territories": [
+        {"id":"boreal-1","name":"Frostmere","site":[-0.57,-0.49]},
+        {"id":"boreal-2","name":"Pineward","site":[-0.08,-0.58]},
+        {"id":"boreal-3","name":"Northhook","site":[0.48,-0.45]},
+        {"id":"boreal-4","name":"Grey Tundra","site":[-0.63,0.03]},
+        {"id":"boreal-5","name":"Elk Basin","site":[-0.12,-0.01]},
+        {"id":"boreal-6","name":"Icewater","site":[0.52,0.06]},
+        {"id":"boreal-7","name":"Cedar March","site":[-0.42,0.5]},
+        {"id":"boreal-8","name":"Aurora Cape","site":[0.3,0.5]}
+      ]
+    },
+    {
+      "id": "stormbreak",
+      "name": "Stormbreak",
+      "bonus": 4,
+      "color": "#858aa3",
+      "origin": [500, 137],
+      "scale": [142, 105],
+      "outline": [[-0.95,-0.25],[-0.73,-0.53],[-0.48,-0.45],[-0.36,-0.82],[-0.05,-0.64],[0.18,-0.88],[0.35,-0.55],[0.71,-0.68],[0.93,-0.31],[0.69,-0.04],[0.97,0.18],[0.62,0.32],[0.79,0.63],[0.38,0.72],[0.08,0.57],[-0.18,0.86],[-0.38,0.53],[-0.78,0.68],[-0.91,0.3],[-0.67,0.03]],
+      "holes": [{"center":[0.02,0.17],"radius":[0.04,0.05],"samples":28}],
+      "territories": [
+        {"id":"storm-1","name":"Gale Head","site":[-0.58,-0.38]},
+        {"id":"storm-2","name":"Riven Bay","site":[-0.12,-0.58]},
+        {"id":"storm-3","name":"Slate Reach","site":[0.48,-0.42]},
+        {"id":"storm-4","name":"Tempest Vale","site":[-0.61,0.08]},
+        {"id":"storm-5","name":"Rainshadow","site":[-0.17,0.02]},
+        {"id":"storm-6","name":"Thunder Plain","site":[0.52,0.04]},
+        {"id":"storm-7","name":"Breakwater","site":[-0.38,0.51]},
+        {"id":"storm-8","name":"Windscar","site":[0.31,0.48]}
+      ]
+    },
+    {
+      "id": "dawnreach",
+      "name": "Dawnreach",
+      "bonus": 4,
+      "color": "#b18a65",
+      "origin": [820, 158],
+      "scale": [148, 116],
+      "outline": [[-0.95,-0.31],[-0.63,-0.43],[-0.7,-0.73],[-0.31,-0.65],[-0.05,-0.9],[0.11,-0.58],[0.5,-0.74],[0.81,-0.48],[0.69,-0.17],[0.98,0.02],[0.72,0.27],[0.87,0.54],[0.46,0.63],[0.22,0.86],[-0.03,0.58],[-0.41,0.76],[-0.73,0.54],[-0.61,0.23],[-0.94,0.12],[-0.7,-0.08]],
+      "holes": [],
+      "territories": [
+        {"id":"dawn-1","name":"Sunspire","site":[-0.53,-0.47]},
+        {"id":"dawn-2","name":"Amber Steppe","site":[-0.03,-0.57]},
+        {"id":"dawn-3","name":"Lark Peninsula","site":[0.48,-0.39]},
+        {"id":"dawn-4","name":"Bright Basin","site":[-0.6,0.04]},
+        {"id":"dawn-5","name":"Saffron Vale","site":[-0.08,0.0]},
+        {"id":"dawn-6","name":"Firstlight","site":[0.55,0.08]},
+        {"id":"dawn-7","name":"Copper Delta","site":[-0.39,0.51]},
+        {"id":"dawn-8","name":"Eastwind Cape","site":[0.3,0.51]}
+      ]
+    },
+    {
+      "id": "ember-coast",
+      "name": "Ember Coast",
+      "bonus": 4,
+      "color": "#ac755d",
+      "origin": [178, 456],
+      "scale": [146, 111],
+      "outline": [[-0.96,-0.2],[-0.72,-0.42],[-0.82,-0.69],[-0.43,-0.62],[-0.2,-0.86],[0.08,-0.64],[0.39,-0.79],[0.72,-0.53],[0.61,-0.24],[0.94,-0.08],[0.67,0.16],[0.9,0.42],[0.55,0.62],[0.24,0.53],[0.03,0.86],[-0.19,0.57],[-0.55,0.73],[-0.85,0.45],[-0.68,0.17],[-0.98,0.05]],
+      "holes": [],
+      "territories": [
+        {"id":"ember-1","name":"Cinder Point","site":[-0.59,-0.4]},
+        {"id":"ember-2","name":"Redwood Rise","site":[-0.08,-0.57]},
+        {"id":"ember-3","name":"Ashen Hook","site":[0.47,-0.42]},
+        {"id":"ember-4","name":"Firegrass","site":[-0.62,0.06]},
+        {"id":"ember-5","name":"Caldera Vale","site":[-0.13,0.0]},
+        {"id":"ember-6","name":"Smokewater","site":[0.52,0.06]},
+        {"id":"ember-7","name":"Charwood","site":[-0.4,0.5]},
+        {"id":"ember-8","name":"Sundown Cape","site":[0.29,0.48]}
+      ]
+    },
+    {
+      "id": "verdant-gulf",
+      "name": "Verdant Gulf",
+      "bonus": 4,
+      "color": "#789661",
+      "origin": [500, 457],
+      "scale": [152, 116],
+      "outline": [[-0.93,-0.27],[-0.68,-0.49],[-0.48,-0.42],[-0.33,-0.79],[-0.05,-0.63],[0.22,-0.85],[0.4,-0.56],[0.76,-0.68],[0.94,-0.31],[0.68,-0.07],[0.97,0.12],[0.66,0.31],[0.8,0.61],[0.4,0.7],[0.1,0.55],[-0.11,0.88],[-0.38,0.58],[-0.76,0.7],[-0.91,0.31],[-0.66,0.05]],
+      "holes": [{"center":[-0.2,0.18],"radius":[0.04,0.05],"samples":24}],
+      "territories": [
+        {"id":"verdant-1","name":"Mossgate","site":[-0.56,-0.41]},
+        {"id":"verdant-2","name":"Fern Crown","site":[-0.08,-0.58]},
+        {"id":"verdant-3","name":"Jade Shore","site":[0.5,-0.42]},
+        {"id":"verdant-4","name":"Rainwood","site":[-0.61,0.05]},
+        {"id":"verdant-5","name":"Greenheart","site":[-0.12,0.01]},
+        {"id":"verdant-6","name":"Reedwater","site":[0.52,0.08]},
+        {"id":"verdant-7","name":"Vine March","site":[-0.39,0.5]},
+        {"id":"verdant-8","name":"Bloom Cape","site":[0.31,0.5]}
+      ]
+    },
+    {
+      "id": "moonfall",
+      "name": "Moonfall",
+      "bonus": 4,
+      "color": "#85769c",
+      "origin": [819, 453],
+      "scale": [149, 113],
+      "outline": [[-0.97,-0.25],[-0.7,-0.45],[-0.77,-0.72],[-0.39,-0.63],[-0.15,-0.88],[0.08,-0.61],[0.43,-0.78],[0.73,-0.5],[0.62,-0.2],[0.96,-0.02],[0.7,0.2],[0.88,0.5],[0.48,0.64],[0.2,0.54],[-0.02,0.86],[-0.25,0.58],[-0.61,0.73],[-0.89,0.42],[-0.69,0.14],[-0.96,0.05]],
+      "holes": [],
+      "territories": [
+        {"id":"moon-1","name":"Duskmere","site":[-0.57,-0.42]},
+        {"id":"moon-2","name":"Silver Moor","site":[-0.08,-0.58]},
+        {"id":"moon-3","name":"Nightglass","site":[0.5,-0.41]},
+        {"id":"moon-4","name":"Owl Vale","site":[-0.62,0.05]},
+        {"id":"moon-5","name":"Star Basin","site":[-0.12,0.0]},
+        {"id":"moon-6","name":"Pale Reach","site":[0.53,0.07]},
+        {"id":"moon-7","name":"Dreamwood","site":[-0.4,0.5]},
+        {"id":"moon-8","name":"Lastlight","site":[0.3,0.49]}
+      ]
+    }
+  ],
+  "seaRoutes": [
+    ["boreal-3", "storm-1"],
+    ["storm-3", "dawn-1"],
+    ["boreal-8", "ember-2"],
+    ["storm-7", "verdant-2"],
+    ["dawn-7", "moon-3"],
+    ["ember-3", "verdant-1"],
+    ["verdant-3", "moon-1"]
+  ]
+}

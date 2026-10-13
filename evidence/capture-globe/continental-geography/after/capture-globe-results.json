@@ -1,0 +1,60 @@
+[
+  {
+    "viewport": "phone",
+    "territories": 48,
+    "touch": true,
+    "pinch": true,
+    "pan": true,
+    "wheel": true,
+    "fit": true,
+    "continentalSelection": true,
+    "continentalTouchPinchPanFit": true,
+    "setupSeats": [
+      2,
+      8
+    ],
+    "renderer": "chromium-headless-software",
+    "screenshots": {
+      "before": true,
+      "after": true,
+      "component": true,
+      "fictionalZoomDetail": true,
+      "maps": [
+        "globe",
+        "archipelago",
+        "ringlands-v2"
+      ]
+    },
+    "cardArt": true,
+    "errors": []
+  },
+  {
+    "viewport": "tablet",
+    "territories": 48,
+    "touch": true,
+    "pinch": true,
+    "pan": true,
+    "wheel": true,
+    "fit": true,
+    "continentalSelection": true,
+    "continentalTouchPinchPanFit": true,
+    "setupSeats": [
+      2,
+      8
+    ],
+    "renderer": "chromium-headless-software",
+    "screenshots": {
+      "before": true,
+      "after": true,
+      "component": true,
+      "fictionalZoomDetail": true,
+      "maps": [
+        "globe",
+        "archipelago",
+        "ringlands-v2"
+      ]
+    },
+    "cardArt": true,
+    "errors": []
+  }
+]

@@ -32,6 +32,36 @@ and capture all three maps. Atlas is generated from checked-in Natural Earth
 48-node/91-edge/10-route graph fingerprint. Evidence and honest limits are in
 [the geography record](capture-globe-geography.md).
 
+The later continental increment adds a fourth runtime ID while exposing three
+new-match choices. `ringlands-v2` is Ringlands Continents; legacy `ringlands`
+remains valid for old saves and active canonical states. Its dedicated original
+baseline and after evidence passes at 320×640 and 1024×768 over real loopback,
+including 48dp controls and continental touch selection/pinch/pan/fit. The
+offline generator reports six continuous continents, 48 territories, two
+holes, 84 derived land borders, seven audited sea routes, a connected 91-edge
+graph, and zero overlap/gap/excess. This remains software-rendered evidence,
+not installed-device or physical-network validation.
+
+The new four-map full paired tournament ran 860 games at a declared
+1,000-action cap. It completed 339 and retained 521 as censored; every censored
+game was still changing ownership, none stopped because a policy returned no
+action, and all AI turns stayed inside declared budgets. Ringlands Continents
+completed 45/175 mixed-seat runs, compared with Atlas 40/175, Archipelago
+32/175 and legacy Ringlands 84/175. Only one setup seed was selected per
+map/case; opener and level repetitions are correlated. These results are
+bounded comparative pacing coverage, not fairness, Elo, human-play or
+monotonic-strength proof.
+
+Current continental-source verification passed: four Python generator tests;
+73 mobile suites / 1,258 tests; 21 root tests; 62 server tests over disposable
+PostgreSQL and exact-loopback TLS; all-workspace typecheck; Expo dependency
+alignment; Android and web exports; and the final two-viewport Chromium runner.
+The focused post-hardening Capture rerun passed 43 tests plus 11 root/browser
+contract tests. A fresh npm audit still reports 47 high affected-package
+records and no critical/moderate/low records, so it is recorded as an open
+supply-chain gate rather than a passing security check. The incremental
+OWASP Top 10:2025 disposition is checked in with the continental evidence.
+
 ## Rendered proof
 
 The lifecycle harness uses a data-only test fixture with no engine import. It covers offline trade, deploy, attack, occupation, fortify, private same-device handoff, victory, and rematch; a restored held computer turn that remains unchanged until Resume, advances after Resume, and is paused and persisted by All games; mixed offline and LAN setup for 2–8 seats; and the authoritative two-client LAN journey through private hands, an across-turn Leave screen → reopen network → Refresh matches → Open path, victory, and rematch.

@@ -9,8 +9,9 @@ import type {
 import { captureGeometryArea, capturePointInGeometry } from './geometry.js';
 import { buildCaptureIslandCoast } from './refinement.js';
 import { GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, GLOBE_TERRITORY_GEOMETRY } from './generated/globe-geography.js';
+import { RINGLANDS_V2_AUDIT, RINGLANDS_V2_REGIONS, RINGLANDS_V2_ROUTES, RINGLANDS_V2_SOURCE, RINGLANDS_V2_TERRITORIES } from './generated/ringlands-v2-geography.js';
 
-export { GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE };
+export { GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, RINGLANDS_V2_AUDIT, RINGLANDS_V2_SOURCE };
 
 type AuthoredRegion = {
   readonly id: string;
@@ -92,10 +93,20 @@ function buildAbstractMap(id:'archipelago'|'ringlands',name:string,authored:read
   return{id,name,width:1000,height:620,territories,regions,routes};
 }
 
+function buildRinglandsV2Map():CaptureMapDefinition{
+  const regions:CaptureRegionDefinition[]=RINGLANDS_V2_REGIONS.map(region=>({...region,territoryIds:[...region.territoryIds]}));
+  const territories:CaptureTerritoryDefinition[]=Object.entries(RINGLANDS_V2_TERRITORIES).map(([id,authored])=>{
+    const geometry:CaptureMultiPolygonGeometry=authored.polygons.map(polygon=>({outer:polygon[0]!.map(([x,y])=>({x,y})),holes:polygon.slice(1).map(ring=>ring.map(([x,y])=>({x,y})))}));
+    return{id,name:authored.name,regionId:authored.regionId,center:{x:authored.center[0],y:authored.center[1]},points:geometry[0]!.outer,geometry,adjacent:[...authored.adjacent]};
+  });
+  return{id:'ringlands-v2',name:'Ringlands Continents',width:1000,height:620,regions,territories,routes:RINGLANDS_V2_ROUTES.map(([left,right])=>[left,right])};
+}
+
 export const CAPTURE_MAPS:Readonly<Record<CaptureMapId,CaptureMapDefinition>>={
   globe:buildWorldMap(),
   archipelago:buildAbstractMap('archipelago','The Far Archipelagos',archipelagoRegions,false),
   ringlands:buildAbstractMap('ringlands','The Ringlands',ringlandsRegions,true),
+  'ringlands-v2':buildRinglandsV2Map(),
 };
 
 export function getCaptureMap(id:CaptureMapId):CaptureMapDefinition{return CAPTURE_MAPS[id];}
@@ -104,7 +115,7 @@ export function auditCaptureMap(map:CaptureMapDefinition):readonly string[]{
   const issues:string[]=[];if(map.territories.length!==48)issues.push('territory-count');if(map.regions.length!==6)issues.push('region-count');
   const ids=new Set(map.territories.map(territory=>territory.id));if(ids.size!==map.territories.length)issues.push('duplicate-territory');const byId=new Map(map.territories.map(territory=>[territory.id,territory]));
   for(const territory of map.territories){if(territory.points.length<3||!territory.geometry.length||captureGeometryArea(territory.geometry)<.01)issues.push(`shape:${territory.id}`);if(!capturePointInGeometry(territory.center,territory.geometry))issues.push(`center:${territory.id}`);if(!territory.adjacent.length)issues.push(`isolated:${territory.id}`);
-    if(territory.geometry.flatMap(polygon=>[polygon.outer,...polygon.holes]).flat().some(point=>point.x<0||point.x>map.width||point.y<0||point.y>map.height))issues.push(`bounds:${territory.id}`);
+    if(territory.geometry.flatMap(polygon=>[polygon.outer,...polygon.holes]).flat().some(point=>!Number.isFinite(point.x)||!Number.isFinite(point.y)||point.x<0||point.x>map.width||point.y<0||point.y>map.height))issues.push(`bounds:${territory.id}`);
     for(const adjacent of territory.adjacent)if(!ids.has(adjacent)||!byId.get(adjacent)?.adjacent.includes(territory.id))issues.push(`asymmetric:${territory.id}:${adjacent}`);}
   const connected=(subset:Set<string>)=>{const start=subset.values().next().value as string|undefined;if(!start)return false;const seen=new Set([start]),queue=[start];while(queue.length){const current=queue.shift()!;for(const next of byId.get(current)!.adjacent)if(subset.has(next)&&!seen.has(next)){seen.add(next);queue.push(next);}}return seen.size===subset.size;};
   if(!connected(ids))issues.push('map-disconnected');for(const region of map.regions)if(region.territoryIds.length<4||!connected(new Set(region.territoryIds)))issues.push(`region-disconnected:${region.id}`);

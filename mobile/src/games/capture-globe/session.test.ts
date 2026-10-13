@@ -1,13 +1,13 @@
-import { applyCaptureAction, createCaptureGame, resignCapturePlayer, type CaptureState } from '@little-game-hub/game-capture-globe';
+import { applyCaptureAction, createCaptureGame, resignCapturePlayer, type CaptureMapId, type CaptureState } from '@little-game-hub/game-capture-globe';
 import { readSavedGame } from '../session';
 import { captureGlobeSessionCodec, type CaptureSeatOption } from './session';
 
 const random={integer:()=>31337},context={commandId:'session',nowMs:1,random};
 const seats:CaptureSeatOption[]=[{kind:'human',level:3},{kind:'computer',level:5},{kind:'human',level:1}];
-const create=(mapId:'globe'|'archipelago'|'ringlands'='globe')=>createCaptureGame({mapId,seed:31337},['seat_1','seat_2','seat_3'],{random});
+const create=(mapId:CaptureMapId='globe')=>createCaptureGame({mapId,seed:31337},['seat_1','seat_2','seat_3'],{random});
 const saved=(state:CaptureState)=>({state,seats,held:true});
 
-test.each(['globe','archipelago','ringlands'] as const)('roundtrips independently owned %s map state and mixed seat policy',mapId=>{
+test.each(['globe','archipelago','ringlands','ringlands-v2'] as const)('roundtrips independently owned %s map state and mixed seat policy',mapId=>{
   const raw=JSON.parse(JSON.stringify(saved(create(mapId))));const decoded=captureGlobeSessionCodec.decode(raw)!;
   expect(decoded).toEqual(raw);raw.state.territories[Object.keys(raw.state.territories)[0]!].troops=999;raw.seats[0].kind='computer';
   expect(Object.values(decoded.state.territories).some(territory=>territory.troops===999)).toBe(false);expect(decoded.seats[0]!.kind).toBe('human');

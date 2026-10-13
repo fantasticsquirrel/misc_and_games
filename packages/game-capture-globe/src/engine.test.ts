@@ -1,5 +1,5 @@
 import { captureGlobeGameModule } from './module';
-import { CAPTURE_MAPS, GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, auditCaptureMap, getCaptureMap } from './maps';
+import { CAPTURE_MAPS, GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, RINGLANDS_V2_AUDIT, RINGLANDS_V2_SOURCE, auditCaptureMap, getCaptureMap } from './maps';
 import { capturePointInGeometry, captureRingSignedArea } from './geometry';
 import { buildCaptureIslandCoast, refineCaptureOutlines } from './refinement';
 import {
@@ -13,11 +13,11 @@ import {
   resignCapturePlayer,
   validateCaptureState,
 } from './engine';
-import type { CaptureAction, CaptureEvent, CaptureState } from './types';
+import type { CaptureAction, CaptureEvent, CaptureMapId, CaptureState } from './types';
 
 const random={integer:(max:number)=>Math.min(123456789,max-1)};
 const context={commandId:'test',nowMs:1,random};
-const create=(count=3,seed=71,mapId='globe' as const)=>createCaptureGame({mapId,seed},Array.from({length:count},(_,index)=>`seat_${index+1}`),{random});
+const create=(count=3,seed=71,mapId:CaptureMapId='globe')=>createCaptureGame({mapId,seed},Array.from({length:count},(_,index)=>`seat_${index+1}`),{random});
 const mutable=(state:CaptureState):any=>JSON.parse(JSON.stringify(state));
 
 function act(state:CaptureState,actorId:string,action:CaptureAction){return applyCaptureAction(state,actorId,action,context);}
@@ -29,8 +29,8 @@ function winningAttackSeed(state:CaptureState,actorId:string,from:string,to:stri
   throw new Error('No deterministic occupation seed found');
 }
 
-test('all three original maps have 48 polygon territories, connected regions, reciprocal borders, and genuinely different topology',()=>{
-  expect(Object.keys(CAPTURE_MAPS)).toEqual(['globe','archipelago','ringlands']);
+test('all original and versioned maps have 48 polygon territories, connected regions, reciprocal borders, and genuinely different topology',()=>{
+  expect(Object.keys(CAPTURE_MAPS)).toEqual(['globe','archipelago','ringlands','ringlands-v2']);
   for(const map of Object.values(CAPTURE_MAPS)){
     expect(auditCaptureMap(map)).toEqual([]);
     expect(map.territories).toHaveLength(48);expect(map.regions).toHaveLength(6);
@@ -41,6 +41,7 @@ test('all three original maps have 48 polygon territories, connected regions, re
   expect(CAPTURE_MAPS.globe.regions.map(region=>region.territoryIds.length)).toEqual([8,6,7,7,12,8]);
   const degrees=(id:'archipelago'|'ringlands')=>CAPTURE_MAPS[id].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b);
   expect(degrees('archipelago')).not.toEqual(degrees('ringlands'));
+  expect(CAPTURE_MAPS['ringlands-v2'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b)).not.toEqual(degrees('ringlands'));
   expect(CAPTURE_MAPS.globe.routes.length).toBeGreaterThanOrEqual(8);
 });
 
@@ -55,6 +56,20 @@ test('Natural Earth partition is valid, complete, nonoverlapping, detailed, inte
 test('authoritative hit testing excludes polygon holes and retains multipolygon islands',()=>{
   const geometry=[{outer:[{x:0,y:0},{x:20,y:0},{x:20,y:20},{x:0,y:20}],holes:[[{x:5,y:5},{x:15,y:5},{x:15,y:15},{x:5,y:15}]]},{outer:[{x:30,y:0},{x:34,y:0},{x:34,y:4},{x:30,y:4}],holes:[]}];
   expect(capturePointInGeometry({x:2,y:2},geometry)).toBe(true);expect(capturePointInGeometry({x:10,y:10},geometry)).toBe(false);expect(capturePointInGeometry({x:32,y:2},geometry)).toBe(true);expect(capturePointInGeometry({x:25,y:2},geometry)).toBe(false);
+});
+
+test('Ringlands Continents v2 is a complete derived-border continental partition with balanced regions and audited sea routes',()=>{
+  expect(RINGLANDS_V2_SOURCE).toMatchObject({kind:'original-fictional-geography',mapId:'ringlands-v2',version:2,offline:true});
+  expect(RINGLANDS_V2_AUDIT).toMatchObject({continentCount:6,continuousContinentCount:6,territoryCount:48,regionCount:6,holeCount:2,landEdges:84,seaRoutes:7,totalEdges:91,
+    landAdjacencyDerivedFromSharedBorders:true,seaRoutesWithoutLandBorder:true,graphConnected:true,regionsLandConnected:true,allValid:true,allCentersInterior:true,overlapArea:0,gapArea:0,excessArea:0,symmetricDifferenceArea:0});
+  expect(new Set(Object.values(RINGLANDS_V2_AUDIT.regionTerritoryCounts))).toEqual(new Set([8]));
+  expect(new Set(Object.values(RINGLANDS_V2_AUDIT.regionBonuses))).toEqual(new Set([4]));
+  expect(RINGLANDS_V2_AUDIT.areaRatio).toBeLessThan(2);expect(RINGLANDS_V2_AUDIT.minimumTerritoryArea).toBeGreaterThan(2_500);expect(RINGLANDS_V2_AUDIT.minimumMarkerClearance).toBeGreaterThan(16);expect(RINGLANDS_V2_AUDIT.minimumCenterDistance).toBeGreaterThan(40);
+  expect(RINGLANDS_V2_AUDIT.coastCoordinateCount).toBeGreaterThan(800);expect(RINGLANDS_V2_AUDIT.outputCoordinateCount).toBeGreaterThan(1_000);
+  const map=getCaptureMap('ringlands-v2'),routes=new Set(map.routes.map(route=>[...route].sort().join(':'))),edges=new Set(map.territories.flatMap(territory=>territory.adjacent.map(adjacent=>[territory.id,adjacent].sort().join(':'))));
+  expect(map.name).toBe('Ringlands Continents');expect(map.regions.map(region=>region.territoryIds.length)).toEqual([8,8,8,8,8,8]);expect(map.regions.map(region=>region.bonus)).toEqual([4,4,4,4,4,4]);
+  expect(edges.size-routes.size).toBe(RINGLANDS_V2_AUDIT.landEdges);expect(routes.size).toBe(RINGLANDS_V2_AUDIT.seaRoutes);
+  expect(map.territories.every(territory=>capturePointInGeometry(territory.center,territory.geometry))).toBe(true);expect(map.territories.some(territory=>territory.geometry.some(polygon=>polygon.holes.length>0))).toBe(true);
 });
 
 test('fictional-map refinement is deterministic and processes a shared edge once with exact peer cancellation',()=>{
