@@ -4,13 +4,20 @@ export type CapturePhase = 'trade' | 'deploy' | 'attack' | 'occupy' | 'fortify' 
 export type CaptureAiLevel = 1 | 2 | 3 | 4 | 5;
 
 export interface CapturePoint { readonly x: number; readonly y: number }
+export interface CapturePolygonGeometry {
+  readonly outer: readonly CapturePoint[];
+  readonly holes: readonly (readonly CapturePoint[])[];
+}
+export type CaptureMultiPolygonGeometry = readonly CapturePolygonGeometry[];
 export interface CaptureTerritoryDefinition {
   readonly id: string;
   readonly name: string;
   readonly regionId: string;
   readonly center: CapturePoint;
-  /** Original normalized polygon points used by vector renderers. */
+  /** Compatibility outline: the largest polygon's outer ring. Geometry is authoritative. */
   readonly points: readonly CapturePoint[];
+  /** Authoritative polygon/multipolygon geometry, including interior holes. */
+  readonly geometry: CaptureMultiPolygonGeometry;
   readonly adjacent: readonly string[];
 }
 export interface CaptureRegionDefinition {

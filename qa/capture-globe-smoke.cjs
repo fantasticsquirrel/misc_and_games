@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
+const {PNG}=require('pngjs');
 
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const territorySelector='[role="button"][data-testid^="territory-"]';
@@ -14,11 +15,14 @@ async function exposedTerritoryHit(page,selector){return page.locator(selector).
       if(top&&(top===node||node.contains(top)))return{testId:node.getAttribute('data-testid'),label:node.getAttribute('aria-label'),x,y,width:box.width,height:box.height};}}
   return null;
 });}
+function cropPng(source,target,box){const image=PNG.sync.read(fs.readFileSync(source)),left=Math.max(0,Math.floor(box.x)),top=Math.max(0,Math.floor(box.y)),right=Math.min(image.width,Math.ceil(box.x+box.width)),bottom=Math.min(image.height,Math.ceil(box.y+box.height)),result=new PNG({width:right-left,height:bottom-top});
+  PNG.bitblt(image,result,left,top,result.width,result.height,0,0);fs.writeFileSync(target,PNG.sync.write(result));}
 
 module.exports=async function captureGlobeSmoke(page,viewport,output){
   const cdp=await page.context().newCDPSession(page);
   try{
     const button=name=>page.getByRole('button',{name,exact:true});
+    const screenshotAndCrop=async(locator,fullFile,componentFile)=>{const box=await locator.boundingBox();assert(box,`screenshot target is visible: ${componentFile}`);await page.screenshot({path:fullFile,timeout:120000});cropPng(fullFile,componentFile,box);};
     await button('Play Capture the Globe').waitFor();
     const beforeDir=path.join(output,'capture-globe');fs.mkdirSync(beforeDir,{recursive:true});
     await page.screenshot({path:path.join(beforeDir,`before-full-${viewport.name}.png`)});
@@ -61,9 +65,15 @@ module.exports=async function captureGlobeSmoke(page,viewport,output){
 
     await button('New').click();await page.getByTestId('board-game-dialog').waitFor();for(let count=2;count<=8;count+=1)assert(await button(`${count} seats`).isVisible());
     await page.getByRole('radio',{name:'Ringlands',exact:true}).click();await button('8 seats').click();assert.equal(await page.getByText(/^Seat [1-8]$/).count(),8);
-    await page.getByTestId('board-game-dialog').screenshot({path:path.join(beforeDir,`setup-component-${viewport.name}.png`)});await button('Cancel').click();
-    await page.screenshot({path:path.join(beforeDir,`after-full-${viewport.name}.png`)});await page.getByTestId('capture-map').screenshot({path:path.join(beforeDir,`after-component-${viewport.name}.png`)});
+    await button('Cancel').click();
+    const globeFull=path.join(beforeDir,`after-full-${viewport.name}.png`),globeComponent=path.join(beforeDir,`after-component-${viewport.name}.png`);await screenshotAndCrop(page.getByTestId('capture-map'),globeFull,globeComponent);
+    fs.copyFileSync(globeFull,path.join(beforeDir,`after-globe-full-${viewport.name}.png`));fs.copyFileSync(globeComponent,path.join(beforeDir,`after-globe-component-${viewport.name}.png`));
+    for(const [mapId,mapName] of [['archipelago','Far Archipelagos'],['ringlands','Ringlands']]){
+      await button('New').click();await page.getByTestId('board-game-dialog').waitFor();await page.getByRole('radio',{name:mapName,exact:true}).click();await button('Start new match').click();
+      await page.getByTestId('capture-map').waitFor();await page.getByText(new RegExp(mapName.toUpperCase())).waitFor();
+      await screenshotAndCrop(page.getByTestId('capture-map'),path.join(beforeDir,`after-${mapId}-full-${viewport.name}.png`),path.join(beforeDir,`after-${mapId}-component-${viewport.name}.png`));
+    }
     await button('All games').click();await button('Play Capture the Globe').waitFor();
-    return{viewport:viewport.name,territories:48,touch:true,pinch:true,pan:true,wheel:true,fit:true,setupSeats:[2,8],renderer:'chromium-headless-software',screenshots:{before:true,after:true,component:true}};
+    return{viewport:viewport.name,territories:48,touch:true,pinch:true,pan:true,wheel:true,fit:true,setupSeats:[2,8],renderer:'chromium-headless-software',screenshots:{before:true,after:true,component:true,maps:['globe','archipelago','ringlands']}};
   }finally{await cdp.detach();}
 };

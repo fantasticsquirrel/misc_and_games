@@ -31,16 +31,17 @@ test('renders the complete authored map, accessible non-gesture controls, resear
   expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(48);expect(view.queryByRole('button',{name:/undo/i})).toBeNull();
 });
 
-test('overlapping 48dp territory targets resolve to the nearest authored center',()=>{
+test('polygon hit surface selects authoritative geometry while overlapping 48dp marker buttons remain direct and accessible',()=>{
   const map=getCaptureMap('globe'),state=createCaptureGame({mapId:'globe',seed:91},['seat_1','seat_2','seat_3'],{random}),onTerritory=jest.fn();
   let pair:[typeof map.territories[number],typeof map.territories[number]]=[map.territories[0]!,map.territories[1]!],distance=Infinity;
   for(const left of map.territories)for(const right of map.territories)if(left.id<right.id){const next=Math.hypot(left.center.x-right.center.x,left.center.y-right.center.y);if(next<distance){distance=next;pair=[left,right];}}
   const view=render(<GlobeMap mapId="globe" territories={state.territories} players={state.players.map(player=>player.actorId)} selected={null} onTerritory={onTerritory} testID="semantic-map"/>);
   act(()=>view.getByTestId('semantic-map').props.onLayout({nativeEvent:{layout:{width:300,height:220}}}));
   expect(StyleSheet.flatten(view.getByTestId(`territory-${pair[1].id}`).props.style).width).toBe(48);
-  const fit=.3,left=pair[1].center.x*fit-24,top=17+pair[1].center.y*fit-24;
-  fireEvent.press(view.getByTestId(`territory-${pair[1].id}`),{nativeEvent:{locationX:pair[0].center.x*fit-left,locationY:17+pair[0].center.y*fit-top}});
-  expect(distance*fit).toBeLessThan(48);expect(onTerritory).toHaveBeenCalledWith(pair[0].id);
+  const fit=.3,target=pair[0];fireEvent.press(view.getByTestId('capture-map-hit-surface'),{nativeEvent:{locationX:target.center.x*fit,locationY:target.center.y*fit}});
+  expect(onTerritory).toHaveBeenLastCalledWith(target.id);
+  fireEvent.press(view.getByTestId(`territory-${pair[1].id}`));expect(onTerritory).toHaveBeenLastCalledWith(pair[1].id);
+  expect(distance*fit).toBeLessThan(48);expect(view.getByTestId(`territory-${pair[1].id}`).props.accessibilityRole).toBe('button');
 });
 
 test('web wheel zoom uses a nonpassive native listener, remains bounded, and removes the listener',()=>{

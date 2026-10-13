@@ -9,11 +9,13 @@
     ".": {
       "types": "./src/index.ts",
       "react-native": "./src/index.ts",
+      "browser": "./src/index.ts",
       "default": "./dist/index.js"
     },
     "./module": {
       "types": "./src/module.ts",
       "react-native": "./src/module.ts",
+      "browser": "./src/module.ts",
       "default": "./dist/module.js"
     }
   },

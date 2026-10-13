@@ -22,6 +22,16 @@ The final worktree includes production runtime changes: private same-device hand
 
 The final card controls use original code-native geometric artwork: paired field chevrons, an armored diamond, a signal/battery reticle, and a multi-axis wild-command mark. Offline and LAN dialogs share the same component while retaining exact accessible names and radio selection state. Mobile typecheck and focused component/offline/LAN UI tests pass. Web export also passes. The targeted phone/tablet browser capture is authored to require all four art marks, but Chromium cannot start in the managed finalization sandbox (`sandbox_host_linux.cc: Operation not permitted`); therefore no stale pre-art card screenshot is presented as current-art proof.
 
+The later geography increment was run in an explicitly unrestricted sandbox
+where a real loopback listener and Chromium both work. The dedicated runner no
+longer intercepts `capture.local`; it serves the exported app on exact
+`http://127.0.0.1:8127`. Phone and tablet runs pass selection, pinch, pan,
+wheel, fit/reset, target-size, setup, card-art, and browser-error assertions,
+and capture all three maps. Atlas is generated from checked-in Natural Earth
+1:50m v5.1.2 land with zero authoring-audit overlap/gap/excess and the original
+48-node/91-edge/10-route graph fingerprint. Evidence and honest limits are in
+[the geography record](capture-globe-geography.md).
+
 ## Rendered proof
 
 The lifecycle harness uses a data-only test fixture with no engine import. It covers offline trade, deploy, attack, occupation, fortify, private same-device handoff, victory, and rematch; a restored held computer turn that remains unchanged until Resume, advances after Resume, and is paused and persisted by All games; mixed offline and LAN setup for 2–8 seats; and the authoritative two-client LAN journey through private hands, an across-turn Leave screen → reopen network → Refresh matches → Open path, victory, and rematch.
@@ -52,7 +62,7 @@ All OWASP Top 10 (2021) categories were considered for the Capture increment and
 | A03 Injection | Runtime SQL is parameterized; protocol, query, body-depth, payload, and operator-argument bounds are tested. |
 | A04 Insecure Design | The server owns canonical state and actor identity; private AI/card boundaries, idempotent receipts, uncertain-command retry, restart recovery, and transactional rollback are tested. |
 | A05 Security Misconfiguration | Exact-Origin CORS, hardening headers, request/rate/timeout/queue bounds, TLS-only transport, and fail-closed LAN configuration are tested. Real host, firewall, router, and IPv6 posture remain unverified. |
-| A06 Vulnerable and Outdated Components | The audit still reports **24 high affected-package records** from the two existing upstream `braces` and `node-forge` advisory chains. This is not a clean audit and remains a release gate. |
+| A06 Vulnerable and Outdated Components | The fresh post-geography audit reports **47 high affected-package records**, 0 critical/moderate/low, still rooted in the two upstream `braces` and `node-forge` advisory chains. The increased affected-record count reflects the current installed dependency graph; it is not a clean audit and remains a release gate. |
 | A07 Identification and Authentication Failures | Pairing, hashed credentials, session expiry/revocation, and authenticated HTTP/WSS paths are tested. Real-device credential lifecycle remains pending. |
 | A08 Software and Data Integrity Failures | State validation, migrations, atomic snapshots/events/receipts, replay collision handling, rollback, typechecks, and locked test/build inputs are covered. Publisher signing and distributed-artifact verification remain pending. |
 | A09 Security Logging and Monitoring Failures | Redaction tests cover tokens, room codes, and canonical/private state in structured logs. Centralized protected logging, monitoring, and alerting remain operations gates. |
@@ -62,4 +72,4 @@ The 62-test server pass specifically verifies an accepted exact configured-origi
 
 ## Remaining release gates
 
-Two installed physical phones and a real two-device household-LAN run remain required, including intended-subnet success, denied-network behavior, certificate/pin failures, background/resume/cancellation, and disconnected-internet play. A capable host must also rerun the targeted card-art screenshot capture and return a clean command status for the rendered lifecycle. The 24 high advisory records must be resolved or receive separate release disposition. Signing, distribution, production-host/firewall review, merge, deployment, and release approval remain outside this verification. Browser, loopback, and software-tournament evidence do not imply any of those gates passed.
+Two installed physical phones and a real two-device household-LAN run remain required, including intended-subnet success, denied-network behavior, certificate/pin failures, background/resume/cancellation, and disconnected-internet play. The later exact-loopback geography runner now supplies clean phone/tablet card-art and three-map screenshot evidence, but it does not resolve the earlier lifecycle invocation's separate exit-2 record. The 47 high affected-package records must be resolved or receive separate release disposition. Signing, distribution, production-host/firewall review, merge, deployment, and release approval remain outside this verification. Browser, loopback, and software-tournament evidence do not imply any of those gates passed.

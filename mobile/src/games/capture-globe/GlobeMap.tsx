@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Platform, Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
-import { getCaptureMap, type CaptureMapId, type CaptureTerritoryDefinition, type CaptureTerritoryState } from '@little-game-hub/game-capture-globe';
+import Svg, { Path } from 'react-native-svg';
+import { captureGeometryPath, captureTerritoryAtPoint, getCaptureMap, type CaptureMapId, type CaptureTerritoryDefinition, type CaptureTerritoryState } from '@little-game-hub/game-capture-globe';
 import { Copy } from '../../components/ui';
 import { clampMapTransform, updateMapGesture, type GestureStart, type MapSize, type MapTransform, type TouchPoint } from './gestures';
 
@@ -18,23 +19,14 @@ export function installMapWheelZoom(node:WheelEventTarget,getViewport:()=>MapSiz
 }
 function points(event:GestureResponderEvent):TouchPoint[]{return event.nativeEvent.touches.map(touch=>({id:touch.identifier,x:touch.locationX,y:touch.locationY}));}
 function ownerIndex(owner:string,players:readonly string[]):number{return players.indexOf(owner);}
-function polygonStrips(points:readonly {x:number;y:number}[],step=3):Array<{left:number;top:number;width:number;height:number}>{
-  const minY=Math.min(...points.map(point=>point.y)),maxY=Math.max(...points.map(point=>point.y)),strips:Array<{left:number;top:number;width:number;height:number}>=[];
-  for(let top=minY;top<maxY;top+=step){const y=Math.min(maxY-.01,top+step/2),crossings:number[]=[];
-    for(let index=0;index<points.length;index+=1){const left=points[index]!,right=points[(index+1)%points.length]!;
-      if((left.y<=y&&right.y>y)||(right.y<=y&&left.y>y))crossings.push(left.x+(y-left.y)*(right.x-left.x)/(right.y-left.y));}
-    crossings.sort((a,b)=>a-b);for(let index=0;index+1<crossings.length;index+=2)strips.push({left:crossings[index]!,top,width:Math.max(.5,crossings[index+1]!-crossings[index]!),height:Math.min(step,maxY-top)+.5});
-  }return strips;
+const pathCache=new WeakMap<CaptureTerritoryDefinition,string>();
+function territoryPath(definition:CaptureTerritoryDefinition):string{const known=pathCache.get(definition);if(known)return known;const path=captureGeometryPath(definition.geometry);pathCache.set(definition,path);return path;}
+function blend(base:string,overlay:string,amount:number):string{const channel=(value:string,index:number)=>parseInt(value.slice(index,index+2),16),mix=(index:number)=>Math.round(channel(base,index)*(1-amount)+channel(overlay,index)*amount).toString(16).padStart(2,'0');return`#${mix(1)}${mix(3)}${mix(5)}`;}
+function routePaths(left:CaptureTerritoryDefinition,right:CaptureTerritoryDefinition,width:number):string{
+  const {x:x1,y:y1}=left.center,{x:x2,y:y2}=right.center;if(Math.abs(x2-x1)<=width/2)return`M${x1} ${y1}L${x2} ${y2}`;
+  const leftPoint=x1<x2?left:right,rightPoint=x1<x2?right:left,wrappedRight=rightPoint.center.x-width,fraction=leftPoint.center.x/(leftPoint.center.x-wrappedRight),edgeY=leftPoint.center.y+(rightPoint.center.y-leftPoint.center.y)*fraction;
+  return`M${leftPoint.center.x} ${leftPoint.center.y}L0 ${edgeY}M${width} ${edgeY}L${rightPoint.center.x} ${rightPoint.center.y}`;
 }
-type PolygonLayerProps={testID:string;points:readonly {x:number;y:number}[];regionColor:string;ownerColor:string;neutral:boolean};
-const PolygonLayer=React.memo(function PolygonLayer({testID,points,regionColor,ownerColor,neutral}:PolygonLayerProps){
-  const strips=polygonStrips(points);return <View testID={testID} pointerEvents="none" style={StyleSheet.absoluteFill}>
-    {strips.map((strip,index)=><View key={`region-${index}`} style={[styles.polygonStrip,strip,{backgroundColor:regionColor}]}/>)}
-    {strips.map((strip,index)=><View key={`owner-${index}`} style={[styles.polygonStrip,strip,{backgroundColor:ownerColor,opacity:neutral?.2:.42}]}/>)}
-    {points.map((point,index)=>{const next=points[(index+1)%points.length]!,distance=Math.hypot(next.x-point.x,next.y-point.y),angle=Math.atan2(next.y-point.y,next.x-point.x)*180/Math.PI;
-      return <View key={`edge-${index}`} style={[styles.coastEdge,{left:point.x,top:point.y,width:distance,transform:[{rotate:`${angle}deg`}]}]}/>;})}
-  </View>;
-},(left,right)=>left.testID===right.testID&&left.regionColor===right.regionColor&&left.ownerColor===right.ownerColor&&left.neutral===right.neutral&&left.points.length===right.points.length&&left.points.every((point,index)=>point.x===right.points[index]?.x&&point.y===right.points[index]?.y));
 function labelIds(definitions:readonly CaptureTerritoryDefinition[],scale:number,fitScale:number,selected:string|null,legalTargets:readonly string[]):Set<string>{
   if(scale<LABEL_ZOOM)return new Set();
   const byId=new Map(definitions.map(definition=>[definition.id,definition])),ordered:CaptureTerritoryDefinition[]=[],seen=new Set<string>();
@@ -72,25 +64,26 @@ export function GlobeMap({mapId,territories,players,selected,legalTargets=[],dis
   const canvasWidth=viewport.width,canvasHeight=viewport.height,fitScale=Math.min(canvasWidth/map.width,canvasHeight/map.height),mapWidth=map.width*fitScale,mapHeight=map.height*fitScale,mapLeft=(canvasWidth-mapWidth)/2,mapTop=(canvasHeight-mapHeight)/2;
   const visibleLabels=labelIds(map.territories,transform.scale,fitScale,selected,legalTargets),hitSize=TOUCH_SIZE/transform.scale,markerSize=18/transform.scale,labelWidth=84/transform.scale;
   const markerPriority=(id:string)=>id===selected?2:legalTargets.includes(id)?1:0,definitions=[...map.territories].sort((left,right)=>markerPriority(left.id)-markerPriority(right.id));
-  const nearest=(x:number,y:number,fallback:string)=>map.territories.reduce((best,definition)=>Math.hypot(definition.center.x*fitScale+mapLeft-x,definition.center.y*fitScale+mapTop-y)<Math.hypot(best.center.x*fitScale+mapLeft-x,best.center.y*fitScale+mapTop-y)?definition:best,map.territories.find(definition=>definition.id===fallback)!);
   return <View testID={`${testID}-shell`} style={styles.shell}>
     <View ref={viewportNode} testID={testID} onLayout={({nativeEvent:{layout}})=>{const next={width:Math.max(1,layout.width),height:Math.max(1,layout.height)};setViewport(next);setTransform(current=>clampMapTransform(current,next));}}
       {...responder} style={[styles.viewport,Platform.OS==='web'?({touchAction:'none'} as never):undefined]} accessibilityLabel={`${map.name} map. Pinch or use zoom controls, drag to pan, and tap a territory.`}>
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>{[1,2,3,4,5,6,7].map(index=><View key={`v-${index}`} style={[styles.gridVertical,{left:viewport.width*index/8}]}/>)}{[1,2,3,4].map(index=><View key={`h-${index}`} style={[styles.gridHorizontal,{top:viewport.height*index/5}]}/>)}</View>
       <View testID="capture-map-canvas" pointerEvents="box-none" style={[styles.canvas,{width:canvasWidth,height:canvasHeight,transform:[{translateX:transform.x},{translateY:transform.y},{scale:transform.scale}]}]}>
         <View testID="capture-map-geography" pointerEvents="none" style={[styles.plotFrame,{left:mapLeft,top:mapTop,width:mapWidth,height:mapHeight}]}/>
-        {map.territories.map(territory=>{const territoryPoints=territory.points.map(point=>({x:mapLeft+point.x*fitScale,y:mapTop+point.y*fitScale})),region=map.regions.find(value=>value.id===territory.regionId)!,territoryState=territories[territory.id],seat=territoryState?ownerIndex(territoryState.owner,players):-1;
-          return <PolygonLayer key={`${territory.id}:shape`} testID={`capture-shape-${territory.id}`} points={territoryPoints} regionColor={region.color} ownerColor={seat<0?'#68736c':seatColors[seat]!} neutral={seat<0}/>;})}
-        {map.routes.map(([leftId,rightId])=>{const territory=map.territories.find(value=>value.id===leftId)!,other=map.territories.find(value=>value.id===rightId)!,x1=mapLeft+territory.center.x*fitScale,y1=mapTop+territory.center.y*fitScale,x2=mapLeft+other.center.x*fitScale,y2=mapTop+other.center.y*fitScale,distance=Math.hypot(x2-x1,y2-y1),angle=Math.atan2(y2-y1,x2-x1)*180/Math.PI;
-          return <View key={`${leftId}:${rightId}`} pointerEvents="none" style={[styles.route,{left:x1,top:y1,width:distance,transform:[{rotate:`${angle}deg`}]}]}/>;})}
-        {definitions.map(definition=>{const territory=territories[definition.id];if(!territory)return null;const seat=ownerIndex(territory.owner,players),neutral=seat<0,isSelected=selected===definition.id,legal=legalTargets.includes(definition.id),left=mapLeft+definition.center.x*fitScale-hitSize/2,top=mapTop+definition.center.y*fitScale-hitSize/2;
+        <Svg pointerEvents="none" width={mapWidth} height={mapHeight} viewBox={`0 0 ${map.width} ${map.height}`} style={[styles.vectorMap,{left:mapLeft,top:mapTop}]}>
+          {map.territories.map(territory=>{const region=map.regions.find(value=>value.id===territory.regionId)!,territoryState=territories[territory.id],seat=territoryState?ownerIndex(territoryState.owner,players):-1,owner=seat<0?'#68736c':seatColors[seat]!;
+            return <Path key={`${territory.id}:shape`} testID={`capture-shape-${territory.id}`} d={territoryPath(territory)} fill={blend(region.color,owner,seat<0?.2:.42)} fillRule="evenodd" clipRule="evenodd" stroke="#efe3b9" strokeWidth={1.15/fitScale}/>;})}
+          {map.routes.map(([leftId,rightId])=>{const territory=map.territories.find(value=>value.id===leftId)!,other=map.territories.find(value=>value.id===rightId)!;return <Path key={`${leftId}:${rightId}`} d={routePaths(territory,other,map.width)} fill="none" stroke="#e5c66f" strokeWidth={1.5/fitScale} strokeDasharray={`${5/fitScale} ${4/fitScale}`}/>;})}
+        </Svg>
+        <Pressable accessible={false} testID="capture-map-hit-surface" disabled={disabled} onPress={event=>{if(moved.current)return;const x=event.nativeEvent.locationX/fitScale,y=event.nativeEvent.locationY/fitScale,target=captureTerritoryAtPoint(map,{x,y});if(target)onTerritory(target.id);}} style={[styles.hitSurface,{left:mapLeft,top:mapTop,width:mapWidth,height:mapHeight}]}/>
+        {definitions.map(definition=>{const territory=territories[definition.id];if(!territory)return null;const seat=ownerIndex(territory.owner,players),neutral=seat<0,isSelected=selected===definition.id,legal=legalTargets.includes(definition.id),centerX=mapLeft+definition.center.x*fitScale,centerY=mapTop+definition.center.y*fitScale,left=Math.max(0,Math.min(canvasWidth-hitSize,centerX-hitSize/2)),top=Math.max(0,Math.min(canvasHeight-hitSize,centerY-hitSize/2)),markerOffset={transform:[{translateX:centerX-(left+hitSize/2)},{translateY:centerY-(top+hitSize/2)}]};
           return <Pressable key={definition.id} testID={`territory-${definition.id}`} accessibilityRole="button"
             accessibilityLabel={`${definition.name}, ${neutral?'neutral buffer':`seat ${seat+1}`}, ${territory.troops} troop${territory.troops===1?'':'s'}${legal?', legal target':''}`}
-            accessibilityState={{selected:isSelected,disabled}} disabled={disabled} onPress={event=>{if(moved.current)return;const x=event?.nativeEvent?.locationX,y=event?.nativeEvent?.locationY,target=Number.isFinite(x)&&Number.isFinite(y)?nearest(left+x!,top+y!,definition.id):definition;onTerritory(target.id);}}
+            accessibilityState={{selected:isSelected,disabled}} disabled={disabled} onPress={()=>{if(!moved.current)onTerritory(definition.id);}}
             style={({pressed})=>[styles.territory,{left,top,width:hitSize,height:hitSize,opacity:pressed?.7:1}]}>
-            {(isSelected||legal)&&<View pointerEvents="none" style={[styles.markerHalo,{width:28/transform.scale,height:28/transform.scale,borderRadius:14/transform.scale,borderWidth:(isSelected?3:2)/transform.scale,borderColor:isSelected?'#fff3c4':'#ffd666'}]}/>}
-            <View pointerEvents="none" style={[styles.marker,{width:markerSize,height:markerSize,borderRadius:markerSize/2,borderWidth:1.4/transform.scale,backgroundColor:neutral?'#68736c':seatColors[seat]}]}><Copy allowFontScaling={false} style={[styles.troops,{fontSize:10/transform.scale,lineHeight:12/transform.scale}]}>{territory.troops}</Copy></View>
-            {visibleLabels.has(definition.id)&&<Copy testID={`territory-label-${definition.id}`} allowFontScaling={false} numberOfLines={2} pointerEvents="none" style={[styles.name,{width:labelWidth,left:(hitSize-labelWidth)/2,top:hitSize/2+12/transform.scale,paddingHorizontal:3/transform.scale,paddingVertical:1/transform.scale,borderRadius:3/transform.scale,fontSize:9/transform.scale,lineHeight:10/transform.scale}]}>{definition.name}</Copy>}
+            {(isSelected||legal)&&<View pointerEvents="none" style={[styles.markerHalo,{width:28/transform.scale,height:28/transform.scale,borderRadius:14/transform.scale,borderWidth:(isSelected?3:2)/transform.scale,borderColor:isSelected?'#fff3c4':'#ffd666'},markerOffset]}/>}
+            <View pointerEvents="none" style={[styles.marker,{width:markerSize,height:markerSize,borderRadius:markerSize/2,borderWidth:1.4/transform.scale,backgroundColor:neutral?'#68736c':seatColors[seat]},markerOffset]}><Copy allowFontScaling={false} style={[styles.troops,{fontSize:10/transform.scale,lineHeight:12/transform.scale}]}>{territory.troops}</Copy></View>
+            {visibleLabels.has(definition.id)&&<Copy testID={`territory-label-${definition.id}`} allowFontScaling={false} numberOfLines={2} pointerEvents="none" style={[styles.name,{width:labelWidth,left:(hitSize-labelWidth)/2,top:hitSize/2+12/transform.scale,paddingHorizontal:3/transform.scale,paddingVertical:1/transform.scale,borderRadius:3/transform.scale,fontSize:9/transform.scale,lineHeight:10/transform.scale},markerOffset]}>{definition.name}</Copy>}
           </Pressable>;
         })}
       </View>
@@ -107,7 +100,7 @@ export function GlobeMap({mapId,territories,players,selected,legalTargets=[],dis
 
 const styles=StyleSheet.create({
   shell:{flex:1,minHeight:0,width:'100%',gap:5},viewport:{flex:1,minHeight:0,width:'100%',overflow:'hidden',borderRadius:10,borderWidth:3,borderColor:'#263d38',backgroundColor:'#102c2e'},
-  canvas:{position:'absolute',left:0,top:0},plotFrame:{position:'absolute',borderWidth:1,borderColor:'#73908766'},polygonStrip:{position:'absolute'},coastEdge:{position:'absolute',height:1.4,backgroundColor:'#efe3b9',transformOrigin:'left center'},route:{position:'absolute',height:0,borderTopWidth:1.5,borderStyle:'dashed',borderColor:'#e5c66f',transformOrigin:'left center'},
+  canvas:{position:'absolute',left:0,top:0},plotFrame:{position:'absolute',borderWidth:1,borderColor:'#73908766'},vectorMap:{position:'absolute'},hitSurface:{position:'absolute',backgroundColor:'transparent'},
   gridVertical:{position:'absolute',top:0,bottom:0,width:1,backgroundColor:'#6d8c8330'},gridHorizontal:{position:'absolute',left:0,right:0,height:1,backgroundColor:'#6d8c8330'},
   territory:{position:'absolute',alignItems:'center',justifyContent:'center'},markerHalo:{position:'absolute',borderStyle:'solid'},marker:{alignItems:'center',justifyContent:'center',borderColor:'#fff4d1'},troops:{color:'#fffdf0',fontWeight:'900',textAlign:'center',textShadowColor:'#101a18',textShadowRadius:2},
   name:{position:'absolute',textAlign:'center',fontWeight:'900',color:'#fff6d9',backgroundColor:'#162723ed',borderWidth:1,borderColor:'#c7b982',letterSpacing:.15},

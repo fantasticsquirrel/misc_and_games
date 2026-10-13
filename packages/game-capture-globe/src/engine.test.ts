@@ -1,5 +1,7 @@
 import { captureGlobeGameModule } from './module';
-import { CAPTURE_MAPS, auditCaptureMap, getCaptureMap } from './maps';
+import { CAPTURE_MAPS, GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, auditCaptureMap, getCaptureMap } from './maps';
+import { capturePointInGeometry, captureRingSignedArea } from './geometry';
+import { refineCaptureOutlines } from './refinement';
 import {
   CAPTURE_INITIAL_TROOPS,
   CAPTURE_NEUTRAL_ACTOR,
@@ -40,6 +42,38 @@ test('all three original maps have 48 polygon territories, connected regions, re
   const degrees=(id:'archipelago'|'ringlands')=>CAPTURE_MAPS[id].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b);
   expect(degrees('archipelago')).not.toEqual(degrees('ringlands'));
   expect(CAPTURE_MAPS.globe.routes.length).toBeGreaterThanOrEqual(8);
+});
+
+test('Natural Earth partition is valid, complete, nonoverlapping, detailed, interior-labelled, and uniformly projected',()=>{
+  expect(GLOBE_GEOGRAPHY_SOURCE).toMatchObject({version:'5.1.2',license:'Public domain',sourceSha256:'e874b27a51d146452be360cafb3cc50c86001074a67d534113e6534682f9826b'});
+  expect(GLOBE_GEOGRAPHY_AUDIT).toMatchObject({territoryCount:48,allValid:true,allCentersInterior:true,overlapArea:0,gapArea:0,excessArea:0,symmetricDifferenceArea:0,graph:{nodes:48,edges:91,routes:10}});
+  expect(GLOBE_GEOGRAPHY_AUDIT.outputCoordinateCount).toBeGreaterThan(50_000);expect(GLOBE_GEOGRAPHY_AUDIT.polygonCount).toBeGreaterThan(1_400);expect(GLOBE_GEOGRAPHY_AUDIT.holeCount).toBeGreaterThan(0);
+  expect(GLOBE_GEOGRAPHY_AUDIT.scaleX).toBe(GLOBE_GEOGRAPHY_AUDIT.scaleY);expect(GLOBE_GEOGRAPHY_AUDIT.extent).toMatchObject({minX:24,maxX:976});expect(GLOBE_GEOGRAPHY_AUDIT.extent.aspect).toBeCloseTo(2.248677,6);
+  const map=getCaptureMap('globe');expect(map.territories.some(territory=>territory.geometry.length>1)).toBe(true);expect(map.territories.every(territory=>capturePointInGeometry(territory.center,territory.geometry))).toBe(true);
+});
+
+test('authoritative hit testing excludes polygon holes and retains multipolygon islands',()=>{
+  const geometry=[{outer:[{x:0,y:0},{x:20,y:0},{x:20,y:20},{x:0,y:20}],holes:[[{x:5,y:5},{x:15,y:5},{x:15,y:15},{x:5,y:15}]]},{outer:[{x:30,y:0},{x:34,y:0},{x:34,y:4},{x:30,y:4}],holes:[]}];
+  expect(capturePointInGeometry({x:2,y:2},geometry)).toBe(true);expect(capturePointInGeometry({x:10,y:10},geometry)).toBe(false);expect(capturePointInGeometry({x:32,y:2},geometry)).toBe(true);expect(capturePointInGeometry({x:25,y:2},geometry)).toBe(false);
+});
+
+test('fictional-map refinement is deterministic and processes a shared edge once with exact peer cancellation',()=>{
+  const outlines=[{id:'left',points:[{x:0,y:0},{x:100,y:0},{x:100,y:100},{x:0,y:100}]},{id:'right',points:[{x:100,y:0},{x:200,y:0},{x:200,y:100},{x:100,y:100}]}],options={seed:'shared-edge-test',targetSegmentLength:18,maximumOffset:4};
+  const first=refineCaptureOutlines(outlines,options),second=refineCaptureOutlines(outlines,options);expect(first).toEqual(second);
+  const chain=(points:readonly {x:number;y:number}[],start:{x:number;y:number},end:{x:number;y:number})=>{const same=(a:{x:number;y:number},b:{x:number;y:number})=>a.x===b.x&&a.y===b.y,index=points.findIndex(point=>same(point,start)),result=[] as Array<{x:number;y:number}>;for(let step=0;step<=points.length;step+=1){const point=points[(index+step)%points.length]!;result.push(point);if(same(point,end))break;}return result;};
+  const left=chain(first[0]!.points,{x:100,y:0},{x:100,y:100}),right=chain(first[1]!.points,{x:100,y:100},{x:100,y:0});expect(left).toEqual([...right].reverse());
+  const edgeArea=(points:readonly {x:number;y:number}[])=>points.slice(0,-1).reduce((sum,point,index)=>{const next=points[index+1]!;return sum+(point.x*next.y-next.x*point.y)/2;},0);expect(edgeArea(left)+edgeArea(right)).toBeCloseTo(0,9);expect(captureRingSignedArea(first[0]!.points)*captureRingSignedArea(first[1]!.points)).toBeGreaterThan(0);
+});
+
+test('organic fictional islands remain disjoint after spacing-aware shared-edge refinement',()=>{
+  const cross=(a:{x:number;y:number},b:{x:number;y:number},c:{x:number;y:number})=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x),intersects=(a:{x:number;y:number},b:{x:number;y:number},c:{x:number;y:number},d:{x:number;y:number})=>{const ab1=cross(a,b,c),ab2=cross(a,b,d),cd1=cross(c,d,a),cd2=cross(c,d,b);return ab1*ab2<0&&cd1*cd2<0;},bounds=(points:readonly {x:number;y:number}[])=>({left:Math.min(...points.map(point=>point.x)),right:Math.max(...points.map(point=>point.x)),top:Math.min(...points.map(point=>point.y)),bottom:Math.max(...points.map(point=>point.y))});
+  for(const mapId of ['archipelago','ringlands'] as const){const map=getCaptureMap(mapId);for(let leftIndex=0;leftIndex<map.territories.length;leftIndex+=1)for(let rightIndex=leftIndex+1;rightIndex<map.territories.length;rightIndex+=1){const left=map.territories[leftIndex]!,right=map.territories[rightIndex]!,a=bounds(left.points),b=bounds(right.points);if(a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top)continue;expect(capturePointInGeometry(left.center,right.geometry)||capturePointInGeometry(right.center,left.geometry)).toBe(false);for(let leftEdge=0;leftEdge<left.points.length;leftEdge+=1)for(let rightEdge=0;rightEdge<right.points.length;rightEdge+=1)expect(intersects(left.points[leftEdge]!,left.points[(leftEdge+1)%left.points.length]!,right.points[rightEdge]!,right.points[(rightEdge+1)%right.points.length]!)).toBe(false);}}
+});
+
+test('Atlas graph identity, nodes, edges, routes, regions, and bonuses exactly match the pre-geography baseline',()=>{
+  const map=getCaptureMap('globe'),graph={regions:map.regions.map(region=>({id:region.id,name:region.name,bonus:region.bonus,color:region.color,territoryIds:region.territoryIds})),territories:map.territories.map(territory=>({id:territory.id,name:territory.name,regionId:territory.regionId,adjacent:territory.adjacent})),routes:map.routes};
+  const edges=new Set(map.territories.flatMap(territory=>territory.adjacent.map(adjacent=>[territory.id,adjacent].sort().join(':'))));expect([map.territories.length,edges.size,map.routes.length]).toEqual([48,91,10]);expect(map.regions.map(region=>[region.id,region.territoryIds.length,region.bonus])).toEqual([['northreach',8,5],['southreach',6,3],['westfold',7,4],['sunlands',7,4],['eastreach',12,7],['isleward',8,3]]);
+  let fingerprint=2166136261;for(const character of JSON.stringify(graph)){fingerprint^=character.charCodeAt(0);fingerprint=Math.imul(fingerprint,16777619);}expect((fingerprint>>>0).toString(16)).toBe('32c76717');
 });
 
 test('two seats receive equal 40-troop budgets with sixteen neutral buffers; eight seats receive six territories and equal 18-troop budgets',()=>{
