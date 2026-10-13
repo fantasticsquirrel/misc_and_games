@@ -7,7 +7,7 @@ import type {
   CaptureTerritoryDefinition,
 } from './types.js';
 import { captureGeometryArea, capturePointInGeometry } from './geometry.js';
-import { refineCaptureOutlines } from './refinement.js';
+import { buildCaptureIslandCoast } from './refinement.js';
 import { GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, GLOBE_TERRITORY_GEOMETRY } from './generated/globe-geography.js';
 
 export { GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE };
@@ -55,14 +55,6 @@ function buildWorldMap():CaptureMapDefinition{
   return{id:'globe',name:'Atlas Front',width:1000,height:620,regions,routes,territories:territories.map(item=>({...item,adjacent:[...edges.get(item.id)!].sort()}))};
 }
 
-function angularPoints(center:CapturePoint,salt:number):CapturePoint[]{
-  const radiusX=34+(salt%5)*3,radiusY=23+((salt>>2)%5)*3;
-  return[{x:center.x-radiusX,y:center.y-3},{x:center.x-Math.round(radiusX*.5),y:center.y-radiusY},{x:center.x+Math.round(radiusX*.58),y:center.y-radiusY+3},
-    {x:center.x+radiusX,y:center.y+4},{x:center.x+Math.round(radiusX*.36),y:center.y+radiusY},{x:center.x-Math.round(radiusX*.64),y:center.y+radiusY-2}];
-}
-function boundedAngularPoints(center:CapturePoint,salt:number,allCenters:readonly CapturePoint[]):CapturePoint[]{const points=angularPoints(center,salt),nearest=allCenters.reduce((best,other)=>other===center?best:Math.min(best,Math.hypot(other.x-center.x,other.y-center.y)),Infinity),limit=Math.max(11,(nearest-10)/2),radius=Math.max(...points.map(point=>Math.hypot(point.x-center.x,point.y-center.y))),scale=Math.min(1,limit/radius);
-  return points.map(point=>({x:Number((center.x+(point.x-center.x)*scale).toFixed(3)),y:Number((center.y+(point.y-center.y)*scale).toFixed(3))}));}
-
 const archipelagoRegions:readonly AuthoredRegion[]=[
   {id:'gale',name:'Gale Isles',bonus:4,color:'#759d91',names:['Windward','Kestrel Key','Sailrock','Cloudlet','Hush Cay','Telltale','North Buoy','Squall Rest'],centers:[{x:70,y:88},{x:166,y:58},{x:250,y:110},{x:115,y:168},{x:215,y:195},{x:310,y:155},{x:58,y:244},{x:282,y:255}]},
   {id:'orchid',name:'Orchid Chain',bonus:3,color:'#95839f',names:['Violet Key','Petal Cay','Bloom Rock','Nectar Isle','Pollen Reach','Iris Haven','Mauve Atoll','Stem Point'],centers:[{x:374,y:72},{x:475,y:54},{x:557,y:119},{x:408,y:158},{x:510,y:190},{x:610,y:165},{x:372,y:250},{x:577,y:260}]},
@@ -83,9 +75,9 @@ const ringlandsRegions:readonly AuthoredRegion[]=[
 ];
 
 function buildAbstractMap(id:'archipelago'|'ringlands',name:string,authored:readonly AuthoredRegion[],rings:boolean):CaptureMapDefinition{
-  const edges=new Map<string,Set<string>>(),regions:CaptureRegionDefinition[]=[],raw:Array<{id:string;name:string;regionId:string;center:CapturePoint;salt:number}>=[];
+  const edges=new Map<string,Set<string>>(),regions:CaptureRegionDefinition[]=[],raw:Array<{id:string;name:string;regionId:string;center:CapturePoint}>=[];
   authored.forEach((region,regionIndex)=>{const ids=region.names.map((_,index)=>`${region.id}-${index+1}`);regions.push({id:region.id,name:region.name,bonus:region.bonus,color:region.color,territoryIds:ids});
-    ids.forEach((territoryId,index)=>{edges.set(territoryId,new Set());raw.push({id:territoryId,name:region.names[index]!,regionId:region.id,center:region.centers[index]!,salt:regionIndex*11+index});});
+    ids.forEach((territoryId,index)=>{edges.set(territoryId,new Set());raw.push({id:territoryId,name:region.names[index]!,regionId:region.id,center:region.centers[index]!});});
     const link=(left:number,right:number)=>{edges.get(ids[left]!)!.add(ids[right]!);edges.get(ids[right]!)!.add(ids[left]!);};
     if(rings){for(let index=0;index<8;index+=1)link(index,(index+1)%8);link(0,4);link(2,6);}
     else for(const pair of [[0,1],[0,2],[0,3],[1,7],[2,5],[3,4],[4,5],[4,6],[6,7]] as const)link(pair[0],pair[1]);
@@ -93,8 +85,7 @@ function buildAbstractMap(id:'archipelago'|'ringlands',name:string,authored:read
   const bridge=(regionA:number,indexA:number,regionB:number,indexB:number)=>{const left=regions[regionA]!.territoryIds[indexA]!,right=regions[regionB]!.territoryIds[indexB]!;edges.get(left)!.add(right);edges.get(right)!.add(left);return[left,right] as const;};
   if(rings){for(let region=0;region<5;region+=1)for(let index=0;index<8;index+=1)bridge(region,index,region+1,index);}
   else for(const connection of [[0,5,1,0],[1,5,2,0],[0,6,3,1],[1,6,4,1],[2,6,5,1],[3,5,4,0],[4,5,5,0],[0,7,4,6],[2,7,3,6]] as const)bridge(connection[0],connection[1],connection[2],connection[3]);
-  const allCenters=raw.map(item=>item.center),refined=refineCaptureOutlines(raw.map(item=>({...item,points:boundedAngularPoints(item.center,item.salt,allCenters)})),{seed:`capture-${id}-organic-v1`,targetSegmentLength:14,maximumOffset:3.2});
-  const territories=refined.map(item=>({id:item.id,name:item.name,regionId:item.regionId,center:item.center,points:item.points,geometry:[{outer:item.points,holes:[]}],adjacent:[...edges.get(item.id)!].sort()}));
+  const allCenters=raw.map(item=>item.center),territories=raw.map(item=>{const points=buildCaptureIslandCoast(item.id,item.center,allCenters,{seed:`capture-${id}-coast-v2`,mapWidth:1000,mapHeight:620,desiredRadius:rings?42:48,clearance:rings?8:10,samples:72});return{id:item.id,name:item.name,regionId:item.regionId,center:item.center,points,geometry:[{outer:points,holes:[]}],adjacent:[...edges.get(item.id)!].sort()};});
   // Every abstract-map connection crosses water or open ground, so render the
   // complete topology instead of implying that separated polygons touch.
   const routes=raw.flatMap(item=>[...edges.get(item.id)!].filter(adjacent=>item.id<adjacent).map(adjacent=>[item.id,adjacent] as const));

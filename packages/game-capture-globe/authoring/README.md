@@ -26,7 +26,16 @@ any geometry is invalid, overlaps another territory, fails to cover the land
 union, places a marker outside its territory, changes the graph, or produces a
 non-uniform projection.
 
-`refinement.ts` is the reusable fictional-map companion. It replaces each
-straight segment with a bounded deterministic organic chain. An undirected
-edge is keyed once and reversed for its peer, so adjacent territories share
-exactly the same refined boundary; do not smooth territories independently.
+`refinement.ts` contains two deliberately separate fictional-map tools:
+
+- `buildCaptureIslandCoast` constructs a disjoint, star-shaped island from
+  seeded low-frequency radial Fourier terms and smooth bay/headland features.
+  It uses dense angular samples and caps the complete outline inside both a
+  nearest-marker clearance circle and the map bounds. Use it for islands with
+  water between them; it does not support holes, detached parts, or winding
+  fjords.
+- `refineCaptureOutlines` replaces straight authored segments with bounded
+  deterministic organic chains. An undirected edge is keyed once and reversed
+  exactly for its peer, so adjacent territories share the same boundary. Use
+  it for touching/tessellated territories and always refine the full outline
+  collection together; never smooth two sides of a shared edge independently.

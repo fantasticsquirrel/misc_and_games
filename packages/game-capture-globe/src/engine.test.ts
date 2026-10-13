@@ -1,7 +1,7 @@
 import { captureGlobeGameModule } from './module';
 import { CAPTURE_MAPS, GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, auditCaptureMap, getCaptureMap } from './maps';
 import { capturePointInGeometry, captureRingSignedArea } from './geometry';
-import { refineCaptureOutlines } from './refinement';
+import { buildCaptureIslandCoast, refineCaptureOutlines } from './refinement';
 import {
   CAPTURE_INITIAL_TROOPS,
   CAPTURE_NEUTRAL_ACTOR,
@@ -63,11 +63,34 @@ test('fictional-map refinement is deterministic and processes a shared edge once
   const chain=(points:readonly {x:number;y:number}[],start:{x:number;y:number},end:{x:number;y:number})=>{const same=(a:{x:number;y:number},b:{x:number;y:number})=>a.x===b.x&&a.y===b.y,index=points.findIndex(point=>same(point,start)),result=[] as Array<{x:number;y:number}>;for(let step=0;step<=points.length;step+=1){const point=points[(index+step)%points.length]!;result.push(point);if(same(point,end))break;}return result;};
   const left=chain(first[0]!.points,{x:100,y:0},{x:100,y:100}),right=chain(first[1]!.points,{x:100,y:100},{x:100,y:0});expect(left).toEqual([...right].reverse());
   const edgeArea=(points:readonly {x:number;y:number}[])=>points.slice(0,-1).reduce((sum,point,index)=>{const next=points[index+1]!;return sum+(point.x*next.y-next.x*point.y)/2;},0);expect(edgeArea(left)+edgeArea(right)).toBeCloseTo(0,9);expect(captureRingSignedArea(first[0]!.points)*captureRingSignedArea(first[1]!.points)).toBeGreaterThan(0);
+  for(let index=0;index<left.length-1;index+=1){const start=left[index]!,end=left[index+1]!,midpoint={x:(start.x+end.x)/2,y:(start.y+end.y)/2},length=Math.hypot(end.x-start.x,end.y-start.y),normal={x:-(end.y-start.y)/length*.01,y:(end.x-start.x)/length*.01};
+    for(const direction of [-1,1]){const probe={x:midpoint.x+normal.x*direction,y:midpoint.y+normal.y*direction},hits=first.filter(outline=>capturePointInGeometry(probe,[{outer:outline.points,holes:[]}])).length;expect(hits).toBe(1);}}
 });
 
-test('organic fictional islands remain disjoint after spacing-aware shared-edge refinement',()=>{
-  const cross=(a:{x:number;y:number},b:{x:number;y:number},c:{x:number;y:number})=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x),intersects=(a:{x:number;y:number},b:{x:number;y:number},c:{x:number;y:number},d:{x:number;y:number})=>{const ab1=cross(a,b,c),ab2=cross(a,b,d),cd1=cross(c,d,a),cd2=cross(c,d,b);return ab1*ab2<0&&cd1*cd2<0;},bounds=(points:readonly {x:number;y:number}[])=>({left:Math.min(...points.map(point=>point.x)),right:Math.max(...points.map(point=>point.x)),top:Math.min(...points.map(point=>point.y)),bottom:Math.max(...points.map(point=>point.y))});
-  for(const mapId of ['archipelago','ringlands'] as const){const map=getCaptureMap(mapId);for(let leftIndex=0;leftIndex<map.territories.length;leftIndex+=1)for(let rightIndex=leftIndex+1;rightIndex<map.territories.length;rightIndex+=1){const left=map.territories[leftIndex]!,right=map.territories[rightIndex]!,a=bounds(left.points),b=bounds(right.points);if(a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top)continue;expect(capturePointInGeometry(left.center,right.geometry)||capturePointInGeometry(right.center,left.geometry)).toBe(false);for(let leftEdge=0;leftEdge<left.points.length;leftEdge+=1)for(let rightEdge=0;rightEdge<right.points.length;rightEdge+=1)expect(intersects(left.points[leftEdge]!,left.points[(leftEdge+1)%left.points.length]!,right.points[rightEdge]!,right.points[(rightEdge+1)%right.points.length]!)).toBe(false);}}
+test('radial fictional coasts are dense, deterministic, seed-distinct, bounded, concave, and interior-labelled',()=>{
+  const center={x:50,y:50},centers=[center,{x:90,y:50}],options={seed:'island-test',mapWidth:100,mapHeight:100,desiredRadius:40,clearance:10,margin:3,samples:72};
+  const first=buildCaptureIslandCoast('sample',center,centers,options);expect(first).toEqual(buildCaptureIslandCoast('sample',center,centers,options));expect(first).not.toEqual(buildCaptureIslandCoast('sample',center,centers,{...options,seed:'other-seed'}));expect(first).toHaveLength(72);
+  expect(Math.max(...first.map(point=>Math.hypot(point.x-center.x,point.y-center.y)))).toBeLessThanOrEqual(15.0001);expect(capturePointInGeometry(center,[{outer:first,holes:[]}])).toBe(true);
+  for(const mapId of ['archipelago','ringlands'] as const){const map=getCaptureMap(mapId),clearance=mapId==='ringlands'?8:10;
+    for(const territory of map.territories){expect(territory.points).toHaveLength(72);expect(capturePointInGeometry(territory.center,territory.geometry)).toBe(true);expect(territory.points.every(point=>Number.isFinite(point.x)&&Number.isFinite(point.y)&&point.x>=0&&point.x<=map.width&&point.y>=0&&point.y<=map.height)).toBe(true);
+      const radius=Math.max(...territory.points.map(point=>Math.hypot(point.x-territory.center.x,point.y-territory.center.y))),nearest=Math.min(...map.territories.filter(other=>other.id!==territory.id).map(other=>Math.hypot(other.center.x-territory.center.x,other.center.y-territory.center.y)));
+      expect(radius*2).toBeLessThanOrEqual(nearest-clearance+.001);const orientation=Math.sign(captureRingSignedArea(territory.points)),concave=territory.points.filter((point,index,points)=>{const previous=points[(index+points.length-1)%points.length]!,next=points[(index+1)%points.length]!,turn=(point.x-previous.x)*(next.y-point.y)-(point.y-previous.y)*(next.x-point.x);return Math.sign(turn)!==0&&Math.sign(turn)!==orientation;});expect(concave.length).toBeGreaterThanOrEqual(4);
+    }
+  }
+});
+
+test('current fictional islands have strict disjoint geometry, including edges and containment',()=>{
+  const cross=(a:{x:number;y:number},b:{x:number;y:number},c:{x:number;y:number})=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x),onSegment=(a:{x:number;y:number},b:{x:number;y:number},point:{x:number;y:number})=>Math.abs(cross(a,b,point))<1e-7&&point.x>=Math.min(a.x,b.x)-1e-7&&point.x<=Math.max(a.x,b.x)+1e-7&&point.y>=Math.min(a.y,b.y)-1e-7&&point.y<=Math.max(a.y,b.y)+1e-7,intersects=(a:{x:number;y:number},b:{x:number;y:number},c:{x:number;y:number},d:{x:number;y:number})=>{const ab1=cross(a,b,c),ab2=cross(a,b,d),cd1=cross(c,d,a),cd2=cross(c,d,b);return ab1*ab2<0&&cd1*cd2<0||onSegment(a,b,c)||onSegment(a,b,d)||onSegment(c,d,a)||onSegment(c,d,b);},bounds=(points:readonly {x:number;y:number}[])=>({left:Math.min(...points.map(point=>point.x)),right:Math.max(...points.map(point=>point.x)),top:Math.min(...points.map(point=>point.y)),bottom:Math.max(...points.map(point=>point.y))});
+  for(const mapId of ['archipelago','ringlands'] as const){const map=getCaptureMap(mapId),collisions:string[]=[];for(let leftIndex=0;leftIndex<map.territories.length;leftIndex+=1)for(let rightIndex=leftIndex+1;rightIndex<map.territories.length;rightIndex+=1){const left=map.territories[leftIndex]!,right=map.territories[rightIndex]!,a=bounds(left.points),b=bounds(right.points);if(a.right<b.left||b.right<a.left||a.bottom<b.top||b.bottom<a.top)continue;
+      if(left.points.some(point=>capturePointInGeometry(point,right.geometry))||right.points.some(point=>capturePointInGeometry(point,left.geometry)))collisions.push(`${left.id}:${right.id}:containment`);
+      edgeScan:for(let leftEdge=0;leftEdge<left.points.length;leftEdge+=1)for(let rightEdge=0;rightEdge<right.points.length;rightEdge+=1)if(intersects(left.points[leftEdge]!,left.points[(leftEdge+1)%left.points.length]!,right.points[rightEdge]!,right.points[(rightEdge+1)%right.points.length]!)){collisions.push(`${left.id}:${right.id}:edge`);break edgeScan;}}
+    expect(collisions).toEqual([]);
+  }
+});
+
+test('fictional IDs, names, adjacency, routes, regions, and bonuses retain their frozen fingerprints',()=>{
+  const fingerprint=(mapId:'archipelago'|'ringlands')=>{const map=getCaptureMap(mapId),graph={regions:map.regions.map(region=>({id:region.id,name:region.name,bonus:region.bonus,color:region.color,territoryIds:region.territoryIds})),territories:map.territories.map(territory=>({id:territory.id,name:territory.name,regionId:territory.regionId,adjacent:territory.adjacent})),routes:map.routes};let value=2166136261;for(const character of JSON.stringify(graph)){value^=character.charCodeAt(0);value=Math.imul(value,16777619);}return(value>>>0).toString(16);};
+  expect({archipelago:fingerprint('archipelago'),ringlands:fingerprint('ringlands')}).toEqual({archipelago:'ff84b488',ringlands:'e5627b49'});
 });
 
 test('Atlas graph identity, nodes, edges, routes, regions, and bonuses exactly match the pre-geography baseline',()=>{

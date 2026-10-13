@@ -60,18 +60,35 @@ difference at the 0.01-unit precision grid. The generated geometry SHA-256 is
 Regeneration and byte comparison commands are in the package
 [authoring README](../packages/game-capture-globe/authoring/README.md).
 
-## Shared-edge refinement for fictional maps
+## Fictional coasts and shared-edge refinement
 
-Far Archipelagos and Ringlands use `refineCaptureOutlines` rather than
-independently smoothing each polygon. The routine canonicalizes each
-undirected source segment, generates one deterministic bounded organic point
-chain from the segment key and authored seed, caches it, and gives a neighbor
-the exact reversed chain. Shared borders therefore cannot diverge into gaps or
-overlaps. Refinement amplitude is capped by both segment length and the map's
-maximum offset. Current island radii are also capped from nearest-neighbor
-spacing before refinement, preventing the dense inner Ringlands from
-overlapping. Tests cover determinism, exact reversed shared chains, edge-area
-cancellation, and disjoint current islands.
+Far Archipelagos and Ringlands are separate islands, not a tessellation. Each
+current coast comes from `buildCaptureIslandCoast`, keyed by the versioned map
+seed and stable territory ID. It densely samples 72 angles around the unchanged
+interior marker. Frequencies 2 and 3 establish the large-scale silhouette;
+frequencies 5, 7, and a very restrained 11 add successively smaller detail.
+Independent smooth periodic features cut a broad primary bay and a smaller bay
+and extend two headlands. These low-frequency curves are intentionally
+different from random displacement on every edge: the result has broad
+landform structure without a jagged outline.
+
+The generated coast is star-shaped around its marker. Its farthest vertex is
+uniformly scaled into the smallest of the authored design radius, the map-edge
+radius, and half the nearest-marker distance after a clearance allowance. This
+circle bound makes the disjointness guarantee independent of the precise
+lobes. Coordinates are rounded to four decimal places only after scaling.
+Tests cover repeatability, seed variation, 72 finite bounded vertices, several
+actual concave turns per island, interior hit testing, strict edge and
+containment disjointness, and frozen fictional IDs/names/graphs/bonuses.
+
+`refineCaptureOutlines` remains the reusable path for a future fictional map
+whose territories really touch. It canonicalizes every undirected source
+segment, generates and caches one bounded chain from the segment key and seed,
+and gives the peer the exact reversed chain. Tests verify exact reversal,
+signed-area cancellation, and that probes on both sides of every refined
+shared segment belong to exactly one peer, ruling out local gaps and overlaps.
+The current disjoint islands deliberately do not run this boundary routine:
+inventing shared land borders where the art shows water would be misleading.
 
 For a future adjoining fictional map:
 
@@ -82,16 +99,23 @@ For a future adjoining fictional map:
 - tune target segment length and offset globally, not per territory;
 - retain the disjoint/shared-edge audit before accepting generated art.
 
+The radial constructor is not a general coastline model. It produces one
+simple star-shaped ring: no holes, detached islets, overhangs, or fjords that
+wind behind a headland. Very tightly spaced Ringlands core islands are reduced
+by the safety cap and are substantially covered by their preserved gameplay
+markers. Those constraints are preferable to overlap or moving the markers.
+
 ## Visual and interaction evidence
 
-The preserved pre-change and current real-loopback Chromium captures are under
-`evidence/capture-globe/geography/`. The before set contains the former fake
-Atlas clusters at phone and tablet sizes. The after set contains full and
-actual map-component captures for Atlas Front, Far Archipelagos, and Ringlands
-at 320×640 and 1024×768. The same after run verifies selection, two-contact
-pinch, one-contact pan, mouse-wheel zoom, fit/reset, 48dp controls, all 48
-territories, 2–8-seat setup, card art, no nested gameplay scrolling, and no
-browser/page/HTTP errors over `http://127.0.0.1:8127`.
+The preserved Natural Earth evidence remains under
+`evidence/capture-globe/geography/`. The fictional-coast comparison is under
+`evidence/capture-globe/fictional-refinement/`, split into `before` and `after`.
+Both sides include full and actual map-component captures of Far Archipelagos
+and Ringlands at 320×640 and 1024×768, plus the same components at 1.44× zoom.
+The after runner also verifies selection, two-contact pinch, one-contact pan,
+mouse-wheel zoom, fit/reset, 48dp controls, all 48 territories, 2–8-seat setup,
+card art, no nested gameplay scrolling, and no browser/page/HTTP errors over
+`http://127.0.0.1:8127`.
 
 These are software Chromium and exported-app proofs, not physical-device,
 installed Android, GPU-driver, or household-LAN claims.

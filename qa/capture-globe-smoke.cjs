@@ -72,8 +72,10 @@ module.exports=async function captureGlobeSmoke(page,viewport,output){
       await button('New').click();await page.getByTestId('board-game-dialog').waitFor();await page.getByRole('radio',{name:mapName,exact:true}).click();await button('Start new match').click();
       await page.getByTestId('capture-map').waitFor();await page.getByText(new RegExp(mapName.toUpperCase())).waitFor();
       await screenshotAndCrop(page.getByTestId('capture-map'),path.join(beforeDir,`after-${mapId}-full-${viewport.name}.png`),path.join(beforeDir,`after-${mapId}-component-${viewport.name}.png`));
+      await button('Zoom in').click();await button('Zoom in').click();await pause(40);const detail=await matrix(page);assert(detail.a>1.4&&detail.a<1.45,`${mapName} detail evidence uses the expected 1.44x zoom`);
+      await screenshotAndCrop(page.getByTestId('capture-map'),path.join(beforeDir,`zoom-${mapId}-full-${viewport.name}.png`),path.join(beforeDir,`zoom-${mapId}-component-${viewport.name}.png`));await button('Fit map').click();
     }
     await button('All games').click();await button('Play Capture the Globe').waitFor();
-    return{viewport:viewport.name,territories:48,touch:true,pinch:true,pan:true,wheel:true,fit:true,setupSeats:[2,8],renderer:'chromium-headless-software',screenshots:{before:true,after:true,component:true,maps:['globe','archipelago','ringlands']}};
+    return{viewport:viewport.name,territories:48,touch:true,pinch:true,pan:true,wheel:true,fit:true,setupSeats:[2,8],renderer:'chromium-headless-software',screenshots:{before:true,after:true,component:true,fictionalZoomDetail:true,maps:['globe','archipelago','ringlands']}};
   }finally{await cdp.detach();}
 };
