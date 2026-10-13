@@ -121,7 +121,7 @@ test('rooms enforce admission, seats, readiness, host start, and module bounds',
   assert.equal(room.status, 'started');
   assert.equal(room.matchId, started.matchId);
   assert.deepEqual(createProductionRegistry().manifests().map(item => item.gameId).sort(), [
-    'checkers.american.v1', 'chess.casual.v1',
+    'capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1',
   ]);
 });
 
@@ -374,7 +374,7 @@ test('draw offers, decline, acceptance, resignation, reconstruction, and two-pla
     multiActor.host.sessionToken, lifecycle(multiActor.matchId, 'three_actor_draw', 0, { type: 'draw.offer' }),
   );
   assert.equal(rejected.status, 'rejected');
-  assert.equal(rejected.status === 'rejected' ? rejected.gameCode : null, 'two-player-lifecycle-required');
+  assert.equal(rejected.status === 'rejected' ? rejected.gameCode : null, 'two-human-player-lifecycle-required');
 
   const revoked = await setupMatch(services, false);
   await services.pool.query(

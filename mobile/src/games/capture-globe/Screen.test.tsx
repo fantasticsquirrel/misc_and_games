@@ -1,8 +1,10 @@
 import React from 'react';
+import { Platform, StyleSheet } from 'react-native';
 import { act, cleanup, fireEvent, render } from '@testing-library/react-native';
-import { createCaptureGame } from '@little-game-hub/game-capture-globe';
+import { captureTradeSets, createCaptureGame, getCaptureMap, type CaptureState } from '@little-game-hub/game-capture-globe';
 import { LanMultiplayerClient, createMemoryVault } from '@little-game-hub/multiplayer-client';
 import { createStore, emptyData } from '../../storage/store';
+import { GlobeMap, installMapWheelZoom } from './GlobeMap';
 import Screen from './Screen';
 
 const random={integer:()=>91};
@@ -10,14 +12,50 @@ afterEach(()=>{cleanup();jest.clearAllTimers();jest.useRealTimers();});
 
 test('renders the complete authored map, accessible non-gesture controls, researched help, and 2–8 mixed-seat setup',()=>{
   const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={emptyData()}/>);
-  expect(view.getAllByTestId(/^territory-/)).toHaveLength(48);
+  act(()=>view.getByTestId('capture-globe-screen').props.onLayout({nativeEvent:{layout:{width:320,height:640}}}));
+  expect(StyleSheet.flatten(view.getByTestId('capture-header').props.style).flexDirection).toBeUndefined();
+  act(()=>view.getByTestId('capture-map').props.onLayout({nativeEvent:{layout:{width:300,height:520}}}));
+  expect(StyleSheet.flatten(view.getByTestId('capture-map-geography').props.style)).toMatchObject({width:300,height:186,top:167});
+  expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(48);
   expect(view.getAllByTestId(/^capture-shape-/)).toHaveLength(48);
-  for(const label of ['Zoom in','Zoom out','Fit map','Reset map and selection'])expect(view.getByRole('button',{name:label})).toBeTruthy();
+  expect(view.getByTestId('map-command-rail')).toBeTruthy();expect(view.queryAllByTestId(/^territory-label-/)).toHaveLength(0);
+  for(const label of ['Zoom in','Zoom out','Fit map','Reset map and selection'])expect(StyleSheet.flatten(view.getByRole('button',{name:label}).props.style)).toMatchObject({width:48,minHeight:48});
+  fireEvent.press(view.getByRole('button',{name:'Zoom in'}));fireEvent.press(view.getByRole('button',{name:'Zoom in'}));fireEvent.press(view.getByRole('button',{name:'Zoom in'}));
+  expect(view.queryAllByTestId(/^territory-label-/).length).toBeGreaterThan(0);expect(view.queryAllByTestId(/^territory-label-/).length).toBeLessThan(48);
+  fireEvent.press(view.getByRole('button',{name:'Fit map'}));expect(view.queryAllByTestId(/^territory-label-/)).toHaveLength(0);
+  act(()=>view.getByTestId('capture-globe-screen').props.onLayout({nativeEvent:{layout:{width:900,height:700}}}));expect(StyleSheet.flatten(view.getByTestId('capture-header').props.style).flexDirection).toBe('row');
   fireEvent.press(view.getByRole('button',{name:'Help'}));expect(view.getByText(/Defenders roll up to two and win ties/)).toBeTruthy();fireEvent.press(view.getByRole('button',{name:'Close'}));
   fireEvent.press(view.getByRole('button',{name:'New'}));for(let count=2;count<=8;count+=1)expect(view.getByRole('button',{name:`${count} seats`})).toBeTruthy();
   fireEvent.press(view.getByRole('button',{name:'8 seats'}));expect(view.getByText('Seat 8')).toBeTruthy();
   expect(view.getAllByText(/^Seat [1-8]$/)).toHaveLength(8);fireEvent.press(view.getByRole('button',{name:'Start new match'}));
-  expect(view.getAllByTestId(/^territory-/)).toHaveLength(48);expect(view.queryByRole('button',{name:/undo/i})).toBeNull();
+  expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(48);expect(view.queryByRole('button',{name:/undo/i})).toBeNull();
+});
+
+test('overlapping 48dp territory targets resolve to the nearest authored center',()=>{
+  const map=getCaptureMap('globe'),state=createCaptureGame({mapId:'globe',seed:91},['seat_1','seat_2','seat_3'],{random}),onTerritory=jest.fn();
+  let pair:[typeof map.territories[number],typeof map.territories[number]]=[map.territories[0]!,map.territories[1]!],distance=Infinity;
+  for(const left of map.territories)for(const right of map.territories)if(left.id<right.id){const next=Math.hypot(left.center.x-right.center.x,left.center.y-right.center.y);if(next<distance){distance=next;pair=[left,right];}}
+  const view=render(<GlobeMap mapId="globe" territories={state.territories} players={state.players.map(player=>player.actorId)} selected={null} onTerritory={onTerritory} testID="semantic-map"/>);
+  act(()=>view.getByTestId('semantic-map').props.onLayout({nativeEvent:{layout:{width:300,height:220}}}));
+  expect(StyleSheet.flatten(view.getByTestId(`territory-${pair[1].id}`).props.style).width).toBe(48);
+  const fit=.3,left=pair[1].center.x*fit-24,top=17+pair[1].center.y*fit-24;
+  fireEvent.press(view.getByTestId(`territory-${pair[1].id}`),{nativeEvent:{locationX:pair[0].center.x*fit-left,locationY:17+pair[0].center.y*fit-top}});
+  expect(distance*fit).toBeLessThan(48);expect(onTerritory).toHaveBeenCalledWith(pair[0].id);
+});
+
+test('web wheel zoom uses a nonpassive native listener, remains bounded, and removes the listener',()=>{
+  const platform=jest.replaceProperty(Platform,'OS','web'),state=createCaptureGame({mapId:'globe',seed:91},['seat_1','seat_2'],{random});
+  let wheel:((event:{deltaY:number;preventDefault:()=>void})=>void)|undefined;
+  const node={addEventListener:jest.fn((_type:'wheel',listener:NonNullable<typeof wheel>,_options:{passive:false})=>{wheel=listener;}),removeEventListener:jest.fn()};
+  try{
+    let transform={scale:1,x:0,y:0};const cleanupWheel=installMapWheelZoom(node,()=>({width:300,height:220}),updater=>{transform=updater(transform);});
+    expect(node.addEventListener).toHaveBeenCalledWith('wheel',expect.any(Function),{passive:false});
+    const view=render(<GlobeMap mapId="globe" territories={state.territories} players={state.players.map(player=>player.actorId)} selected={null} onTerritory={()=>{}} testID="wheel-map"/>);
+    expect(view.getByTestId('wheel-map').props.onWheel).toBeUndefined();
+    const preventDefault=jest.fn();act(()=>{for(let count=0;count<20;count+=1)wheel!({deltaY:-120,preventDefault});});
+    expect(preventDefault).toHaveBeenCalledTimes(20);expect(transform.scale).toBe(3.2);
+    const listener=node.addEventListener.mock.calls[0]![1];cleanupWheel();expect(node.removeEventListener).toHaveBeenCalledWith('wheel',listener);view.unmount();
+  }finally{platform.restore();}
 });
 
 test('restored computer work never runs until explicit Resume and checkpoints only the capture slot',async()=>{
@@ -26,8 +64,24 @@ test('restored computer work never runs until explicit Resume and checkpoints on
   let raw:string|null=JSON.stringify(data);const store=createStore({getItem:async()=>raw,setItem:async(_key,value)=>{raw=value;}});await store.hydrate();
   const view=render(<Screen store={store} data={store.getSnapshot().data}/>);expect(view.getByRole('button',{name:'Resume computer'})).toBeTruthy();
   const before=view.getByText(/Turn 1/).props.children;act(()=>jest.advanceTimersByTime(5000));expect(view.getByText(/Turn 1/).props.children).toBe(before);
-  fireEvent.press(view.getByRole('button',{name:'Resume computer'}));act(()=>jest.advanceTimersByTime(200));await act(async()=>{await store.flush();});
+  fireEvent.press(view.getByRole('button',{name:'Resume computer'}));expect(view.getByRole('button',{name:'Computer moving…'})).toBeDisabled();expect(view.getByRole('button',{name:'New'})).toBeDisabled();expect(view.getByRole('button',{name:'Help'})).toBeDisabled();
+  act(()=>jest.advanceTimersByTime(200));await act(async()=>{await store.flush();});
   expect(raw).not.toBeNull();const disk=JSON.parse(raw!);expect(disk.sessions.chess).toEqual({version:1,state:{preserved:true}});expect(disk.sessions['capture-globe']).toBeTruthy();
+});
+
+test('large card rewards follow the normal trade, territory selection, and bulk deployment path',()=>{
+  const state=JSON.parse(JSON.stringify(createCaptureGame({mapId:'globe',seed:144},['seat_1','seat_2','seat_3'],{random}))) as any;
+  const actor='seat_1',all=[...state.deck],set=captureTradeSets(all).find(ids=>ids.every(id=>all.find((card:any)=>card.id===id)?.symbol!=='wild'))!,setIds=new Set(set),extras=all.filter((card:any)=>!setIds.has(card.id)).slice(0,2),cards=[...set.map(id=>all.find((card:any)=>card.id===id)),...extras],cardIds=new Set(cards.map((card:any)=>card.id));
+  state.deck=state.deck.filter((card:any)=>!cardIds.has(card.id));state.players[0].cards=cards;state.tradeCount=25;
+  for(const card of cards.slice(0,3))if(card.territoryId)state.territories[card.territoryId].owner='seat_2';
+  const data=emptyData();data.sessions['capture-globe']={version:1,state:{state:state as CaptureState,seats:[{kind:'human',level:3},{kind:'computer',level:3},{kind:'computer',level:2}],held:false}};
+  const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={data}/>);fireEvent.press(view.getByRole('button',{name:'Trade required'}));
+  expect(view.queryByText(new RegExp(cards[0].territoryId))).toBeNull();
+  for(const card of cards.slice(0,3)){const name=getCaptureMap('globe').territories.find(territory=>territory.id===card.territoryId)!.name;fireEvent.press(view.getByRole('radio',{name:`${card.symbol} · ${name}`}));}
+  fireEvent.press(view.getByRole('button',{name:'Trade selected cards'}));fireEvent.press(view.getByRole('button',{name:'Deploy troops'}));
+  const target=Object.keys(state.territories).find(id=>state.territories[id].owner===actor)!,targetName=getCaptureMap('globe').territories.find(territory=>territory.id===target)!.name;fireEvent.press(view.getByTestId(`territory-${target}`));expect(view.getByRole('button',{name:'Deploy all here'})).toBeEnabled();
+  expect(view.getByTestId('selection-summary').props.children).toContain(targetName);
+  expect(view.getByText(/Deploy · 1\d\d troops/)).toBeTruthy();fireEvent.press(view.getByRole('button',{name:'Deploy all here'}));expect(view.getByRole('button',{name:'Begin attacks'})).toBeEnabled();
 });
 
 test('canceling setup and suspending a human turn never leave the turn-based map latched',()=>{

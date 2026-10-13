@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
-import { captureGlobeGameModule, currentCaptureActor, type CaptureState } from '@little-game-hub/game-capture-globe';
+import { captureGlobeGameModule, createCaptureGame, currentCaptureActor, type CaptureState } from '@little-game-hub/game-capture-globe';
 import type { ComputerAdvanceCommand, GameActionCommand, MatchLifecycleCommand } from '@little-game-hub/protocol';
 import { LobbyService, MatchCoordinator, createProductionRegistry } from '../src/index.js';
 import { createServices, pair, resetDatabase, type Services } from './helpers.js';
@@ -98,6 +98,50 @@ test('computer advancement is explicit, bounded, atomic, durable across service 
     reconstructed.advanceComputers(match.host.sessionToken,advance(match.matchId,'bot_receipt',6)),
     (error:unknown)=>(error as {code?:string}).code==='command-id-reused',
   );
+});
+
+test('a multi-computer chain persists progress across 64-action receipts without exceeding the client response bound',async()=>{
+  const match=await startMixed(5,2);
+  await services.pool.query(
+    `UPDATE match_seats
+        SET ai_level = CASE actor_id WHEN 'seat_2' THEN 2 WHEN 'seat_3' THEN 3 WHEN 'seat_4' THEN 4 WHEN 'seat_5' THEN 5 ELSE ai_level END
+      WHERE match_id=$1`,
+    [match.matchId],
+  );
+  const deterministic=createCaptureGame({mapId:'archipelago',seed:1},['seat_1','seat_2','seat_3','seat_4','seat_5'],{random:{integer:()=>0}});
+  await services.pool.query(
+    'UPDATE matches SET canonical_state=$2::jsonb,outcome=$3::jsonb WHERE id=$1',
+    [match.matchId,JSON.stringify(captureGlobeGameModule.serializeState(deterministic)),JSON.stringify(captureGlobeGameModule.getOutcome(deterministic))],
+  );
+  let revision=0;
+  const startView=await match.coordinator.getMatchView(match.host.sessionToken,match.matchId,0);
+  const projection=startView.state as {reinforcements:number;territories:Record<string,{owner:string}>};
+  const territoryId=Object.entries(projection.territories).find(([,value])=>value.owner==='seat_1')![0];
+  for(const [id,action] of [
+    ['chain_begin',{type:'begin-deploy'}],
+    ['chain_deploy',{type:'deploy',territoryId,troops:projection.reinforcements}],
+    ['chain_finish',{type:'finish-deploy'}],
+    ['chain_attack_done',{type:'end-attack'}],
+    ['chain_turn_done',{type:'end-turn'}],
+  ] as const){
+    const result=await match.coordinator.executeAction(match.host.sessionToken,gameAction(match.matchId,id,revision,action));
+    assert.equal(result.status,'accepted');if(result.status==='accepted')revision=result.revision;
+  }
+  const first=await match.coordinator.advanceComputers(match.host.sessionToken,advance(match.matchId,'chain_first',revision));
+  assert.equal(first.status,'accepted');if(first.status!=='accepted')return;
+  assert.equal(first.actions,64);assert.equal(first.complete,false);
+  const midView=await match.coordinator.getMatchView(match.host.sessionToken,match.matchId,first.revision);
+  assert.deepEqual(midView.computerTurn,{actorId:'seat_5',level:5});
+  const second=await match.coordinator.advanceComputers(match.host.sessionToken,advance(match.matchId,'chain_second',first.revision));
+  assert.equal(second.status,'accepted');if(second.status!=='accepted')return;
+  assert(second.actions>0&&second.actions<=64);assert.equal(second.complete,true);
+  const finalView=await match.coordinator.getMatchView(match.host.sessionToken,match.matchId,second.revision);
+  assert.equal((finalView.state as {turnActorId:string|null}).turnActorId,'seat_1');assert.equal(finalView.computerTurn,null);
+  const receipts=await services.pool.query<{actions:number}>(
+    `SELECT (response->>'actions')::int AS actions FROM bot_advance_receipts WHERE match_id=$1 ORDER BY created_at`,
+    [match.matchId],
+  );
+  assert.deepEqual(receipts.rows.map(row=>row.actions),[64,second.actions]);
 });
 
 test('server projections expose only the viewer hand and never the deck or deterministic random stream',async()=>{

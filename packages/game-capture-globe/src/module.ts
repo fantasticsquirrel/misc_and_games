@@ -48,7 +48,7 @@ export const captureGlobeGameModule:GameModule<
     return{mapId:state.mapId,turnActorId:currentCaptureActor(state),phase:state.phase,reinforcements:state.reinforcements,pendingOccupation:state.pendingOccupation?{...state.pendingOccupation}:null,
       territories:Object.fromEntries(Object.entries(state.territories).map(([id,territory])=>[id,{...territory}])),players:capturePublicPlayerStats(state),
       hand:viewer.kind==='actor'?state.players.find(player=>player.actorId===viewer.actorId)?.cards.map(card=>({...card}))??[]:[],tradeCount:state.tradeCount,turnNumber:state.turnNumber,
-      winner:state.winner,conqueredThisTurn:state.conqueredThisTurn};
+      winner:state.winner,conqueredThisTurn:state.conqueredThisTurn,cardBonusAvailable:state.cardBonusesThisTurn===0};
   },
   projectEvent(event,viewer){
     if(event.type==='card.drawn')return viewer.kind==='actor'&&viewer.actorId===event.actorId?{...event,card:{...event.card}}:{type:'card.drawn',actorId:event.actorId};

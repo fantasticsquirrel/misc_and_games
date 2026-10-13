@@ -10,8 +10,8 @@ Optional household-LAN play is a separate, explicitly selected mode. The paired 
 
 Chess legality uses the locally bundled `chess.js` 1.4.0 library (BSD-2-Clause). It has no AI service or network dependency. Checkers and Capture use independent in-house pure engines. See `THIRD_PARTY_NOTICES.md`; include this notice with any binary distribution.
 
-## Initial dependency audit
+## Current dependency release gate
 
-The SDK 56 lockfile reports 10 moderate dependency entries and no high/critical entries. These trace to one advisory, [GHSA-w5hq-g745-h8pq](https://github.com/advisories/GHSA-w5hq-g745-h8pq), for `uuid` buffer bounds in v3/v5/v6 APIs. `npm explain uuid` places `uuid@7.0.3` under `xcode@3.0.1` in Expo’s native-project tooling. The game engines and screens do not import it. This is a tooling-chain exposure, not ten independently identified game runtime vulnerabilities.
+The latest parent-host `npm audit --omit=dev` completed successfully against the current lockfile and reports **24 high, 0 critical/moderate** affected-package records. This is actual audit evidence, not an unavailable-registry result and not a clean-audit claim. npm expands the existing `braces` and `node-forge` advisory chains through their dependents; exact paths, risk boundaries, and upstream options are documented in [`multiplayer/APP.md`](multiplayer/APP.md). The findings remain a release gate even though they are in Expo/Metro build, test, and certificate tooling rather than the LAN server runtime graph.
 
-Do not use `npm audit fix --force`: the suggested fix in this audit was a downgrade to Expo 46 and would break the verified SDK alignment. Track an SDK-supported upstream fix and re-run the complete native/browser gates after changing the lockfile. This note is not a clean-audit claim.
+Dependency remediation is separately owned and was not attempted as part of the Capture correction. Do not use `npm audit fix --force`: npm proposes incompatible framework downgrades. Adopt an upstream patched release or a separately authorized aligned SDK migration, then rerun the complete release matrix.

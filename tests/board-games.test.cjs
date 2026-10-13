@@ -21,8 +21,39 @@ test('board-game journeys are wired into the existing CI browser runner',()=>{
 });
 test('Capture browser journey measures distinct contacts, bounded transforms, and before/after full plus component screenshots',()=>{
   const source=text('qa/capture-globe-smoke.cjs');
+  const map=text('mobile/src/games/capture-globe/GlobeMap.tsx');
   for(const evidence of ['touchStart','touchMove','touchEnd','Fit map','before-full-','before-component-','after-full-','after-component-'])assert.ok(source.includes(evidence));
   assert.match(source,/pinch never accepts a territory tap/);assert.match(source,/pan does not move the page/);assert.match(source,/renderer:'chromium-headless-software'/);
+  assert.match(map,/<View testID="capture-map-canvas" pointerEvents="box-none" style=\{\[styles\.canvas,\{[^\n]*transform:/,'the transformed map canvas has a deterministic test contract');
+  assert.match(source,/page\.getByTestId\('capture-map-canvas'\)\.evaluate/,'transform evidence reads the transformed canvas directly');
+  assert.doesNotMatch(source,/\[data-testid="capture-map"\] > div/,'transform evidence does not depend on child order');
+  assert.match(source,/pinched\.a>1&&pinched\.a<=3\.2/,'pinch proof requires actual bounded scale growth');
+  assert.equal(source.match(/newCDPSession/g)?.length,1,'one CDP session owns every touch event in the smoke');
+  assert.match(source,/finally\{await cdp\.detach\(\);\}/,'the smoke always detaches its retained CDP session');
+  assert.match(source,/elementFromPoint/,'coordinate selection rejects territory targets hidden by overlapping peers');
+  assert.match(source,/territory&&\[\.\.\.territory\.children\]\.some\(child=>\{const style=getComputedStyle\(child\);return parseFloat\(style\.borderTopWidth\)>0&&style\.borderTopColor==='rgb\(255, 243, 196\)'/,'the touch must visibly select its exact territory');
+  assert.match(source,/deploy instanceof HTMLButtonElement&&!deploy\.disabled&&deploy\.getAttribute\('aria-disabled'\)!==\s*'true'/,'the touch must enable the real native bulk-deployment action without requiring aria-disabled="false"');
+  assert.doesNotMatch(source,/getAttribute\('aria-selected'\)/,'the web smoke does not wait on native-only accessibilityState forwarding');
+  assert.match(source,/Math\.hypot\(panned\.e-pinched\.e,panned\.f-pinched\.f\)>5/,'pan proof requires a real translation change');
+  assert.match(source,/pinch release leaves every territory unselected/);assert.match(source,/pan release leaves every territory unselected/);
+});
+test('Capture browser territory collections include only interactive controls',()=>{
+  for(const file of ['qa/capture-globe-smoke.cjs','qa/sessions-smoke.cjs']){
+    const source=text(file);
+    assert.match(source,/const territorySelector='\[role="button"\]\[data-testid\^="territory-"\]'/,file);
+    assert.doesNotMatch(source,/(?<!\[role="button"\])\[data-testid\^="territory-"\]/,file);
+  }
+});
+test('Capture persistence journey selects without saving, then explicitly confirms deployment',()=>{
+  const source=text('qa/sessions-smoke.cjs'),start=source.indexOf("}else if(id==='capture-globe'){"),end=source.indexOf('}else{',start+1),journey=source.slice(start,end);
+  assert(start>=0&&end>start,'Capture has a dedicated persistence journey');
+  assert.match(journey,/const beforeSelection=await session\(\)/);
+  assert.match(journey,/await owned\.press\('Enter'\)/,'selection uses explicit keyboard activation instead of an obscured coordinate');
+  assert.doesNotMatch(journey,/force:true/,'selection never forces a click through an overlapping peer');
+  assert.match(journey,/assert\.deepEqual\(await session\(\),beforeSelection,'Capture territory selection is UI-only'\)/);
+  assert.match(journey,/await deployAll\.click\(\)/,'the journey confirms Deploy all here');
+  assert.match(journey,/state\?\.state\?\.reinforcements===0/,'the journey waits for the confirmed deployment to persist');
+  assert(journey.indexOf("owned.press('Enter')")<journey.indexOf('deployAll.click()'),'selection precedes confirmation');
 });
 test('both board cards advertise the five-level computer and two-player modes',()=>{
   const registry=text('mobile/src/games/registry.ts');

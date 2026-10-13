@@ -258,19 +258,35 @@ export class MatchCoordinator {
       const byActor = new Map(seats.rows.map(seat => [seat.actor_id, seat]));
       let state = decoded.state;
       const canonicalEvents: unknown[] = [];
-      const maxActions = 64;
+      const maxActorActions = 64;
+      const budgetFor = (seat: typeof seats.rows[number]): number => {
+        const budget = module.computerActionBudget?.(seat.ai_level!) ?? maxActorActions;
+        if (!Number.isInteger(budget) || budget < 1 || budget > maxActorActions) throw new Error('Computer policy declared an invalid action budget');
+        return budget;
+      };
+      // The client and wire contract bound one durable advancement receipt to
+      // 64 actions. Actor budgets are independent within that transaction, but
+      // consecutive actors must continue in a later explicit request when the
+      // transaction-wide response limit is reached.
+      const maxActions = maxActorActions;
       let actions = 0;
       let actionActor: string | undefined;
       let actorActions = 0;
+      let actorBudget = 0;
+      const advancedActors = new Set<string>();
       while (actions < maxActions) {
         const phase = module.getPhase(state);
         const actorId = phase.eligibleActors[0];
         if (!actorId) break;
         const seat = byActor.get(actorId);
         if (!seat || seat.seat_kind !== 'computer' || seat.ai_level === null) break;
-        if (actionActor !== actorId) { actionActor = actorId; actorActions = 0; }
-        const actorBudget = module.computerActionBudget?.(seat.ai_level) ?? maxActions;
-        if (!Number.isInteger(actorBudget) || actorBudget < 1 || actorBudget > maxActions) throw new Error('Computer policy declared an invalid action budget');
+        if (actionActor !== actorId) {
+          if (advancedActors.has(actorId)) break;
+          advancedActors.add(actorId);
+          actionActor = actorId;
+          actorActions = 0;
+          actorBudget = budgetFor(seat);
+        }
         if (actorActions >= actorBudget) break;
         const action = module.chooseComputerAction(state, actorId, seat.ai_level);
         if (action === null) throw new Error('Computer policy returned no action for an eligible computer');

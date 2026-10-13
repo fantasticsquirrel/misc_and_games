@@ -27,6 +27,8 @@ export interface CaptureMapDefinition {
   readonly height: 620;
   readonly territories: readonly CaptureTerritoryDefinition[];
   readonly regions: readonly CaptureRegionDefinition[];
+  /** Only non-land connections rendered as dashed sea routes. */
+  readonly routes: readonly (readonly [string, string])[];
 }
 
 export interface CaptureCard {
@@ -80,7 +82,7 @@ export interface CaptureSettings {
 }
 
 export type CaptureAction =
-  | { readonly type: 'trade'; readonly cardIds: readonly number[] }
+  | { readonly type: 'trade'; readonly cardIds: readonly number[]; readonly bonusTerritoryId: string | null }
   | { readonly type: 'begin-deploy' }
   | { readonly type: 'deploy'; readonly territoryId: string; readonly troops: number }
   | { readonly type: 'finish-deploy' }
@@ -132,6 +134,7 @@ export interface CaptureProjection {
   readonly turnNumber: number;
   readonly winner: string | null;
   readonly conqueredThisTurn: boolean;
+  readonly cardBonusAvailable: boolean;
 }
 
 export interface CaptureAiBudget {

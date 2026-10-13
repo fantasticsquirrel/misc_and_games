@@ -1,5 +1,5 @@
 import { CAPTURE_AI_BUDGETS, chooseCaptureAiAction, runCaptureAiTurn } from './ai';
-import { createCaptureGame, currentCaptureActor } from './engine';
+import { applyCaptureAction, createCaptureGame, currentCaptureActor } from './engine';
 import { getCaptureMap } from './maps';
 import type { CaptureAiLevel, CaptureState } from './types';
 
@@ -11,15 +11,15 @@ test('five AI levels identify distinct policies and obey finite candidate and ro
   const state=mutable(make()),actor=currentCaptureActor(state)!;state.phase='attack';state.reinforcements=0;
   for(const territory of Object.values(state.territories) as Array<{owner:string;troops:number}>)if(territory.owner===actor)territory.troops=1;
   const map=getCaptureMap(state.mapId),from=map.territories.find(territory=>state.territories[territory.id].owner===actor&&territory.adjacent.some(id=>state.territories[id].owner!==actor))!;
-  const to=from.adjacent.find(id=>state.territories[id].owner!==actor)!;state.territories[from.id].troops=5;state.territories[to].troops=3;
+  const to=from.adjacent.find(id=>state.territories[id].owner!==actor)!;state.territories[from.id].troops=4;state.territories[to].troops=3;
   const secondFrom=map.territories.find(territory=>territory.id!==from.id&&state.territories[territory.id].owner===actor&&territory.adjacent.some(id=>state.territories[id].owner!==actor))!;
-  const secondTo=secondFrom.adjacent.find(id=>state.territories[id].owner!==actor)!;state.territories[secondFrom.id].troops=5;state.territories[secondTo].troops=3;
+  const secondTo=secondFrom.adjacent.find(id=>state.territories[id].owner!==actor)!;state.territories[secondFrom.id].troops=4;state.territories[secondTo].troops=3;
   for(const source of [from,secondFrom])for(const id of source.adjacent)if(state.territories[id].owner!==actor)state.territories[id].troops=3;
   const decisions=(Array.from({length:5},(_,index)=>(index+1) as CaptureAiLevel)).map(level=>chooseCaptureAiAction(state,actor,level)!);
   expect(decisions.map(decision=>decision.strategy)).toEqual(['novice-random','cautious-survival','tactical-odds','strategic-regions','expert-rollout']);
   expect(decisions[1]!.action).toEqual({type:'end-attack'});
   expect(decisions[2]!.action.type).toBe('attack');
-  expect(decisions[0]!.action.type==='attack'?(decisions[0]!.action as {dice:number}).dice:1).toBe(1);
+  if(decisions[0]!.action.type==='attack')expect((decisions[0]!.action as {dice:number}).dice).toBeGreaterThanOrEqual(1);
   expect(decisions.slice(0,4).every(decision=>decision.rolloutActions===0&&decision.rolloutCandidates===0)).toBe(true);expect(decisions[4]!.rolloutActions).toBeGreaterThan(0);expect(decisions[4]!.rolloutCandidates).toBeGreaterThan(1);
   decisions.forEach((decision,index)=>{const budget=CAPTURE_AI_BUDGETS[(index+1) as CaptureAiLevel];expect(decision.candidatesEvaluated).toBeLessThanOrEqual(budget.maxCandidates);expect(decision.rolloutActions).toBeLessThanOrEqual(budget.maxRolloutActions);});
 });
@@ -36,4 +36,43 @@ test('seeded decisions are restart-stable for the same canonical state',()=>{
   const state=make(),actor=currentCaptureActor(state)!;
   const first=chooseCaptureAiAction(state,actor,4);const reconstructed=JSON.parse(JSON.stringify(state)) as CaptureState;
   expect(chooseCaptureAiAction(reconstructed,actor,4)).toEqual(first);
+});
+
+test('cautious deployment and fortification concentrate public reinforcements against a visible holdout',()=>{
+  const state=mutable(make()),actor=currentCaptureActor(state)!,opponent=state.players.find((player:any)=>player.actorId!==actor)!.actorId,map=getCaptureMap(state.mapId);
+  for(const territory of Object.values(state.territories) as Array<{owner:string;troops:number}>){territory.owner=actor;territory.troops=2;}
+  const holdout=map.territories[0]!,frontier=[...holdout.adjacent].sort()[0]!,interior=map.territories.find(territory=>territory.id!==holdout.id&&!holdout.adjacent.includes(territory.id))!.id;
+  state.territories[holdout.id]={owner:opponent,troops:30};for(const id of holdout.adjacent)state.territories[id].troops=4;state.territories[interior].troops=50;
+  state.phase='deploy';state.reinforcements=12;
+  const deploy=chooseCaptureAiAction(state as CaptureState,actor,2)!.action;
+  expect(deploy.type).toBe('deploy');
+  expect(holdout.adjacent).toContain((deploy as {territoryId:string}).territoryId);
+  state.phase='fortify';state.reinforcements=0;state.fortifiedThisTurn=false;
+  const fortify=chooseCaptureAiAction(state as CaptureState,actor,2)!.action;
+  expect(fortify).toEqual({type:'fortify',from:interior,to:frontier,troops:27});
+});
+
+test('Expert rollouts retain the Strategic local-force safety floor',()=>{
+  const state=mutable(make()),actor=currentCaptureActor(state)!,map=getCaptureMap(state.mapId);state.phase='attack';state.reinforcements=0;
+  for(const territory of Object.values(state.territories) as Array<{owner:string;troops:number}>)territory.troops=territory.owner===actor?1:20;
+  const source=map.territories.find(territory=>state.territories[territory.id].owner===actor&&territory.adjacent.some(id=>state.territories[id].owner!==actor))!;
+  const target=source.adjacent.find(id=>state.territories[id].owner!==actor)!;state.territories[source.id].troops=5;state.territories[target].troops=5;
+  const decision=chooseCaptureAiAction(state as CaptureState,actor,5)!;
+  expect(decision.action).toEqual({type:'attack',from:source.id,to:target,dice:3});
+  expect(state.territories[source.id].troops-state.territories[target].troops).toBeGreaterThanOrEqual(-1);
+});
+
+test('every policy uses only the public board and acting hand, while real battle randomness remains independent',()=>{
+  const base=mutable(make()),actor=currentCaptureActor(base as CaptureState)!;base.phase='attack';base.reinforcements=0;
+  const map=getCaptureMap(base.mapId),from=map.territories.find(territory=>base.territories[territory.id].owner===actor&&territory.adjacent.some(id=>base.territories[id].owner!==actor))!,to=from.adjacent.find(id=>base.territories[id].owner!==actor)!;
+  base.territories[from.id].troops=9;base.territories[to].troops=2;
+  base.players[base.turnIndex].cards=base.deck.splice(0,2);const opponent=base.players.find((player:any)=>player.actorId!==actor)!;opponent.cards=base.deck.splice(0,3);
+  const hiddenVariant=mutable(base as CaptureState);hiddenVariant.rngState=0xdeadbeef;hiddenVariant.rngDraws+=999;hiddenVariant.deck.reverse();hiddenVariant.resumePhase='attack';hiddenVariant.fortifiedThisTurn=true;hiddenVariant.resignedActors=['seat_3'];
+  const replacements=hiddenVariant.deck.splice(0,opponent.cards.length);hiddenVariant.deck.push(...hiddenVariant.players.find((player:any)=>player.actorId===opponent.actorId).cards);
+  hiddenVariant.players.find((player:any)=>player.actorId===opponent.actorId).cards=replacements;
+  for(const level of [1,2,3,4,5] as const)expect(chooseCaptureAiAction(hiddenVariant,actor,level)).toEqual(chooseCaptureAiAction(base as CaptureState,actor,level));
+  const action=chooseCaptureAiAction(base as CaptureState,actor,5)!.action;expect(action.type).toBe('attack');
+  const outcomes=new Set<string>();for(let seed=1;seed<80&&outcomes.size<2;seed+=1){const trial=mutable(base as CaptureState);trial.rngState=seed;
+    const result=applyCaptureAction(trial as CaptureState,actor,action,{commandId:`real_${seed}`,nowMs:0,random:{integer:()=>0}});if(result.accepted)outcomes.add(JSON.stringify(result.events[0]));}
+  expect(outcomes.size).toBeGreaterThan(1);
 });

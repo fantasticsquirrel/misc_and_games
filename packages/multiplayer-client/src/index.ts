@@ -171,8 +171,12 @@ function checkersProjection(state: Record<string, unknown>, actions: unknown[]):
   }
   return state.lastTurn.every(validProjectedMove) && actions.every(validProjectedMove);
 }
-const CAPTURE_REGION_IDS={globe:['aurora','ember','jade','sable','brass','azure'],archipelago:['gale','orchid','lantern','mangrove','mirror','thunder'],ringlands:['outer-north','second-ring','third-ring','fourth-ring','inner-ring','core']} as const;
-function captureIds(mapId:keyof typeof CAPTURE_REGION_IDS):Set<string>{return new Set(CAPTURE_REGION_IDS[mapId].flatMap(region=>Array.from({length:8},(_,index)=>`${region}-${index+1}`)));}
+const CAPTURE_REGION_IDS={
+  globe:[['northreach',8],['southreach',6],['westfold',7],['sunlands',7],['eastreach',12],['isleward',8]],
+  archipelago:[['gale',8],['orchid',8],['lantern',8],['mangrove',8],['mirror',8],['thunder',8]],
+  ringlands:[['outer-north',8],['second-ring',8],['third-ring',8],['fourth-ring',8],['inner-ring',8],['core',8]],
+} as const;
+function captureIds(mapId:keyof typeof CAPTURE_REGION_IDS):Set<string>{return new Set(CAPTURE_REGION_IDS[mapId].flatMap(([region,count])=>Array.from({length:count},(_,index)=>`${region}-${index+1}`)));}
 function captureCard(value:unknown,ids:Set<string>):boolean{return record(value)&&exact(value,['id','territoryId','symbol'])&&Number.isInteger(value.id)&&Number(value.id)>=0&&Number(value.id)<50
   &&(value.territoryId===null||(typeof value.territoryId==='string'&&ids.has(value.territoryId)))&&['chevron','diamond','circle','wild'].includes(String(value.symbol));}
 function captureActionHint(value:unknown,ids:Set<string>):boolean{
@@ -188,10 +192,10 @@ function captureActionHint(value:unknown,ids:Set<string>):boolean{
     &&Number.isInteger(source.maxDice)&&Number(source.maxDice)>=1&&Number(source.maxDice)<=3);
 }
 function captureProjection(state:Record<string,unknown>,actions:unknown[],viewerActor:string|null):boolean{
-  if(!exact(state,['mapId','turnActorId','phase','reinforcements','pendingOccupation','territories','players','hand','tradeCount','turnNumber','winner','conqueredThisTurn'])
+  if(!exact(state,['mapId','turnActorId','phase','reinforcements','pendingOccupation','territories','players','hand','tradeCount','turnNumber','winner','conqueredThisTurn','cardBonusAvailable'])
     ||!['globe','archipelago','ringlands'].includes(String(state.mapId))||!(state.turnActorId===null||(typeof state.turnActorId==='string'&&ACTOR.test(state.turnActorId)))
     ||!['trade','deploy','attack','occupy','fortify','completed'].includes(String(state.phase))||!revision(state.reinforcements)||!revision(state.tradeCount)||!revision(state.turnNumber)
-    ||typeof state.conqueredThisTurn!=='boolean'||!(state.winner===null||(typeof state.winner==='string'&&ACTOR.test(state.winner)))||!record(state.territories)
+    ||typeof state.conqueredThisTurn!=='boolean'||typeof state.cardBonusAvailable!=='boolean'||!(state.winner===null||(typeof state.winner==='string'&&ACTOR.test(state.winner)))||!record(state.territories)
     ||Object.keys(state.territories).length!==48||!Array.isArray(state.players)||state.players.length<2||state.players.length>8||!Array.isArray(state.hand)||state.hand.length>50)return false;
   const mapId=state.mapId as keyof typeof CAPTURE_REGION_IDS,ids=captureIds(mapId);
   if(new Set(Object.keys(state.territories)).size!==ids.size||Object.keys(state.territories).some(id=>!ids.has(id)))return false;
@@ -204,8 +208,9 @@ function captureProjection(state:Record<string,unknown>,actions:unknown[],viewer
     ||typeof player.eliminated!=='boolean'||![player.territoryCount,player.troopCount,player.cardCount].every(value=>Number.isInteger(value)&&Number(value)>=0))return false;
     actors.add(player.actorId);stats.set(player.actorId,{territoryCount:Number(player.territoryCount),troopCount:Number(player.troopCount),cardCount:Number(player.cardCount)});}
   const observed=new Map([...actors].map(actor=>[actor,{territoryCount:0,troopCount:0}]));
-  for(const [id,territory] of Object.entries(state.territories)){if(!ids.has(id)||!record(territory)||!exact(territory,['owner','troops'])||typeof territory.owner!=='string'
-    ||(!actors.has(territory.owner)&&territory.owner!=='neutral-buffer')||!Number.isInteger(territory.troops)||Number(territory.troops)<1)return false;
+  for(const [id,territory] of Object.entries(state.territories)){const pendingDestination=state.phase==='occupy'&&record(state.pendingOccupation)&&state.pendingOccupation.to===id;
+    if(!ids.has(id)||!record(territory)||!exact(territory,['owner','troops'])||typeof territory.owner!=='string'
+    ||(!actors.has(territory.owner)&&territory.owner!=='neutral-buffer')||!Number.isInteger(territory.troops)||Number(territory.troops)<(pendingDestination?0:1)||(Number(territory.troops)===0&&!pendingDestination))return false;
     const current=observed.get(territory.owner);if(current){current.territoryCount+=1;current.troopCount+=Number(territory.troops);}}
   for(const actor of actors){const publicStats=stats.get(actor)!,actual=observed.get(actor)!;if(publicStats.territoryCount!==actual.territoryCount||publicStats.troopCount!==actual.troopCount)return false;}
   if((state.turnActorId!==null&&!actors.has(String(state.turnActorId)))||(state.winner!==null&&!actors.has(String(state.winner))))return false;

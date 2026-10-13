@@ -120,7 +120,7 @@ export function validateCaptureState(candidate:unknown):StateValidation<CaptureS
   if(!object(candidate)||!MAP_IDS.includes(candidate.mapId as CaptureMapId)||!Array.isArray(candidate.players)||candidate.players.length<2||candidate.players.length>8
     ||!object(candidate.territories)||!integer(candidate.turnIndex,0,candidate.players.length-1)||!PHASES.includes(candidate.phase as typeof PHASES[number])
     ||!(candidate.resumePhase===null||candidate.resumePhase==='attack')||!integer(candidate.reinforcements,0,1_000_000)||typeof candidate.conqueredThisTurn!=='boolean'
-    ||typeof candidate.fortifiedThisTurn!=='boolean'||!integer(candidate.tradeCount,0,1_000_000)||!integer(candidate.cardBonusesThisTurn,0,2)||!Array.isArray(candidate.deck)||!Array.isArray(candidate.discard)
+    ||typeof candidate.fortifiedThisTurn!=='boolean'||!integer(candidate.tradeCount,0,1_000_000)||!integer(candidate.cardBonusesThisTurn,0,1)||!Array.isArray(candidate.deck)||!Array.isArray(candidate.discard)
     ||!integer(candidate.rngState,0,0xffffffff)||!integer(candidate.rngDraws,0,Number.MAX_SAFE_INTEGER)||!integer(candidate.turnNumber,1,Number.MAX_SAFE_INTEGER)
     ||!(candidate.winner===null||(typeof candidate.winner==='string'&&ACTOR.test(candidate.winner)))||!Array.isArray(candidate.resignedActors))return{valid:false,issues:[{code:'invalid-capture-state'}]};
   const mapId=candidate.mapId as CaptureMapId,map=getCaptureMap(mapId),actorIds:string[]=[];
@@ -154,7 +154,22 @@ export function validateCaptureState(candidate:unknown):StateValidation<CaptureS
     deck:(candidate.deck as CaptureCard[]).map(cloneCard),discard:(candidate.discard as CaptureCard[]).map(cloneCard),rngState:candidate.rngState as number,rngDraws:candidate.rngDraws as number,
     turnNumber:candidate.turnNumber as number,winner:candidate.winner as string|null,resignedActors:[...(candidate.resignedActors as string[])],};
   const counts=territoryCounts(state);
-  if(players.some(player=>player.eliminated!==((counts.get(player.actorId)??0)===0))&&state.phase!=='completed')return{valid:false,issues:[{code:'invalid-capture-elimination'}]};
+  const survivors=players.filter(player=>!player.eliminated);
+  if(players.some(player=>player.eliminated!==((counts.get(player.actorId)??0)===0)||(player.eliminated&&player.cards.length>0))
+    ||state.resignedActors.some(actor=>!players.find(player=>player.actorId===actor)?.eliminated))return{valid:false,issues:[{code:'invalid-capture-elimination'}]};
+  if(state.phase==='completed'){
+    if(survivors.length!==1||survivors[0]!.actorId!==state.winner||players[state.turnIndex]!.actorId!==state.winner||state.pendingOccupation!==null||state.resumePhase!==null)return{valid:false,issues:[{code:'invalid-capture-winner'}]};
+  }else{
+    if(survivors.length<2||players[state.turnIndex]!.eliminated||state.winner!==null)return{valid:false,issues:[{code:'invalid-capture-lifecycle'}]};
+    if(state.resumePhase==='attack'&&state.phase!=='trade'&&state.phase!=='deploy')return{valid:false,issues:[{code:'invalid-capture-resume'}]};
+    if(state.resumePhase===null&&state.phase!=='trade'&&state.phase!=='deploy'&&state.reinforcements!==0)return{valid:false,issues:[{code:'invalid-capture-reinforcements'}]};
+  }
+  if(state.phase==='occupy'){
+    const occupation=state.pendingOccupation!,from=state.territories[occupation.from]!,to=state.territories[occupation.to]!,definition=map.territories.find(territory=>territory.id===occupation.from)!;
+    if(occupation.from===occupation.to||from.owner!==players[state.turnIndex]!.actorId||to.owner===from.owner||to.troops!==0||!definition.adjacent.includes(occupation.to)
+      ||occupation.minimum>3||occupation.maximum!==from.troops-1||occupation.maximum<occupation.minimum
+      ||Object.values(state.territories).filter(territory=>territory.troops===0).length!==1)return{valid:false,issues:[{code:'invalid-capture-occupation'}]};
+  }else if(Object.values(state.territories).some(territory=>territory.troops===0))return{valid:false,issues:[{code:'invalid-capture-territory'}]};
   return{valid:true,state};
 }
 
@@ -210,14 +225,18 @@ export function applyCaptureAction(state:CaptureState,actorId:string,action:Capt
   if(!object(action)||typeof action.type!=='string')return reject('invalid-action');
   const player=state.players[state.turnIndex]!;
   if(action.type==='trade'){
-    if(state.phase!=='trade'||!exact(action as unknown as Record<string,unknown>,['type','cardIds'])||!Array.isArray(action.cardIds)||action.cardIds.length!==3||!action.cardIds.every(id=>integer(id,0,49)))return reject('invalid-action');
+    if(state.phase!=='trade'||!exact(action as unknown as Record<string,unknown>,['type','cardIds','bonusTerritoryId'])||!Array.isArray(action.cardIds)||action.cardIds.length!==3||!action.cardIds.every(id=>integer(id,0,49))
+      ||!(action.bonusTerritoryId===null||typeof action.bonusTerritoryId==='string'))return reject('invalid-action');
     const selected=action.cardIds.map(id=>player.cards.find(card=>card.id===id));if(selected.some(card=>!card)||!isCaptureTradeSet(selected as CaptureCard[]))return reject('invalid-trade');
     const cards=selected as CaptureCard[],ids=new Set(cards.map(card=>card.id)),reward=tradeReward(state.tradeCount);
-    const bonuses=cards.map(card=>card.territoryId).filter((id):id is string=>!!id&&state.territories[id]?.owner===actorId).slice(0,2-state.cardBonusesThisTurn);
-    const territories={...state.territories};for(const id of bonuses){const territory=territories[id]!;territories[id]={...territory,troops:territory.troops+2};}
+    const matches=cards.map(card=>card.territoryId).filter((id):id is string=>!!id&&state.territories[id]?.owner===actorId);
+    const bonusAvailable=state.cardBonusesThisTurn===0&&matches.length>0;
+    if((bonusAvailable&&!action.bonusTerritoryId)||(!bonusAvailable&&action.bonusTerritoryId!==null)||(action.bonusTerritoryId!==null&&!matches.includes(action.bonusTerritoryId)))return reject('invalid-territory-bonus');
+    const bonuses=action.bonusTerritoryId?[action.bonusTerritoryId]:[];
+    const territories={...state.territories};if(action.bonusTerritoryId){const territory=territories[action.bonusTerritoryId]!;territories[action.bonusTerritoryId]={...territory,troops:territory.troops+2};}
     const players=state.players.map(p=>p.actorId===actorId?{...p,cards:p.cards.filter(card=>!ids.has(card.id))}:p);
     const remaining=players[state.turnIndex]!.cards.length;
-    const next:CaptureState={...state,players,territories,discard:[...state.discard,...cards],tradeCount:state.tradeCount+1,cardBonusesThisTurn:state.cardBonusesThisTurn+bonuses.length,reinforcements:state.reinforcements+reward,
+    const next:CaptureState={...state,players,territories,discard:[...state.discard,...cards],tradeCount:state.tradeCount+1,cardBonusesThisTurn:state.cardBonusesThisTurn+(action.bonusTerritoryId?1:0),reinforcements:state.reinforcements+reward,
       phase:state.resumePhase==='attack'&&remaining<=4?'deploy':'trade'};
     return accept(next,[{type:'cards.traded',actorId,symbols:cards.map(card=>card.symbol),reward,bonuses}]);
   }
@@ -286,12 +305,12 @@ export function applyCaptureAction(state:CaptureState,actorId:string,action:Capt
 
 export function resignCapturePlayer(state:CaptureState,actorId:string,context:ApplyActionContext){
   const index=playerIndex(state,actorId);if(index<0||state.players[index]!.eliminated||state.phase==='completed')return reject('invalid-resignation');
-  if(state.phase==='occupy'&&index===state.turnIndex)return reject('occupation-required');
+  if(state.phase==='occupy')return reject('occupation-required');
   const player=state.players[index]!,territories={...state.territories};let neutralized=0;
   for(const [id,territory] of Object.entries(territories))if(territory.owner===actorId){territories[id]={owner:CAPTURE_NEUTRAL_ACTOR,troops:territory.troops};neutralized+=1;}
   let next:CaptureState={...state,territories,discard:[...state.discard,...player.cards],resignedActors:[...state.resignedActors,actorId],players:state.players.map((value,i)=>i===index?{...value,eliminated:true,cards:[]}:value)};
   const events:CaptureEvent[]=[{type:'player.resigned',actorId,neutralizedTerritories:neutralized}];
-  const winner=winnerIfAny(next);if(winner){next={...next,phase:'completed',pendingOccupation:null,winner};events.push({type:'game.won',actorId:winner});return accept(next,events);}
+  const winner=winnerIfAny(next);if(winner){next={...next,turnIndex:playerIndex(next,winner),phase:'completed',resumePhase:null,pendingOccupation:null,winner};events.push({type:'game.won',actorId:winner});return accept(next,events);}
   if(next.turnIndex===index){const nextIndex=nextSurvivor(next,index);next=beginTurn({...next,pendingOccupation:null},nextIndex,next.turnNumber+1);events.push({type:'turn.started',actorId:next.players[nextIndex]!.actorId,turnNumber:next.turnNumber,reinforcements:next.reinforcements});}
   void context;return accept(next,events);
 }
