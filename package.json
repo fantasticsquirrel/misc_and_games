@@ -21,7 +21,8 @@
     "export:android": "npm run export:android --workspace mobile",
     "export:web": "npm run export:web --workspace mobile",
     "test:tablet": "node qa/tablet-smoke.cjs",
-    "test:capture-browser": "node qa/capture-globe-screenshot-runner.cjs"
+    "test:capture-browser": "node qa/capture-globe-screenshot-runner.cjs",
+    "test:capture-lifecycle": "npm run export:web --workspace mobile && LGH_SERVER_TEST_FILES=capture-browser node server/scripts/run-postgres-tests.mjs"
   },
   "devDependencies": {
     "playwright": "1.61.1"

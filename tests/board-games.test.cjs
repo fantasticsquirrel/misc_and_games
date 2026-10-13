@@ -21,6 +21,7 @@ test('board-game journeys are wired into the existing CI browser runner',()=>{
 });
 test('Capture browser journey measures distinct contacts, bounded transforms, and before/after full plus component screenshots',()=>{
   const source=text('qa/capture-globe-smoke.cjs');
+  const runner=text('qa/capture-globe-screenshot-runner.cjs');
   const map=text('mobile/src/games/capture-globe/GlobeMap.tsx');
   for(const evidence of ['touchStart','touchMove','touchEnd','Fit map','before-full-','before-component-','after-full-','after-component-'])assert.ok(source.includes(evidence));
   assert.match(source,/pinch never accepts a territory tap/);assert.match(source,/pan does not move the page/);assert.match(source,/renderer:'chromium-headless-software'/);
@@ -36,6 +37,8 @@ test('Capture browser journey measures distinct contacts, bounded transforms, an
   assert.doesNotMatch(source,/getAttribute\('aria-selected'\)/,'the web smoke does not wait on native-only accessibilityState forwarding');
   assert.match(source,/Math\.hypot\(panned\.e-pinched\.e,panned\.f-pinched\.f\)>5/,'pan proof requires a real translation change');
   assert.match(source,/pinch release leaves every territory unselected/);assert.match(source,/pan release leaves every territory unselected/);
+  assert.match(runner,/for\(const symbol of \['chevron','diamond','circle','wild'\]\).*capture-card-art-\$\{symbol\}/,'the browser proof requires every card-art symbol');
+  assert.match(runner,/card-art-\$\{viewport\.name\}\.png/,'the exported-app runner captures card art at phone and tablet sizes');
 });
 test('Capture browser territory collections include only interactive controls',()=>{
   for(const file of ['qa/capture-globe-smoke.cjs','qa/sessions-smoke.cjs']){

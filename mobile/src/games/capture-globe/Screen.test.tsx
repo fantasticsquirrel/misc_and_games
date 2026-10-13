@@ -98,3 +98,14 @@ test('returning from the LAN setup keeps an offline human turn playable',()=>{
   fireEvent.press(view.getByRole('button',{name:'Back to offline game'}));
   expect(view.getByRole('button',{name:'Deploy troops'})).toBeEnabled();expect(view.queryByRole('button',{name:'Resume computer'})).toBeNull();
 });
+
+test('offline human seats require an explicit private handoff before cards or turn controls are exposed',()=>{
+  const created=createCaptureGame({mapId:'globe',seed:91},['seat_1','seat_2'],{random});
+  const state={...created,phase:'fortify' as const,reinforcements:0};
+  const data=emptyData();data.sessions['capture-globe']={version:1,state:{state,seats:[{kind:'human',level:3},{kind:'human',level:3}],held:false}};
+  const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={data}/>);
+  expect(view.getByRole('header',{name:'Pass to Seat 1'})).toBeTruthy();expect(view.getByRole('button',{name:'Cards'})).toBeDisabled();
+  expect(view.queryByText(/No cards yet/)).toBeNull();fireEvent.press(view.getByRole('button',{name:'Reveal Seat 1 turn'}));expect(view.getByRole('button',{name:'Cards'})).toBeEnabled();
+  fireEvent.press(view.getByRole('button',{name:'End turn'}));expect(view.getByRole('header',{name:'Pass to Seat 2'})).toBeTruthy();expect(view.getByRole('button',{name:'Cards'})).toBeDisabled();
+  expect(view.queryByRole('button',{name:'Close'})).toBeNull();fireEvent.press(view.getByRole('button',{name:'Reveal Seat 2 turn'}));expect(view.getByRole('button',{name:'Cards'})).toBeEnabled();
+});

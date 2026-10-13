@@ -23,9 +23,10 @@ import { readSavedGame } from '../session';
 import type { GameProps } from '../types';
 import { useGameSession } from '../useGameSession';
 import { GlobeMap } from './GlobeMap';
+import { CaptureCardChoice } from './CaptureCardChoice';
 import { captureGlobeSessionCodec, type CaptureSeatOption } from './session';
 
-type Dialog='help'|'new'|'cards'|'resign'|{type:'deploy';territoryId:string;amount:number}|{type:'attack';from:string;to:string;amount:number}|{type:'occupy';amount:number}|{type:'fortify';from:string;to:string;amount:number}|null;
+type Dialog='help'|'new'|'cards'|'resign'|'handoff'|{type:'deploy';territoryId:string;amount:number}|{type:'attack';from:string;to:string;amount:number}|{type:'occupy';amount:number}|{type:'fortify';from:string;to:string;amount:number}|null;
 type Session={state:CaptureState;seats:readonly CaptureSeatOption[];selected:string|null;dialog:Dialog;held:boolean;running:boolean;message:string};
 const LEVEL_NAMES=['Novice','Cautious','Tactical','Strategic','Expert'] as const;
 const MAP_NAMES:{id:CaptureMapId;name:string}[]=[{id:'globe',name:'Atlas Front'},{id:'archipelago',name:'Far Archipelagos'},{id:'ringlands',name:'Ringlands'}];
@@ -36,6 +37,8 @@ const commandContext=(id:string)=>({commandId:id,nowMs:Date.now(),random});
 const defaultSeats=():CaptureSeatOption[]=>[{kind:'human',level:3},{kind:'computer',level:3},{kind:'computer',level:2}];
 const actors=(count:number)=>Array.from({length:count},(_,index)=>`seat_${index+1}`);
 function newState(seats:readonly CaptureSeatOption[],mapId:CaptureMapId){return createCaptureGame({mapId},actors(seats.length),{random});}
+function humanTurnNeedsHandoff(state:CaptureState,seats:readonly CaptureSeatOption[]):boolean {const actor=currentCaptureActor(state),index=actor?state.players.findIndex(player=>player.actorId===actor):-1;
+  return seats.filter(seat=>seat.kind==='human').length>1&&index>=0&&seats[index]?.kind==='human';}
 
 function Choice({label,selected,onPress}:{label:string;selected:boolean;onPress:()=>void}){return <Pressable accessibilityRole="radio" accessibilityState={{checked:selected}} onPress={onPress}
   style={[styles.choice,selected&&styles.choiceSelected]}><Copy style={{fontWeight:selected?'900':'600'}}>{selected?'✓ ':''}{label}</Copy></Pressable>;}
@@ -65,7 +68,7 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
   const saved=readSavedGame(data.sessions,captureGlobeSessionCodec),[remote,setRemote]=useState(false);
   const [screenWidth,setScreenWidth]=useState(0);
   const [session,setSession]=useState<Session>(()=>{const seats=saved?.seats??defaultSeats(),state=saved?.state??newState(seats,'globe'),turn=currentCaptureActor(state),computer=turn?seats[state.players.findIndex(player=>player.actorId===turn)]?.kind==='computer':false;
-    return{state,seats,selected:null,dialog:null,held:!!saved&&(saved.held||computer),running:false,message:saved&&computer?'Computer turn restored. Tap Resume when ready.':'Select a territory when the phase allows.'};});
+    return{state,seats,selected:null,dialog:saved&&humanTurnNeedsHandoff(state,seats)?'handoff':null,held:!!saved&&(saved.held||computer),running:false,message:saved&&computer?'Computer turn restored. Tap Resume when ready.':'Select a territory when the phase allows.'};});
   const current=useRef(session);current.current=session;const timer=useRef<ReturnType<typeof setTimeout>|null>(null),generation=useRef(0);
   const clearWork=()=>{generation.current+=1;if(timer.current){clearTimeout(timer.current);timer.current=null;}};
   const {checkpoint}=useGameSession({store,codec:captureGlobeSessionCodec,registerSession,intervalMs:0,getSnapshot:()=>{const value=current.current;return{state:value.state,seats:value.seats,held:value.held};},
@@ -74,10 +77,11 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
   const update=(next:Session)=>{current.current=next;setSession(next);checkpoint();};
   useEffect(()=>()=>clearWork(),[]);
   const apply=(action:CaptureAction,message='Action accepted')=>{const value=current.current,actor=currentCaptureActor(value.state);if(!actor)return false;const result=applyCaptureAction(value.state,actor,action,commandContext(`offline_${value.state.turnNumber}_${value.state.rngDraws}`));
-    if(!result.accepted){update({...value,message:'That move is not available now.'});return false;}update({...value,state:result.state,selected:null,dialog:null,message});return true;};
+    if(!result.accepted){update({...value,message:'That move is not available now.'});return false;}const handoff=currentCaptureActor(result.state)!==actor&&humanTurnNeedsHandoff(result.state,value.seats);
+    update({...value,state:result.state,selected:null,dialog:handoff?'handoff':null,message});return true;};
   const runComputers=()=>{clearWork();const owner=++generation.current;let totalActions=0,actionActor:string|null=null,actorActions=0;update({...current.current,held:false,running:true,dialog:null,selected:null,message:'Computer is choosing…'});
     const step=()=>{if(owner!==generation.current)return;const value=current.current,actor=currentCaptureActor(value.state);if(!actor){update({...value,held:false,running:false,message:'Match complete'});return;}
-      const index=value.state.players.findIndex(player=>player.actorId===actor),seat=value.seats[index];if(seat?.kind!=='computer'){update({...value,held:false,running:false,message:`Seat ${index+1} · your turn`});return;}
+      const index=value.state.players.findIndex(player=>player.actorId===actor),seat=value.seats[index];if(seat?.kind!=='computer'){update({...value,held:false,running:false,dialog:humanTurnNeedsHandoff(value.state,value.seats)?'handoff':null,message:`Seat ${index+1} · your turn`});return;}
       if(actionActor!==actor){actionActor=actor;actorActions=0;}
       if(actorActions>=CAPTURE_AI_BUDGETS[seat.level].maxTurnActions||totalActions>=256){update({...value,held:true,running:false,message:'Computer paused. Tap Resume to continue.'});return;}
       const decision=chooseCaptureAiAction(value.state,actor,seat.level);if(!decision){update({...value,held:true,running:false,message:'Computer paused. Tap Resume to try again.'});return;}
@@ -103,7 +107,7 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
   if(remote&&multiplayer)return <LocalNetworkScreen client={multiplayer} gameId="capture-globe.conquest.v1" onClose={()=>setRemote(false)}/>;
   return <View testID="capture-globe-screen" onLayout={({nativeEvent:{layout}})=>setScreenWidth(layout.width)} style={styles.screen}>
     <View testID="capture-header" style={[styles.header,wide&&styles.headerWide]}><View style={styles.heading}><Copy accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2} style={styles.title}>Capture the Globe</Copy><Copy accessibilityLiveRegion="polite" numberOfLines={2} style={styles.status}>{status}</Copy></View>
-      <View style={[styles.toolbar,wide&&styles.toolbarWide]}><View style={styles.toolbarItem}><Button label="Cards" secondary disabled={!!computerTurn||session.running} onPress={()=>update({...session,dialog:'cards'})}/></View><View style={styles.toolbarItem}><Button label="New" secondary disabled={session.running} onPress={()=>{clearWork();update({...session,held:computerTurn?true:session.held,running:false,dialog:'new'})}}/></View><View style={styles.toolbarItem}><Button label="Help" secondary disabled={session.running} onPress={()=>update({...session,dialog:'help'})}/></View></View></View>
+      <View style={[styles.toolbar,wide&&styles.toolbarWide]}><View style={styles.toolbarItem}><Button label="Cards" secondary disabled={!!computerTurn||session.running||!!session.dialog} onPress={()=>update({...session,dialog:'cards'})}/></View><View style={styles.toolbarItem}><Button label="New" secondary disabled={session.running||session.dialog==='handoff'} onPress={()=>{clearWork();update({...session,held:computerTurn?true:session.held,running:false,dialog:'new'})}}/></View><View style={styles.toolbarItem}><Button label="Help" secondary disabled={session.running||session.dialog==='handoff'} onPress={()=>update({...session,dialog:'help'})}/></View></View></View>
     <View testID="capture-body" style={[styles.body,wide&&styles.bodyWide]}>
       <GlobeMap mapId={state.mapId} territories={state.territories} players={state.players.map(player=>player.actorId)} selected={session.selected} legalTargets={legalTargets}
         disabled={!!session.dialog||session.held||!!computerTurn||state.phase==='completed'} onTerritory={press} onResetSelection={()=>update({...current.current,selected:null})}/>
@@ -117,16 +121,18 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
       {state.phase!=='completed'&&state.phase!=='occupy'&&!state.players[actorIndex]?.eliminated&&<Button label="Resign" secondary onPress={()=>update({...session,dialog:'resign'})}/>}
       </View></View>
     </View>
-    {session.dialog&&<BoardGameDialog title={session.dialog==='help'?'How to play Capture the Globe':session.dialog==='new'?'Start a new match?':session.dialog==='cards'?'Territory cards':session.dialog==='resign'?'Resign this seat?':session.dialog.type==='deploy'?'Deploy troops':session.dialog.type==='attack'?'Choose attack dice':session.dialog.type==='occupy'?'Choose occupation troops':'Choose fortification troops'} onClose={()=>update({...current.current,dialog:null})}>
-      {session.dialog==='help'?<><Copy>Untimed conquest for 2–8 human and computer seats. Every territory begins occupied. Two-seat games include sixteen nonattacking neutral buffers; eliminate the other active seat to win. Eight-seat setup gives every seat six territories and eighteen total troops.</Copy>
+    {session.dialog&&<BoardGameDialog title={session.dialog==='help'?'How to play Capture the Globe':session.dialog==='new'?'Start a new match?':session.dialog==='cards'?'Territory cards':session.dialog==='resign'?'Resign this seat?':session.dialog==='handoff'?`Pass to Seat ${actorIndex+1}`:session.dialog.type==='deploy'?'Deploy troops':session.dialog.type==='attack'?'Choose attack dice':session.dialog.type==='occupy'?'Choose occupation troops':'Choose fortification troops'}
+      dismissible={session.dialog!=='handoff'} closeLabel={session.dialog==='handoff'?`Reveal Seat ${actorIndex+1} turn`:'Close'} onClose={()=>update({...current.current,dialog:null})}>
+      {session.dialog==='handoff'?<><Copy>Hand the device to Seat {actorIndex+1}. Keep the screen covered until that player is ready to reveal their turn and private cards.</Copy><Copy>No hand is shown until the reveal control is pressed.</Copy></>
+      :session.dialog==='help'?<><Copy>Untimed conquest for 2–8 human and computer seats. Every territory begins occupied. Two-seat games include sixteen nonattacking neutral buffers; eliminate the other active seat to win. Eight-seat setup gives every seat six territories and eighteen total troops.</Copy>
         <Copy>At turn start, trade three matching symbols or one of each; wild cards substitute. Five or more cards force a trade. Rewards rise globally: 4, 6, 8, 10, 12, 15, then +5. Once per turn, choose one matching territory card you own to add two troops there.</Copy>
         <Copy>Deploy all reinforcements, then attack adjacent opponents with up to three dice. Defenders roll up to two and win ties. One troop must remain behind. After conquest, move at least the number of attack dice. Eliminating a seat transfers its cards; six or more force immediate trade and deployment before attacking again.</Copy>
         <Copy>After attacks, optionally move troops once between friendly territories joined by a friendly path. A turn with a conquest draws one private card. Hands, deck order and the random stream stay private on a LAN server.</Copy>
         <Copy>Pinch or mouse-wheel to zoom, drag to pan, or use +/−/Fit/Reset. Drag and pinch never accept a territory tap. Returning to All games saves this match; restored computer work waits for Resume.</Copy></>
       :session.dialog==='new'?<Setup initialSeats={session.seats} mapId={state.mapId} onCancel={()=>update({...session,dialog:null})} onNetwork={multiplayer?()=>{clearWork();update({...session,held:!!computerTurn,dialog:null});setRemote(true);}:undefined}
-        onStart={(seats,mapId)=>{clearWork();update({state:newState(seats,mapId),seats,selected:null,dialog:null,held:false,running:false,message:'New match ready'});}}/>
+        onStart={(seats,mapId)=>{clearWork();const state=newState(seats,mapId);update({state,seats,selected:null,dialog:humanTurnNeedsHandoff(state,seats)?'handoff':null,held:false,running:false,message:'New match ready'});}}/>
       :session.dialog==='cards'?<CardDialog cards={cards} state={state} actorId={actor} required={cards.length>=5} bonusAvailable={state.cardBonusesThisTurn===0} onTrade={(ids,bonusTerritoryId)=>apply({type:'trade',cardIds:ids,bonusTerritoryId},'Cards traded. Reinforcements added.')} onClose={()=>update({...session,dialog:null})}/>
-      :session.dialog==='resign'?<><Copy>Your territories become neutral with their troops in place, your cards are discarded, and your seat is eliminated. Leaving the screen never resigns.</Copy><Button label="Confirm resignation" onPress={()=>{const value=current.current;if(!actor)return;const result=resignCapturePlayer(value.state,actor,commandContext('offline_resign'));if(result.accepted)update({...value,state:result.state,dialog:null,selected:null,held:false,message:'Seat resigned'});}}/><Button label="Keep playing" secondary onPress={()=>update({...session,dialog:null})}/></>
+      :session.dialog==='resign'?<><Copy>Your territories become neutral with their troops in place, your cards are discarded, and your seat is eliminated. Leaving the screen never resigns.</Copy><Button label="Confirm resignation" onPress={()=>{const value=current.current;if(!actor)return;const result=resignCapturePlayer(value.state,actor,commandContext('offline_resign'));if(result.accepted)update({...value,state:result.state,dialog:humanTurnNeedsHandoff(result.state,value.seats)?'handoff':null,selected:null,held:false,message:'Seat resigned'});}}/><Button label="Keep playing" secondary onPress={()=>update({...session,dialog:null})}/></>
       :session.dialog.type==='deploy'?<AmountDialog label="troops" min={1} max={state.reinforcements} value={session.dialog.amount} setValue={amount=>update({...session,dialog:{...session.dialog as Extract<Dialog,{type:'deploy'}>,amount}})}
         onConfirm={()=>{const value=current.current.dialog;if(value&&typeof value==='object'&&value.type==='deploy')apply({type:'deploy',territoryId:value.territoryId,troops:value.amount},'Reinforcements deployed')}}/>
       :session.dialog.type==='attack'?<AmountDialog label="dice" min={1} max={Math.min(3,state.territories[session.dialog.from]!.troops-1)} value={session.dialog.amount} setValue={amount=>update({...session,dialog:{...session.dialog as Extract<Dialog,{type:'attack'}>,amount}})}
@@ -147,7 +153,7 @@ function CardDialog({cards,state,actorId,required,bonusAvailable,onTrade,onClose
   const matches=bonusAvailable&&actorId&&isCaptureTradeSet(chosen)?chosen.map(card=>card.territoryId).filter((id):id is string=>!!id&&state.territories[id]?.owner===actorId):[];
   const chosenBonus=matches.length===1?matches[0]!:bonus,valid=isCaptureTradeSet(chosen)&&(!matches.length||!!chosenBonus&&matches.includes(chosenBonus));
   return <><Copy>{cards.length} cards · {required?'Trade before deployment.':'Trading is optional.'}</Copy>
-  {cards.length===0?<Copy>No cards yet. Conquer a territory to draw one.</Copy>:cards.map(card=><Choice key={card.id} label={`${card.symbol}${card.territoryId?` · ${map.territories.find(territory=>territory.id===card.territoryId)?.name??'Territory'}`:' · Wild'}`} selected={selected.includes(card.id)} onPress={()=>{setBonus(null);setSelected(value=>value.includes(card.id)?value.filter(id=>id!==card.id):value.length<3?[...value,card.id]:value);}}/>) }
+  {cards.length===0?<Copy>No cards yet. Conquer a territory to draw one.</Copy>:cards.map(card=><CaptureCardChoice key={card.id} symbol={card.symbol} name={card.territoryId?map.territories.find(territory=>territory.id===card.territoryId)?.name??'Territory':'Wild'} selected={selected.includes(card.id)} onPress={()=>{setBonus(null);setSelected(value=>value.includes(card.id)?value.filter(id=>id!==card.id):value.length<3?[...value,card.id]:value);}}/>) }
   {matches.length>1&&<><Copy>Choose one territory for the +2 bonus.</Copy>{matches.map(id=><Choice key={id} label={map.territories.find(territory=>territory.id===id)?.name??id} selected={bonus===id} onPress={()=>setBonus(id)}/>)}</>}
   <Button label="Trade selected cards" disabled={!valid} onPress={()=>onTrade(selected,chosenBonus??null)}/><Button label="Done" secondary disabled={required} onPress={onClose}/></>}
 

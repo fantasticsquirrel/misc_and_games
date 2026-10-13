@@ -11,17 +11,17 @@ function Field({label,value,onChange,secret=false,placeholder}:{label:string;val
     autoCapitalize="none" autoCorrect={false} secureTextEntry={secret} spellCheck={false} style={local.input}/></View>;
 }
 
-export function LocalNetworkScreen({client,gameId,onClose,fixture}:{client:LanMultiplayerClient;gameId:SupportedGameId;onClose:()=>void;fixture?:ClientSnapshot}) {
+export function LocalNetworkScreen({client,gameId,onClose}:{client:LanMultiplayerClient;gameId:SupportedGameId;onClose:()=>void}) {
   const compact=useWindowDimensions().width<520;
-  const live=useMultiplayer(client,true),snapshot=fixture??live;
+  const snapshot=useMultiplayer(client,true);
   const [host,setHost]=useState('192.168.1.10'),[port,setPort]=useState('8443'),[pin,setPin]=useState(''),[pairing,setPairing]=useState(''),[label,setLabel]=useState('Family device');
   const [roomCode,setRoomCode]=useState(''),[busy,setBusy]=useState(false),[localError,setLocalError]=useState<string|null>(null);
   const [captureMap,setCaptureMap]=useState<'globe'|'archipelago'|'ringlands'>('globe');
   const [confirmLeave,setConfirmLeave]=useState(false);
-  useEffect(()=>{if(!fixture){setLocalError(null);void client.selectGame(gameId).catch(()=>setLocalError('This server does not offer a compatible version of this game. Choose another server.'));}},[client,fixture,gameId]);
-  const run=(operation:()=>Promise<void>)=>{if(busy||fixture)return;setBusy(true);setLocalError(null);void operation().catch(()=>setLocalError('That request did not finish. Check the server and try again.')).finally(()=>setBusy(false));};
+  useEffect(()=>{setLocalError(null);void client.selectGame(gameId).catch(()=>setLocalError('This server does not offer a compatible version of this game. Choose another server.'));},[client,gameId]);
+  const run=(operation:()=>Promise<void>)=>{if(busy)return;setBusy(true);setLocalError(null);void operation().catch(()=>setLocalError('That request did not finish. Check the server and try again.')).finally(()=>setBusy(false));};
   const close=()=>{client.leaveScreen();onClose();};
-  if(!fixture&&snapshot.gameId!==null&&snapshot.gameId!==gameId)return <View style={{padding:16,gap:12}}><Copy accessibilityRole="header" style={styles.title}>Game unavailable</Copy><Copy>{localError??'Checking this game with the selected server…'}</Copy><Button label="Choose a different server" onPress={()=>client.changeServer()}/><Button label="Back to offline game" secondary onPress={close}/></View>;
+  if(snapshot.gameId!==null&&snapshot.gameId!==gameId)return <View style={{padding:16,gap:12}}><Copy accessibilityRole="header" style={styles.title}>Game unavailable</Copy><Copy>{localError??'Checking this game with the selected server…'}</Copy><Button label="Choose a different server" onPress={()=>client.changeServer()}/><Button label="Back to offline game" secondary onPress={close}/></View>;
   if(snapshot.stage==='match'&&snapshot.match)return <RemoteMatch match={snapshot.match} pending={snapshot.pending} connectivity={snapshot.connectivity} client={client} onLeave={close}/>;
   const title=gameId==='chess.casual.v1'?'Chess':gameId==='checkers.american.v1'?'Checkers':'Capture the Globe';
   const current=snapshot.room?.members.find(member=>member.playerId===snapshot.identity?.playerId);

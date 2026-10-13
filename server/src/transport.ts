@@ -23,6 +23,7 @@ const MAX_JSON_DEPTH = 12;
 const MAX_JSON_VALUES = 512;
 const MAX_JSON_KEYS = 64;
 const MAX_JSON_STRING_BYTES = 4 * 1024;
+const MATCH_VIEW_PATH = /^\/v1\/matches\/([0-9a-f-]{36})$/;
 
 export interface SecurityLogRecord {
   readonly event: 'auth-denied' | 'origin-denied' | 'rate-denied' | 'request-failed' | 'listening';
@@ -164,6 +165,19 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
   return Object.keys(value).length === keys.length && Object.keys(value).every(key => keys.includes(key));
+}
+
+function parseSinceRevisionQuery(url: URL): number {
+  const queryNames = [...url.searchParams.keys()];
+  if (queryNames.some(name => name !== 'sinceRevision') || url.searchParams.getAll('sinceRevision').length > 1) {
+    throw new DomainError('invalid-request', 400);
+  }
+  const rawRevision = url.searchParams.get('sinceRevision');
+  if (rawRevision === null) return 0;
+  if (!/^\d+$/.test(rawRevision)) throw new DomainError('invalid-request', 400);
+  const sinceRevision = Number(rawRevision);
+  if (!Number.isSafeInteger(sinceRevision)) throw new DomainError('invalid-request', 400);
+  return sinceRevision;
 }
 
 function headerValues(request: IncomingMessage, name: string): string[] {
@@ -446,6 +460,7 @@ class TlsTransportCore {
         if (/token|credential|code|secret/i.test(name)) throw new DomainError('invalid-request', 400);
       }
       const method = request.method ?? '';
+      const matchView = MATCH_VIEW_PATH.exec(url.pathname);
 
       if (method === 'GET' && url.pathname === '/healthz' && !url.search) {
         sendJson(response, 200, { status: 'ok' });
@@ -461,7 +476,7 @@ class TlsTransportCore {
         response.setHeader('Access-Control-Allow-Origin', origins[0]!);
         response.setHeader('Vary', 'Origin');
       }
-      if (method === 'OPTIONS' && !url.search) {
+      if (method === 'OPTIONS') {
         const requestedMethods = headerValues(request, 'access-control-request-method');
         const requestedHeaders = headerValues(request, 'access-control-request-headers');
         const allowedMethods = new Set(['GET', 'POST', 'PUT']);
@@ -471,6 +486,11 @@ class TlsTransportCore {
         if (origins.length !== 1 || requestedMethods.length !== 1 || !allowedMethods.has(requestedMethods[0]!)
           || requestedHeaders.length > 1 || headers.some(name => !['authorization', 'content-type'].includes(name))) {
           throw new DomainError('origin-forbidden', 403);
+        }
+        if (url.search) {
+          if (!matchView) throw new DomainError('invalid-request', 400);
+          parseSinceRevisionQuery(url);
+          if (requestedMethods[0] !== 'GET') throw new DomainError('origin-forbidden', 403);
         }
         securityHeaders(response);
         response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT');
@@ -574,14 +594,8 @@ class TlsTransportCore {
         sendJson(response, 200, { matches: await this.options.coordinator.listResumableMatches(token) });
         return;
       }
-      const matchView = /^\/v1\/matches\/([0-9a-f-]{36})$/.exec(url.pathname);
       if (method === 'GET' && matchView) {
-        const queryNames = [...url.searchParams.keys()];
-        if (queryNames.some(name => name !== 'sinceRevision') || url.searchParams.getAll('sinceRevision').length > 1) {
-          throw new DomainError('invalid-request', 400);
-        }
-        const rawRevision = url.searchParams.get('sinceRevision');
-        const sinceRevision = rawRevision === null ? 0 : Number(rawRevision);
+        const sinceRevision = parseSinceRevisionQuery(url);
         sendJson(response, 200, await this.options.coordinator.getMatchView(token, matchView[1]!, sinceRevision));
         return;
       }

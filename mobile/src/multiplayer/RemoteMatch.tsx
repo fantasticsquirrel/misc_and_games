@@ -6,6 +6,7 @@ import { Board, type BoardCell } from '../components/board-games/Board';
 import { BoardGameDialog } from '../components/board-games/BoardGameDialog';
 import { Button, Copy, GameStage } from '../components/ui';
 import { GlobeMap } from '../games/capture-globe/GlobeMap';
+import { CaptureCardChoice } from '../games/capture-globe/CaptureCardChoice';
 
 type ChessPiece = { square: string; type: 'p'|'n'|'b'|'r'|'q'|'k'; color: 'w'|'b' };
 type ChessAction = { from: string; to: string; promotion?: 'q'|'r'|'b'|'n' };
@@ -146,8 +147,10 @@ function CaptureAmount({label,min,max,value,setValue,onConfirm}:{label:string;mi
 
 function RemoteCaptureMatch({match,pending,connectivity,client,onLeave}:{match:MatchView;pending:PendingCommand|null;connectivity:string;client:LanMultiplayerClient;onLeave:()=>void}){
   const state=match.state as unknown as CaptureRemoteState,actor=match.viewer.kind==='actor'?match.viewer.actorId:null;
-  const [selected,setSelected]=useState<string|null>(null),[dialog,setDialog]=useState<CaptureDialog>(null),[selectedCards,setSelectedCards]=useState<number[]>([]),[bonusTerritory,setBonusTerritory]=useState<string|null>(null),[operationError,setOperationError]=useState<string|null>(null);
+  const [selected,setSelected]=useState<string|null>(null),[dialog,setDialog]=useState<CaptureDialog>(null),[selectedCards,setSelectedCards]=useState<number[]>([]),[bonusTerritory,setBonusTerritory]=useState<string|null>(null),[operation,setOperation]=useState<'open-rematch'|null>(null),[operationError,setOperationError]=useState<string|null>(null);
+  const matchIdRef=useRef(match.matchId);matchIdRef.current=match.matchId;
   useEffect(()=>{setSelected(null);setDialog(null);setSelectedCards([]);setBonusTerritory(null);},[match.matchId,match.revision]);
+  useEffect(()=>{setOperation(null);setOperationError(null);},[match.matchId,actor]);
   const canAct=match.lifecycle==='active'&&actor===state.turnActorId&&!pending&&connectivity==='connected'&&!match.computerTurn;
   const targets=selected&&actor?(state.phase==='attack'?[...(getCaptureMap(state.mapId).territories.find(territory=>territory.id===selected)?.adjacent.filter(id=>state.territories[id]!.owner!==actor)??[])]
     :state.phase==='fortify'?captureConnected(state,actor,selected):[]):[];
@@ -165,7 +168,9 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave}:{match:M
   const tradeSets=captureTradeSets(state.hand),chosen=state.hand.filter(card=>selectedCards.includes(card.id));
   const bonusMatches=state.cardBonusAvailable&&actor&&isCaptureTradeSet(chosen)?chosen.map(card=>card.territoryId).filter((id):id is string=>!!id&&state.territories[id]?.owner===actor):[];
   const chosenBonus=bonusMatches.length===1?bonusMatches[0]!:bonusTerritory,validTrade=isCaptureTradeSet(chosen)&&(!bonusMatches.length||!!chosenBonus&&bonusMatches.includes(chosenBonus));
-  const resignAvailable=match.controls.available.includes('resign'),connected=connectivity==='connected';
+  const controls=match.controls,controlAvailable=(type:LifecycleActionType)=>controls.available.includes(type),resignAvailable=controlAvailable('resign'),connected=connectivity==='connected',canControl=connected&&!pending;
+  const openRematch=()=>{if(operation||pending||!controls.rematchMatchId)return;const owner=match.matchId;setOperation('open-rematch');setOperationError(null);
+    void client.openMatch(controls.rematchMatchId).catch(()=>{if(matchIdRef.current===owner)setOperationError('The rematch did not open. Retry when the server is reachable.');}).finally(()=>{if(matchIdRef.current===owner)setOperation(null);});};
   return <View testID="remote-capture-match" style={captureStyles.screen}>
     <View style={captureStyles.header}><View style={{flex:1,minWidth:0}}><Copy accessibilityRole="header" style={captureStyles.title}>Capture the Globe · LAN</Copy><Copy testID="remote-match-status" accessibilityLiveRegion="polite" style={captureStyles.status}>{connected?status:'Reconnecting…'}</Copy></View>
       <Button label="Refresh" secondary onPress={()=>void client.reconcile().catch(()=>undefined)}/></View>
@@ -181,11 +186,16 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave}:{match:M
       {canAct&&state.phase==='fortify'&&<Button label="End turn" secondary onPress={()=>send({type:'end-turn'})}/>}
       <Button label={`Cards · ${state.hand.length}`} secondary onPress={()=>setDialog('cards')}/>
       {resignAvailable&&state.phase!=='occupy'&&<Button label="Resign seat" secondary disabled={!connected||!!pending} onPress={()=>setDialog('resign')}/>}
+      {controls.rematchOffer&&<View testID="capture-rematch-offer" style={{width:'100%',gap:8,padding:10,borderRadius:12,backgroundColor:'#dceee4'}}><Copy style={{fontWeight:'800'}}>{controls.rematchOffer.actorId===actor?'Rematch offered · waiting for the other player':`Rematch offered${controls.rematchOffer.swapSeats?' · swap seats':''}`}</Copy>
+        {controlAvailable('rematch.accept')&&<View style={{flexDirection:'row',gap:8}}><View style={{flex:1}}><Button label="Accept rematch" disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.accept'})}/></View><View style={{flex:1}}><Button label="Decline" secondary disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.decline'})}/></View></View>}
+      </View>}
+      {controlAvailable('rematch.offer')&&<><Button label="Offer rematch" disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.offer',swapSeats:false})}/><Button label="Offer rematch · swap seats" secondary disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.offer',swapSeats:true})}/></>}
+      {controls.rematchMatchId&&<Button label={operationError?'Retry open rematch':operation?'Opening rematch…':'Open rematch'} disabled={!!pending||!!operation} onPress={openRematch}/>}
       {(match.lifecycle!=='active'||match.viewer.kind==='spectator')&&<Button label="Leave room" secondary disabled={!!pending} onPress={()=>setDialog('leave')}/>}
       <Button label="Leave match screen" secondary onPress={onLeave}/>{operationError&&<Copy accessibilityLiveRegion="polite" style={{color:'#8a2e22'}}>{operationError}</Copy>}
     </View>
     {dialog&&<BoardGameDialog title={dialog==='cards'?'Territory cards':dialog==='resign'?'Resign this seat?':dialog==='leave'?'Leave this room?':dialog.type==='deploy'?'Deploy troops':dialog.type==='attack'?'Attack dice':dialog.type==='occupy'?'Occupation troops':'Fortification troops'} onClose={()=>setDialog(null)}>
-      {dialog==='cards'?<><Copy>{state.hand.length} private cards.</Copy>{state.hand.map(card=>{const name=card.territoryId?getCaptureMap(state.mapId).territories.find(territory=>territory.id===card.territoryId)?.name:null;return <Button key={card.id} label={`${selectedCards.includes(card.id)?'✓ ':''}${card.symbol} · ${name??'Wild'}`} secondary={!selectedCards.includes(card.id)} onPress={()=>{setBonusTerritory(null);setSelectedCards(value=>value.includes(card.id)?value.filter(id=>id!==card.id):value.length<3?[...value,card.id]:value);}}/>;})}
+      {dialog==='cards'?<><Copy>{state.hand.length} private cards.</Copy>{state.hand.map(card=>{const name=card.territoryId?getCaptureMap(state.mapId).territories.find(territory=>territory.id===card.territoryId)?.name:null;return <CaptureCardChoice key={card.id} symbol={card.symbol} name={name??'Wild'} selected={selectedCards.includes(card.id)} onPress={()=>{setBonusTerritory(null);setSelectedCards(value=>value.includes(card.id)?value.filter(id=>id!==card.id):value.length<3?[...value,card.id]:value);}}/>;})}
         {bonusMatches.length>1&&<><Copy>Choose one territory for the +2 bonus.</Copy>{bonusMatches.map(id=><Button key={id} label={`${bonusTerritory===id?'✓ ':''}${getCaptureMap(state.mapId).territories.find(territory=>territory.id===id)?.name??'Territory'}`} secondary={bonusTerritory!==id} onPress={()=>setBonusTerritory(id)}/>)}</>}
         <Button label="Trade selected" disabled={!canAct||state.phase!=='trade'||!validTrade} onPress={()=>send({type:'trade',cardIds:selectedCards,bonusTerritoryId:chosenBonus??null})}/></>
       :dialog==='resign'?<><Copy>Your territories become neutral and this seat is eliminated. Leaving the screen does not resign.</Copy><Button label="Confirm resignation" disabled={!connected||!!pending} onPress={()=>{setDialog(null);void client.sendLifecycle({type:'resign'});}}/></>

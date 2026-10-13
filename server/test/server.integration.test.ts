@@ -860,6 +860,31 @@ test('loopback TLS/WSS commits before ACK/broadcast and reconciliation repairs a
     });
     assert.equal(resumable.status, 200);
     assert.equal((resumable.body as { matches: unknown[] }).matches.length, 1);
+    const preflightHeaders = {
+      'Access-Control-Request-Method': 'GET',
+      'Access-Control-Request-Headers': 'authorization',
+    };
+    const matchQueryPreflight = await httpsJson({
+      origin: listener.origin, method: 'OPTIONS', path: `/v1/matches/${match.matchId}?sinceRevision=0`, ca: tls.cert,
+      requestOrigin: 'https://app.test', headers: preflightHeaders,
+    });
+    assert.equal(matchQueryPreflight.status, 204);
+    assert.equal(matchQueryPreflight.headers['access-control-allow-origin'], 'https://app.test');
+    assert.equal(matchQueryPreflight.headers['access-control-allow-methods'], 'GET, POST, PUT');
+    assert.equal(matchQueryPreflight.headers['access-control-allow-headers'], 'Authorization, Content-Type');
+    for (const path of [
+      `/v1/matches/${match.matchId}?sessionToken=secret`,
+      `/v1/matches/${match.matchId}?unknown=0`,
+      `/v1/matches/${match.matchId}?sinceRevision=0&sinceRevision=1`,
+      `/v1/matches/${match.matchId}?sinceRevision=not-an-integer`,
+      '/v1/matches?sinceRevision=0',
+    ]) {
+      const deniedPreflight = await httpsJson({
+        origin: listener.origin, method: 'OPTIONS', path, ca: tls.cert,
+        requestOrigin: 'https://app.test', headers: preflightHeaders,
+      });
+      assert.equal(deniedPreflight.status, 400, path);
+    }
     const queryCredential = await httpsJson({
       origin: listener.origin, method: 'GET', path: `/v1/matches/${match.matchId}?sessionToken=secret`, ca: tls.cert,
     });

@@ -41,6 +41,14 @@ test('Capture LAN renders all authored territories, exposes only server actions,
   expect(screen.queryByRole('button',{name:'Continue computer turn'})).toBeNull();
 });
 
+test('Capture LAN uses the shared illustrated card control without changing private-card accessibility',()=>{
+  const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>;
+  state.hand=[{id:48,territoryId:null,symbol:'wild'}];state.players[0].cardCount=1;
+  const screen=render(<RemoteMatch match={{...base,state:state as Json}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByRole('button',{name:'Cards · 1'}));
+  expect(screen.getByTestId('capture-card-art-wild')).toBeTruthy();expect(screen.getByRole('radio',{name:'wild · Wild'})).toBeTruthy();
+});
+
 test('Capture LAN exposes the full mandatory occupation range and cannot bypass it with resignation',()=>{
   const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>,ids=Object.keys(state.territories as Record<string,unknown>);
   state.phase='occupy';state.pendingOccupation={from:ids[0]!,to:ids[1]!,minimum:2,maximum:4};state.territories[ids[1]!].troops=0;
@@ -62,6 +70,17 @@ test('Capture LAN selects a territory before bulk deployment and preserves an un
   const pending={commandId:'bulk_1',commandType:'game.action',matchId:MATCH,expectedRevision:0,action:{type:'deploy',territoryId,troops:137},state:'uncertain'} as PendingCommand;
   screen.rerender(<RemoteMatch match={deployment} pending={pending} connectivity="reconnecting" client={client} onLeave={jest.fn()}/>);expect(screen.queryByRole('button',{name:'Deploy all here'})).toBeNull();
   fireEvent.press(screen.getByRole('button',{name:'Retry same request'}));expect(client.retryPending).toHaveBeenCalledTimes(1);
+});
+
+test('Capture LAN exposes authoritative rematch offer, acceptance, and open controls',async()=>{
+  const base=captureMatch(),state={...(base.state as Record<string,Json>),phase:'completed',winner:'seat_1',turnActorId:null};
+  const completed={...base,lifecycle:'completed' as const,state:state as Json,availableActions:[],controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:['rematch.offer'] as const}};
+  const screen=render(<RemoteMatch match={completed} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByRole('button',{name:'Offer rematch · swap seats'}));expect(client.sendLifecycle).toHaveBeenCalledWith({type:'rematch.offer',swapSeats:true});
+  screen.rerender(<RemoteMatch match={{...completed,revision:1,controls:{drawOffer:null,rematchOffer:{actorId:'seat_2',swapSeats:true},rematchMatchId:null,available:['rematch.accept','rematch.decline']}}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.getByText(/Rematch offered · swap seats/)).toBeTruthy();fireEvent.press(screen.getByRole('button',{name:'Accept rematch'}));expect(client.sendLifecycle).toHaveBeenCalledWith({type:'rematch.accept'});
+  screen.rerender(<RemoteMatch match={{...completed,revision:2,controls:{drawOffer:null,rematchOffer:null,rematchMatchId:REMATCH,available:[]}}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByRole('button',{name:'Open rematch'}));await waitFor(()=>expect(client.openMatch).toHaveBeenCalledWith(REMATCH));
 });
 
 test('renders only server-advertised lifecycle controls and disables authoritative actions while reconnecting',()=>{
