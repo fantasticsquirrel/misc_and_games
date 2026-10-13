@@ -1,5 +1,5 @@
 import { captureGlobeGameModule } from './module';
-import { CAPTURE_MAPS, GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, RINGLANDS_V2_AUDIT, RINGLANDS_V2_SOURCE, auditCaptureMap, getCaptureMap } from './maps';
+import { CAPTURE_MAPS, GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, RINGLANDS_V2_AUDIT, RINGLANDS_V2_SOURCE, RINGLANDS_V3_AUDIT, RINGLANDS_V3_SOURCE, auditCaptureMap, getCaptureMap } from './maps';
 import { capturePointInGeometry, captureRingSignedArea } from './geometry';
 import { buildCaptureIslandCoast, refineCaptureOutlines } from './refinement';
 import {
@@ -30,10 +30,10 @@ function winningAttackSeed(state:CaptureState,actorId:string,from:string,to:stri
 }
 
 test('all original and versioned maps have 48 polygon territories, connected regions, reciprocal borders, and genuinely different topology',()=>{
-  expect(Object.keys(CAPTURE_MAPS)).toEqual(['globe','archipelago','ringlands','ringlands-v2']);
+  expect(Object.keys(CAPTURE_MAPS)).toEqual(['globe','archipelago','ringlands','ringlands-v2','ringlands-v3']);
   for(const map of Object.values(CAPTURE_MAPS)){
     expect(auditCaptureMap(map)).toEqual([]);
-    expect(map.territories).toHaveLength(48);expect(map.regions).toHaveLength(6);
+    expect(map.territories).toHaveLength(48);expect(map.regions).toHaveLength(map.id==='ringlands-v3'?4:6);
     expect(new Set(map.territories.map(territory=>territory.name)).size).toBe(48);
     expect(map.territories.every(territory=>territory.points.length>=4)).toBe(true);
   }
@@ -42,6 +42,7 @@ test('all original and versioned maps have 48 polygon territories, connected reg
   const degrees=(id:'archipelago'|'ringlands')=>CAPTURE_MAPS[id].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b);
   expect(degrees('archipelago')).not.toEqual(degrees('ringlands'));
   expect(CAPTURE_MAPS['ringlands-v2'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b)).not.toEqual(degrees('ringlands'));
+  expect(CAPTURE_MAPS['ringlands-v3'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b)).not.toEqual(CAPTURE_MAPS['ringlands-v2'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b));
   expect(CAPTURE_MAPS.globe.routes.length).toBeGreaterThanOrEqual(8);
 });
 
@@ -70,6 +71,19 @@ test('Ringlands Continents v2 is a complete derived-border continental partition
   expect(map.name).toBe('Ringlands Continents');expect(map.regions.map(region=>region.territoryIds.length)).toEqual([8,8,8,8,8,8]);expect(map.regions.map(region=>region.bonus)).toEqual([4,4,4,4,4,4]);
   expect(edges.size-routes.size).toBe(RINGLANDS_V2_AUDIT.landEdges);expect(routes.size).toBe(RINGLANDS_V2_AUDIT.seaRoutes);
   expect(map.territories.every(territory=>capturePointInGeometry(territory.center,territory.geometry))).toBe(true);expect(map.territories.some(territory=>territory.geometry.some(polygon=>polygon.holes.length>0))).toBe(true);
+});
+
+test('Ringlands Continents v3 is an exact asymmetric multipart partition with unequal regions, bonuses, and audited sea routes',()=>{
+  expect(RINGLANDS_V3_SOURCE).toMatchObject({kind:'original-fictional-geography',mapId:'ringlands-v3',version:3,offline:true});
+  expect(RINGLANDS_V3_AUDIT).toMatchObject({shapelyVersion:'2.1.2',continentCount:4,territoryCount:48,regionCount:4,landComponentCount:15,holeCount:1,multipartTerritoryCount:15,landEdges:74,seaRoutes:7,totalEdges:81,
+    landAdjacencyDerivedFromSharedBorders:true,seaRoutesWithoutLandBorder:true,graphConnected:true,regionsLandConnected:true,allValid:true,allCentersInterior:true,overlapArea:0,gapArea:0,excessArea:0,symmetricDifferenceArea:0});
+  expect([...Object.values(RINGLANDS_V3_AUDIT.regionTerritoryCounts)].sort((left,right)=>left-right)).toEqual([8,9,11,20]);
+  expect(new Set(Object.values(RINGLANDS_V3_AUDIT.regionBonuses)).size).toBe(4);
+  expect(RINGLANDS_V3_AUDIT.areaRatio).toBeLessThan(6);expect(RINGLANDS_V3_AUDIT.minimumTerritoryArea).toBeGreaterThan(1_600);expect(RINGLANDS_V3_AUDIT.minimumMarkerClearance).toBeGreaterThan(18);expect(RINGLANDS_V3_AUDIT.minimumCenterDistance).toBeGreaterThan(40);
+  const map=getCaptureMap('ringlands-v3'),routes=new Set(map.routes.map(route=>[...route].sort().join(':'))),edges=new Set(map.territories.flatMap(territory=>territory.adjacent.map(adjacent=>[territory.id,adjacent].sort().join(':'))));
+  expect(map.name).toBe('Ringlands Continents');expect(map.regions.map(region=>region.territoryIds.length)).toEqual([20,9,11,8]);expect(map.regions.map(region=>region.bonus)).toEqual([9,5,7,4]);
+  expect(edges.size-routes.size).toBe(RINGLANDS_V3_AUDIT.landEdges);expect(routes.size).toBe(RINGLANDS_V3_AUDIT.seaRoutes);
+  expect(map.territories.every(territory=>capturePointInGeometry(territory.center,territory.geometry))).toBe(true);expect(map.territories.some(territory=>territory.geometry.length>1)).toBe(true);expect(map.territories.some(territory=>territory.geometry.some(polygon=>polygon.holes.length>0))).toBe(true);
 });
 
 test('fictional-map refinement is deterministic and processes a shared edge once with exact peer cancellation',()=>{

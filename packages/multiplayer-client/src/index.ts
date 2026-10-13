@@ -176,6 +176,7 @@ const CAPTURE_REGION_IDS={
   archipelago:[['gale',8],['orchid',8],['lantern',8],['mangrove',8],['mirror',8],['thunder',8]],
   ringlands:[['outer-north',8],['second-ring',8],['third-ring',8],['fourth-ring',8],['inner-ring',8],['core',8]],
   'ringlands-v2':[['boreal',8],['storm',8],['dawn',8],['ember',8],['verdant',8],['moon',8]],
+  'ringlands-v3':[['veyra',20],['issara',9],['oruna',11],['keth',8]],
 } as const;
 function captureIds(mapId:keyof typeof CAPTURE_REGION_IDS):Set<string>{return new Set(CAPTURE_REGION_IDS[mapId].flatMap(([region,count])=>Array.from({length:count},(_,index)=>`${region}-${index+1}`)));}
 function captureCard(value:unknown,ids:Set<string>):boolean{return record(value)&&exact(value,['id','territoryId','symbol'])&&Number.isInteger(value.id)&&Number(value.id)>=0&&Number(value.id)<50
@@ -194,7 +195,7 @@ function captureActionHint(value:unknown,ids:Set<string>):boolean{
 }
 function captureProjection(state:Record<string,unknown>,actions:unknown[],viewerActor:string|null):boolean{
   if(!exact(state,['mapId','turnActorId','phase','reinforcements','pendingOccupation','territories','players','hand','tradeCount','turnNumber','winner','conqueredThisTurn','cardBonusAvailable'])
-    ||!['globe','archipelago','ringlands','ringlands-v2'].includes(String(state.mapId))||!(state.turnActorId===null||(typeof state.turnActorId==='string'&&ACTOR.test(state.turnActorId)))
+    ||!['globe','archipelago','ringlands','ringlands-v2','ringlands-v3'].includes(String(state.mapId))||!(state.turnActorId===null||(typeof state.turnActorId==='string'&&ACTOR.test(state.turnActorId)))
     ||!['trade','deploy','attack','occupy','fortify','completed'].includes(String(state.phase))||!revision(state.reinforcements)||!revision(state.tradeCount)||!revision(state.turnNumber)
     ||typeof state.conqueredThisTurn!=='boolean'||typeof state.cardBonusAvailable!=='boolean'||!(state.winner===null||(typeof state.winner==='string'&&ACTOR.test(state.winner)))||!record(state.territories)
     ||Object.keys(state.territories).length!==48||!Array.isArray(state.players)||state.players.length<2||state.players.length>8||!Array.isArray(state.hand)||state.hand.length>50)return false;

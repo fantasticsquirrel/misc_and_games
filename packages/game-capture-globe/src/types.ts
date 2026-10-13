@@ -1,4 +1,4 @@
-export type CaptureMapId = 'globe' | 'archipelago' | 'ringlands' | 'ringlands-v2';
+export type CaptureMapId = 'globe' | 'archipelago' | 'ringlands' | 'ringlands-v2' | 'ringlands-v3';
 export type CaptureSymbol = 'chevron' | 'diamond' | 'circle' | 'wild';
 export type CapturePhase = 'trade' | 'deploy' | 'attack' | 'occupy' | 'fortify' | 'completed';
 export type CaptureAiLevel = 1 | 2 | 3 | 4 | 5;

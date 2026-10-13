@@ -31,6 +31,7 @@ test('renders the complete authored map, accessible non-gesture controls, resear
   expect(view.getAllByText(/^Seat [1-8]$/)).toHaveLength(8);fireEvent.press(view.getByRole('button',{name:'Start new match'}));
   expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(48);expect(view.queryByRole('button',{name:/^undo$/i})).toBeNull();
   expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain('Ringlands Continents');
+  expect(view.getByTestId('territory-veyra-1')).toBeTruthy();expect(view.queryByTestId('territory-boreal-1')).toBeNull();
 });
 
 test('polygon hit surface selects authoritative geometry while overlapping 48dp marker buttons remain direct and accessible',()=>{
@@ -46,8 +47,8 @@ test('polygon hit surface selects authoritative geometry while overlapping 48dp 
   expect(distance*fit).toBeLessThan(48);expect(view.getByTestId(`territory-${pair[1].id}`).props.accessibilityRole).toBe('button');
 });
 
-test('Ringlands Continents fitted view keeps all interior controls at 48dp while labels stay uncluttered',()=>{
-  const state=createCaptureGame({mapId:'ringlands-v2',seed:91},['seat_1','seat_2','seat_3'],{random}),view=render(<GlobeMap mapId="ringlands-v2" territories={state.territories} players={state.players.map(player=>player.actorId)} selected={null} onTerritory={()=>{}} testID="continental-map"/>);
+test('Ringlands Continents v3 fitted view keeps all interior controls at 48dp while labels stay uncluttered',()=>{
+  const state=createCaptureGame({mapId:'ringlands-v3',seed:91},['seat_1','seat_2','seat_3'],{random}),view=render(<GlobeMap mapId="ringlands-v3" territories={state.territories} players={state.players.map(player=>player.actorId)} selected={null} onTerritory={()=>{}} testID="continental-map"/>);
   act(()=>view.getByTestId('continental-map').props.onLayout({nativeEvent:{layout:{width:300,height:220}}}));
   expect(view.getAllByTestId(/^capture-shape-/)).toHaveLength(48);expect(view.queryAllByTestId(/^territory-label-/)).toHaveLength(0);
   for(const control of view.getAllByTestId(/^territory-(?!label-)/))expect(StyleSheet.flatten(control.props.style)).toMatchObject({width:48,height:48});

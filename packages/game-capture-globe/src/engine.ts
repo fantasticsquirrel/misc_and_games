@@ -20,7 +20,7 @@ export const CAPTURE_INITIAL_TROOPS: Readonly<Record<number,number>> = {
 };
 
 const ACTOR=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-const MAP_IDS:readonly CaptureMapId[]=['globe','archipelago','ringlands','ringlands-v2'];
+const MAP_IDS:readonly CaptureMapId[]=['globe','archipelago','ringlands','ringlands-v2','ringlands-v3'];
 const SYMBOLS:readonly CaptureSymbol[]=['chevron','diamond','circle','wild'];
 const PHASES= ['trade','deploy','attack','occupy','fortify','completed'] as const;
 

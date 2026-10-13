@@ -107,14 +107,14 @@ markers. Those constraints are preferable to overlap or moving the markers.
 
 ## Ringlands Continents v2
 
-The selectable successor is the separately versioned `ringlands-v2` map,
-**Ringlands Continents**. Legacy `ringlands` remains in the runtime validator
-and map registry so existing schema-1 offline saves, cards, and LAN canonical
-states retain their original IDs and island/radial graph without migration or
-reinterpretation. New offline and LAN setup screens expose `ringlands-v2`, not
-the legacy option. The game rules version (`conquest-1`) and state schema
-version (`1`) remain valid because the change adds a map identity rather than
-changing the meaning of a persisted one.
+The separately versioned `ringlands-v2` map remains a preserved, loadable
+**Ringlands Continents** version. Legacy `ringlands` and v2 both remain in the
+runtime validator and map registry so existing schema-1 offline saves, cards,
+and LAN canonical states retain their original IDs and graphs without
+migration or reinterpretation. New offline and LAN setup now expose v3. The
+game rules version (`conquest-1`) and state schema version (`1`) remain valid
+because each geography has its own map identity rather than changing the
+meaning of a persisted one.
 
 The offline Shapely 2.1.2 authoring path starts from six individually authored
 continuous organic silhouettes. Coarse vertices create the large bay,
@@ -142,6 +142,34 @@ cover deterministic bytes, topology/holes, graph and region balance, sea/land
 classification and a five-second performance ceiling; observed authoring time
 in the checked evidence was below 0.2 seconds.
 
+## Ringlands Continents v3
+
+The current new-match Ringlands choice is `ringlands-v3`. It retains 48
+territories and 2–8-seat rules but replaces v2's deliberately equal six-by-eight
+composition with four visibly different geographic problems: the 20-territory
+Veyran Expanse, the nine-territory north–south Issaran Spine, the 11-territory
+Orunan Crescent surrounding a large sea, and eight-territory Kethra across the
+south. Detached satellites and open ocean break up the silhouette. Bonuses are
+unequal at +9, +5, +7, and +4; they are authored hypotheses, not balance claims.
+
+Pinned Shapely 2.1.2 intersects each complete multipart landmass with authored
+site Voronoi cells on the shared 0.01-unit grid. It retains holes and detached
+parts, computes strict interior polylabels, derives land adjacency only from at
+least two units of actual shared border, and adds seven separately audited sea
+routes. The checked audit reports 4 continents, 15 land components, 15
+multipart territories, one retained interior hole, 74 land edges, 81 total
+edges, and region sizes 20/9/11/8. All territory and region graphs are
+connected. Measured overlap, gap, excess, and symmetric difference are each
+zero. Minimum marker clearance is 18.75 units, closest markers are 43.08 units
+apart, and the largest/smallest territory area ratio is 5.5277.
+
+The v3 test suite does not trust only the generator's summary: it independently
+reconstructs the emitted polygons and authored land union, recomputes pairwise
+intersection and coverage, re-derives the shared-border graph, checks every sea
+route has no land border, and recomputes every emitted polylabel. Authoring
+commands and layout rules are in the package
+[authoring README](../packages/game-capture-globe/authoring/README.md).
+
 ## Visual and interaction evidence
 
 The preserved Natural Earth evidence remains under
@@ -167,6 +195,14 @@ two-contact pinch, one-contact pan and fit/reset without accepting a gesture as
 another territory tap. Atlas and archipelago remain regression subjects and
 their source geometry/frozen fingerprints are unchanged.
 
+The asymmetric v3 increment is under
+`evidence/capture-globe/ringlands-v3-variety/`. `before-v2/` preserves the
+fitted and 1.44× v2 phone/tablet views from the immediately preceding version.
+`after-v3/` contains full-app, actual map-component, selected, and 1.44× views
+captured from the new exported app at the same 320×640 and 1024×768 sizes. The
+result manifest records all 48 controls plus touch selection, pinch, pan,
+wheel, Fit, Reset, setup, and zero captured browser/HTTP errors.
+
 ## Scoped security review
 
 The geography increment adds no runtime fetch, URL input, SQL, authentication,
@@ -185,3 +221,10 @@ artifact is parsed locally and contains fixed finite numbers/IDs only. The
 authoring input is not accepted from players or the network. Sea routes and
 land adjacency are generator output, while save and LAN state still pass the
 existing exact-key, territory/card, actor and rules-envelope validation.
+
+V3 preserves that boundary. It adds no dependency, endpoint, secret, SQL,
+network fetch, authentication rule, service, or deployment setting. New-room
+`mapId` still enters the authenticated existing creation flow and is accepted
+only by the authoritative exact-key module validator. The scoped OWASP
+Top 10:2025 disposition and inherited advisory caveats are stored with the v3
+evidence.

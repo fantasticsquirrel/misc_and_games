@@ -62,6 +62,44 @@ records and no critical/moderate/low records, so it is recorded as an open
 supply-chain gate rather than a passing security check. The incremental
 OWASP Top 10:2025 disposition is checked in with the continental evidence.
 
+The asymmetric v3 increment adds a fifth loadable runtime ID while keeping the
+same three new-match choices. New Ringlands matches use `ringlands-v3`;
+`ringlands` and `ringlands-v2` continue to deserialize and render without
+migration. Its pinned Shapely 2.1.2 audit and independent reconstruction report
+48 valid territories in unequal 20/9/11/8 regions, 15 land components, one
+hole, 15 multipart territories, 74 derived land borders, seven audited sea
+routes, connected map/region graphs, strict interior polylabels, and zero
+overlap/gap/excess/symmetric difference. The actual exported-app browser pass
+completed at 320×640 and 1024×768 with all 48 controls, selection, two-contact
+pinch, one-contact pan, wheel, Fit, Reset, and zero captured browser/HTTP
+errors. Preserved v2 before views and v3 fitted/full/close-up views are in the
+[v3 evidence record](../evidence/capture-globe/ringlands-v3-variety/README.md).
+This is software-rendered evidence, not installed-device or physical-network
+validation.
+
+The v3-only full pairing profile ran 215 seeded software games at a fixed
+1,000-action cap: 175 mixed 2–8-seat opener/level rotations plus 40 two-seat
+policy comparisons. It completed 59 and retained 156 as censored; every capped
+game was still changing ownership, none stopped because a policy returned no
+action, and every run stayed within its declared action/candidate/rollout
+budget. Completion fell from 8/10 at two seats to 0/40 at eight seats under
+this deliberately short cap. Only one setup seed was selected per seat case,
+and opener/level/assignment repetitions share it. The Wilson intervals and
+region capture/hold counts are therefore descriptive correlated coverage—not
+independent evidence, Elo, human-play balance, bonus validation, or monotonic
+policy proof.
+
+Current v3-source gates pass: 10 combined v2/v3 Python authoring tests and both
+deterministic `--check` commands; 73 mobile/shared-package suites with 1,260
+tests; 62 server tests over disposable PostgreSQL and loopback TLS; 21 root
+contract tests; all-workspace typecheck; Android and web exports; and the final
+two-viewport exported-app browser run. A fresh dependency audit still reports
+47 high affected-package records and 0 critical/moderate/low, so supply-chain
+disposition remains open. One server run made concurrently with the long,
+CPU-saturating mobile suite hit the pre-existing cross-game stale-operation
+timing guard; the isolated complete server rerun passed 62/62 and is the
+recorded gate.
+
 ## Rendered proof
 
 The lifecycle harness uses a data-only test fixture with no engine import. It covers offline trade, deploy, attack, occupation, fortify, private same-device handoff, victory, and rematch; a restored held computer turn that remains unchanged until Resume, advances after Resume, and is paused and persisted by All games; mixed offline and LAN setup for 2–8 seats; and the authoritative two-client LAN journey through private hands, an across-turn Leave screen → reopen network → Refresh matches → Open path, victory, and rematch.

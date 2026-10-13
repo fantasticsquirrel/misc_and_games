@@ -36,7 +36,7 @@ function chessView(revision = 0, matchId = MATCH_ID) {
 }
 function captureView(revision=0,matchId=MATCH_ID,seatCount=8){
   const actors=Array.from({length:seatCount},(_,index)=>`seat_${index+1}`);
-  const state=createCaptureGame({mapId:'ringlands-v2',seed:8181},actors,{random:{integer:()=>0}});
+  const state=createCaptureGame({mapId:'ringlands-v3',seed:8181},actors,{random:{integer:()=>0}});
   const viewer={kind:'actor' as const,actorId:'seat_1'};
   const phase=captureGlobeGameModule.getPhase(state);
   return{matchId,roomId:ROOM_ID,gameId:'capture-globe.conquest.v1',revision,lifecycle:'active',viewer,
@@ -210,7 +210,7 @@ test('Capture client validates eight-seat rooms and projections, and owns a lost
   });
   const client=new LanMultiplayerClient(()=>transport,createMemoryVault(),()=> 'capture_bot',60_000);t.after(()=>client.changeServer());
   await client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'capture-globe.conquest.v1','PAIR');
-  await client.createRoom({mapId:'ringlands-v2'});assert.equal(client.getSnapshot().room?.seats.length,8);
+  await client.createRoom({mapId:'ringlands-v3'});assert.equal(client.getSnapshot().room?.seats.length,8);
   await client.setComputerSeat(7,5);assert.equal(client.getSnapshot().room?.seats[7]?.aiLevel,2);
   await client.openMatch(MATCH_ID);assert.equal(Object.keys((client.getSnapshot().match!.state as {territories:object}).territories).length,48);
   await client.advanceComputers();assert.equal(client.getSnapshot().pending?.state,'uncertain');assert.equal(client.getSnapshot().pending?.commandType,'match.computers.advance');

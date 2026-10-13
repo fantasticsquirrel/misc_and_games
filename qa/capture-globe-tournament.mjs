@@ -8,7 +8,10 @@ import {
   runCaptureAiTurn,
 } from '@little-game-hub/game-capture-globe';
 
-const allMaps=['globe','archipelago','ringlands','ringlands-v2'];
+const canonicalMaps=['globe','archipelago','ringlands','ringlands-v2','ringlands-v3'];
+const requestedMaps=(process.env.CAPTURE_TOURNAMENT_MAPS??canonicalMaps.join(',')).split(',').map(value=>value.trim()).filter(Boolean);
+if(!requestedMaps.length||new Set(requestedMaps).size!==requestedMaps.length||requestedMaps.some(value=>!canonicalMaps.includes(value)))throw Error(`CAPTURE_TOURNAMENT_MAPS must be a unique comma-separated subset of ${canonicalMaps.join(',')}`);
+const allMaps=requestedMaps;
 const allSeatCounts=[2,3,4,5,6,7,8];
 const seedsPerPair=Number(process.env.CAPTURE_TOURNAMENT_SEEDS??1);
 const maxActionsPerGame=Number(process.env.CAPTURE_TOURNAMENT_MAX_ACTIONS??8_000);
@@ -52,7 +55,7 @@ function playGame({mapId,seatCount,seed,firstSeatIndex,levels,series,pairKey}){
 
 const mixedResults=[];
 for(const mapId of allMaps)for(const seatCount of allSeatCounts)for(let sample=0;sample<seedsPerPair;sample+=1){
-  const seed=10_000+sample*9_973+seatCount*193+allMaps.indexOf(mapId)*1_009,pairKey=`${mapId}:${seatCount}:${seed}`;
+  const seed=10_000+sample*9_973+seatCount*193+canonicalMaps.indexOf(mapId)*1_009,pairKey=`${mapId}:${seatCount}:${seed}`;
   // Every seed is repeated under every opener and every five-level seat offset.
   const openingSeats=profile==='smoke'?[0]:Array.from({length:seatCount},(_,index)=>index),levelRotations=profile==='smoke'?[0]:[0,1,2,3,4];
   for(const firstSeatIndex of openingSeats)for(const levelRotation of levelRotations){
@@ -63,7 +66,7 @@ for(const mapId of allMaps)for(const seatCount of allSeatCounts)for(let sample=0
 
 const strengthResults=[];
 for(const mapId of allMaps)for(let sample=0;sample<seedsPerPair;sample+=1)for(let lower=1;lower<=5;lower+=1)for(let higher=lower+1;higher<=5;higher+=1){
-  const seed=500_000+sample*9_973+allMaps.indexOf(mapId)*1_009+lower*31+higher,pairKey=`${mapId}:strength:${lower}:${higher}:${seed}`;
+  const seed=500_000+sample*9_973+canonicalMaps.indexOf(mapId)*1_009+lower*31+higher,pairKey=`${mapId}:strength:${lower}:${higher}:${seed}`;
   // Same setup seed, both opening seats, and both level-to-seat assignments.
   const assignments=profile==='smoke'?[[lower,higher]]:[[lower,higher],[higher,lower]],openers=profile==='smoke'?[0]:[0,1];
   for(const levels of assignments)for(const firstSeatIndex of openers)strengthResults.push(playGame({mapId,seatCount:2,seed,firstSeatIndex,levels,series:'paired-strength',pairKey}));

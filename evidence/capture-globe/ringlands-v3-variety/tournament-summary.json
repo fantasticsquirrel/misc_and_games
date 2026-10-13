@@ -1,0 +1,666 @@
+{
+  "kind": "paired-seeded-software-tournament",
+  "rulesVersion": "conquest-1",
+  "design": {
+    "profile": "full",
+    "maps": [
+      "ringlands-v3"
+    ],
+    "seatCounts": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "seedsPerPair": 1,
+    "maxActionsPerGame": 1000,
+    "traceEveryTurns": 25,
+    "openingAndLevelPairing": "For each map/seat-count/seed, repeat the identical seed across every opening seat and all five cyclic level assignments.",
+    "strengthPairing": "For every pair of levels on every map, repeat one seed with both level-to-seat assignments and both opening seats.",
+    "independenceLimit": "Only 1 setup seed(s) are independently selected per map/case. Opener, level-rotation, and seat-assignment repeats sharing a seed are paired and correlated, not independent replications."
+  },
+  "disclaimer": "Software-policy evidence only. Capped games remain censored, are never relabeled draws, and are included in sensitivity bounds. Game-level Wilson intervals are descriptive for these sampled games; paired repeats sharing a setup seed are correlated and the intervals are not independent proof. Results are not Elo, human skill, mathematical balance, installed-device timing, or production performance.",
+  "completion": {
+    "games": 215,
+    "completed": 59,
+    "censored": 156,
+    "interval": {
+      "estimate": 0.2744186046511628,
+      "low": 0.21912515612639671,
+      "high": 0.3376318772712754,
+      "confidence": 0.95
+    },
+    "pacingClasses": {
+      "completed": 59,
+      "policy-stopped": 0,
+      "long-no-conquest-window": 0,
+      "still-changing-at-cap": 156
+    }
+  },
+  "configuredBudgets": {
+    "1": {
+      "maxCandidates": 48,
+      "maxRolloutActions": 0,
+      "maxTurnActions": 20
+    },
+    "2": {
+      "maxCandidates": 64,
+      "maxRolloutActions": 0,
+      "maxTurnActions": 28
+    },
+    "3": {
+      "maxCandidates": 96,
+      "maxRolloutActions": 0,
+      "maxTurnActions": 36
+    },
+    "4": {
+      "maxCandidates": 128,
+      "maxRolloutActions": 0,
+      "maxTurnActions": 48
+    },
+    "5": {
+      "maxCandidates": 256,
+      "maxRolloutActions": 40,
+      "maxTurnActions": 64
+    }
+  },
+  "perLevel": {
+    "1": {
+      "appearances": 219,
+      "resolvedGames": 37,
+      "wins": 0,
+      "censoredAppearances": 182,
+      "resolvedWinRate": {
+        "estimate": 0,
+        "low": 0,
+        "high": 0.09406095745514377,
+        "confidence": 0.95
+      },
+      "timedRuns": 2167,
+      "runMsP50": 0.597512999999708,
+      "runMsP95": 2.0804650000027323,
+      "perActionMsP50": 0.07127262500034703,
+      "perActionMsP95": 0.20446615384613465
+    },
+    "2": {
+      "appearances": 219,
+      "resolvedGames": 30,
+      "wins": 7,
+      "censoredAppearances": 189,
+      "resolvedWinRate": {
+        "estimate": 0.23333333333333334,
+        "low": 0.11792239210501232,
+        "high": 0.40928672330324267,
+        "confidence": 0.95
+      },
+      "timedRuns": 2750,
+      "runMsP50": 0.658357000000251,
+      "runMsP95": 3.287782999999763,
+      "perActionMsP50": 0.059518937499888125,
+      "perActionMsP95": 0.25032487499993294
+    },
+    "3": {
+      "appearances": 219,
+      "resolvedGames": 25,
+      "wins": 7,
+      "censoredAppearances": 192,
+      "resolvedWinRate": {
+        "estimate": 0.28,
+        "low": 0.1428367383738157,
+        "high": 0.47576971896558296,
+        "confidence": 0.95
+      },
+      "timedRuns": 2991,
+      "runMsP50": 0.8675960000000487,
+      "runMsP95": 2.920096999994712,
+      "perActionMsP50": 0.05519123076919641,
+      "perActionMsP95": 0.2552071999991313
+    },
+    "4": {
+      "appearances": 219,
+      "resolvedGames": 31,
+      "wins": 18,
+      "censoredAppearances": 185,
+      "resolvedWinRate": {
+        "estimate": 0.5806451612903226,
+        "low": 0.40765964352020967,
+        "high": 0.7358469692645074,
+        "confidence": 0.95
+      },
+      "timedRuns": 2764,
+      "runMsP50": 0.8302960000000894,
+      "runMsP95": 3.346470999997109,
+      "perActionMsP50": 0.05691711111113465,
+      "perActionMsP95": 0.23291782352937254
+    },
+    "5": {
+      "appearances": 219,
+      "resolvedGames": 35,
+      "wins": 27,
+      "censoredAppearances": 181,
+      "resolvedWinRate": {
+        "estimate": 0.7714285714285715,
+        "low": 0.6098236221989801,
+        "high": 0.879342632538209,
+        "confidence": 0.95
+      },
+      "timedRuns": 2628,
+      "runMsP50": 10.485324999997829,
+      "runMsP95": 76.38214199999857,
+      "perActionMsP50": 0.7974399166669173,
+      "perActionMsP95": 2.182337759999791
+    }
+  },
+  "strengthComparisons": [
+    {
+      "lower": 1,
+      "higher": 2,
+      "games": 4,
+      "higherWins": 4,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.5100999795960008,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 1,
+      "higher": 3,
+      "games": 4,
+      "higherWins": 4,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.5100999795960008,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 1,
+      "higher": 4,
+      "games": 4,
+      "higherWins": 4,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.5100999795960008,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 1,
+      "higher": 5,
+      "games": 4,
+      "higherWins": 4,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.5100999795960008,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 2,
+      "higher": 3,
+      "games": 4,
+      "higherWins": 1,
+      "lowerWins": 0,
+      "censored": 3,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.20654329147389294,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0.25,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 2,
+      "higher": 4,
+      "games": 4,
+      "higherWins": 2,
+      "lowerWins": 0,
+      "censored": 2,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.34237195288961925,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0.5,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 2,
+      "higher": 5,
+      "games": 4,
+      "higherWins": 4,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.5100999795960008,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 3,
+      "higher": 4,
+      "games": 4,
+      "higherWins": 2,
+      "lowerWins": 0,
+      "censored": 2,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.34237195288961925,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0.5,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 3,
+      "higher": 5,
+      "games": 4,
+      "higherWins": 3,
+      "lowerWins": 0,
+      "censored": 1,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.43849391955098227,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0.75,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 4,
+      "higher": 5,
+      "games": 4,
+      "higherWins": 2,
+      "lowerWins": 2,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 0.5,
+        "low": 0.15003570882017148,
+        "high": 0.8499642911798285,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0.5,
+        "maximumHigherWinRate": 0.5
+      }
+    }
+  ],
+  "regionEvidence": {
+    "ringlands-v3": {
+      "veyra": {
+        "territories": 20,
+        "bonus": 9,
+        "captures": 120,
+        "breaks": 48,
+        "holdRuns": 713,
+        "holdRunsPerCapture": 5.941666666666666,
+        "winnerHeldAtFinish": 52
+      },
+      "issara": {
+        "territories": 9,
+        "bonus": 5,
+        "captures": 433,
+        "breaks": 329,
+        "holdRuns": 2034,
+        "holdRunsPerCapture": 4.697459584295612,
+        "winnerHeldAtFinish": 56
+      },
+      "oruna": {
+        "territories": 11,
+        "bonus": 7,
+        "captures": 239,
+        "breaks": 110,
+        "holdRuns": 2050,
+        "holdRunsPerCapture": 8.577405857740585,
+        "winnerHeldAtFinish": 51
+      },
+      "keth": {
+        "territories": 8,
+        "bonus": 4,
+        "captures": 511,
+        "breaks": 376,
+        "holdRuns": 4143,
+        "holdRunsPerCapture": 8.107632093933464,
+        "winnerHeldAtFinish": 58
+      }
+    }
+  },
+  "cases": [
+    {
+      "mapId": "ringlands-v3",
+      "seatCount": 2,
+      "games": 10,
+      "completed": 8,
+      "censored": 2,
+      "completionInterval": {
+        "estimate": 0.8,
+        "low": 0.49015684672072335,
+        "high": 0.9433190520193067,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 2,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        3,
+        5
+      ],
+      "actions": {
+        "p50": 519,
+        "p95": 1000,
+        "max": 1000
+      },
+      "turns": {
+        "p50": 32,
+        "p95": 65,
+        "max": 68
+      },
+      "elapsedMs": {
+        "p50": 146.79786399999995,
+        "p95": 451.77119299999936,
+        "max": 709.7296009999999
+      }
+    },
+    {
+      "mapId": "ringlands-v3",
+      "seatCount": 3,
+      "games": 15,
+      "completed": 7,
+      "censored": 8,
+      "completionInterval": {
+        "estimate": 0.4666666666666667,
+        "low": 0.24809225259746442,
+        "high": 0.6988336984894921,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 8,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        4,
+        0,
+        3
+      ],
+      "actions": {
+        "p50": 1000,
+        "p95": 1000,
+        "max": 1000
+      },
+      "turns": {
+        "p50": 57,
+        "p95": 63,
+        "max": 71
+      },
+      "elapsedMs": {
+        "p50": 239.9586990000007,
+        "p95": 749.1481060000051,
+        "max": 1105.412398999999
+      }
+    },
+    {
+      "mapId": "ringlands-v3",
+      "seatCount": 4,
+      "games": 20,
+      "completed": 3,
+      "censored": 17,
+      "completionInterval": {
+        "estimate": 0.15,
+        "low": 0.05236779195949584,
+        "high": 0.36042329588695743,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 17,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        1,
+        0,
+        0,
+        2
+      ],
+      "actions": {
+        "p50": 1000,
+        "p95": 1000,
+        "max": 1000
+      },
+      "turns": {
+        "p50": 61,
+        "p95": 78,
+        "max": 79
+      },
+      "elapsedMs": {
+        "p50": 402.63293699999485,
+        "p95": 663.3681280000019,
+        "max": 669.1499610000046
+      }
+    },
+    {
+      "mapId": "ringlands-v3",
+      "seatCount": 5,
+      "games": 25,
+      "completed": 4,
+      "censored": 21,
+      "completionInterval": {
+        "estimate": 0.16,
+        "low": 0.06403347608577989,
+        "high": 0.34654013980238163,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 21,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        0,
+        1,
+        3,
+        0,
+        0
+      ],
+      "actions": {
+        "p50": 1000,
+        "p95": 1000,
+        "max": 1000
+      },
+      "turns": {
+        "p50": 66,
+        "p95": 72,
+        "max": 76
+      },
+      "elapsedMs": {
+        "p50": 321.16330499998367,
+        "p95": 562.129333999972,
+        "max": 732.7014660000132
+      }
+    },
+    {
+      "mapId": "ringlands-v3",
+      "seatCount": 6,
+      "games": 30,
+      "completed": 2,
+      "censored": 28,
+      "completionInterval": {
+        "estimate": 0.06666666666666667,
+        "low": 0.01847663532769335,
+        "high": 0.21323817721072091,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 28,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        0,
+        1,
+        0,
+        0,
+        1,
+        0
+      ],
+      "actions": {
+        "p50": 1000,
+        "p95": 1000,
+        "max": 1000
+      },
+      "turns": {
+        "p50": 69,
+        "p95": 79,
+        "max": 82
+      },
+      "elapsedMs": {
+        "p50": 269.60150000001886,
+        "p95": 494.46183899998505,
+        "max": 729.1834899999994
+      }
+    },
+    {
+      "mapId": "ringlands-v3",
+      "seatCount": 7,
+      "games": 35,
+      "completed": 3,
+      "censored": 32,
+      "completionInterval": {
+        "estimate": 0.08571428571428572,
+        "low": 0.029581831005296905,
+        "high": 0.22379599071162518,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 32,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        2
+      ],
+      "actions": {
+        "p50": 1000,
+        "p95": 1000,
+        "max": 1000
+      },
+      "turns": {
+        "p50": 71,
+        "p95": 79,
+        "max": 82
+      },
+      "elapsedMs": {
+        "p50": 323.2305530000085,
+        "p95": 660.2049720000214,
+        "max": 1172.7617279999831
+      }
+    },
+    {
+      "mapId": "ringlands-v3",
+      "seatCount": 8,
+      "games": 40,
+      "completed": 0,
+      "censored": 40,
+      "completionInterval": {
+        "estimate": 0,
+        "low": 0,
+        "high": 0.08762453925039232,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 40,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "actions": {
+        "p50": 1000,
+        "p95": 1000,
+        "max": 1000
+      },
+      "turns": {
+        "p50": 71,
+        "p95": 84,
+        "max": 91
+      },
+      "elapsedMs": {
+        "p50": 317.4906479999772,
+        "p95": 720.2082989999763,
+        "max": 950.5141939999448
+      }
+    }
+  ],
+  "bounds": {
+    "allRunsWithinDeclaredBudget": true,
+    "maxObservedRunActions": 64,
+    "maxObservedGameActions": 1000
+  }
+}
