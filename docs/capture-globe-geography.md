@@ -147,27 +147,41 @@ in the checked evidence was below 0.2 seconds.
 The current new-match Ringlands choice is `ringlands-v3`. It retains 48
 territories and 2–8-seat rules but replaces v2's deliberately equal six-by-eight
 composition with four visibly different geographic problems: the 20-territory
-Veyran Expanse, the nine-territory north–south Issaran Spine, the 11-territory
-Orunan Crescent surrounding a large sea, and eight-territory Kethra across the
-south. Detached satellites and open ocean break up the silhouette. Bonuses are
-unequal at +9, +5, +7, and +4; they are authored hypotheses, not balance claims.
+Veyran Expanse with unequal bays and capes, the nine-territory diagonal and
+variable-width Issaran landform, the deeply indented 11-territory Orunan
+continent surrounding an asymmetric sea, and a taller, lobed eight-territory
+Kethra across the south. Detached satellites and open ocean break up the
+silhouette. Bonuses are unequal at +9, +5, +7, and +4; they are authored
+hypotheses, not balance claims.
 
-Pinned Shapely 2.1.2 intersects each complete multipart landmass with authored
-site Voronoi cells on the shared 0.01-unit grid. It retains holes and detached
-parts, computes strict interior polylabels, derives land adjacency only from at
-least two units of actual shared border, and adds seven separately audited sea
-routes. The checked audit reports 4 continents, 15 land components, 15
-multipart territories, one retained interior hole, 74 land edges, 81 total
-edges, and region sizes 20/9/11/8. All territory and region graphs are
-connected. Measured overlap, gap, excess, and symmetric difference are each
-zero. Minimum marker clearance is 18.75 units, closest markers are 43.08 units
-apart, and the largest/smallest territory area ratio is 5.5277.
+Pinned Shapely 2.1.2 first intersects each source multipart landmass with
+authored site Voronoi cells on the shared 0.01-unit grid. Four reviewed,
+nonfolding piecewise-affine meshes then deform each complete coast and all of
+its shared borders together. The generator rejects a non-positive target
+triangle, target-mesh overlap, or any post-deformation coverage mismatch. It
+retains holes and detached parts, recomputes strict interior polylabels,
+derives land adjacency only from at least two units of actual shared border,
+and adds seven separately audited sea routes. The current checkpoint audit
+reports 4 continents, 15 land components, 11 multipart territories, 3 emitted
+interior rings (including the authored lake), 74 land edges, 81 total edges,
+and region sizes 20/9/11/8. All territory and region graphs are connected.
+Measured overlap, gap, excess, and symmetric difference are each zero. The
+smallest territory is 2,113.51 square units, minimum marker clearance is 18.12
+units, closest markers are 41.05 units apart, and the largest/smallest
+territory area ratio is 5.2039. The smallest deformation-triangle area scale
+is 0.2761, above the focused suite's 0.25 robustness floor; all target-mesh
+overlaps are zero.
+
+The prior graph and identity are independently frozen in a hash-pinned
+compatibility fixture; the land, route, and complete adjacency hashes remain
+exactly unchanged.
 
 The v3 test suite does not trust only the generator's summary: it independently
-reconstructs the emitted polygons and authored land union, recomputes pairwise
-intersection and coverage, re-derives the shared-border graph, checks every sea
-route has no land border, and recomputes every emitted polylabel. Authoring
-commands and layout rules are in the package
+reconstructs the source Voronoi cells and all four deformation meshes, compares
+every emitted polygon, recomputes pairwise intersection and exact coverage,
+checks positive mesh determinants and zero target overlap, re-derives the
+shared-border graph, checks every sea route has no land border, and recomputes
+every emitted polylabel. Authoring commands and layout rules are in the package
 [authoring README](../packages/game-capture-globe/authoring/README.md).
 
 ## Visual and interaction evidence
@@ -201,7 +215,24 @@ fitted and 1.44× v2 phone/tablet views from the immediately preceding version.
 `after-v3/` contains full-app, actual map-component, selected, and 1.44× views
 captured from the new exported app at the same 320×640 and 1024×768 sizes. The
 result manifest records all 48 controls plus touch selection, pinch, pan,
-wheel, Fit, Reset, setup, and zero captured browser/HTTP errors.
+wheel, Fit, Reset, setup, and zero captured browser/HTTP errors. Those captures
+and its tournament profile describe the earlier v3 geography at commit time;
+they are historical compatibility context, not visual or interaction proof for
+the later naturalized geometry.
+
+The naturalization increment is under
+`evidence/capture-globe/ringlands-v3-naturalization/`. Its labeled
+`checkpoint.png` is generated directly from the final artifact and records the
+reviewed coast, frozen routes, markers, IDs, and legend. The accompanying
+README records the final hashes, geometry audit, and scoped verification.
+The coder sandbox initially denied loopback and Chromium startup; the host
+subsequently completed the exact exported-app runner successfully. Current
+`after-naturalized/capture-globe-results.json` records both 320×640 phone and
+1024×768 tablet runs, all 48 controls, real CDP touch marker selection,
+distinct-contact pinch, one-contact pan, wheel, Fit/Reset, setup, card art,
+and zero browser/HTTP errors. Full-app and component fit/selected/1.44×
+captures are current, not relabeled historical images. Parent final visual
+approval remains separate from these automated interaction checks.
 
 ## Scoped security review
 
@@ -226,5 +257,7 @@ V3 preserves that boundary. It adds no dependency, endpoint, secret, SQL,
 network fetch, authentication rule, service, or deployment setting. New-room
 `mapId` still enters the authenticated existing creation flow and is accepted
 only by the authoritative exact-key module validator. The scoped OWASP
-Top 10:2025 disposition and inherited advisory caveats are stored with the v3
-evidence.
+Top 10:2025 disposition and inherited advisory caveats for the original v3 are
+stored with its historical evidence. A separate naturalization-only review is
+stored with the naturalization checkpoint and does not claim to refresh the
+historical dependency audit or clear browser/native/release gates.
