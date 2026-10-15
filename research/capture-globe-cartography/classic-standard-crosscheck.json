@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "dataset": "classic-standard",
+  "standard_source": {
+    "repository": "https://github.com/atc-tav/risk-graph",
+    "git_hash": "d47201f343fd8af6aa195d22d82b826061b0b1b9",
+    "path": "data/territories.json",
+    "url": "https://github.com/atc-tav/risk-graph/blob/d47201f343fd8af6aa195d22d82b826061b0b1b9/data/territories.json"
+  },
+  "classic_source": {
+    "repository": "https://github.com/jibrankhan/Domination",
+    "git_hash": "aa7c1a205a93c0cb44b1517fad0d1ff9822fff84",
+    "path": "Domination/game/Risk/maps/risk.map",
+    "url": "https://github.com/jibrankhan/Domination/blob/aa7c1a205a93c0cb44b1517fad0d1ff9822fff84/Domination/game/Risk/maps/risk.map"
+  },
+  "inputs": {
+    "standard": "classic-independent2/data/territories.json",
+    "classic_edges": "datasets/classic/edges.csv",
+    "classic_graph_metadata": "datasets/classic/graph.json"
+  },
+  "normalization": "Unicode casefold, then retain only alphanumeric characters",
+  "classic_processing": {
+    "edge_csv_rows": 81,
+    "reported_raw_undirected_edge_count": 81,
+    "canonical_edge_additions_removed_for_raw_comparison": []
+  },
+  "raw_classic_to_standard": {
+    "counts": {
+      "classic_edges": 81,
+      "standard_edges": 83,
+      "matched_edges": 81,
+      "classic_only_edges": 0,
+      "standard_only_edges": 2
+    },
+    "differing_edges": {
+      "classic_only": [],
+      "standard_only": [
+        [
+          "Great Britain",
+          "Scandinavia"
+        ],
+        [
+          "Iceland",
+          "Scandinavia"
+        ]
+      ]
+    }
+  },
+  "materialized_classic_csv_to_standard": {
+    "counts": {
+      "classic_edges": 81,
+      "standard_edges": 83,
+      "matched_edges": 81,
+      "classic_only_edges": 0,
+      "standard_only_edges": 2
+    },
+    "differing_edges": {
+      "classic_only": [],
+      "standard_only": [
+        [
+          "Great Britain",
+          "Scandinavia"
+        ],
+        [
+          "Iceland",
+          "Scandinavia"
+        ]
+      ]
+    }
+  },
+  "checks": {
+    "standard_node_count": {
+      "expected": 42,
+      "actual": 42,
+      "pass": true
+    },
+    "standard_edge_count": {
+      "expected": 83,
+      "actual": 83,
+      "pass": true
+    },
+    "source_directed_adjacencies": {
+      "expected": 166,
+      "actual": 166,
+      "pass": true
+    },
+    "handshake": {
+      "expected_degree_sum": 166,
+      "actual_degree_sum": 166,
+      "holds": true,
+      "pass": true
+    },
+    "csv_roundtrip": {
+      "node_rows": 42,
+      "edge_rows": 83,
+      "nodes_match": true,
+      "edges_match": true,
+      "graph_matches": true,
+      "pass": true
+    },
+    "raw_classic_expected_omissions": {
+      "expected_standard_only": [
+        [
+          "Great Britain",
+          "Scandinavia"
+        ],
+        [
+          "Iceland",
+          "Scandinavia"
+        ]
+      ],
+      "pass": true
+    }
+  },
+  "pass": true
+}

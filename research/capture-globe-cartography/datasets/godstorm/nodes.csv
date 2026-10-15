@@ -1,0 +1,43 @@
+id,name,raw_name,region_id,region,region_bonus,x,y
+1,Dacia,Dacia,5,Europa,7,355,175
+2,Thracia,Thracia,5,Europa,7,403,196
+3,Dalmatia,Dalmatia,5,Europa,7,316,214
+4,Liguria,Liguria,5,Europa,7,265,229
+5,Roma,Roma,5,Europa,7,294,287
+6,Apulia,Apulia,5,Europa,7,327,300
+7,Corsica,Corsica,5,Europa,7,259,310
+8,Sicilia,Sicilia,5,Europa,7,343,347
+9,Graecia,Graecia,5,Europa,7,401,263
+10,Minoa,Minoa,5,Europa,7,445,290
+11,Ionia,Ionia,5,Europa,7,476,218
+12,Anatolia,Anatolia,5,Europa,7,540,177
+13,Hibernia,Hibernia,1,Germania,5,86,169
+14,Caledonia,Caledonia,1,Germania,5,142,135
+15,Anglia,Anglia,1,Germania,5,142,184
+16,Thule,Thule,1,Germania,5,210,78
+17,Varangia,Varangia,1,Germania,5,314,16
+18,Galicia,Galicia,1,Germania,5,330,90
+19,Alemannia,Alemannia,1,Germania,5,231,189
+20,Gaul,Gaul,1,Germania,5,188,258
+21,Iberia,Iberia,1,Germania,5,148,343
+22,Atlas,Atlas,4,Africa,5,173,404
+23,Carthage,Carthage,4,Africa,5,290,361
+24,Gaitulia,Gaitulia,4,Africa,5,257,409
+25,Cyrenaica,Cyrenaica,4,Africa,5,386,375
+26,Nubia,Nubia,4,Africa,5,447,410
+27,Egypt,Egypt,4,Africa,5,517,365
+28,Kush,Kush,4,Africa,5,583,398
+29,Parthia,Parthia,3,Asia Minor,3,648,154
+30,Sumer,Sumer,3,Asia Minor,3,667,234
+31,Assyria,Assyria,3,Asia Minor,3,611,231
+32,Phoenicia,Phoenicia,3,Asia Minor,3,545,267
+33,Babylon,Babylon,3,Asia Minor,3,614,283
+34,Sheba,Sheba,3,Asia Minor,3,631,359
+35,Hesperide,Hesperide,2,Atlantis,3,37,245
+36,Tritonis,Tritonis,2,Atlantis,3,35,306
+37,Poseidonis,Poseidonis,2,Atlantis,3,18,371
+38,Oricalcos,Oricalcos,2,Atlantis,3,55,412
+39,Rus,Rus,6,Hyrkania,2,475,39
+40,Scythia,Scythia,6,Hyrkania,2,422,103
+41,Cimmeria,Cimmeria,6,Hyrkania,2,512,91
+42,Sarmathia,Sarmathia,6,Hyrkania,2,621,67

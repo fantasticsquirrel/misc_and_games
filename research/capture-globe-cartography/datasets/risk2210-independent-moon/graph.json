@@ -1,0 +1,401 @@
+{
+  "schema_version": 1,
+  "dataset": "risk2210-independent-moon",
+  "map_name": "Risk 2210 A.D. Moon (C++ reference)",
+  "source": {
+    "repository": "https://github.com/stevezg/risk2210ad",
+    "git_hash": "6e3b1f359d9d8b3a8eb84633c4e8f31860edea6b",
+    "path": "server/engine/MapGraph.cpp",
+    "url": "https://github.com/stevezg/risk2210ad/blob/6e3b1f359d9d8b3a8eb84633c4e8f31860edea6b/server/engine/MapGraph.cpp"
+  },
+  "processing": {
+    "parser": "C++ AddRegion/AddTerritory/Link declarations",
+    "included_territory_types": [
+      "Moon"
+    ],
+    "source_ids_are_zero_based": true,
+    "dataset_ids_are_one_based": true,
+    "symmetrized": true,
+    "undirected_edge_count": 30
+  },
+  "validation": {
+    "unknown_links": [],
+    "self_links": [],
+    "cross_partition_links_excluded": []
+  },
+  "regions": [
+    {
+      "id": 1,
+      "name": "Cresinion",
+      "raw_name": "CRE",
+      "bonus": 2,
+      "territory_type": "Moon"
+    },
+    {
+      "id": 2,
+      "name": "Delphot",
+      "raw_name": "DEL",
+      "bonus": 2,
+      "territory_type": "Moon"
+    },
+    {
+      "id": 3,
+      "name": "Sajon",
+      "raw_name": "SAJ",
+      "bonus": 3,
+      "territory_type": "Moon"
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "source_id": 55,
+      "name": "Harpalus",
+      "raw_name": "Harpalus",
+      "territory_type": "Moon",
+      "region_id": 1,
+      "region": "Cresinion",
+      "region_bonus": 2,
+      "x": 43.0,
+      "y": 11.0
+    },
+    {
+      "id": 2,
+      "source_id": 56,
+      "name": "Sea of Rains",
+      "raw_name": "Sea of Rains",
+      "territory_type": "Moon",
+      "region_id": 1,
+      "region": "Cresinion",
+      "region_bonus": 2,
+      "x": 44.0,
+      "y": 30.0
+    },
+    {
+      "id": 3,
+      "source_id": 57,
+      "name": "Ocean of Storms",
+      "raw_name": "Ocean of Storms",
+      "territory_type": "Moon",
+      "region_id": 1,
+      "region": "Cresinion",
+      "region_bonus": 2,
+      "x": 31.0,
+      "y": 49.0
+    },
+    {
+      "id": 4,
+      "source_id": 58,
+      "name": "Bay of Dew",
+      "raw_name": "Bay of Dew",
+      "territory_type": "Moon",
+      "region_id": 1,
+      "region": "Cresinion",
+      "region_bonus": 2,
+      "x": 21.0,
+      "y": 34.0
+    },
+    {
+      "id": 5,
+      "source_id": 59,
+      "name": "Aristotle",
+      "raw_name": "Aristotle",
+      "territory_type": "Moon",
+      "region_id": 2,
+      "region": "Delphot",
+      "region_bonus": 2,
+      "x": 62.0,
+      "y": 16.0
+    },
+    {
+      "id": 6,
+      "source_id": 60,
+      "name": "Sea of Serenity",
+      "raw_name": "Sea of Serenity",
+      "territory_type": "Moon",
+      "region_id": 2,
+      "region": "Delphot",
+      "region_bonus": 2,
+      "x": 64.0,
+      "y": 37.0
+    },
+    {
+      "id": 7,
+      "source_id": 61,
+      "name": "Sea of Crisis",
+      "raw_name": "Sea of Crisis",
+      "territory_type": "Moon",
+      "region_id": 2,
+      "region": "Delphot",
+      "region_bonus": 2,
+      "x": 74.0,
+      "y": 30.0
+    },
+    {
+      "id": 8,
+      "source_id": 62,
+      "name": "Sea of Nectar",
+      "raw_name": "Sea of Nectar",
+      "territory_type": "Moon",
+      "region_id": 2,
+      "region": "Delphot",
+      "region_bonus": 2,
+      "x": 77.0,
+      "y": 52.0
+    },
+    {
+      "id": 9,
+      "source_id": 63,
+      "name": "Rhaeticus",
+      "raw_name": "Rhaeticus",
+      "territory_type": "Moon",
+      "region_id": 3,
+      "region": "Sajon",
+      "region_bonus": 3,
+      "x": 54.0,
+      "y": 56.0
+    },
+    {
+      "id": 10,
+      "source_id": 64,
+      "name": "Byrgius",
+      "raw_name": "Byrgius",
+      "territory_type": "Moon",
+      "region_id": 3,
+      "region": "Sajon",
+      "region_bonus": 3,
+      "x": 21.0,
+      "y": 63.0
+    },
+    {
+      "id": 11,
+      "source_id": 65,
+      "name": "Sea of Clouds",
+      "raw_name": "Sea of Clouds",
+      "territory_type": "Moon",
+      "region_id": 3,
+      "region": "Sajon",
+      "region_bonus": 3,
+      "x": 42.0,
+      "y": 64.0
+    },
+    {
+      "id": 12,
+      "source_id": 66,
+      "name": "Straight Wall",
+      "raw_name": "Straight Wall",
+      "territory_type": "Moon",
+      "region_id": 3,
+      "region": "Sajon",
+      "region_bonus": 3,
+      "x": 64.0,
+      "y": 70.0
+    },
+    {
+      "id": 13,
+      "source_id": 67,
+      "name": "Marsh of Diseases",
+      "raw_name": "Marsh of Diseases",
+      "territory_type": "Moon",
+      "region_id": 3,
+      "region": "Sajon",
+      "region_bonus": 3,
+      "x": 32.0,
+      "y": 77.0
+    },
+    {
+      "id": 14,
+      "source_id": 68,
+      "name": "Tycho",
+      "raw_name": "Tycho",
+      "territory_type": "Moon",
+      "region_id": 3,
+      "region": "Sajon",
+      "region_bonus": 3,
+      "x": 52.0,
+      "y": 79.0
+    }
+  ],
+  "edges": [
+    {
+      "source": 1,
+      "target": 2,
+      "source_name": "Harpalus",
+      "target_name": "Sea of Rains"
+    },
+    {
+      "source": 1,
+      "target": 4,
+      "source_name": "Harpalus",
+      "target_name": "Bay of Dew"
+    },
+    {
+      "source": 1,
+      "target": 5,
+      "source_name": "Harpalus",
+      "target_name": "Aristotle"
+    },
+    {
+      "source": 2,
+      "target": 3,
+      "source_name": "Sea of Rains",
+      "target_name": "Ocean of Storms"
+    },
+    {
+      "source": 2,
+      "target": 4,
+      "source_name": "Sea of Rains",
+      "target_name": "Bay of Dew"
+    },
+    {
+      "source": 2,
+      "target": 5,
+      "source_name": "Sea of Rains",
+      "target_name": "Aristotle"
+    },
+    {
+      "source": 2,
+      "target": 6,
+      "source_name": "Sea of Rains",
+      "target_name": "Sea of Serenity"
+    },
+    {
+      "source": 2,
+      "target": 9,
+      "source_name": "Sea of Rains",
+      "target_name": "Rhaeticus"
+    },
+    {
+      "source": 2,
+      "target": 11,
+      "source_name": "Sea of Rains",
+      "target_name": "Sea of Clouds"
+    },
+    {
+      "source": 3,
+      "target": 4,
+      "source_name": "Ocean of Storms",
+      "target_name": "Bay of Dew"
+    },
+    {
+      "source": 3,
+      "target": 10,
+      "source_name": "Ocean of Storms",
+      "target_name": "Byrgius"
+    },
+    {
+      "source": 3,
+      "target": 11,
+      "source_name": "Ocean of Storms",
+      "target_name": "Sea of Clouds"
+    },
+    {
+      "source": 4,
+      "target": 10,
+      "source_name": "Bay of Dew",
+      "target_name": "Byrgius"
+    },
+    {
+      "source": 5,
+      "target": 6,
+      "source_name": "Aristotle",
+      "target_name": "Sea of Serenity"
+    },
+    {
+      "source": 5,
+      "target": 7,
+      "source_name": "Aristotle",
+      "target_name": "Sea of Crisis"
+    },
+    {
+      "source": 6,
+      "target": 7,
+      "source_name": "Sea of Serenity",
+      "target_name": "Sea of Crisis"
+    },
+    {
+      "source": 6,
+      "target": 8,
+      "source_name": "Sea of Serenity",
+      "target_name": "Sea of Nectar"
+    },
+    {
+      "source": 6,
+      "target": 9,
+      "source_name": "Sea of Serenity",
+      "target_name": "Rhaeticus"
+    },
+    {
+      "source": 7,
+      "target": 8,
+      "source_name": "Sea of Crisis",
+      "target_name": "Sea of Nectar"
+    },
+    {
+      "source": 8,
+      "target": 9,
+      "source_name": "Sea of Nectar",
+      "target_name": "Rhaeticus"
+    },
+    {
+      "source": 8,
+      "target": 12,
+      "source_name": "Sea of Nectar",
+      "target_name": "Straight Wall"
+    },
+    {
+      "source": 9,
+      "target": 11,
+      "source_name": "Rhaeticus",
+      "target_name": "Sea of Clouds"
+    },
+    {
+      "source": 9,
+      "target": 12,
+      "source_name": "Rhaeticus",
+      "target_name": "Straight Wall"
+    },
+    {
+      "source": 10,
+      "target": 11,
+      "source_name": "Byrgius",
+      "target_name": "Sea of Clouds"
+    },
+    {
+      "source": 10,
+      "target": 13,
+      "source_name": "Byrgius",
+      "target_name": "Marsh of Diseases"
+    },
+    {
+      "source": 11,
+      "target": 12,
+      "source_name": "Sea of Clouds",
+      "target_name": "Straight Wall"
+    },
+    {
+      "source": 11,
+      "target": 13,
+      "source_name": "Sea of Clouds",
+      "target_name": "Marsh of Diseases"
+    },
+    {
+      "source": 11,
+      "target": 14,
+      "source_name": "Sea of Clouds",
+      "target_name": "Tycho"
+    },
+    {
+      "source": 12,
+      "target": 14,
+      "source_name": "Straight Wall",
+      "target_name": "Tycho"
+    },
+    {
+      "source": 13,
+      "target": 14,
+      "source_name": "Marsh of Diseases",
+      "target_name": "Tycho"
+    }
+  ]
+}

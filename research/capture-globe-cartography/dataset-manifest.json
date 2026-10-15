@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "accessed": "2026-10-15",
+  "datasets": {
+    "classic-standard": {
+      "scope": "standard 42-territory classic graph",
+      "status": "preferred independently reconstructed graph",
+      "territories": 42,
+      "edges": 83
+    },
+    "godstorm": {
+      "scope": "surface board only; Underworld and dynamic Atlantis states excluded",
+      "status": "source-qualified community transcription; publisher verification incomplete",
+      "territories": 42,
+      "edges": 69
+    },
+    "risk2210-independent-earth": {
+      "scope": "Earth land and water territories; launch stations and devastation are conditional",
+      "status": "preferred typed C++ reference; corrected Pacific membership and Indian bonus 2",
+      "territories": 55,
+      "edges": 103
+    },
+    "risk2210-independent-moon": {
+      "scope": "Moon graph only; conditional Earth-to-Moon movement excluded",
+      "status": "preferred typed C++ reference kept independent from Earth",
+      "territories": 14,
+      "edges": 30
+    },
+    "lotr": {
+      "scope": "64-territory complete/trilogy-scale board, not the earlier 42-territory edition",
+      "status": "community transcription; one of two disputed alternatives",
+      "territories": 64,
+      "edges": 102
+    },
+    "lotr-independent": {
+      "scope": "64-territory complete/trilogy-scale board, not the earlier 42-territory edition",
+      "status": "independent Java transcription; one of two disputed alternatives",
+      "territories": 64,
+      "edges": 101
+    }
+  }
+}

@@ -1,0 +1,102 @@
+source,target,source_name,target_name
+1,2,Old Forest,Buckland
+1,3,Old Forest,South Downs
+1,4,Old Forest,Weather Hills
+1,10,Old Forest,Fornost
+2,3,Buckland,South Downs
+2,10,Buckland,Fornost
+2,37,Buckland,The Shire
+3,4,South Downs,Weather Hills
+3,31,South Downs,Minhiriath
+4,6,Weather Hills,Rhudaur
+4,10,Weather Hills,Fornost
+4,11,Weather Hills,Borderlands
+5,7,Eastern Angmar,Forodwaith
+5,58,Eastern Angmar,Carrock
+6,30,Rhudaur,Eregion
+6,58,Rhudaur,Carrock
+7,8,Forodwaith,Angmar
+7,11,Forodwaith,Borderlands
+7,39,Forodwaith,Mithlond
+7,63,Forodwaith,North Rhun
+7,64,Forodwaith,Withered Heath
+8,11,Angmar,Borderlands
+9,10,North Downs,Fornost
+9,11,North Downs,Borderlands
+10,11,Fornost,Borderlands
+11,38,Borderlands,Evendim Hills
+11,40,Borderlands,Lune Valley
+12,19,Ithilien,Minas Tirith
+12,20,Ithilien,South Ithilien
+12,23,Ithilien,Dead Marshes
+12,45,Ithilien,Minas Morgul
+13,15,Anfalas,Druwaith Iaur
+13,17,Anfalas,Andrast
+13,18,Anfalas,Vale Of Erech
+14,16,Lebennin,Belfalas
+14,19,Lebennin,Minas Tirith
+14,21,Lebennin,Lamedon
+15,36,Druwaith Iaur,West Rohan
+16,21,Belfalas,Lamedon
+16,31,Belfalas,Minhiriath
+16,52,Belfalas,Umbar
+18,21,Vale Of Erech,Lamedon
+19,32,Minas Tirith,Gap Of Rohan
+20,55,South Ithilien,Harondor
+22,23,Brown Lands,Dead Marshes
+22,26,Brown Lands,Emyn Muil
+22,28,Brown Lands,Rhun Hills
+22,56,Brown Lands,Eastern Mirkwood
+22,57,Brown Lands,South Mirkwood
+22,62,Brown Lands,South Rhun
+23,26,Dead Marshes,Emyn Muil
+23,44,Dead Marshes,Udun Vale
+24,26,The Wold,Emyn Muil
+24,29,The Wold,Lorien
+24,32,The Wold,Gap Of Rohan
+24,35,The Wold,Fangorn
+25,27,Gladden Fields,Moria
+25,29,Gladden Fields,Lorien
+25,59,Gladden Fields,Anduin Valley
+26,57,Emyn Muil,South Mirkwood
+26,59,Emyn Muil,Anduin Valley
+27,30,Moria,Eregion
+29,35,Lorien,Fangorn
+30,33,Eregion,Dunland
+31,33,Minhiriath,Dunland
+31,34,Minhiriath,Enedwaith
+31,39,Minhiriath,Mithlond
+31,52,Minhiriath,Umbar
+32,34,Gap Of Rohan,Enedwaith
+32,35,Gap Of Rohan,Fangorn
+32,36,Gap Of Rohan,West Rohan
+33,34,Dunland,Enedwaith
+37,41,The Shire,Tower Hills
+38,40,Evendim Hills,Lune Valley
+38,41,Evendim Hills,Tower Hills
+39,40,Mithlond,Lune Valley
+39,41,Mithlond,Tower Hills
+39,42,Mithlond,Harlindon
+39,43,Mithlond,Forlindon
+40,41,Lune Valley,Tower Hills
+44,49,Udun Vale,Mount Doom
+45,47,Minas Morgul,Gorgoroth
+46,47,Barad Dur,Gorgoroth
+46,49,Barad Dur,Mount Doom
+47,48,Gorgoroth,Nurn
+47,49,Gorgoroth,Mount Doom
+50,51,Harad,Deep Harad
+50,53,Harad,Near Harad
+50,55,Harad,Harondor
+51,52,Deep Harad,Umbar
+53,54,Near Harad,Khand
+56,57,Eastern Mirkwood,South Mirkwood
+56,59,Eastern Mirkwood,Anduin Valley
+56,60,Eastern Mirkwood,North Mirkwood
+57,59,South Mirkwood,Anduin Valley
+58,59,Carrock,Anduin Valley
+58,60,Carrock,North Mirkwood
+60,61,North Mirkwood,Esgaroth
+61,64,Esgaroth,Withered Heath
+62,63,South Rhun,North Rhun
+63,64,North Rhun,Withered Heath

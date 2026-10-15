@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "classic": {
+    "dataset": "classic",
+    "raw_source": {
+      "repository": "https://github.com/jibrankhan/Domination",
+      "git_hash": "aa7c1a205a93c0cb44b1517fad0d1ff9822fff84",
+      "path": "Domination/game/Risk/maps/risk.map",
+      "url": "https://github.com/jibrankhan/Domination/blob/aa7c1a205a93c0cb44b1517fad0d1ff9822fff84/Domination/game/Risk/maps/risk.map"
+    },
+    "independent_source": {
+      "repository": "https://github.com/zpaines/risk",
+      "git_hash": "416bce5cab74596e3db863a84bbeb0314e149d37",
+      "path": "board.py",
+      "url": "https://github.com/zpaines/risk/blob/416bce5cab74596e3db863a84bbeb0314e149d37/board.py"
+    },
+    "normalization": "Unicode casefold, retain alphanumerics, then apply declared aliases",
+    "aliases": [
+      {
+        "independent_name": "Central Africa",
+        "raw_name": "Congo",
+        "independent_normalized": "centralafrica",
+        "raw_normalized": "congo"
+      },
+      {
+        "independent_name": "Northwest Territory",
+        "raw_name": "North-West-Territory",
+        "independent_normalized": "northwestterritory",
+        "raw_normalized": "northwestterritory"
+      }
+    ],
+    "counts": {
+      "raw_edges": 81,
+      "independent_edges": 83,
+      "corroborated_edges": 79,
+      "raw_only_edges": 2,
+      "independent_only_edges": 4,
+      "applied_corrections": 2,
+      "verified_edges": 83
+    },
+    "differing_edges": {
+      "raw_only": [
+        {
+          "source": 12,
+          "target": 21,
+          "source_name": "Brazil",
+          "target_name": "North-Africa"
+        },
+        {
+          "source": 33,
+          "target": 39,
+          "source_name": "Siam",
+          "target_name": "Indonesia"
+        }
+      ],
+      "independent_only": [
+        {
+          "source": 12,
+          "target": 23,
+          "source_name": "Brazil",
+          "target_name": "Congo"
+        },
+        {
+          "source": 14,
+          "target": 15,
+          "source_name": "Iceland",
+          "target_name": "Scandinavia"
+        },
+        {
+          "source": 15,
+          "target": 17,
+          "source_name": "Scandinavia",
+          "target_name": "Great-Britain"
+        },
+        {
+          "source": 33,
+          "target": 40,
+          "source_name": "Siam",
+          "target_name": "New-Guinea"
+        }
+      ]
+    },
+    "applied_corrections": [
+      {
+        "source": 14,
+        "target": 15,
+        "source_name": "Iceland",
+        "target_name": "Scandinavia"
+      },
+      {
+        "source": 15,
+        "target": 17,
+        "source_name": "Scandinavia",
+        "target_name": "Great-Britain"
+      }
+    ],
+    "unapplied_independent_only": [
+      {
+        "source": 12,
+        "target": 23,
+        "source_name": "Brazil",
+        "target_name": "Congo"
+      },
+      {
+        "source": 33,
+        "target": 40,
+        "source_name": "Siam",
+        "target_name": "New-Guinea"
+      }
+    ]
+  },
+  "lotr": {
+    "left_dataset": "lotr",
+    "right_dataset": "lotr-independent",
+    "left_label": "raw Domination LOTR map",
+    "right_label": "independent Java enum",
+    "normalization": "Unicode casefold, retain alphanumerics, then apply declared aliases",
+    "aliases": [
+      {
+        "left_name": "Andras",
+        "canonical_name": "Andrast"
+      },
+      {
+        "left_name": "Harandor",
+        "canonical_name": "Harondor"
+      },
+      {
+        "left_name": "Minis Tirith",
+        "canonical_name": "Minas Tirith"
+      },
+      {
+        "left_name": "Udun Value",
+        "canonical_name": "Udun Vale"
+      }
+    ],
+    "counts": {
+      "left_names": 64,
+      "right_names": 64,
+      "matched_names": 64,
+      "left_edges": 102,
+      "right_edges": 101,
+      "genuine_differing_edges": 5
+    },
+    "unmapped_names": {
+      "left_only": [],
+      "right_only": []
+    },
+    "genuine_differing_links": {
+      "left_only": [
+        [
+          "Forodwaith",
+          "Tower Hills"
+        ],
+        [
+          "Harlindon",
+          "Tower Hills"
+        ],
+        [
+          "Minhiriath",
+          "Tower Hills"
+        ]
+      ],
+      "right_only": [
+        [
+          "Harlindon",
+          "Mithlond"
+        ],
+        [
+          "Lune Valley",
+          "Tower Hills"
+        ]
+      ]
+    }
+  }
+}

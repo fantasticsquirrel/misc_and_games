@@ -1,0 +1,104 @@
+source,target,source_name,target_name
+1,2,Northwestern Oil Emirate,Nunavut
+1,4,Northwestern Oil Emirate,Alberta
+1,32,Northwestern Oil Emirate,Pevek
+2,3,Nunavut,Exiled States of America
+2,4,Nunavut,Alberta
+2,5,Nunavut,Canada
+3,6,Exiled States of America,Republique du Quebec
+3,14,Exiled States of America,Iceland GRC
+4,5,Alberta,Canada
+4,7,Alberta,Continental Biospheres
+5,6,Canada,Republique du Quebec
+5,7,Canada,Continental Biospheres
+5,8,Canada,American Republic
+6,8,Republique du Quebec,American Republic
+7,8,Continental Biospheres,American Republic
+7,9,Continental Biospheres,Mexico
+7,43,Continental Biospheres,Poseidon
+8,9,American Republic,Mexico
+8,49,American Republic,New York
+9,10,Mexico,Nuevo Timoto
+10,11,Nuevo Timoto,Andean Nations
+10,12,Nuevo Timoto,Amazon Desert
+10,45,Nuevo Timoto,New Atlantis
+11,12,Andean Nations,Amazon Desert
+11,13,Andean Nations,Argentina
+12,13,Amazon Desert,Argentina
+12,21,Amazon Desert,Saharan Empire
+12,50,Amazon Desert,Nova Brasilia
+12,51,Amazon Desert,Neo Paulo
+14,15,Iceland GRC,New Avalon
+14,16,Iceland GRC,Jotenheim
+15,16,New Avalon,Jotenheim
+15,17,New Avalon,Warsaw Republic
+15,19,New Avalon,Andorra
+15,48,New Avalon,Western Ireland
+16,17,Jotenheim,Warsaw Republic
+16,18,Jotenheim,Ukrayina
+17,18,Warsaw Republic,Ukrayina
+17,19,Warsaw Republic,Andorra
+17,20,Warsaw Republic,Imperial Balkania
+18,20,Ukrayina,Imperial Balkania
+18,27,Ukrayina,Middle East
+18,28,Ukrayina,Afghanistan
+18,29,Ukrayina,Enclave of the Bear
+19,20,Andorra,Imperial Balkania
+19,21,Andorra,Saharan Empire
+20,21,Imperial Balkania,Saharan Empire
+20,22,Imperial Balkania,Egypt
+20,27,Imperial Balkania,Middle East
+21,22,Saharan Empire,Egypt
+21,23,Saharan Empire,Ministry of Djibouti
+21,24,Saharan Empire,Zaire Military Zone
+21,52,Saharan Empire,The Ivory Reef
+22,23,Egypt,Ministry of Djibouti
+22,27,Egypt,Middle East
+23,24,Ministry of Djibouti,Zaire Military Zone
+23,25,Ministry of Djibouti,Lesotho
+23,26,Ministry of Djibouti,Madagascar
+24,25,Zaire Military Zone,Lesotho
+25,26,Lesotho,Madagascar
+26,54,Madagascar,Microcorp
+27,28,Middle East,Afghanistan
+27,37,Middle East,United Indiastan
+28,29,Afghanistan,Enclave of the Bear
+28,36,Afghanistan,Hong Kong
+28,37,Afghanistan,United Indiastan
+29,30,Enclave of the Bear,Siberia
+29,36,Enclave of the Bear,Hong Kong
+30,31,Siberia,Sakha
+30,33,Siberia,Alden
+30,34,Siberia,Khan Industrial State
+30,36,Siberia,Hong Kong
+31,32,Sakha,Pevek
+31,33,Sakha,Alden
+32,33,Pevek,Alden
+32,34,Pevek,Khan Industrial State
+32,35,Pevek,Japan
+33,34,Alden,Khan Industrial State
+34,35,Khan Industrial State,Japan
+34,36,Khan Industrial State,Hong Kong
+35,46,Japan,Neo Tokyo
+36,37,Hong Kong,United Indiastan
+36,38,Hong Kong,Angkhor Wat
+36,46,Hong Kong,Neo Tokyo
+37,38,United Indiastan,Angkhor Wat
+37,53,United Indiastan,South Ceylon
+38,39,Angkhor Wat,Java Cartel
+39,40,Java Cartel,New Guinea
+39,41,Java Cartel,Aboriginal League
+39,47,Java Cartel,Sung Tzu
+40,41,New Guinea,Aboriginal League
+40,42,New Guinea,Australian Testing Ground
+41,42,Aboriginal League,Australian Testing Ground
+41,55,Aboriginal League,Akara
+43,44,Poseidon,Hawaiian Preserve
+44,45,Hawaiian Preserve,New Atlantis
+45,46,New Atlantis,Neo Tokyo
+46,47,Neo Tokyo,Sung Tzu
+48,49,Western Ireland,New York
+49,50,New York,Nova Brasilia
+51,52,Neo Paulo,The Ivory Reef
+53,54,South Ceylon,Microcorp
+54,55,Microcorp,Akara

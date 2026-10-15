@@ -22,6 +22,7 @@
     "export:web": "npm run export:web --workspace mobile",
     "test:tablet": "node qa/tablet-smoke.cjs",
     "test:capture-browser": "node qa/capture-globe-screenshot-runner.cjs",
+    "test:capture-research": "python3 research/capture-globe-cartography/analyze_graphs.py --check && python3 -m unittest discover -s research/capture-globe-cartography/tests -v",
     "test:capture-lifecycle": "npm run export:web --workspace mobile && LGH_SERVER_TEST_FILES=capture-browser node server/scripts/run-postgres-tests.mjs"
   },
   "devDependencies": {

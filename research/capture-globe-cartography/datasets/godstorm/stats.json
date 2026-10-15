@@ -1,0 +1,556 @@
+{
+  "dataset": "godstorm",
+  "source": {
+    "repository": "https://github.com/jibrankhan/Domination",
+    "git_hash": "aa7c1a205a93c0cb44b1517fad0d1ff9822fff84",
+    "path": "Domination/game/Risk/maps/godstorm.map",
+    "url": "https://github.com/jibrankhan/Domination/blob/aa7c1a205a93c0cb44b1517fad0d1ff9822fff84/Domination/game/Risk/maps/godstorm.map"
+  },
+  "counts": {
+    "nodes": 42,
+    "edges": 69,
+    "regions": 6
+  },
+  "handshake": {
+    "degree_sum": 138,
+    "twice_edge_count": 138,
+    "holds": true
+  },
+  "region_sizes": {
+    "full_list": [
+      {
+        "region": "Germania",
+        "size": 9
+      },
+      {
+        "region": "Atlantis",
+        "size": 4
+      },
+      {
+        "region": "Asia Minor",
+        "size": 6
+      },
+      {
+        "region": "Africa",
+        "size": 7
+      },
+      {
+        "region": "Europa",
+        "size": 12
+      },
+      {
+        "region": "Hyrkania",
+        "size": 4
+      }
+    ],
+    "mean": 7.0,
+    "median": 6.5,
+    "population_sd": 2.828427,
+    "min": 4,
+    "max": 12,
+    "range": 8,
+    "histogram": {
+      "4": 2,
+      "6": 1,
+      "7": 1,
+      "9": 1,
+      "12": 1
+    }
+  },
+  "degree": {
+    "full_list": [
+      {
+        "id": 1,
+        "name": "Dacia",
+        "degree": 3
+      },
+      {
+        "id": 2,
+        "name": "Thracia",
+        "degree": 3
+      },
+      {
+        "id": 3,
+        "name": "Dalmatia",
+        "degree": 5
+      },
+      {
+        "id": 4,
+        "name": "Liguria",
+        "degree": 3
+      },
+      {
+        "id": 5,
+        "name": "Roma",
+        "degree": 3
+      },
+      {
+        "id": 6,
+        "name": "Apulia",
+        "degree": 4
+      },
+      {
+        "id": 7,
+        "name": "Corsica",
+        "degree": 1
+      },
+      {
+        "id": 8,
+        "name": "Sicilia",
+        "degree": 2
+      },
+      {
+        "id": 9,
+        "name": "Graecia",
+        "degree": 5
+      },
+      {
+        "id": 10,
+        "name": "Minoa",
+        "degree": 3
+      },
+      {
+        "id": 11,
+        "name": "Ionia",
+        "degree": 3
+      },
+      {
+        "id": 12,
+        "name": "Anatolia",
+        "degree": 2
+      },
+      {
+        "id": 13,
+        "name": "Hibernia",
+        "degree": 3
+      },
+      {
+        "id": 14,
+        "name": "Caledonia",
+        "degree": 3
+      },
+      {
+        "id": 15,
+        "name": "Anglia",
+        "degree": 4
+      },
+      {
+        "id": 16,
+        "name": "Thule",
+        "degree": 3
+      },
+      {
+        "id": 17,
+        "name": "Varangia",
+        "degree": 3
+      },
+      {
+        "id": 18,
+        "name": "Galicia",
+        "degree": 2
+      },
+      {
+        "id": 19,
+        "name": "Alemannia",
+        "degree": 4
+      },
+      {
+        "id": 20,
+        "name": "Gaul",
+        "degree": 4
+      },
+      {
+        "id": 21,
+        "name": "Iberia",
+        "degree": 3
+      },
+      {
+        "id": 22,
+        "name": "Atlas",
+        "degree": 4
+      },
+      {
+        "id": 23,
+        "name": "Carthage",
+        "degree": 4
+      },
+      {
+        "id": 24,
+        "name": "Gaitulia",
+        "degree": 4
+      },
+      {
+        "id": 25,
+        "name": "Cyrenaica",
+        "degree": 4
+      },
+      {
+        "id": 26,
+        "name": "Nubia",
+        "degree": 4
+      },
+      {
+        "id": 27,
+        "name": "Egypt",
+        "degree": 5
+      },
+      {
+        "id": 28,
+        "name": "Kush",
+        "degree": 3
+      },
+      {
+        "id": 29,
+        "name": "Parthia",
+        "degree": 3
+      },
+      {
+        "id": 30,
+        "name": "Sumer",
+        "degree": 3
+      },
+      {
+        "id": 31,
+        "name": "Assyria",
+        "degree": 4
+      },
+      {
+        "id": 32,
+        "name": "Phoenicia",
+        "degree": 5
+      },
+      {
+        "id": 33,
+        "name": "Babylon",
+        "degree": 4
+      },
+      {
+        "id": 34,
+        "name": "Sheba",
+        "degree": 3
+      },
+      {
+        "id": 35,
+        "name": "Hesperide",
+        "degree": 2
+      },
+      {
+        "id": 36,
+        "name": "Tritonis",
+        "degree": 2
+      },
+      {
+        "id": 37,
+        "name": "Poseidonis",
+        "degree": 2
+      },
+      {
+        "id": 38,
+        "name": "Oricalcos",
+        "degree": 3
+      },
+      {
+        "id": 39,
+        "name": "Rus",
+        "degree": 4
+      },
+      {
+        "id": 40,
+        "name": "Scythia",
+        "degree": 3
+      },
+      {
+        "id": 41,
+        "name": "Cimmeria",
+        "degree": 3
+      },
+      {
+        "id": 42,
+        "name": "Sarmathia",
+        "degree": 3
+      }
+    ],
+    "mean": 3.285714,
+    "median": 3.0,
+    "population_sd": 0.907265,
+    "min": 1,
+    "max": 5,
+    "range": 4,
+    "histogram": {
+      "1": 1,
+      "2": 6,
+      "3": 19,
+      "4": 12,
+      "5": 4
+    }
+  },
+  "regions": [
+    {
+      "id": 1,
+      "name": "Germania",
+      "bonus": 5,
+      "size": 9,
+      "bonus_per_node": 0.555556,
+      "internal_edges": 12,
+      "external_edges": 5,
+      "boundary_nodes": [
+        {
+          "id": 13,
+          "name": "Hibernia"
+        },
+        {
+          "id": 17,
+          "name": "Varangia"
+        },
+        {
+          "id": 20,
+          "name": "Gaul"
+        },
+        {
+          "id": 21,
+          "name": "Iberia"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Atlantis",
+      "bonus": 3,
+      "size": 4,
+      "bonus_per_node": 0.75,
+      "internal_edges": 3,
+      "external_edges": 3,
+      "boundary_nodes": [
+        {
+          "id": 35,
+          "name": "Hesperide"
+        },
+        {
+          "id": 38,
+          "name": "Oricalcos"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Asia Minor",
+      "bonus": 3,
+      "size": 6,
+      "bonus_per_node": 0.5,
+      "internal_edges": 9,
+      "external_edges": 4,
+      "boundary_nodes": [
+        {
+          "id": 29,
+          "name": "Parthia"
+        },
+        {
+          "id": 32,
+          "name": "Phoenicia"
+        },
+        {
+          "id": 34,
+          "name": "Sheba"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Africa",
+      "bonus": 5,
+      "size": 7,
+      "bonus_per_node": 0.714286,
+      "internal_edges": 11,
+      "external_edges": 6,
+      "boundary_nodes": [
+        {
+          "id": 22,
+          "name": "Atlas"
+        },
+        {
+          "id": 23,
+          "name": "Carthage"
+        },
+        {
+          "id": 27,
+          "name": "Egypt"
+        },
+        {
+          "id": 28,
+          "name": "Kush"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Europa",
+      "bonus": 7,
+      "size": 12,
+      "bonus_per_node": 0.583333,
+      "internal_edges": 16,
+      "external_edges": 5,
+      "boundary_nodes": [
+        {
+          "id": 1,
+          "name": "Dacia"
+        },
+        {
+          "id": 4,
+          "name": "Liguria"
+        },
+        {
+          "id": 8,
+          "name": "Sicilia"
+        },
+        {
+          "id": 10,
+          "name": "Minoa"
+        },
+        {
+          "id": 12,
+          "name": "Anatolia"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Hyrkania",
+      "bonus": 2,
+      "size": 4,
+      "bonus_per_node": 0.5,
+      "internal_edges": 5,
+      "external_edges": 3,
+      "boundary_nodes": [
+        {
+          "id": 39,
+          "name": "Rus"
+        },
+        {
+          "id": 40,
+          "name": "Scythia"
+        },
+        {
+          "id": 42,
+          "name": "Sarmathia"
+        }
+      ]
+    }
+  ],
+  "overall": {
+    "intra_region_edges": 56,
+    "inter_region_edges": 13,
+    "articulation_points": [
+      {
+        "id": 5,
+        "name": "Roma"
+      }
+    ],
+    "bridges": [
+      {
+        "source": 5,
+        "target": 7,
+        "source_name": "Roma",
+        "target_name": "Corsica"
+      }
+    ],
+    "connected_components": {
+      "count": 1,
+      "components": [
+        {
+          "size": 42,
+          "node_ids": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42
+          ],
+          "nodes": [
+            "Dacia",
+            "Thracia",
+            "Dalmatia",
+            "Liguria",
+            "Roma",
+            "Apulia",
+            "Corsica",
+            "Sicilia",
+            "Graecia",
+            "Minoa",
+            "Ionia",
+            "Anatolia",
+            "Hibernia",
+            "Caledonia",
+            "Anglia",
+            "Thule",
+            "Varangia",
+            "Galicia",
+            "Alemannia",
+            "Gaul",
+            "Iberia",
+            "Atlas",
+            "Carthage",
+            "Gaitulia",
+            "Cyrenaica",
+            "Nubia",
+            "Egypt",
+            "Kush",
+            "Parthia",
+            "Sumer",
+            "Assyria",
+            "Phoenicia",
+            "Babylon",
+            "Sheba",
+            "Hesperide",
+            "Tritonis",
+            "Poseidonis",
+            "Oricalcos",
+            "Rus",
+            "Scythia",
+            "Cimmeria",
+            "Sarmathia"
+          ]
+        }
+      ]
+    },
+    "average_shortest_path_length": 4.188153,
+    "shortest_path_pair_count": 861,
+    "diameter": 9
+  }
+}

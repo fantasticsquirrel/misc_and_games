@@ -1,0 +1,991 @@
+{
+  "schema_version": 1,
+  "dataset": "classic-standard",
+  "map_name": "Classic Risk (standard)",
+  "source": {
+    "repository": "https://github.com/atc-tav/risk-graph",
+    "git_hash": "d47201f343fd8af6aa195d22d82b826061b0b1b9",
+    "path": "data/territories.json",
+    "url": "https://github.com/atc-tav/risk-graph/blob/d47201f343fd8af6aa195d22d82b826061b0b1b9/data/territories.json"
+  },
+  "processing": {
+    "input_format": "territory adjacency JSON",
+    "territory_count": 42,
+    "directed_adjacency_occurrences": 166,
+    "distinct_directed_adjacencies": 166,
+    "adjacency_lists_reciprocal": true,
+    "undirected_edge_count": 83
+  },
+  "validation": {
+    "asymmetric_links": [],
+    "duplicate_links": [],
+    "unknown_links": [],
+    "self_links": []
+  },
+  "regions": [
+    {
+      "id": 1,
+      "name": "North America",
+      "raw_name": "north_america",
+      "bonus": 5,
+      "color": "#e2c044"
+    },
+    {
+      "id": 2,
+      "name": "South America",
+      "raw_name": "south_america",
+      "bonus": 2,
+      "color": "#d56b5a"
+    },
+    {
+      "id": 3,
+      "name": "Europe",
+      "raw_name": "europe",
+      "bonus": 5,
+      "color": "#5b7fb0"
+    },
+    {
+      "id": 4,
+      "name": "Africa",
+      "raw_name": "africa",
+      "bonus": 3,
+      "color": "#df8e3f"
+    },
+    {
+      "id": 5,
+      "name": "Asia",
+      "raw_name": "asia",
+      "bonus": 7,
+      "color": "#7fa05b"
+    },
+    {
+      "id": 6,
+      "name": "Australia",
+      "raw_name": "australia",
+      "bonus": 2,
+      "color": "#9b59b6"
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "name": "Alaska",
+      "raw_name": "alaska",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 2,
+      "name": "Northwest Territory",
+      "raw_name": "northwest_territory",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 3,
+      "name": "Greenland",
+      "raw_name": "greenland",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 4,
+      "name": "Alberta",
+      "raw_name": "alberta",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 5,
+      "name": "Ontario",
+      "raw_name": "ontario",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 6,
+      "name": "Quebec",
+      "raw_name": "quebec",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 7,
+      "name": "Western United States",
+      "raw_name": "western_us",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 8,
+      "name": "Eastern United States",
+      "raw_name": "eastern_us",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 9,
+      "name": "Central America",
+      "raw_name": "central_america",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 10,
+      "name": "Venezuela",
+      "raw_name": "venezuela",
+      "region_id": 2,
+      "region": "South America",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 11,
+      "name": "Brazil",
+      "raw_name": "brazil",
+      "region_id": 2,
+      "region": "South America",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 12,
+      "name": "Peru",
+      "raw_name": "peru",
+      "region_id": 2,
+      "region": "South America",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 13,
+      "name": "Argentina",
+      "raw_name": "argentina",
+      "region_id": 2,
+      "region": "South America",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 14,
+      "name": "Iceland",
+      "raw_name": "iceland",
+      "region_id": 3,
+      "region": "Europe",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 15,
+      "name": "Great Britain",
+      "raw_name": "great_britain",
+      "region_id": 3,
+      "region": "Europe",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 16,
+      "name": "Scandinavia",
+      "raw_name": "scandinavia",
+      "region_id": 3,
+      "region": "Europe",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 17,
+      "name": "Northern Europe",
+      "raw_name": "northern_europe",
+      "region_id": 3,
+      "region": "Europe",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 18,
+      "name": "Southern Europe",
+      "raw_name": "southern_europe",
+      "region_id": 3,
+      "region": "Europe",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 19,
+      "name": "Western Europe",
+      "raw_name": "western_europe",
+      "region_id": 3,
+      "region": "Europe",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 20,
+      "name": "Ukraine",
+      "raw_name": "ukraine",
+      "region_id": 3,
+      "region": "Europe",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 21,
+      "name": "North Africa",
+      "raw_name": "north_africa",
+      "region_id": 4,
+      "region": "Africa",
+      "region_bonus": 3,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 22,
+      "name": "Egypt",
+      "raw_name": "egypt",
+      "region_id": 4,
+      "region": "Africa",
+      "region_bonus": 3,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 23,
+      "name": "East Africa",
+      "raw_name": "east_africa",
+      "region_id": 4,
+      "region": "Africa",
+      "region_bonus": 3,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 24,
+      "name": "Congo",
+      "raw_name": "congo",
+      "region_id": 4,
+      "region": "Africa",
+      "region_bonus": 3,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 25,
+      "name": "South Africa",
+      "raw_name": "south_africa",
+      "region_id": 4,
+      "region": "Africa",
+      "region_bonus": 3,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 26,
+      "name": "Madagascar",
+      "raw_name": "madagascar",
+      "region_id": 4,
+      "region": "Africa",
+      "region_bonus": 3,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 27,
+      "name": "Ural",
+      "raw_name": "ural",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 28,
+      "name": "Siberia",
+      "raw_name": "siberia",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 29,
+      "name": "Yakutsk",
+      "raw_name": "yakutsk",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 30,
+      "name": "Kamchatka",
+      "raw_name": "kamchatka",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 31,
+      "name": "Irkutsk",
+      "raw_name": "irkutsk",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 32,
+      "name": "Mongolia",
+      "raw_name": "mongolia",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 33,
+      "name": "Japan",
+      "raw_name": "japan",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 34,
+      "name": "Afghanistan",
+      "raw_name": "afghanistan",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 35,
+      "name": "China",
+      "raw_name": "china",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 36,
+      "name": "Middle East",
+      "raw_name": "middle_east",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 37,
+      "name": "India",
+      "raw_name": "india",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 38,
+      "name": "Siam",
+      "raw_name": "siam",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 39,
+      "name": "Indonesia",
+      "raw_name": "indonesia",
+      "region_id": 6,
+      "region": "Australia",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 40,
+      "name": "New Guinea",
+      "raw_name": "new_guinea",
+      "region_id": 6,
+      "region": "Australia",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 41,
+      "name": "Western Australia",
+      "raw_name": "western_australia",
+      "region_id": 6,
+      "region": "Australia",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 42,
+      "name": "Eastern Australia",
+      "raw_name": "eastern_australia",
+      "region_id": 6,
+      "region": "Australia",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    }
+  ],
+  "edges": [
+    {
+      "source": 1,
+      "target": 2,
+      "source_name": "Alaska",
+      "target_name": "Northwest Territory"
+    },
+    {
+      "source": 1,
+      "target": 4,
+      "source_name": "Alaska",
+      "target_name": "Alberta"
+    },
+    {
+      "source": 1,
+      "target": 30,
+      "source_name": "Alaska",
+      "target_name": "Kamchatka"
+    },
+    {
+      "source": 2,
+      "target": 3,
+      "source_name": "Northwest Territory",
+      "target_name": "Greenland"
+    },
+    {
+      "source": 2,
+      "target": 4,
+      "source_name": "Northwest Territory",
+      "target_name": "Alberta"
+    },
+    {
+      "source": 2,
+      "target": 5,
+      "source_name": "Northwest Territory",
+      "target_name": "Ontario"
+    },
+    {
+      "source": 3,
+      "target": 5,
+      "source_name": "Greenland",
+      "target_name": "Ontario"
+    },
+    {
+      "source": 3,
+      "target": 6,
+      "source_name": "Greenland",
+      "target_name": "Quebec"
+    },
+    {
+      "source": 3,
+      "target": 14,
+      "source_name": "Greenland",
+      "target_name": "Iceland"
+    },
+    {
+      "source": 4,
+      "target": 5,
+      "source_name": "Alberta",
+      "target_name": "Ontario"
+    },
+    {
+      "source": 4,
+      "target": 7,
+      "source_name": "Alberta",
+      "target_name": "Western United States"
+    },
+    {
+      "source": 5,
+      "target": 6,
+      "source_name": "Ontario",
+      "target_name": "Quebec"
+    },
+    {
+      "source": 5,
+      "target": 7,
+      "source_name": "Ontario",
+      "target_name": "Western United States"
+    },
+    {
+      "source": 5,
+      "target": 8,
+      "source_name": "Ontario",
+      "target_name": "Eastern United States"
+    },
+    {
+      "source": 6,
+      "target": 8,
+      "source_name": "Quebec",
+      "target_name": "Eastern United States"
+    },
+    {
+      "source": 7,
+      "target": 8,
+      "source_name": "Western United States",
+      "target_name": "Eastern United States"
+    },
+    {
+      "source": 7,
+      "target": 9,
+      "source_name": "Western United States",
+      "target_name": "Central America"
+    },
+    {
+      "source": 8,
+      "target": 9,
+      "source_name": "Eastern United States",
+      "target_name": "Central America"
+    },
+    {
+      "source": 9,
+      "target": 10,
+      "source_name": "Central America",
+      "target_name": "Venezuela"
+    },
+    {
+      "source": 10,
+      "target": 11,
+      "source_name": "Venezuela",
+      "target_name": "Brazil"
+    },
+    {
+      "source": 10,
+      "target": 12,
+      "source_name": "Venezuela",
+      "target_name": "Peru"
+    },
+    {
+      "source": 11,
+      "target": 12,
+      "source_name": "Brazil",
+      "target_name": "Peru"
+    },
+    {
+      "source": 11,
+      "target": 13,
+      "source_name": "Brazil",
+      "target_name": "Argentina"
+    },
+    {
+      "source": 11,
+      "target": 21,
+      "source_name": "Brazil",
+      "target_name": "North Africa"
+    },
+    {
+      "source": 12,
+      "target": 13,
+      "source_name": "Peru",
+      "target_name": "Argentina"
+    },
+    {
+      "source": 14,
+      "target": 15,
+      "source_name": "Iceland",
+      "target_name": "Great Britain"
+    },
+    {
+      "source": 14,
+      "target": 16,
+      "source_name": "Iceland",
+      "target_name": "Scandinavia"
+    },
+    {
+      "source": 15,
+      "target": 16,
+      "source_name": "Great Britain",
+      "target_name": "Scandinavia"
+    },
+    {
+      "source": 15,
+      "target": 17,
+      "source_name": "Great Britain",
+      "target_name": "Northern Europe"
+    },
+    {
+      "source": 15,
+      "target": 19,
+      "source_name": "Great Britain",
+      "target_name": "Western Europe"
+    },
+    {
+      "source": 16,
+      "target": 17,
+      "source_name": "Scandinavia",
+      "target_name": "Northern Europe"
+    },
+    {
+      "source": 16,
+      "target": 20,
+      "source_name": "Scandinavia",
+      "target_name": "Ukraine"
+    },
+    {
+      "source": 17,
+      "target": 18,
+      "source_name": "Northern Europe",
+      "target_name": "Southern Europe"
+    },
+    {
+      "source": 17,
+      "target": 19,
+      "source_name": "Northern Europe",
+      "target_name": "Western Europe"
+    },
+    {
+      "source": 17,
+      "target": 20,
+      "source_name": "Northern Europe",
+      "target_name": "Ukraine"
+    },
+    {
+      "source": 18,
+      "target": 19,
+      "source_name": "Southern Europe",
+      "target_name": "Western Europe"
+    },
+    {
+      "source": 18,
+      "target": 20,
+      "source_name": "Southern Europe",
+      "target_name": "Ukraine"
+    },
+    {
+      "source": 18,
+      "target": 21,
+      "source_name": "Southern Europe",
+      "target_name": "North Africa"
+    },
+    {
+      "source": 18,
+      "target": 22,
+      "source_name": "Southern Europe",
+      "target_name": "Egypt"
+    },
+    {
+      "source": 18,
+      "target": 36,
+      "source_name": "Southern Europe",
+      "target_name": "Middle East"
+    },
+    {
+      "source": 19,
+      "target": 21,
+      "source_name": "Western Europe",
+      "target_name": "North Africa"
+    },
+    {
+      "source": 20,
+      "target": 27,
+      "source_name": "Ukraine",
+      "target_name": "Ural"
+    },
+    {
+      "source": 20,
+      "target": 34,
+      "source_name": "Ukraine",
+      "target_name": "Afghanistan"
+    },
+    {
+      "source": 20,
+      "target": 36,
+      "source_name": "Ukraine",
+      "target_name": "Middle East"
+    },
+    {
+      "source": 21,
+      "target": 22,
+      "source_name": "North Africa",
+      "target_name": "Egypt"
+    },
+    {
+      "source": 21,
+      "target": 23,
+      "source_name": "North Africa",
+      "target_name": "East Africa"
+    },
+    {
+      "source": 21,
+      "target": 24,
+      "source_name": "North Africa",
+      "target_name": "Congo"
+    },
+    {
+      "source": 22,
+      "target": 23,
+      "source_name": "Egypt",
+      "target_name": "East Africa"
+    },
+    {
+      "source": 22,
+      "target": 36,
+      "source_name": "Egypt",
+      "target_name": "Middle East"
+    },
+    {
+      "source": 23,
+      "target": 24,
+      "source_name": "East Africa",
+      "target_name": "Congo"
+    },
+    {
+      "source": 23,
+      "target": 25,
+      "source_name": "East Africa",
+      "target_name": "South Africa"
+    },
+    {
+      "source": 23,
+      "target": 26,
+      "source_name": "East Africa",
+      "target_name": "Madagascar"
+    },
+    {
+      "source": 23,
+      "target": 36,
+      "source_name": "East Africa",
+      "target_name": "Middle East"
+    },
+    {
+      "source": 24,
+      "target": 25,
+      "source_name": "Congo",
+      "target_name": "South Africa"
+    },
+    {
+      "source": 25,
+      "target": 26,
+      "source_name": "South Africa",
+      "target_name": "Madagascar"
+    },
+    {
+      "source": 27,
+      "target": 28,
+      "source_name": "Ural",
+      "target_name": "Siberia"
+    },
+    {
+      "source": 27,
+      "target": 34,
+      "source_name": "Ural",
+      "target_name": "Afghanistan"
+    },
+    {
+      "source": 27,
+      "target": 35,
+      "source_name": "Ural",
+      "target_name": "China"
+    },
+    {
+      "source": 28,
+      "target": 29,
+      "source_name": "Siberia",
+      "target_name": "Yakutsk"
+    },
+    {
+      "source": 28,
+      "target": 31,
+      "source_name": "Siberia",
+      "target_name": "Irkutsk"
+    },
+    {
+      "source": 28,
+      "target": 32,
+      "source_name": "Siberia",
+      "target_name": "Mongolia"
+    },
+    {
+      "source": 28,
+      "target": 35,
+      "source_name": "Siberia",
+      "target_name": "China"
+    },
+    {
+      "source": 29,
+      "target": 30,
+      "source_name": "Yakutsk",
+      "target_name": "Kamchatka"
+    },
+    {
+      "source": 29,
+      "target": 31,
+      "source_name": "Yakutsk",
+      "target_name": "Irkutsk"
+    },
+    {
+      "source": 30,
+      "target": 31,
+      "source_name": "Kamchatka",
+      "target_name": "Irkutsk"
+    },
+    {
+      "source": 30,
+      "target": 32,
+      "source_name": "Kamchatka",
+      "target_name": "Mongolia"
+    },
+    {
+      "source": 30,
+      "target": 33,
+      "source_name": "Kamchatka",
+      "target_name": "Japan"
+    },
+    {
+      "source": 31,
+      "target": 32,
+      "source_name": "Irkutsk",
+      "target_name": "Mongolia"
+    },
+    {
+      "source": 32,
+      "target": 33,
+      "source_name": "Mongolia",
+      "target_name": "Japan"
+    },
+    {
+      "source": 32,
+      "target": 35,
+      "source_name": "Mongolia",
+      "target_name": "China"
+    },
+    {
+      "source": 34,
+      "target": 35,
+      "source_name": "Afghanistan",
+      "target_name": "China"
+    },
+    {
+      "source": 34,
+      "target": 36,
+      "source_name": "Afghanistan",
+      "target_name": "Middle East"
+    },
+    {
+      "source": 34,
+      "target": 37,
+      "source_name": "Afghanistan",
+      "target_name": "India"
+    },
+    {
+      "source": 35,
+      "target": 37,
+      "source_name": "China",
+      "target_name": "India"
+    },
+    {
+      "source": 35,
+      "target": 38,
+      "source_name": "China",
+      "target_name": "Siam"
+    },
+    {
+      "source": 36,
+      "target": 37,
+      "source_name": "Middle East",
+      "target_name": "India"
+    },
+    {
+      "source": 37,
+      "target": 38,
+      "source_name": "India",
+      "target_name": "Siam"
+    },
+    {
+      "source": 38,
+      "target": 39,
+      "source_name": "Siam",
+      "target_name": "Indonesia"
+    },
+    {
+      "source": 39,
+      "target": 40,
+      "source_name": "Indonesia",
+      "target_name": "New Guinea"
+    },
+    {
+      "source": 39,
+      "target": 41,
+      "source_name": "Indonesia",
+      "target_name": "Western Australia"
+    },
+    {
+      "source": 40,
+      "target": 41,
+      "source_name": "New Guinea",
+      "target_name": "Western Australia"
+    },
+    {
+      "source": 40,
+      "target": 42,
+      "source_name": "New Guinea",
+      "target_name": "Eastern Australia"
+    },
+    {
+      "source": 41,
+      "target": 42,
+      "source_name": "Western Australia",
+      "target_name": "Eastern Australia"
+    }
+  ]
+}

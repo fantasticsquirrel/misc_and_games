@@ -1,0 +1,548 @@
+{
+  "dataset": "classic-standard",
+  "source": {
+    "repository": "https://github.com/atc-tav/risk-graph",
+    "git_hash": "d47201f343fd8af6aa195d22d82b826061b0b1b9",
+    "path": "data/territories.json",
+    "url": "https://github.com/atc-tav/risk-graph/blob/d47201f343fd8af6aa195d22d82b826061b0b1b9/data/territories.json"
+  },
+  "counts": {
+    "nodes": 42,
+    "edges": 83,
+    "regions": 6
+  },
+  "handshake": {
+    "degree_sum": 166,
+    "twice_edge_count": 166,
+    "holds": true
+  },
+  "region_sizes": {
+    "full_list": [
+      {
+        "region": "North America",
+        "size": 9
+      },
+      {
+        "region": "South America",
+        "size": 4
+      },
+      {
+        "region": "Europe",
+        "size": 7
+      },
+      {
+        "region": "Africa",
+        "size": 6
+      },
+      {
+        "region": "Asia",
+        "size": 12
+      },
+      {
+        "region": "Australia",
+        "size": 4
+      }
+    ],
+    "mean": 7.0,
+    "median": 6.5,
+    "population_sd": 2.828427,
+    "min": 4,
+    "max": 12,
+    "range": 8,
+    "histogram": {
+      "4": 2,
+      "6": 1,
+      "7": 1,
+      "9": 1,
+      "12": 1
+    }
+  },
+  "degree": {
+    "full_list": [
+      {
+        "id": 1,
+        "name": "Alaska",
+        "degree": 3
+      },
+      {
+        "id": 2,
+        "name": "Northwest Territory",
+        "degree": 4
+      },
+      {
+        "id": 3,
+        "name": "Greenland",
+        "degree": 4
+      },
+      {
+        "id": 4,
+        "name": "Alberta",
+        "degree": 4
+      },
+      {
+        "id": 5,
+        "name": "Ontario",
+        "degree": 6
+      },
+      {
+        "id": 6,
+        "name": "Quebec",
+        "degree": 3
+      },
+      {
+        "id": 7,
+        "name": "Western United States",
+        "degree": 4
+      },
+      {
+        "id": 8,
+        "name": "Eastern United States",
+        "degree": 4
+      },
+      {
+        "id": 9,
+        "name": "Central America",
+        "degree": 3
+      },
+      {
+        "id": 10,
+        "name": "Venezuela",
+        "degree": 3
+      },
+      {
+        "id": 11,
+        "name": "Brazil",
+        "degree": 4
+      },
+      {
+        "id": 12,
+        "name": "Peru",
+        "degree": 3
+      },
+      {
+        "id": 13,
+        "name": "Argentina",
+        "degree": 2
+      },
+      {
+        "id": 14,
+        "name": "Iceland",
+        "degree": 3
+      },
+      {
+        "id": 15,
+        "name": "Great Britain",
+        "degree": 4
+      },
+      {
+        "id": 16,
+        "name": "Scandinavia",
+        "degree": 4
+      },
+      {
+        "id": 17,
+        "name": "Northern Europe",
+        "degree": 5
+      },
+      {
+        "id": 18,
+        "name": "Southern Europe",
+        "degree": 6
+      },
+      {
+        "id": 19,
+        "name": "Western Europe",
+        "degree": 4
+      },
+      {
+        "id": 20,
+        "name": "Ukraine",
+        "degree": 6
+      },
+      {
+        "id": 21,
+        "name": "North Africa",
+        "degree": 6
+      },
+      {
+        "id": 22,
+        "name": "Egypt",
+        "degree": 4
+      },
+      {
+        "id": 23,
+        "name": "East Africa",
+        "degree": 6
+      },
+      {
+        "id": 24,
+        "name": "Congo",
+        "degree": 3
+      },
+      {
+        "id": 25,
+        "name": "South Africa",
+        "degree": 3
+      },
+      {
+        "id": 26,
+        "name": "Madagascar",
+        "degree": 2
+      },
+      {
+        "id": 27,
+        "name": "Ural",
+        "degree": 4
+      },
+      {
+        "id": 28,
+        "name": "Siberia",
+        "degree": 5
+      },
+      {
+        "id": 29,
+        "name": "Yakutsk",
+        "degree": 3
+      },
+      {
+        "id": 30,
+        "name": "Kamchatka",
+        "degree": 5
+      },
+      {
+        "id": 31,
+        "name": "Irkutsk",
+        "degree": 4
+      },
+      {
+        "id": 32,
+        "name": "Mongolia",
+        "degree": 5
+      },
+      {
+        "id": 33,
+        "name": "Japan",
+        "degree": 2
+      },
+      {
+        "id": 34,
+        "name": "Afghanistan",
+        "degree": 5
+      },
+      {
+        "id": 35,
+        "name": "China",
+        "degree": 6
+      },
+      {
+        "id": 36,
+        "name": "Middle East",
+        "degree": 6
+      },
+      {
+        "id": 37,
+        "name": "India",
+        "degree": 4
+      },
+      {
+        "id": 38,
+        "name": "Siam",
+        "degree": 3
+      },
+      {
+        "id": 39,
+        "name": "Indonesia",
+        "degree": 3
+      },
+      {
+        "id": 40,
+        "name": "New Guinea",
+        "degree": 3
+      },
+      {
+        "id": 41,
+        "name": "Western Australia",
+        "degree": 3
+      },
+      {
+        "id": 42,
+        "name": "Eastern Australia",
+        "degree": 2
+      }
+    ],
+    "mean": 3.952381,
+    "median": 4.0,
+    "population_sd": 1.214052,
+    "min": 2,
+    "max": 6,
+    "range": 4,
+    "histogram": {
+      "2": 4,
+      "3": 13,
+      "4": 13,
+      "5": 5,
+      "6": 7
+    }
+  },
+  "regions": [
+    {
+      "id": 1,
+      "name": "North America",
+      "bonus": 5,
+      "size": 9,
+      "bonus_per_node": 0.555556,
+      "internal_edges": 16,
+      "external_edges": 3,
+      "boundary_nodes": [
+        {
+          "id": 1,
+          "name": "Alaska"
+        },
+        {
+          "id": 3,
+          "name": "Greenland"
+        },
+        {
+          "id": 9,
+          "name": "Central America"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "South America",
+      "bonus": 2,
+      "size": 4,
+      "bonus_per_node": 0.5,
+      "internal_edges": 5,
+      "external_edges": 2,
+      "boundary_nodes": [
+        {
+          "id": 10,
+          "name": "Venezuela"
+        },
+        {
+          "id": 11,
+          "name": "Brazil"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Europe",
+      "bonus": 5,
+      "size": 7,
+      "bonus_per_node": 0.714286,
+      "internal_edges": 12,
+      "external_edges": 8,
+      "boundary_nodes": [
+        {
+          "id": 14,
+          "name": "Iceland"
+        },
+        {
+          "id": 18,
+          "name": "Southern Europe"
+        },
+        {
+          "id": 19,
+          "name": "Western Europe"
+        },
+        {
+          "id": 20,
+          "name": "Ukraine"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Africa",
+      "bonus": 3,
+      "size": 6,
+      "bonus_per_node": 0.5,
+      "internal_edges": 9,
+      "external_edges": 6,
+      "boundary_nodes": [
+        {
+          "id": 21,
+          "name": "North Africa"
+        },
+        {
+          "id": 22,
+          "name": "Egypt"
+        },
+        {
+          "id": 23,
+          "name": "East Africa"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Asia",
+      "bonus": 7,
+      "size": 12,
+      "bonus_per_node": 0.583333,
+      "internal_edges": 22,
+      "external_edges": 8,
+      "boundary_nodes": [
+        {
+          "id": 27,
+          "name": "Ural"
+        },
+        {
+          "id": 30,
+          "name": "Kamchatka"
+        },
+        {
+          "id": 34,
+          "name": "Afghanistan"
+        },
+        {
+          "id": 36,
+          "name": "Middle East"
+        },
+        {
+          "id": 38,
+          "name": "Siam"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Australia",
+      "bonus": 2,
+      "size": 4,
+      "bonus_per_node": 0.5,
+      "internal_edges": 5,
+      "external_edges": 1,
+      "boundary_nodes": [
+        {
+          "id": 39,
+          "name": "Indonesia"
+        }
+      ]
+    }
+  ],
+  "overall": {
+    "intra_region_edges": 69,
+    "inter_region_edges": 14,
+    "articulation_points": [
+      {
+        "id": 38,
+        "name": "Siam"
+      },
+      {
+        "id": 39,
+        "name": "Indonesia"
+      }
+    ],
+    "bridges": [
+      {
+        "source": 38,
+        "target": 39,
+        "source_name": "Siam",
+        "target_name": "Indonesia"
+      }
+    ],
+    "connected_components": {
+      "count": 1,
+      "components": [
+        {
+          "size": 42,
+          "node_ids": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42
+          ],
+          "nodes": [
+            "Alaska",
+            "Northwest Territory",
+            "Greenland",
+            "Alberta",
+            "Ontario",
+            "Quebec",
+            "Western United States",
+            "Eastern United States",
+            "Central America",
+            "Venezuela",
+            "Brazil",
+            "Peru",
+            "Argentina",
+            "Iceland",
+            "Great Britain",
+            "Scandinavia",
+            "Northern Europe",
+            "Southern Europe",
+            "Western Europe",
+            "Ukraine",
+            "North Africa",
+            "Egypt",
+            "East Africa",
+            "Congo",
+            "South Africa",
+            "Madagascar",
+            "Ural",
+            "Siberia",
+            "Yakutsk",
+            "Kamchatka",
+            "Irkutsk",
+            "Mongolia",
+            "Japan",
+            "Afghanistan",
+            "China",
+            "Middle East",
+            "India",
+            "Siam",
+            "Indonesia",
+            "New Guinea",
+            "Western Australia",
+            "Eastern Australia"
+          ]
+        }
+      ]
+    },
+    "average_shortest_path_length": 4.091754,
+    "shortest_path_pair_count": 861,
+    "diameter": 10
+  }
+}

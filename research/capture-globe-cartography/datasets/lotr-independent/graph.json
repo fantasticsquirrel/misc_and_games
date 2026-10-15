@@ -1,0 +1,1416 @@
+{
+  "schema_version": 1,
+  "dataset": "lotr-independent",
+  "map_name": "The Lord of the Rings Risk (Java enum)",
+  "source": {
+    "repository": "https://github.com/pantinor/lotr-risk",
+    "git_hash": "cf96bf0becbc58cf7c06e7c0969b80c994074175",
+    "path": "src/main/java/lotr/TerritoryCard.java",
+    "url": "https://github.com/pantinor/lotr-risk/blob/cf96bf0becbc58cf7c06e7c0969b80c994074175/src/main/java/lotr/TerritoryCard.java"
+  },
+  "sources": [
+    {
+      "role": "territories_and_adjacency",
+      "repository": "https://github.com/pantinor/lotr-risk",
+      "git_hash": "cf96bf0becbc58cf7c06e7c0969b80c994074175",
+      "path": "src/main/java/lotr/TerritoryCard.java",
+      "url": "https://github.com/pantinor/lotr-risk/blob/cf96bf0becbc58cf7c06e7c0969b80c994074175/src/main/java/lotr/TerritoryCard.java"
+    },
+    {
+      "role": "regions_and_bonuses",
+      "repository": "https://github.com/pantinor/lotr-risk",
+      "git_hash": "cf96bf0becbc58cf7c06e7c0969b80c994074175",
+      "path": "src/main/java/lotr/Region.java",
+      "url": "https://github.com/pantinor/lotr-risk/blob/cf96bf0becbc58cf7c06e7c0969b80c994074175/src/main/java/lotr/Region.java"
+    }
+  ],
+  "processing": {
+    "territory_parser": "Java enum declarations",
+    "adjacency_parser": "analyze.parse_lotr_java",
+    "symmetrized": true,
+    "undirected_edge_count": 101
+  },
+  "validation": {
+    "unknown_links": [],
+    "self_links": [],
+    "enum_names_without_adjacency_case": [],
+    "raw_domination_comparison_after_aliases": {
+      "left_dataset": "lotr",
+      "right_dataset": "lotr-independent",
+      "left_label": "raw Domination LOTR map",
+      "right_label": "independent Java enum",
+      "normalization": "Unicode casefold, retain alphanumerics, then apply declared aliases",
+      "aliases": [
+        {
+          "left_name": "Andras",
+          "canonical_name": "Andrast"
+        },
+        {
+          "left_name": "Harandor",
+          "canonical_name": "Harondor"
+        },
+        {
+          "left_name": "Minis Tirith",
+          "canonical_name": "Minas Tirith"
+        },
+        {
+          "left_name": "Udun Value",
+          "canonical_name": "Udun Vale"
+        }
+      ],
+      "counts": {
+        "left_names": 64,
+        "right_names": 64,
+        "matched_names": 64,
+        "left_edges": 102,
+        "right_edges": 101,
+        "genuine_differing_edges": 5
+      },
+      "unmapped_names": {
+        "left_only": [],
+        "right_only": []
+      },
+      "genuine_differing_links": {
+        "left_only": [
+          [
+            "Forodwaith",
+            "Tower Hills"
+          ],
+          [
+            "Harlindon",
+            "Tower Hills"
+          ],
+          [
+            "Minhiriath",
+            "Tower Hills"
+          ]
+        ],
+        "right_only": [
+          [
+            "Harlindon",
+            "Mithlond"
+          ],
+          [
+            "Lune Valley",
+            "Tower Hills"
+          ]
+        ]
+      }
+    }
+  },
+  "regions": [
+    {
+      "id": 1,
+      "name": "Arnor",
+      "raw_name": "ARNOR",
+      "bonus": 7,
+      "color": "RED"
+    },
+    {
+      "id": 2,
+      "name": "Gondor",
+      "raw_name": "GONDOR",
+      "bonus": 7,
+      "color": "BROWN"
+    },
+    {
+      "id": 3,
+      "name": "Rhovanion",
+      "raw_name": "RHOVANION",
+      "bonus": 5,
+      "color": "ORANGE"
+    },
+    {
+      "id": 4,
+      "name": "Rohan",
+      "raw_name": "ROHAN",
+      "bonus": 4,
+      "color": "BLUE"
+    },
+    {
+      "id": 5,
+      "name": "Eriador",
+      "raw_name": "ERIADOR",
+      "bonus": 3,
+      "color": "YELLOW"
+    },
+    {
+      "id": 6,
+      "name": "Mordor",
+      "raw_name": "MORDOR",
+      "bonus": 2,
+      "color": "GRAY"
+    },
+    {
+      "id": 7,
+      "name": "Haradawaith",
+      "raw_name": "HARADAWAITH",
+      "bonus": 2,
+      "color": "TAN"
+    },
+    {
+      "id": 8,
+      "name": "Mirkwood",
+      "raw_name": "MIRKWOOD",
+      "bonus": 4,
+      "color": "GREEN"
+    },
+    {
+      "id": 9,
+      "name": "Rhun",
+      "raw_name": "RHUN",
+      "bonus": 2,
+      "color": "PURPLE"
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "name": "Old Forest",
+      "raw_name": "OLD_FOREST",
+      "region_id": 1,
+      "region": "Arnor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 2,
+      "name": "Buckland",
+      "raw_name": "BUCKLAND",
+      "region_id": 1,
+      "region": "Arnor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 3,
+      "name": "South Downs",
+      "raw_name": "SOUTH_DOWNS",
+      "region_id": 1,
+      "region": "Arnor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 4,
+      "name": "Weather Hills",
+      "raw_name": "WEATHER_HILLS",
+      "region_id": 1,
+      "region": "Arnor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 5,
+      "name": "Eastern Angmar",
+      "raw_name": "EASTERN_ANGMAR",
+      "region_id": 1,
+      "region": "Arnor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 6,
+      "name": "Rhudaur",
+      "raw_name": "RHUDAUR",
+      "region_id": 1,
+      "region": "Arnor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 7,
+      "name": "Forodwaith",
+      "raw_name": "FORODWAITH",
+      "region_id": 1,
+      "region": "Arnor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 8,
+      "name": "Angmar",
+      "raw_name": "ANGMAR",
+      "region_id": 1,
+      "region": "Arnor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 9,
+      "name": "North Downs",
+      "raw_name": "NORTH_DOWNS",
+      "region_id": 1,
+      "region": "Arnor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 10,
+      "name": "Fornost",
+      "raw_name": "FORNOST",
+      "region_id": 1,
+      "region": "Arnor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 11,
+      "name": "Borderlands",
+      "raw_name": "BORDERLANDS",
+      "region_id": 1,
+      "region": "Arnor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 12,
+      "name": "Ithilien",
+      "raw_name": "ITHILIEN",
+      "region_id": 2,
+      "region": "Gondor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 13,
+      "name": "Anfalas",
+      "raw_name": "ANFALAS",
+      "region_id": 2,
+      "region": "Gondor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 14,
+      "name": "Lebennin",
+      "raw_name": "LEBENNIN",
+      "region_id": 2,
+      "region": "Gondor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 15,
+      "name": "Druwaith Iaur",
+      "raw_name": "DRUWAITH_IAUR",
+      "region_id": 2,
+      "region": "Gondor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 16,
+      "name": "Belfalas",
+      "raw_name": "BELFALAS",
+      "region_id": 2,
+      "region": "Gondor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 17,
+      "name": "Andrast",
+      "raw_name": "ANDRAST",
+      "region_id": 2,
+      "region": "Gondor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 18,
+      "name": "Vale Of Erech",
+      "raw_name": "VALE_OF_ERECH",
+      "region_id": 2,
+      "region": "Gondor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 19,
+      "name": "Minas Tirith",
+      "raw_name": "MINAS_TIRITH",
+      "region_id": 2,
+      "region": "Gondor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 20,
+      "name": "South Ithilien",
+      "raw_name": "SOUTH_ITHILIEN",
+      "region_id": 2,
+      "region": "Gondor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 21,
+      "name": "Lamedon",
+      "raw_name": "LAMEDON",
+      "region_id": 2,
+      "region": "Gondor",
+      "region_bonus": 7,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 22,
+      "name": "Brown Lands",
+      "raw_name": "BROWN_LANDS",
+      "region_id": 3,
+      "region": "Rhovanion",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 23,
+      "name": "Dead Marshes",
+      "raw_name": "DEAD_MARSHES",
+      "region_id": 3,
+      "region": "Rhovanion",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 24,
+      "name": "The Wold",
+      "raw_name": "THE_WOLD",
+      "region_id": 3,
+      "region": "Rhovanion",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 25,
+      "name": "Gladden Fields",
+      "raw_name": "GLADDEN_FIELDS",
+      "region_id": 3,
+      "region": "Rhovanion",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 26,
+      "name": "Emyn Muil",
+      "raw_name": "EMYN_MUIL",
+      "region_id": 3,
+      "region": "Rhovanion",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 27,
+      "name": "Moria",
+      "raw_name": "MORIA",
+      "region_id": 3,
+      "region": "Rhovanion",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 28,
+      "name": "Rhun Hills",
+      "raw_name": "RHUN_HILLS",
+      "region_id": 3,
+      "region": "Rhovanion",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 29,
+      "name": "Lorien",
+      "raw_name": "LORIEN",
+      "region_id": 3,
+      "region": "Rhovanion",
+      "region_bonus": 5,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 30,
+      "name": "Eregion",
+      "raw_name": "EREGION",
+      "region_id": 4,
+      "region": "Rohan",
+      "region_bonus": 4,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 31,
+      "name": "Minhiriath",
+      "raw_name": "MINHIRIATH",
+      "region_id": 4,
+      "region": "Rohan",
+      "region_bonus": 4,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 32,
+      "name": "Gap Of Rohan",
+      "raw_name": "GAP_OF_ROHAN",
+      "region_id": 4,
+      "region": "Rohan",
+      "region_bonus": 4,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 33,
+      "name": "Dunland",
+      "raw_name": "DUNLAND",
+      "region_id": 4,
+      "region": "Rohan",
+      "region_bonus": 4,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 34,
+      "name": "Enedwaith",
+      "raw_name": "ENEDWAITH",
+      "region_id": 4,
+      "region": "Rohan",
+      "region_bonus": 4,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 35,
+      "name": "Fangorn",
+      "raw_name": "FANGORN",
+      "region_id": 4,
+      "region": "Rohan",
+      "region_bonus": 4,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 36,
+      "name": "West Rohan",
+      "raw_name": "WEST_ROHAN",
+      "region_id": 4,
+      "region": "Rohan",
+      "region_bonus": 4,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 37,
+      "name": "The Shire",
+      "raw_name": "THE_SHIRE",
+      "region_id": 5,
+      "region": "Eriador",
+      "region_bonus": 3,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 38,
+      "name": "Evendim Hills",
+      "raw_name": "EVENDIM_HILLS",
+      "region_id": 5,
+      "region": "Eriador",
+      "region_bonus": 3,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 39,
+      "name": "Mithlond",
+      "raw_name": "MITHLOND",
+      "region_id": 5,
+      "region": "Eriador",
+      "region_bonus": 3,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 40,
+      "name": "Lune Valley",
+      "raw_name": "LUNE_VALLEY",
+      "region_id": 5,
+      "region": "Eriador",
+      "region_bonus": 3,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 41,
+      "name": "Tower Hills",
+      "raw_name": "TOWER_HILLS",
+      "region_id": 5,
+      "region": "Eriador",
+      "region_bonus": 3,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 42,
+      "name": "Harlindon",
+      "raw_name": "HARLINDON",
+      "region_id": 5,
+      "region": "Eriador",
+      "region_bonus": 3,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 43,
+      "name": "Forlindon",
+      "raw_name": "FORLINDON",
+      "region_id": 5,
+      "region": "Eriador",
+      "region_bonus": 3,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 44,
+      "name": "Udun Vale",
+      "raw_name": "UDUN_VALE",
+      "region_id": 6,
+      "region": "Mordor",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 45,
+      "name": "Minas Morgul",
+      "raw_name": "MINAS_MORGUL",
+      "region_id": 6,
+      "region": "Mordor",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 46,
+      "name": "Barad Dur",
+      "raw_name": "BARAD_DUR",
+      "region_id": 6,
+      "region": "Mordor",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 47,
+      "name": "Gorgoroth",
+      "raw_name": "GORGOROTH",
+      "region_id": 6,
+      "region": "Mordor",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 48,
+      "name": "Nurn",
+      "raw_name": "NURN",
+      "region_id": 6,
+      "region": "Mordor",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 49,
+      "name": "Mount Doom",
+      "raw_name": "MOUNT_DOOM",
+      "region_id": 6,
+      "region": "Mordor",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 50,
+      "name": "Harad",
+      "raw_name": "HARAD",
+      "region_id": 7,
+      "region": "Haradawaith",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 51,
+      "name": "Deep Harad",
+      "raw_name": "DEEP_HARAD",
+      "region_id": 7,
+      "region": "Haradawaith",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 52,
+      "name": "Umbar",
+      "raw_name": "UMBAR",
+      "region_id": 7,
+      "region": "Haradawaith",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 53,
+      "name": "Near Harad",
+      "raw_name": "NEAR_HARAD",
+      "region_id": 7,
+      "region": "Haradawaith",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 54,
+      "name": "Khand",
+      "raw_name": "KHAND",
+      "region_id": 7,
+      "region": "Haradawaith",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 55,
+      "name": "Harondor",
+      "raw_name": "HARONDOR",
+      "region_id": 7,
+      "region": "Haradawaith",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 56,
+      "name": "Eastern Mirkwood",
+      "raw_name": "EASTERN_MIRKWOOD",
+      "region_id": 8,
+      "region": "Mirkwood",
+      "region_bonus": 4,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 57,
+      "name": "South Mirkwood",
+      "raw_name": "SOUTH_MIRKWOOD",
+      "region_id": 8,
+      "region": "Mirkwood",
+      "region_bonus": 4,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 58,
+      "name": "Carrock",
+      "raw_name": "CARROCK",
+      "region_id": 8,
+      "region": "Mirkwood",
+      "region_bonus": 4,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 59,
+      "name": "Anduin Valley",
+      "raw_name": "ANDUIN_VALLEY",
+      "region_id": 8,
+      "region": "Mirkwood",
+      "region_bonus": 4,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 60,
+      "name": "North Mirkwood",
+      "raw_name": "NORTH_MIRKWOOD",
+      "region_id": 8,
+      "region": "Mirkwood",
+      "region_bonus": 4,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 61,
+      "name": "Esgaroth",
+      "raw_name": "ESGAROTH",
+      "region_id": 9,
+      "region": "Rhun",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 62,
+      "name": "South Rhun",
+      "raw_name": "SOUTH_RHUN",
+      "region_id": 9,
+      "region": "Rhun",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 63,
+      "name": "North Rhun",
+      "raw_name": "NORTH_RHUN",
+      "region_id": 9,
+      "region": "Rhun",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    },
+    {
+      "id": 64,
+      "name": "Withered Heath",
+      "raw_name": "WITHERED_HEATH",
+      "region_id": 9,
+      "region": "Rhun",
+      "region_bonus": 2,
+      "x": null,
+      "y": null
+    }
+  ],
+  "edges": [
+    {
+      "source": 1,
+      "target": 2,
+      "source_name": "Old Forest",
+      "target_name": "Buckland"
+    },
+    {
+      "source": 1,
+      "target": 3,
+      "source_name": "Old Forest",
+      "target_name": "South Downs"
+    },
+    {
+      "source": 1,
+      "target": 4,
+      "source_name": "Old Forest",
+      "target_name": "Weather Hills"
+    },
+    {
+      "source": 1,
+      "target": 10,
+      "source_name": "Old Forest",
+      "target_name": "Fornost"
+    },
+    {
+      "source": 2,
+      "target": 3,
+      "source_name": "Buckland",
+      "target_name": "South Downs"
+    },
+    {
+      "source": 2,
+      "target": 10,
+      "source_name": "Buckland",
+      "target_name": "Fornost"
+    },
+    {
+      "source": 2,
+      "target": 37,
+      "source_name": "Buckland",
+      "target_name": "The Shire"
+    },
+    {
+      "source": 3,
+      "target": 4,
+      "source_name": "South Downs",
+      "target_name": "Weather Hills"
+    },
+    {
+      "source": 3,
+      "target": 31,
+      "source_name": "South Downs",
+      "target_name": "Minhiriath"
+    },
+    {
+      "source": 4,
+      "target": 6,
+      "source_name": "Weather Hills",
+      "target_name": "Rhudaur"
+    },
+    {
+      "source": 4,
+      "target": 10,
+      "source_name": "Weather Hills",
+      "target_name": "Fornost"
+    },
+    {
+      "source": 4,
+      "target": 11,
+      "source_name": "Weather Hills",
+      "target_name": "Borderlands"
+    },
+    {
+      "source": 5,
+      "target": 7,
+      "source_name": "Eastern Angmar",
+      "target_name": "Forodwaith"
+    },
+    {
+      "source": 5,
+      "target": 58,
+      "source_name": "Eastern Angmar",
+      "target_name": "Carrock"
+    },
+    {
+      "source": 6,
+      "target": 30,
+      "source_name": "Rhudaur",
+      "target_name": "Eregion"
+    },
+    {
+      "source": 6,
+      "target": 58,
+      "source_name": "Rhudaur",
+      "target_name": "Carrock"
+    },
+    {
+      "source": 7,
+      "target": 8,
+      "source_name": "Forodwaith",
+      "target_name": "Angmar"
+    },
+    {
+      "source": 7,
+      "target": 11,
+      "source_name": "Forodwaith",
+      "target_name": "Borderlands"
+    },
+    {
+      "source": 7,
+      "target": 39,
+      "source_name": "Forodwaith",
+      "target_name": "Mithlond"
+    },
+    {
+      "source": 7,
+      "target": 63,
+      "source_name": "Forodwaith",
+      "target_name": "North Rhun"
+    },
+    {
+      "source": 7,
+      "target": 64,
+      "source_name": "Forodwaith",
+      "target_name": "Withered Heath"
+    },
+    {
+      "source": 8,
+      "target": 11,
+      "source_name": "Angmar",
+      "target_name": "Borderlands"
+    },
+    {
+      "source": 9,
+      "target": 10,
+      "source_name": "North Downs",
+      "target_name": "Fornost"
+    },
+    {
+      "source": 9,
+      "target": 11,
+      "source_name": "North Downs",
+      "target_name": "Borderlands"
+    },
+    {
+      "source": 10,
+      "target": 11,
+      "source_name": "Fornost",
+      "target_name": "Borderlands"
+    },
+    {
+      "source": 11,
+      "target": 38,
+      "source_name": "Borderlands",
+      "target_name": "Evendim Hills"
+    },
+    {
+      "source": 11,
+      "target": 40,
+      "source_name": "Borderlands",
+      "target_name": "Lune Valley"
+    },
+    {
+      "source": 12,
+      "target": 19,
+      "source_name": "Ithilien",
+      "target_name": "Minas Tirith"
+    },
+    {
+      "source": 12,
+      "target": 20,
+      "source_name": "Ithilien",
+      "target_name": "South Ithilien"
+    },
+    {
+      "source": 12,
+      "target": 23,
+      "source_name": "Ithilien",
+      "target_name": "Dead Marshes"
+    },
+    {
+      "source": 12,
+      "target": 45,
+      "source_name": "Ithilien",
+      "target_name": "Minas Morgul"
+    },
+    {
+      "source": 13,
+      "target": 15,
+      "source_name": "Anfalas",
+      "target_name": "Druwaith Iaur"
+    },
+    {
+      "source": 13,
+      "target": 17,
+      "source_name": "Anfalas",
+      "target_name": "Andrast"
+    },
+    {
+      "source": 13,
+      "target": 18,
+      "source_name": "Anfalas",
+      "target_name": "Vale Of Erech"
+    },
+    {
+      "source": 14,
+      "target": 16,
+      "source_name": "Lebennin",
+      "target_name": "Belfalas"
+    },
+    {
+      "source": 14,
+      "target": 19,
+      "source_name": "Lebennin",
+      "target_name": "Minas Tirith"
+    },
+    {
+      "source": 14,
+      "target": 21,
+      "source_name": "Lebennin",
+      "target_name": "Lamedon"
+    },
+    {
+      "source": 15,
+      "target": 36,
+      "source_name": "Druwaith Iaur",
+      "target_name": "West Rohan"
+    },
+    {
+      "source": 16,
+      "target": 21,
+      "source_name": "Belfalas",
+      "target_name": "Lamedon"
+    },
+    {
+      "source": 16,
+      "target": 31,
+      "source_name": "Belfalas",
+      "target_name": "Minhiriath"
+    },
+    {
+      "source": 16,
+      "target": 52,
+      "source_name": "Belfalas",
+      "target_name": "Umbar"
+    },
+    {
+      "source": 18,
+      "target": 21,
+      "source_name": "Vale Of Erech",
+      "target_name": "Lamedon"
+    },
+    {
+      "source": 19,
+      "target": 32,
+      "source_name": "Minas Tirith",
+      "target_name": "Gap Of Rohan"
+    },
+    {
+      "source": 20,
+      "target": 55,
+      "source_name": "South Ithilien",
+      "target_name": "Harondor"
+    },
+    {
+      "source": 22,
+      "target": 23,
+      "source_name": "Brown Lands",
+      "target_name": "Dead Marshes"
+    },
+    {
+      "source": 22,
+      "target": 26,
+      "source_name": "Brown Lands",
+      "target_name": "Emyn Muil"
+    },
+    {
+      "source": 22,
+      "target": 28,
+      "source_name": "Brown Lands",
+      "target_name": "Rhun Hills"
+    },
+    {
+      "source": 22,
+      "target": 56,
+      "source_name": "Brown Lands",
+      "target_name": "Eastern Mirkwood"
+    },
+    {
+      "source": 22,
+      "target": 57,
+      "source_name": "Brown Lands",
+      "target_name": "South Mirkwood"
+    },
+    {
+      "source": 22,
+      "target": 62,
+      "source_name": "Brown Lands",
+      "target_name": "South Rhun"
+    },
+    {
+      "source": 23,
+      "target": 26,
+      "source_name": "Dead Marshes",
+      "target_name": "Emyn Muil"
+    },
+    {
+      "source": 23,
+      "target": 44,
+      "source_name": "Dead Marshes",
+      "target_name": "Udun Vale"
+    },
+    {
+      "source": 24,
+      "target": 26,
+      "source_name": "The Wold",
+      "target_name": "Emyn Muil"
+    },
+    {
+      "source": 24,
+      "target": 29,
+      "source_name": "The Wold",
+      "target_name": "Lorien"
+    },
+    {
+      "source": 24,
+      "target": 32,
+      "source_name": "The Wold",
+      "target_name": "Gap Of Rohan"
+    },
+    {
+      "source": 24,
+      "target": 35,
+      "source_name": "The Wold",
+      "target_name": "Fangorn"
+    },
+    {
+      "source": 25,
+      "target": 27,
+      "source_name": "Gladden Fields",
+      "target_name": "Moria"
+    },
+    {
+      "source": 25,
+      "target": 29,
+      "source_name": "Gladden Fields",
+      "target_name": "Lorien"
+    },
+    {
+      "source": 25,
+      "target": 59,
+      "source_name": "Gladden Fields",
+      "target_name": "Anduin Valley"
+    },
+    {
+      "source": 26,
+      "target": 57,
+      "source_name": "Emyn Muil",
+      "target_name": "South Mirkwood"
+    },
+    {
+      "source": 26,
+      "target": 59,
+      "source_name": "Emyn Muil",
+      "target_name": "Anduin Valley"
+    },
+    {
+      "source": 27,
+      "target": 30,
+      "source_name": "Moria",
+      "target_name": "Eregion"
+    },
+    {
+      "source": 29,
+      "target": 35,
+      "source_name": "Lorien",
+      "target_name": "Fangorn"
+    },
+    {
+      "source": 30,
+      "target": 33,
+      "source_name": "Eregion",
+      "target_name": "Dunland"
+    },
+    {
+      "source": 31,
+      "target": 33,
+      "source_name": "Minhiriath",
+      "target_name": "Dunland"
+    },
+    {
+      "source": 31,
+      "target": 34,
+      "source_name": "Minhiriath",
+      "target_name": "Enedwaith"
+    },
+    {
+      "source": 31,
+      "target": 39,
+      "source_name": "Minhiriath",
+      "target_name": "Mithlond"
+    },
+    {
+      "source": 31,
+      "target": 52,
+      "source_name": "Minhiriath",
+      "target_name": "Umbar"
+    },
+    {
+      "source": 32,
+      "target": 34,
+      "source_name": "Gap Of Rohan",
+      "target_name": "Enedwaith"
+    },
+    {
+      "source": 32,
+      "target": 35,
+      "source_name": "Gap Of Rohan",
+      "target_name": "Fangorn"
+    },
+    {
+      "source": 32,
+      "target": 36,
+      "source_name": "Gap Of Rohan",
+      "target_name": "West Rohan"
+    },
+    {
+      "source": 33,
+      "target": 34,
+      "source_name": "Dunland",
+      "target_name": "Enedwaith"
+    },
+    {
+      "source": 37,
+      "target": 41,
+      "source_name": "The Shire",
+      "target_name": "Tower Hills"
+    },
+    {
+      "source": 38,
+      "target": 40,
+      "source_name": "Evendim Hills",
+      "target_name": "Lune Valley"
+    },
+    {
+      "source": 38,
+      "target": 41,
+      "source_name": "Evendim Hills",
+      "target_name": "Tower Hills"
+    },
+    {
+      "source": 39,
+      "target": 40,
+      "source_name": "Mithlond",
+      "target_name": "Lune Valley"
+    },
+    {
+      "source": 39,
+      "target": 41,
+      "source_name": "Mithlond",
+      "target_name": "Tower Hills"
+    },
+    {
+      "source": 39,
+      "target": 42,
+      "source_name": "Mithlond",
+      "target_name": "Harlindon"
+    },
+    {
+      "source": 39,
+      "target": 43,
+      "source_name": "Mithlond",
+      "target_name": "Forlindon"
+    },
+    {
+      "source": 40,
+      "target": 41,
+      "source_name": "Lune Valley",
+      "target_name": "Tower Hills"
+    },
+    {
+      "source": 44,
+      "target": 49,
+      "source_name": "Udun Vale",
+      "target_name": "Mount Doom"
+    },
+    {
+      "source": 45,
+      "target": 47,
+      "source_name": "Minas Morgul",
+      "target_name": "Gorgoroth"
+    },
+    {
+      "source": 46,
+      "target": 47,
+      "source_name": "Barad Dur",
+      "target_name": "Gorgoroth"
+    },
+    {
+      "source": 46,
+      "target": 49,
+      "source_name": "Barad Dur",
+      "target_name": "Mount Doom"
+    },
+    {
+      "source": 47,
+      "target": 48,
+      "source_name": "Gorgoroth",
+      "target_name": "Nurn"
+    },
+    {
+      "source": 47,
+      "target": 49,
+      "source_name": "Gorgoroth",
+      "target_name": "Mount Doom"
+    },
+    {
+      "source": 50,
+      "target": 51,
+      "source_name": "Harad",
+      "target_name": "Deep Harad"
+    },
+    {
+      "source": 50,
+      "target": 53,
+      "source_name": "Harad",
+      "target_name": "Near Harad"
+    },
+    {
+      "source": 50,
+      "target": 55,
+      "source_name": "Harad",
+      "target_name": "Harondor"
+    },
+    {
+      "source": 51,
+      "target": 52,
+      "source_name": "Deep Harad",
+      "target_name": "Umbar"
+    },
+    {
+      "source": 53,
+      "target": 54,
+      "source_name": "Near Harad",
+      "target_name": "Khand"
+    },
+    {
+      "source": 56,
+      "target": 57,
+      "source_name": "Eastern Mirkwood",
+      "target_name": "South Mirkwood"
+    },
+    {
+      "source": 56,
+      "target": 59,
+      "source_name": "Eastern Mirkwood",
+      "target_name": "Anduin Valley"
+    },
+    {
+      "source": 56,
+      "target": 60,
+      "source_name": "Eastern Mirkwood",
+      "target_name": "North Mirkwood"
+    },
+    {
+      "source": 57,
+      "target": 59,
+      "source_name": "South Mirkwood",
+      "target_name": "Anduin Valley"
+    },
+    {
+      "source": 58,
+      "target": 59,
+      "source_name": "Carrock",
+      "target_name": "Anduin Valley"
+    },
+    {
+      "source": 58,
+      "target": 60,
+      "source_name": "Carrock",
+      "target_name": "North Mirkwood"
+    },
+    {
+      "source": 60,
+      "target": 61,
+      "source_name": "North Mirkwood",
+      "target_name": "Esgaroth"
+    },
+    {
+      "source": 61,
+      "target": 64,
+      "source_name": "Esgaroth",
+      "target_name": "Withered Heath"
+    },
+    {
+      "source": 62,
+      "target": 63,
+      "source_name": "South Rhun",
+      "target_name": "North Rhun"
+    },
+    {
+      "source": 63,
+      "target": 64,
+      "source_name": "North Rhun",
+      "target_name": "Withered Heath"
+    }
+  ]
+}

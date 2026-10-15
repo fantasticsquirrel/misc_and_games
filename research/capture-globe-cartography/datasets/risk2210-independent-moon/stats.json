@@ -1,0 +1,259 @@
+{
+  "dataset": "risk2210-independent-moon",
+  "source": {
+    "repository": "https://github.com/stevezg/risk2210ad",
+    "git_hash": "6e3b1f359d9d8b3a8eb84633c4e8f31860edea6b",
+    "path": "server/engine/MapGraph.cpp",
+    "url": "https://github.com/stevezg/risk2210ad/blob/6e3b1f359d9d8b3a8eb84633c4e8f31860edea6b/server/engine/MapGraph.cpp"
+  },
+  "counts": {
+    "nodes": 14,
+    "edges": 30,
+    "regions": 3
+  },
+  "handshake": {
+    "degree_sum": 60,
+    "twice_edge_count": 60,
+    "holds": true
+  },
+  "region_sizes": {
+    "full_list": [
+      {
+        "region": "Cresinion",
+        "size": 4
+      },
+      {
+        "region": "Delphot",
+        "size": 4
+      },
+      {
+        "region": "Sajon",
+        "size": 6
+      }
+    ],
+    "mean": 4.666667,
+    "median": 4,
+    "population_sd": 0.942809,
+    "min": 4,
+    "max": 6,
+    "range": 2,
+    "histogram": {
+      "4": 2,
+      "6": 1
+    }
+  },
+  "degree": {
+    "full_list": [
+      {
+        "id": 1,
+        "name": "Harpalus",
+        "degree": 3
+      },
+      {
+        "id": 2,
+        "name": "Sea of Rains",
+        "degree": 7
+      },
+      {
+        "id": 3,
+        "name": "Ocean of Storms",
+        "degree": 4
+      },
+      {
+        "id": 4,
+        "name": "Bay of Dew",
+        "degree": 4
+      },
+      {
+        "id": 5,
+        "name": "Aristotle",
+        "degree": 4
+      },
+      {
+        "id": 6,
+        "name": "Sea of Serenity",
+        "degree": 5
+      },
+      {
+        "id": 7,
+        "name": "Sea of Crisis",
+        "degree": 3
+      },
+      {
+        "id": 8,
+        "name": "Sea of Nectar",
+        "degree": 4
+      },
+      {
+        "id": 9,
+        "name": "Rhaeticus",
+        "degree": 5
+      },
+      {
+        "id": 10,
+        "name": "Byrgius",
+        "degree": 4
+      },
+      {
+        "id": 11,
+        "name": "Sea of Clouds",
+        "degree": 7
+      },
+      {
+        "id": 12,
+        "name": "Straight Wall",
+        "degree": 4
+      },
+      {
+        "id": 13,
+        "name": "Marsh of Diseases",
+        "degree": 3
+      },
+      {
+        "id": 14,
+        "name": "Tycho",
+        "degree": 3
+      }
+    ],
+    "mean": 4.285714,
+    "median": 4.0,
+    "population_sd": 1.277753,
+    "min": 3,
+    "max": 7,
+    "range": 4,
+    "histogram": {
+      "3": 4,
+      "4": 6,
+      "5": 2,
+      "7": 2
+    }
+  },
+  "regions": [
+    {
+      "id": 1,
+      "name": "Cresinion",
+      "bonus": 2,
+      "size": 4,
+      "bonus_per_node": 0.5,
+      "internal_edges": 5,
+      "external_edges": 8,
+      "boundary_nodes": [
+        {
+          "id": 1,
+          "name": "Harpalus"
+        },
+        {
+          "id": 2,
+          "name": "Sea of Rains"
+        },
+        {
+          "id": 3,
+          "name": "Ocean of Storms"
+        },
+        {
+          "id": 4,
+          "name": "Bay of Dew"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Delphot",
+      "bonus": 2,
+      "size": 4,
+      "bonus_per_node": 0.5,
+      "internal_edges": 5,
+      "external_edges": 6,
+      "boundary_nodes": [
+        {
+          "id": 5,
+          "name": "Aristotle"
+        },
+        {
+          "id": 6,
+          "name": "Sea of Serenity"
+        },
+        {
+          "id": 8,
+          "name": "Sea of Nectar"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Sajon",
+      "bonus": 3,
+      "size": 6,
+      "bonus_per_node": 0.5,
+      "internal_edges": 9,
+      "external_edges": 8,
+      "boundary_nodes": [
+        {
+          "id": 9,
+          "name": "Rhaeticus"
+        },
+        {
+          "id": 10,
+          "name": "Byrgius"
+        },
+        {
+          "id": 11,
+          "name": "Sea of Clouds"
+        },
+        {
+          "id": 12,
+          "name": "Straight Wall"
+        }
+      ]
+    }
+  ],
+  "overall": {
+    "intra_region_edges": 19,
+    "inter_region_edges": 11,
+    "articulation_points": [],
+    "bridges": [],
+    "connected_components": {
+      "count": 1,
+      "components": [
+        {
+          "size": 14,
+          "node_ids": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14
+          ],
+          "nodes": [
+            "Harpalus",
+            "Sea of Rains",
+            "Ocean of Storms",
+            "Bay of Dew",
+            "Aristotle",
+            "Sea of Serenity",
+            "Sea of Crisis",
+            "Sea of Nectar",
+            "Rhaeticus",
+            "Byrgius",
+            "Sea of Clouds",
+            "Straight Wall",
+            "Marsh of Diseases",
+            "Tycho"
+          ]
+        }
+      ]
+    },
+    "average_shortest_path_length": 1.945055,
+    "shortest_path_pair_count": 91,
+    "diameter": 4
+  }
+}
