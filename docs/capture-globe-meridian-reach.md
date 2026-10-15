@@ -49,7 +49,8 @@ Layout SHA-256:
 `60f1c3696eb503863897c3f737c142c2cd9f1545eadea8de268ccd72e7459cb8`.
 
 The graph has 66 land borders, 14 sea routes, and 80 undirected edges. Its full
-degree list in stable territory order is:
+degree list in authoring order (Orinth, Edrath, Tala, Koru; numeric
+territory suffix within each) is:
 
 ```text
 2,3,5,3,2,3,3,4,3,3,4,3,3,2,3,3,4,2,3,4,5,3,3,5,
@@ -114,3 +115,12 @@ strength. Software Chromium phone/tablet evidence is not installed-device or
 physical household-LAN evidence. The refreshed exact-loopback lifecycle also
 passes offline/LAN 2–8-seat setup, saves/reloads, AI pause/resume, private
 cards, PostgreSQL/TLS authority, victory, and rematch.
+
+## Longer matched-seed comparison
+
+The subsequent 12,000-action, three-seed full profile pairs Atlas and Meridian
+on the same numeric seeds, openers and level rotations: 1,290 games, with
+613/645 Atlas and 624/645 Meridian games completed. All 53 capped games remain
+censored; one Meridian game has a long no-ownership-change window.
+The detailed completion distributions, region occupancy, setup/opener limits,
+and raw evidence are in [the comparative report](capture-globe-meridian-balance.md).

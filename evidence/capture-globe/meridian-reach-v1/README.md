@@ -29,3 +29,12 @@ censor sensitivity, budgets, and aggregate outcomes needed to review it.
 These artifacts are deterministic authoring and software-rendered evidence.
 They are not physical-device, installed-Android, household-LAN, human balance,
 release-signing, or production-security clearance.
+
+## Longer matched-seed comparison
+
+The subsequent 12,000-action, three-seed full profile pairs Atlas and Meridian
+on the same numeric seeds, openers and level rotations: 1,290 games, with
+613/645 Atlas and 624/645 Meridian games completed. All 53 capped games remain
+censored; one Meridian game has a long no-ownership-change window.
+The detailed completion distributions, region occupancy, setup/opener limits,
+and raw evidence are in [the comparative report](../../../docs/capture-globe-meridian-balance.md).

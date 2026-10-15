@@ -188,3 +188,12 @@ The 62-test server pass specifically verifies an accepted exact configured-origi
 ## Remaining release gates
 
 Two installed physical phones and a real two-device household-LAN run remain required, including intended-subnet success, denied-network behavior, certificate/pin failures, background/resume/cancellation, and disconnected-internet play. The later exact-loopback geography runner now supplies clean phone/tablet card-art and three-map screenshot evidence, but it does not resolve the earlier lifecycle invocation's separate exit-2 record. The 47 high affected-package records must be resolved or receive separate release disposition. Signing, distribution, production-host/firewall review, merge, deployment, and release approval remain outside this verification. Browser, loopback, and software-tournament evidence do not imply any of those gates passed.
+
+## Longer matched-seed comparison
+
+The subsequent 12,000-action, three-seed full profile pairs Atlas and Meridian
+on the same numeric seeds, openers and level rotations: 1,290 games, with
+613/645 Atlas and 624/645 Meridian games completed. All 53 capped games remain
+censored; one Meridian game has a long no-ownership-change window.
+The detailed completion distributions, region occupancy, setup/opener limits,
+and raw evidence are in [the comparative report](capture-globe-meridian-balance.md).
