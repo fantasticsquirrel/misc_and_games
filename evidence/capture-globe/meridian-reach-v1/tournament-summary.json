@@ -1,0 +1,664 @@
+{
+  "design": {
+    "profile": "full",
+    "maps": [
+      "meridian-reach-v1"
+    ],
+    "seatCounts": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "seedsPerPair": 1,
+    "maxActionsPerGame": 1000,
+    "traceEveryTurns": 25,
+    "openingAndLevelPairing": "For each map/seat-count/seed, repeat the identical seed across every opening seat and all five cyclic level assignments.",
+    "strengthPairing": "For every pair of levels on every map, repeat one seed with both level-to-seat assignments and both opening seats.",
+    "independenceLimit": "Only 1 setup seed(s) are independently selected per map/case. Opener, level-rotation, and seat-assignment repeats sharing a seed are paired and correlated, not independent replications."
+  },
+  "disclaimer": "Software-policy evidence only. Capped games remain censored, are never relabeled draws, and are included in sensitivity bounds. Game-level Wilson intervals are descriptive for these sampled games; paired repeats sharing a setup seed are correlated and the intervals are not independent proof. Results are not Elo, human skill, mathematical balance, installed-device timing, or production performance.",
+  "completion": {
+    "games": 215,
+    "completed": 78,
+    "censored": 137,
+    "interval": {
+      "estimate": 0.3627906976744186,
+      "low": 0.3014507313162555,
+      "high": 0.4289478766266585,
+      "confidence": 0.95
+    },
+    "pacingClasses": {
+      "completed": 78,
+      "policy-stopped": 0,
+      "long-no-conquest-window": 0,
+      "still-changing-at-cap": 137
+    }
+  },
+  "perLevel": {
+    "1": {
+      "appearances": 219,
+      "resolvedGames": 51,
+      "wins": 0,
+      "censoredAppearances": 159,
+      "resolvedWinRate": {
+        "estimate": 0,
+        "low": 0,
+        "high": 0.07004901388726806,
+        "confidence": 0.95
+      },
+      "timedRuns": 1916,
+      "runMsP50": 0.5274910000007367,
+      "runMsP95": 1.5375719999974535,
+      "perActionMsP50": 0.062048285714159386,
+      "perActionMsP95": 0.14186257142858136
+    },
+    "2": {
+      "appearances": 219,
+      "resolvedGames": 45,
+      "wins": 8,
+      "censoredAppearances": 170,
+      "resolvedWinRate": {
+        "estimate": 0.17777777777777778,
+        "low": 0.0929427892585383,
+        "high": 0.3133010684365414,
+        "confidence": 0.95
+      },
+      "timedRuns": 2588,
+      "runMsP50": 0.5154489999986254,
+      "runMsP95": 2.2339979999999287,
+      "perActionMsP50": 0.048893785714296555,
+      "perActionMsP95": 0.17195776923077014
+    },
+    "3": {
+      "appearances": 219,
+      "resolvedGames": 41,
+      "wins": 6,
+      "censoredAppearances": 177,
+      "resolvedWinRate": {
+        "estimate": 0.14634146341463414,
+        "low": 0.0688415452945541,
+        "high": 0.2844375526858926,
+        "confidence": 0.95
+      },
+      "timedRuns": 2634,
+      "runMsP50": 0.6890219999986584,
+      "runMsP95": 2.823946000000433,
+      "perActionMsP50": 0.042876333333272974,
+      "perActionMsP95": 0.26175899999998364
+    },
+    "4": {
+      "appearances": 219,
+      "resolvedGames": 48,
+      "wins": 27,
+      "censoredAppearances": 169,
+      "resolvedWinRate": {
+        "estimate": 0.5625,
+        "low": 0.4227477150100165,
+        "high": 0.6929894535958907,
+        "confidence": 0.95
+      },
+      "timedRuns": 2529,
+      "runMsP50": 0.7100719999980356,
+      "runMsP95": 2.5569200000009005,
+      "perActionMsP50": 0.04590925000002244,
+      "perActionMsP95": 0.13054936363633632
+    },
+    "5": {
+      "appearances": 219,
+      "resolvedGames": 52,
+      "wins": 37,
+      "censoredAppearances": 163,
+      "resolvedWinRate": {
+        "estimate": 0.7115384615384616,
+        "low": 0.5772695428589907,
+        "high": 0.816701976581713,
+        "confidence": 0.95
+      },
+      "timedRuns": 2438,
+      "runMsP50": 9.969215000000986,
+      "runMsP95": 53.07393200000024,
+      "perActionMsP50": 0.6528604666666069,
+      "perActionMsP95": 1.2836019375001797
+    }
+  },
+  "strengthComparisons": [
+    {
+      "lower": 1,
+      "higher": 2,
+      "games": 4,
+      "higherWins": 4,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.5100999795960008,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 1,
+      "higher": 3,
+      "games": 4,
+      "higherWins": 4,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.5100999795960008,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 1,
+      "higher": 4,
+      "games": 4,
+      "higherWins": 4,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.5100999795960008,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 1,
+      "higher": 5,
+      "games": 4,
+      "higherWins": 4,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.5100999795960008,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 2,
+      "higher": 3,
+      "games": 4,
+      "higherWins": 0,
+      "lowerWins": 2,
+      "censored": 2,
+      "higherWinRateAmongResolved": {
+        "estimate": 0,
+        "low": 0,
+        "high": 0.6576280471103807,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0,
+        "maximumHigherWinRate": 0.5
+      }
+    },
+    {
+      "lower": 2,
+      "higher": 4,
+      "games": 4,
+      "higherWins": 4,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.5100999795960008,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 2,
+      "higher": 5,
+      "games": 4,
+      "higherWins": 4,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.5100999795960008,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 3,
+      "higher": 4,
+      "games": 4,
+      "higherWins": 2,
+      "lowerWins": 0,
+      "censored": 2,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.34237195288961925,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0.5,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 3,
+      "higher": 5,
+      "games": 4,
+      "higherWins": 3,
+      "lowerWins": 0,
+      "censored": 1,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.43849391955098227,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0.75,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 4,
+      "higher": 5,
+      "games": 4,
+      "higherWins": 3,
+      "lowerWins": 1,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 0.75,
+        "low": 0.3006360524426366,
+        "high": 0.9544139373553637,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0.75,
+        "maximumHigherWinRate": 0.75
+      }
+    }
+  ],
+  "cases": [
+    {
+      "mapId": "meridian-reach-v1",
+      "seatCount": 2,
+      "games": 10,
+      "completed": 7,
+      "censored": 3,
+      "completionInterval": {
+        "estimate": 0.7,
+        "low": 0.39677321997956516,
+        "high": 0.892210712513788,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 3,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        5,
+        2
+      ],
+      "actions": {
+        "p50": 523,
+        "p95": 1000,
+        "max": 1000
+      },
+      "turns": {
+        "p50": 29,
+        "p95": 63,
+        "max": 68
+      },
+      "elapsedMs": {
+        "p50": 160.02599299999963,
+        "p95": 329.1923890000005,
+        "max": 338.24791900000014
+      }
+    },
+    {
+      "mapId": "meridian-reach-v1",
+      "seatCount": 3,
+      "games": 15,
+      "completed": 10,
+      "censored": 5,
+      "completionInterval": {
+        "estimate": 0.6666666666666666,
+        "low": 0.41713125151212976,
+        "high": 0.8482389930530876,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 5,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        2,
+        5,
+        3
+      ],
+      "actions": {
+        "p50": 625,
+        "p95": 1000,
+        "max": 1000
+      },
+      "turns": {
+        "p50": 36,
+        "p95": 66,
+        "max": 67
+      },
+      "elapsedMs": {
+        "p50": 166.47022800000104,
+        "p95": 410.1929049999999,
+        "max": 414.1442400000001
+      }
+    },
+    {
+      "mapId": "meridian-reach-v1",
+      "seatCount": 4,
+      "games": 20,
+      "completed": 7,
+      "censored": 13,
+      "completionInterval": {
+        "estimate": 0.35,
+        "low": 0.18118954786794464,
+        "high": 0.5671494897805354,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 13,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        2,
+        3,
+        1,
+        1
+      ],
+      "actions": {
+        "p50": 1000,
+        "p95": 1000,
+        "max": 1000
+      },
+      "turns": {
+        "p50": 52,
+        "p95": 65,
+        "max": 65
+      },
+      "elapsedMs": {
+        "p50": 270.57464800000344,
+        "p95": 453.8505680000053,
+        "max": 462.6761810000062
+      }
+    },
+    {
+      "mapId": "meridian-reach-v1",
+      "seatCount": 5,
+      "games": 25,
+      "completed": 7,
+      "censored": 18,
+      "completionInterval": {
+        "estimate": 0.28,
+        "low": 0.1428367383738157,
+        "high": 0.47576971896558296,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 18,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        2,
+        0,
+        1,
+        4,
+        0
+      ],
+      "actions": {
+        "p50": 1000,
+        "p95": 1000,
+        "max": 1000
+      },
+      "turns": {
+        "p50": 59,
+        "p95": 69,
+        "max": 79
+      },
+      "elapsedMs": {
+        "p50": 229.22310999998808,
+        "p95": 365.39950699999645,
+        "max": 437.1948229999962
+      }
+    },
+    {
+      "mapId": "meridian-reach-v1",
+      "seatCount": 6,
+      "games": 30,
+      "completed": 6,
+      "censored": 24,
+      "completionInterval": {
+        "estimate": 0.2,
+        "low": 0.09504978102401235,
+        "high": 0.37306047381027446,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 24,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        0,
+        1,
+        2,
+        1,
+        1,
+        1
+      ],
+      "actions": {
+        "p50": 1000,
+        "p95": 1000,
+        "max": 1000
+      },
+      "turns": {
+        "p50": 62,
+        "p95": 72,
+        "max": 75
+      },
+      "elapsedMs": {
+        "p50": 251.97405900000012,
+        "p95": 512.2099840000083,
+        "max": 538.915234
+      }
+    },
+    {
+      "mapId": "meridian-reach-v1",
+      "seatCount": 7,
+      "games": 35,
+      "completed": 4,
+      "censored": 31,
+      "completionInterval": {
+        "estimate": 0.11428571428571428,
+        "low": 0.0453510585448975,
+        "high": 0.2595179478812023,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 31,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        1,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1
+      ],
+      "actions": {
+        "p50": 1000,
+        "p95": 1000,
+        "max": 1000
+      },
+      "turns": {
+        "p50": 66,
+        "p95": 75,
+        "max": 83
+      },
+      "elapsedMs": {
+        "p50": 217.35315000000992,
+        "p95": 382.1146540000009,
+        "max": 518.2522979999885
+      }
+    },
+    {
+      "mapId": "meridian-reach-v1",
+      "seatCount": 8,
+      "games": 40,
+      "completed": 2,
+      "censored": 38,
+      "completionInterval": {
+        "estimate": 0.05,
+        "low": 0.013820377146101098,
+        "high": 0.165041708179252,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 38,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "actions": {
+        "p50": 1000,
+        "p95": 1000,
+        "max": 1000
+      },
+      "turns": {
+        "p50": 67,
+        "p95": 79,
+        "max": 84
+      },
+      "elapsedMs": {
+        "p50": 218.05342299999757,
+        "p95": 450.6566540000131,
+        "max": 832.9176769999685
+      }
+    }
+  ],
+  "regionEvidence": {
+    "meridian-reach-v1": {
+      "norvale": {
+        "territories": 9,
+        "bonus": 6,
+        "captures": 295,
+        "breaks": 145,
+        "holdRuns": 1937,
+        "holdRunsPerCapture": 6.566101694915254,
+        "winnerHeldAtFinish": 75
+      },
+      "sundervale": {
+        "territories": 5,
+        "bonus": 3,
+        "captures": 587,
+        "breaks": 381,
+        "holdRuns": 4817,
+        "holdRunsPerCapture": 8.206132879045997,
+        "winnerHeldAtFinish": 76
+      },
+      "vesper": {
+        "territories": 12,
+        "bonus": 7,
+        "captures": 209,
+        "breaks": 115,
+        "holdRuns": 1006,
+        "holdRunsPerCapture": 4.813397129186603,
+        "winnerHeldAtFinish": 74
+      },
+      "amber": {
+        "territories": 6,
+        "bonus": 4,
+        "captures": 746,
+        "breaks": 501,
+        "holdRuns": 3630,
+        "holdRunsPerCapture": 4.865951742627346,
+        "winnerHeldAtFinish": 78
+      },
+      "eastmere": {
+        "territories": 4,
+        "bonus": 3,
+        "captures": 798,
+        "breaks": 440,
+        "holdRuns": 6835,
+        "holdRunsPerCapture": 8.56516290726817,
+        "winnerHeldAtFinish": 78
+      },
+      "tala": {
+        "territories": 7,
+        "bonus": 5,
+        "captures": 336,
+        "breaks": 158,
+        "holdRuns": 3116,
+        "holdRunsPerCapture": 9.273809523809524,
+        "winnerHeldAtFinish": 74
+      },
+      "koru": {
+        "territories": 5,
+        "bonus": 3,
+        "captures": 676,
+        "breaks": 353,
+        "holdRuns": 5176,
+        "holdRunsPerCapture": 7.65680473372781,
+        "winnerHeldAtFinish": 74
+      }
+    }
+  },
+  "bounds": {
+    "allRunsWithinDeclaredBudget": true,
+    "maxObservedRunActions": 64,
+    "maxObservedGameActions": 1000
+  }
+}

@@ -234,6 +234,34 @@ and zero browser/HTTP errors. Full-app and component fit/selected/1.44×
 captures are current, not relabeled historical images. Parent final visual
 approval remains separate from these automated interaction checks.
 
+## Meridian Reach v1
+
+The new current fictional-world choice is the separately versioned
+`meridian-reach-v1`; Atlas Front, Far Archipelagos, and all three legacy
+Ringlands IDs keep their definitions and remain loadable. Meridian uses 48
+territories in seven unequal regions sized 9/5/12/6/4/7/5. Three independently
+authored asymmetric continents and one unequal island arc are subdivided by a
+single noded network of irregular watershed/cultural lines. This generator
+does not use Voronoi cells, latitude bands, row/column grids, radial sectors,
+or a ribbon spine. Land adjacency comes only from actual shared boundary; 14
+reviewed sea routes are separate.
+
+The pinned audit records 66 land borders, 80 total edges, mean/median/SD
+degree 3.333333/3/0.942809, no bridge or articulation point, strict-interior
+markers, zero overlap/gap/excess/symmetric difference, and a deliberately
+geographic 13.4172× area ratio. Bonuses are unequal (+6/+3/+7/+4/+3/+5/+3)
+and boundary exposure is published per region. Full statistics, research
+translation, exact hashes, and the preserved rejected-versus-final screenshot
+gallery are in the [Meridian design record](capture-globe-meridian-reach.md).
+
+The compact evidence under `evidence/capture-globe/meridian-reach-v1/`
+contains the generator audit, exported-app phone/tablet manifest, scoped OWASP
+Top 10:2025 review, and the 215-game paired seeded tournament summary. The
+browser manifest passes all 48 controls, touch selection, distinct-contact
+pinch, one-contact pan, wheel, Fit/reset, setup, and card art at 320×640 and
+1024×768 with zero captured errors. These are software Chromium observations,
+not physical-device or household-network claims.
+
 ## Scoped security review
 
 The geography increment adds no runtime fetch, URL input, SQL, authentication,

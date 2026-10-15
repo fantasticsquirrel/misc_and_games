@@ -100,6 +100,53 @@ CPU-saturating mobile suite hit the pre-existing cross-game stale-operation
 timing guard; the isolated complete server rerun passed 62/62 and is the
 recorded gate.
 
+## Meridian Reach v1 increment
+
+Meridian Reach adds the sixth loadable runtime map ID and remains a new map
+rather than mutating any prior geography. The exact authoring gate passed 9/9
+focused tests; the combined v2/v3/Meridian authoring run passed 21 tests and
+all deterministic `--check` commands. The current whole-repository run passed
+21 root tests, 18 native-LAN spike tests, 63 server tests over disposable
+PostgreSQL and exact-loopback TLS/WSS, and 73 mobile/package suites containing
+1,274 tests. All-workspace typecheck, Expo dependency alignment, web export,
+and Android export pass.
+
+The actual exported-app Meridian browser run passed at 320×640 and 1024×768:
+48 controls, real touch selection, distinct-contact pinch, one-contact pan,
+wheel, Fit/reset, 2/8-seat setup, card art, all three current new-match maps,
+and no captured browser/page/HTTP errors. The user-reviewed accepted tablet
+checkpoint replaced the rejected rounded cookie-like masses and rectilinear
+waffle grid with unequal continental extents, a major gulf, headlands,
+peninsulas, and irregular shared-border subdivisions. Both checkpoints are
+preserved in the [design record](capture-globe-meridian-reach.md).
+
+The refreshed actual-host rendered lifecycle passed 1/1 in 690.3 test seconds
+using disposable PostgreSQL and exact-loopback TLS. It covered offline and LAN
+setup for every 2–8-seat count; trade, deploy, fortify, attack, occupation,
+elimination, victory, and rematch; private hands and same-device handoff; two
+save reloads; restored-AI pause/resume; cross-turn LAN reopen; and durable
+two-client rematch. On this software-rendered host, evidence captures require a
+bounded 120-second screenshot allowance. Pairing codes are issued immediately
+before each LAN phase so their production expiry is neither weakened nor raced
+by the long offline screenshot phase.
+
+The Meridian-only full tournament ran 215 games: 78 completed and 137 remained
+censored at the declared 1,000-action cap. All 137 censored games were still
+changing ownership, none stopped because a policy returned no action, and all
+AI work stayed inside declared budgets. Only one independent setup seed was
+used per map/case; opener, level rotation, and seat-assignment repeats sharing
+it are paired and correlated. This is descriptive pacing evidence, not a
+fairness theorem, Elo estimate, monotonic-strength proof, or human balance
+claim.
+
+Fresh dependency audits are not clean: production-only reports 24 high
+affected-package records and all dependencies report 47 high records, with no
+critical/moderate/low records in either run. No package/lockfile was changed;
+the inherited Expo/React Native/Jest/Metro advisory chains remain an open
+release gate. The scoped OWASP Top 10:2025 disposition and compact artifacts
+are in `evidence/capture-globe/meridian-reach-v1/`. Installed-device, physical
+LAN, signing, distribution, and dependency remediation remain unverified.
+
 ## Rendered proof
 
 The lifecycle harness uses a data-only test fixture with no engine import. It covers offline trade, deploy, attack, occupation, fortify, private same-device handoff, victory, and rematch; a restored held computer turn that remains unchanged until Resume, advances after Resume, and is paused and persisted by All games; mixed offline and LAN setup for 2–8 seats; and the authoritative two-client LAN journey through private hands, an across-turn Leave screen → reopen network → Refresh matches → Open path, victory, and rematch.

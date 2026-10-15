@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
-import { captureGlobeGameModule, createCaptureGame, currentCaptureActor, type CaptureState } from '@little-game-hub/game-capture-globe';
+import { captureGlobeGameModule, createCaptureGame, currentCaptureActor, type CaptureMapId, type CaptureState } from '@little-game-hub/game-capture-globe';
 import type { ComputerAdvanceCommand, GameActionCommand, MatchLifecycleCommand } from '@little-game-hub/protocol';
 import { LobbyService, MatchCoordinator, createProductionRegistry } from '../src/index.js';
 import { createServices, pair, resetDatabase, type Services } from './helpers.js';
@@ -27,9 +27,9 @@ function resign(matchId:string,commandId:string,expectedRevision:number):MatchLi
   return{protocolVersion:1,type:'match.lifecycle',matchId,commandId,expectedRevision,action:{type:'resign'}};
 }
 
-async function startMixed(count:number,level:1|2|3|4|5=3,withSpectator=false){
+async function startMixed(count:number,level:1|2|3|4|5=3,withSpectator=false,mapId?:CaptureMapId){
   const {lobby,coordinator}=captureServices(),host=await pair(services,`Host ${count}`),spectator=await pair(services,`Watcher ${count}`);
-  const created=await lobby.createRoom(host.sessionToken,'capture-globe.conquest.v1',{mapId:count%2?'archipelago':'globe'});
+  const created=await lobby.createRoom(host.sessionToken,'capture-globe.conquest.v1',{mapId:mapId??(count%2?'archipelago':'globe')});
   if(withSpectator)await lobby.joinRoom(spectator.sessionToken,created.roomCode);
   await lobby.claimSeat(host.sessionToken,created.room.id,0);
   for(let index=1;index<count;index+=1)await lobby.setComputerSeat(host.sessionToken,created.room.id,index,level);
@@ -155,6 +155,16 @@ test('server projections expose only the viewer hand and never the deck or deter
   const spectator=await match.coordinator.getMatchView(match.spectator.sessionToken,match.matchId,0);
   assert.equal((actor.state as {hand:unknown[]}).hand.length,1);assert.deepEqual((spectator.state as {hand:unknown[]}).hand,[]);
   for(const view of [actor,spectator]){const json=JSON.stringify(view);assert.equal(json.includes('rngState'),false);assert.equal(json.includes('rngDraws'),false);assert.equal(json.includes('"deck"'),false);}
+});
+
+test('Meridian Reach survives authoritative room creation, persistence, and viewer projection',async()=>{
+  const match=await startMixed(3,3,true,'meridian-reach-v1');
+  const stored=await services.pool.query<{canonical_state:unknown}>('SELECT canonical_state FROM matches WHERE id=$1',[match.matchId]);
+  const decoded=captureGlobeGameModule.deserializeState(stored.rows[0]!.canonical_state);assert.equal(decoded.valid,true);if(!decoded.valid)return;
+  assert.equal(decoded.state.mapId,'meridian-reach-v1');assert.equal(Object.keys(decoded.state.territories).length,48);assert.equal(decoded.state.deck.length,50);
+  const actor=await match.coordinator.getMatchView(match.host.sessionToken,match.matchId,0),spectator=await match.coordinator.getMatchView(match.spectator.sessionToken,match.matchId,0);
+  assert.equal((actor.state as {mapId:string}).mapId,'meridian-reach-v1');assert.equal((spectator.state as {mapId:string}).mapId,'meridian-reach-v1');
+  assert.equal(JSON.stringify(actor).includes('rngState'),false);assert.equal(JSON.stringify(spectator).includes('"deck"'),false);
 });
 
 test('module-owned resignation neutralizes territories consistently and completes a two-seat mixed match without generic-state drift',async()=>{

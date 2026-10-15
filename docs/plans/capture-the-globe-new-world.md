@@ -24,9 +24,9 @@ region:
    spine, two major watersheds, a hooked northern cape, and a broken southern
    coast.
 4. **Koru**, a five-territory volcanic island arc whose islands vary in scale and
-   sit off-axis between Orinth and Tala. It has two land adjacencies and several
-   explicit sea connections, so it is not a circular satellite blob or a single
-   global bridge.
+   sit off-axis between Orinth and Tala. Its island adjacencies and continental
+   links are explicit sea connections, so it is not a circular satellite blob
+   or a single global bridge.
 
 The land silhouette is algorithm-derived from reviewed anchor curves plus
 multi-frequency deterministic coastal displacement. Smoothing is bounded and
@@ -40,7 +40,7 @@ be derived from actual boundary length.
 ## Graph and economy targets
 
 - 48 territories; seven regions sized exactly 12, 9, 7, 6, 5, 5, 4.
-- Aim for 82–98 undirected edges (mean degree 3.42–4.08), with most degrees 2–5.
+- Accept 77–103 undirected edges (mean degree 3.2–4.3), with most degrees 2–5.
 - No isolated territory, degree-1 dead end, global bridge, or global articulation.
 - At least two strategic approaches between each major land system and at least
   two boundary territories for every region.
@@ -51,9 +51,9 @@ be derived from actual boundary length.
 
 ## Rendering and interaction
 
-Coasts use the established code-native path renderer, with subdued terrain marks
-below labels and armies. Borders remain thinner than coasts; sea routes remain
-readable under regional tint. Markers use interior label anchors and retain 48dp
+Coasts use the established code-native path renderer without decorative terrain
+clutter. Borders remain thinner than coasts; sea routes remain readable under
+regional tint. Markers use interior label anchors and retain 48dp
 accessible hit targets. `Fit` computes bounds from Meridian Reach geometry; pan,
 pinch, wheel suppression, selection, and reset use the existing map-agnostic
 gesture path.

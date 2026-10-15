@@ -149,3 +149,35 @@ the web export, and fitted/1.44× phone/tablet browser gestures. Treat older
 screenshots and empirical tournament summaries as historical: rerun broader
 LAN, lifecycle, or tournament matrices only when their runtime/rules scope has
 also changed or a separate release gate calls for them.
+
+## Meridian Reach v1
+
+`meridian-reach-v1-layout.json` and `generate_meridian_reach_v1.py` author the
+new **Meridian Reach** map without changing any earlier map ID. Three unequal
+continents and the Koru island arc are defined by reviewed coarse coastline
+anchors. The generator adds bounded deterministic low-frequency detail that
+preserves the large bays, headlands, gulf, peninsulas, and unequal latitude
+extents instead of repeating small scallops.
+
+Interior territory borders come from explicit irregular divider polylines.
+Shapely nodes the coast and all dividers once and polygonizes that shared
+network; it does not use band/row cuts, a radial recipe, or Voronoi cells.
+Adjacency is derived only from at least eight units of exact shared boundary,
+then 14 reviewed water routes are added. Generation refuses invalid geometry,
+overlap/gap/excess, disconnected regions or graph, duplicate/land routes,
+degree outside 3.2–4.3, global articulation points or bridges, unsafe markers,
+area slivers, or unexpected region sizes.
+
+Regenerate, byte-check, and run the nine focused tests with pinned Shapely
+2.1.2:
+
+```sh
+/tmp/capture-globe-geography-venv/bin/python packages/game-capture-globe/authoring/generate_meridian_reach_v1.py
+/tmp/capture-globe-geography-venv/bin/python packages/game-capture-globe/authoring/generate_meridian_reach_v1.py --check
+/tmp/capture-globe-geography-venv/bin/python -m unittest discover \
+  -s packages/game-capture-globe/authoring -p 'test_meridian_reach_v1_geography.py' -v
+```
+
+Do not hand-edit `src/generated/meridian-reach-v1-geography.ts`. The layout,
+generator, and checked-in generated artifact are the complete offline source;
+no reference image or checkout is needed.

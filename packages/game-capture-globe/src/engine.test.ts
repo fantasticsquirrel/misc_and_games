@@ -1,5 +1,5 @@
 import { captureGlobeGameModule } from './module';
-import { CAPTURE_MAPS, GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, RINGLANDS_V2_AUDIT, RINGLANDS_V2_SOURCE, RINGLANDS_V3_AUDIT, RINGLANDS_V3_SOURCE, auditCaptureMap, getCaptureMap } from './maps';
+import { CAPTURE_MAPS, GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, MERIDIAN_REACH_V1_AUDIT, MERIDIAN_REACH_V1_SOURCE, RINGLANDS_V2_AUDIT, RINGLANDS_V2_SOURCE, RINGLANDS_V3_AUDIT, RINGLANDS_V3_SOURCE, auditCaptureMap, getCaptureMap } from './maps';
 import { capturePointInGeometry, captureRingSignedArea } from './geometry';
 import { buildCaptureIslandCoast, refineCaptureOutlines } from './refinement';
 import {
@@ -30,10 +30,10 @@ function winningAttackSeed(state:CaptureState,actorId:string,from:string,to:stri
 }
 
 test('all original and versioned maps have 48 polygon territories, connected regions, reciprocal borders, and genuinely different topology',()=>{
-  expect(Object.keys(CAPTURE_MAPS)).toEqual(['globe','archipelago','ringlands','ringlands-v2','ringlands-v3']);
+  expect(Object.keys(CAPTURE_MAPS)).toEqual(['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1']);
   for(const map of Object.values(CAPTURE_MAPS)){
     expect(auditCaptureMap(map)).toEqual([]);
-    expect(map.territories).toHaveLength(48);expect(map.regions).toHaveLength(map.id==='ringlands-v3'?4:6);
+    expect(map.territories).toHaveLength(48);expect(map.regions).toHaveLength(map.id==='ringlands-v3'?4:map.id==='meridian-reach-v1'?7:6);
     expect(new Set(map.territories.map(territory=>territory.name)).size).toBe(48);
     expect(map.territories.every(territory=>territory.points.length>=4)).toBe(true);
   }
@@ -43,6 +43,7 @@ test('all original and versioned maps have 48 polygon territories, connected reg
   expect(degrees('archipelago')).not.toEqual(degrees('ringlands'));
   expect(CAPTURE_MAPS['ringlands-v2'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b)).not.toEqual(degrees('ringlands'));
   expect(CAPTURE_MAPS['ringlands-v3'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b)).not.toEqual(CAPTURE_MAPS['ringlands-v2'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b));
+  expect(CAPTURE_MAPS['meridian-reach-v1'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b)).not.toEqual(CAPTURE_MAPS['ringlands-v3'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b));
   expect(CAPTURE_MAPS.globe.routes.length).toBeGreaterThanOrEqual(8);
 });
 
@@ -75,7 +76,7 @@ test('Ringlands Continents v2 is a complete derived-border continental partition
 
 test('Ringlands Continents v3 is an exact asymmetric multipart partition with unequal regions, bonuses, and audited sea routes',()=>{
   expect(RINGLANDS_V3_SOURCE).toMatchObject({kind:'original-fictional-geography',mapId:'ringlands-v3',version:3,offline:true});
-  expect(RINGLANDS_V3_AUDIT).toMatchObject({shapelyVersion:'2.1.2',continentCount:4,territoryCount:48,regionCount:4,landComponentCount:15,holeCount:1,multipartTerritoryCount:15,landEdges:74,seaRoutes:7,totalEdges:81,
+  expect(RINGLANDS_V3_AUDIT).toMatchObject({shapelyVersion:'2.1.2',continentCount:4,territoryCount:48,regionCount:4,landComponentCount:15,holeCount:3,multipartTerritoryCount:11,landEdges:74,seaRoutes:7,totalEdges:81,
     landAdjacencyDerivedFromSharedBorders:true,seaRoutesWithoutLandBorder:true,graphConnected:true,regionsLandConnected:true,allValid:true,allCentersInterior:true,overlapArea:0,gapArea:0,excessArea:0,symmetricDifferenceArea:0});
   expect([...Object.values(RINGLANDS_V3_AUDIT.regionTerritoryCounts)].sort((left,right)=>left-right)).toEqual([8,9,11,20]);
   expect(new Set(Object.values(RINGLANDS_V3_AUDIT.regionBonuses)).size).toBe(4);
@@ -84,6 +85,19 @@ test('Ringlands Continents v3 is an exact asymmetric multipart partition with un
   expect(map.name).toBe('Ringlands Continents');expect(map.regions.map(region=>region.territoryIds.length)).toEqual([20,9,11,8]);expect(map.regions.map(region=>region.bonus)).toEqual([9,5,7,4]);
   expect(edges.size-routes.size).toBe(RINGLANDS_V3_AUDIT.landEdges);expect(routes.size).toBe(RINGLANDS_V3_AUDIT.seaRoutes);
   expect(map.territories.every(territory=>capturePointInGeometry(territory.center,territory.geometry))).toBe(true);expect(map.territories.some(territory=>territory.geometry.length>1)).toBe(true);expect(map.territories.some(territory=>territory.geometry.some(polygon=>polygon.holes.length>0))).toBe(true);
+});
+
+test('Meridian Reach v1 is an exact geography-first partition with uneven regions and independently audited topology',()=>{
+  expect(MERIDIAN_REACH_V1_SOURCE).toMatchObject({kind:'original-fictional-geography',mapId:'meridian-reach-v1',name:'Meridian Reach',version:1,offline:true});
+  expect(MERIDIAN_REACH_V1_AUDIT).toMatchObject({shapelyVersion:'2.1.2',partitionMethod:'shared-authored-divider-lines-not-voronoi',territoryCount:48,regionCount:7,landSystemCount:4,landComponentCount:11,
+    landEdges:66,seaRoutes:14,totalEdges:80,adjacencyDerivedFromSharedBorders:true,graphConnected:true,articulationPoints:[],bridges:[],allValid:true,allCentersInterior:true,overlapArea:0,gapArea:0,excessArea:0,symmetricDifferenceArea:0});
+  expect(MERIDIAN_REACH_V1_AUDIT.degree).toMatchObject({mean:3.333333,median:3,populationSd:.942809,minimum:2,maximum:6,histogram:{2:9,3:20,4:14,5:4,6:1}});
+  expect(MERIDIAN_REACH_V1_AUDIT.regionSizes).toMatchObject({fullList:[9,5,12,6,4,7,5],mean:6.857143,median:6,populationSd:2.587253,histogram:{4:1,5:2,6:1,7:1,9:1,12:1}});
+  expect(MERIDIAN_REACH_V1_AUDIT.minimumTerritoryArea).toBeGreaterThan(1_200);expect(MERIDIAN_REACH_V1_AUDIT.territoryAreaRatio).toBeLessThan(14);expect(MERIDIAN_REACH_V1_AUDIT.minimumMarkerClearance).toBeGreaterThan(10);
+  const map=getCaptureMap('meridian-reach-v1'),routes=new Set(map.routes.map(route=>[...route].sort().join(':'))),edges=new Set(map.territories.flatMap(territory=>territory.adjacent.map(adjacent=>[territory.id,adjacent].sort().join(':'))));
+  expect(map.name).toBe('Meridian Reach');expect(map.regions.map(region=>region.territoryIds.length)).toEqual([9,5,12,6,4,7,5]);expect(map.regions.map(region=>region.bonus)).toEqual([6,3,7,4,3,5,3]);
+  expect(edges.size-routes.size).toBe(MERIDIAN_REACH_V1_AUDIT.landEdges);expect(routes.size).toBe(MERIDIAN_REACH_V1_AUDIT.seaRoutes);
+  expect(map.territories.every(territory=>capturePointInGeometry(territory.center,territory.geometry))).toBe(true);
 });
 
 test('fictional-map refinement is deterministic and processes a shared edge once with exact peer cancellation',()=>{
@@ -136,6 +150,13 @@ test('two seats receive equal 40-troop budgets with sixteen neutral buffers; eig
   const eight=create(8,90);
   expect(eight.players.map(player=>Object.values(eight.territories).filter(territory=>territory.owner===player.actorId).length)).toEqual(Array(8).fill(6));
   expect(eight.players.map(player=>Object.values(eight.territories).filter(territory=>territory.owner===player.actorId).reduce((sum,territory)=>sum+territory.troops,0))).toEqual(Array(8).fill(18));
+});
+
+test.each([2,3,4,5,6,7,8])('Meridian Reach supports %i-seat setup with canonical cards and valid state',count=>{
+  const state=create(count,9_001+count,'meridian-reach-v1');
+  expect(state.mapId).toBe('meridian-reach-v1');expect(state.players).toHaveLength(count);expect(Object.keys(state.territories)).toHaveLength(48);
+  expect(state.deck).toHaveLength(50);expect(new Set(state.deck.filter(card=>card.territoryId).map(card=>card.territoryId))).toEqual(new Set(getCaptureMap('meridian-reach-v1').territories.map(territory=>territory.id)));
+  expect(validateCaptureState(state).valid).toBe(true);
 });
 
 test('opening priority rotates without changing equal setup totals',()=>{

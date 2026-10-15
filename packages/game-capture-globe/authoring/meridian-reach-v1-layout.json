@@ -1,0 +1,163 @@
+{
+  "id": "meridian-reach-v1",
+  "name": "Meridian Reach",
+  "version": 1,
+  "width": 1000,
+  "height": 620,
+  "precision": 0.01,
+  "coastSamplesPerSegment": 8,
+  "minimumSharedBorder": 8,
+  "regions": [
+    {"id":"norvale","name":"Norvale Reach","bonus":6,"color":"#789276"},
+    {"id":"sundervale","name":"Sundervale","bonus":3,"color":"#b28b58"},
+    {"id":"vesper","name":"Vesper Crown","bonus":7,"color":"#7b879d"},
+    {"id":"amber","name":"Amber Basin","bonus":4,"color":"#a9855e"},
+    {"id":"eastmere","name":"Eastmere","bonus":3,"color":"#709890"},
+    {"id":"tala","name":"Tala Highlands","bonus":5,"color":"#9a756f"},
+    {"id":"koru","name":"Koru Arc","bonus":3,"color":"#6d8f9b"}
+  ],
+  "landmasses": [
+    {
+      "id": "orinth",
+      "outline": [[90,25],[178,54],[285,55],[345,95],[355,120],[350,170],[330,195],[295,214],[235,250],[270,270],[355,290],[340,320],[325,355],[355,385],[305,430],[295,470],[270,510],[240,535],[205,505],[180,470],[145,465],[120,430],[85,420],[65,380],[75,340],[45,310],[65,275],[40,235],[58,200],[38,160],[60,130],[45,90],[70,65]],
+      "satellites": [
+        {"territoryId":"orinth-1","outline":[[37,73],[24,56],[31,38],[49,29],[66,40],[67,59],[54,76]]}
+      ],
+      "divisionLines": [
+        [[90,25],[115,80],[135,125],[155,170],[170,210],[190,255],[205,300],[220,335],[235,370],[250,420],[270,510]],
+        [[38,160],[100,175],[170,210],[215,220],[235,250]],
+        [[40,235],[110,250],[205,300],[275,292],[355,290]],
+        [[45,310],[130,330],[235,370],[300,375],[355,385]],
+        [[178,54],[155,90],[135,125]],
+        [[285,55],[245,100],[195,135],[155,170]],
+        [[350,170],[280,180],[225,195],[170,210]],
+        [[340,320],[295,325],[255,330],[220,335]],
+        [[85,420],[140,405],[195,410],[250,420]],
+        [[305,430],[280,435],[250,420]]
+      ],
+      "territories": [
+        {"id":"orinth-1","name":"Frosthook","regionId":"norvale"},
+        {"id":"orinth-2","name":"Brineward","regionId":"norvale"},
+        {"id":"orinth-3","name":"Tern Cape","regionId":"norvale"},
+        {"id":"orinth-4","name":"Cedar Sound","regionId":"norvale"},
+        {"id":"orinth-5","name":"High Mere","regionId":"norvale"},
+        {"id":"orinth-6","name":"Slate March","regionId":"norvale"},
+        {"id":"orinth-7","name":"Gullhaven","regionId":"norvale"},
+        {"id":"orinth-8","name":"Rainshadow","regionId":"norvale"},
+        {"id":"orinth-9","name":"Lantern Prairie","regionId":"norvale"},
+        {"id":"orinth-10","name":"Redwater","regionId":"sundervale"},
+        {"id":"orinth-11","name":"Green Gulf","regionId":"sundervale"},
+        {"id":"orinth-12","name":"Copper Cape","regionId":"sundervale"},
+        {"id":"orinth-13","name":"Long Fen","regionId":"sundervale"},
+        {"id":"orinth-14","name":"Southwatch","regionId":"sundervale"}
+      ]
+    },
+    {
+      "id": "edrath",
+      "outline": [[430,100],[450,60],[500,65],[530,30],[575,55],[610,25],[660,50],[700,35],[735,70],[785,55],[820,85],[870,75],[900,105],[880,135],[930,155],[895,180],[925,210],[880,225],[910,260],[870,280],[890,315],[850,335],[805,320],[785,360],[735,375],[700,350],[685,315],[675,265],[645,275],[620,310],[590,345],[565,380],[520,395],[485,370],[450,385],[420,350],[390,330],[410,295],[380,260],[405,225],[380,190],[405,160],[390,130],[415,115]],
+      "satellites": [
+        {"territoryId":"edrath-4","outline":[[825,48],[840,34],[859,39],[868,55],[860,72],[841,77],[826,66]]}
+      ],
+      "divisionLines": [
+        [[610,25],[590,80],[600,125],[615,170],[620,215],[625,260],[620,310]],
+        [[390,130],[480,120],[600,125],[690,95],[740,75],[785,55]],
+        [[380,190],[450,165],[520,188],[615,170],[680,202],[750,172],[820,198],[930,155]],
+        [[405,225],[460,248],[525,220],[620,215],[665,220],[705,205],[730,190],[750,172]],
+        [[380,260],[430,292],[490,275],[550,300],[590,285],[625,260]],
+        [[500,65],[540,75],[590,80]],
+        [[700,35],[695,65],[690,95]],
+        [[870,75],[840,100],[800,95],[770,82],[740,75]],
+        [[690,95],[730,120],[775,155],[820,198]],
+        [[880,225],[850,235],[810,245],[760,250],[700,255],[675,265]],
+        [[750,172],[765,195],[775,220],[760,250]],
+        [[890,315],[850,300],[805,285],[780,265],[760,250]],
+        [[700,255],[740,275],[805,285]],
+        [[785,360],[805,340],[825,320],[850,300]],
+        [[525,220],[520,245],[530,275],[550,300]],
+        [[565,380],[545,340],[520,305],[490,275]],
+        [[420,350],[445,315],[490,275]],
+        [[390,330],[430,305],[490,275]]
+      ],
+      "territories": [
+        {"id":"edrath-1","name":"Storm Coast","regionId":"vesper"},
+        {"id":"edrath-2","name":"Grey Fjords","regionId":"vesper"},
+        {"id":"edrath-3","name":"Rimegate","regionId":"vesper"},
+        {"id":"edrath-4","name":"Dawn Horn","regionId":"vesper"},
+        {"id":"edrath-5","name":"Moss Reach","regionId":"vesper"},
+        {"id":"edrath-6","name":"Cloud Step","regionId":"vesper"},
+        {"id":"edrath-7","name":"Alder Crown","regionId":"vesper"},
+        {"id":"edrath-8","name":"Eastwind","regionId":"vesper"},
+        {"id":"edrath-9","name":"Twin Cape","regionId":"vesper"},
+        {"id":"edrath-10","name":"West Bight","regionId":"vesper"},
+        {"id":"edrath-11","name":"Lake Country","regionId":"vesper"},
+        {"id":"edrath-12","name":"White Basin","regionId":"vesper"},
+        {"id":"edrath-13","name":"Gold River","regionId":"amber"},
+        {"id":"edrath-14","name":"Saffron March","regionId":"amber"},
+        {"id":"edrath-15","name":"Reed Coast","regionId":"eastmere"},
+        {"id":"edrath-16","name":"Ember Plain","regionId":"eastmere"},
+        {"id":"edrath-17","name":"Sunken Vale","regionId":"amber"},
+        {"id":"edrath-18","name":"Iron Delta","regionId":"eastmere"},
+        {"id":"edrath-19","name":"Jade Gate","regionId":"amber"},
+        {"id":"edrath-20","name":"Monsoon Strand","regionId":"eastmere"},
+        {"id":"edrath-21","name":"Pearl Lowland","regionId":"amber"},
+        {"id":"edrath-22","name":"Far Lantern","regionId":"amber"}
+      ]
+    },
+    {
+      "id": "tala",
+      "outline": [[750,395],[790,405],[830,385],[865,410],[900,390],[940,410],[925,435],[970,455],[945,480],[980,510],[950,535],[930,575],[895,560],[870,610],[835,580],[805,595],[780,560],[745,550],[700,535],[720,500],[690,470],[670,445],[700,415],[700,400]],
+      "satellites": [
+        {"territoryId":"tala-7","outline":[[935,586],[948,575],[966,581],[973,596],[964,610],[946,614],[934,602]]}
+      ],
+      "divisionLines": [
+        [[750,395],[770,430],[790,460],[825,510],[850,560],[870,610]],
+        [[670,445],[720,420],[770,430],[825,410],[900,390]],
+        [[670,445],[725,452],[790,460],[870,455],[970,450]],
+        [[700,535],[755,525],[825,510]]
+      ],
+      "territories": [
+        {"id":"tala-1","name":"Northhook","regionId":"tala"},
+        {"id":"tala-2","name":"Sky Pass","regionId":"tala"},
+        {"id":"tala-3","name":"Rain Vale","regionId":"tala"},
+        {"id":"tala-4","name":"Flint Basin","regionId":"tala"},
+        {"id":"tala-5","name":"Azure Coast","regionId":"tala"},
+        {"id":"tala-6","name":"Southfold","regionId":"tala"},
+        {"id":"tala-7","name":"Cape Orris","regionId":"tala"}
+      ]
+    },
+    {
+      "id": "koru",
+      "kind": "archipelago",
+      "islands": [
+        {"territoryId":"koru-1","outline":[[365,458],[382,442],[405,447],[418,465],[407,481],[384,486],[368,476]]},
+        {"territoryId":"koru-2","outline":[[420,497],[438,474],[467,470],[488,484],[481,505],[455,517],[431,512]]},
+        {"territoryId":"koru-3","outline":[[493,527],[512,503],[540,508],[554,530],[540,551],[512,555],[495,544]]},
+        {"territoryId":"koru-4","outline":[[558,554],[578,533],[608,539],[622,559],[608,580],[580,586],[560,574]]},
+        {"territoryId":"koru-5","outline":[[625,574],[644,554],[671,560],[686,579],[674,598],[648,605],[628,594]]}
+      ],
+      "territories": [
+        {"id":"koru-1","name":"Cinder West","regionId":"koru"},
+        {"id":"koru-2","name":"Caldera","regionId":"koru"},
+        {"id":"koru-3","name":"Leeward","regionId":"koru"},
+        {"id":"koru-4","name":"Moa Key","regionId":"koru"},
+        {"id":"koru-5","name":"Star Reef","regionId":"koru"}
+      ]
+    }
+  ],
+  "seaRoutes": [
+    ["orinth-3","edrath-1"],
+    ["orinth-11","edrath-10"],
+    ["orinth-13","koru-4"],
+    ["edrath-20","koru-3"],
+    ["edrath-22","koru-4"],
+    ["koru-1","koru-2"],
+    ["koru-2","koru-3"],
+    ["koru-3","koru-4"],
+    ["koru-4","koru-5"],
+    ["koru-5","koru-1"],
+    ["edrath-21","tala-1"],
+    ["edrath-19","tala-1"],
+    ["edrath-22","tala-3"],
+    ["koru-5","tala-6"]
+  ]
+}

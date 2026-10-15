@@ -136,7 +136,7 @@ try {
       TEST_PG_BIN: pgBin,
     },
     allowFailure: true,
-    timeout: process.env.LGH_SERVER_TEST_FILES === 'capture-browser' ? 300_000 : 180_000,
+    timeout: process.env.LGH_SERVER_TEST_FILES === 'capture-browser' ? 960_000 : 180_000,
   });
   await writeFile(join(evidenceDir, 'server-tests.tap'), tests.output, { mode: 0o600 });
   process.stdout.write(tests.output);

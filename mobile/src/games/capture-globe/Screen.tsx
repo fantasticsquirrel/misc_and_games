@@ -29,7 +29,7 @@ import { captureGlobeSessionCodec, type CaptureSeatOption } from './session';
 type Dialog='help'|'new'|'cards'|'resign'|'handoff'|{type:'deploy';territoryId:string;amount:number}|{type:'attack';from:string;to:string;amount:number}|{type:'occupy';amount:number}|{type:'fortify';from:string;to:string;amount:number}|null;
 type Session={state:CaptureState;seats:readonly CaptureSeatOption[];selected:string|null;dialog:Dialog;held:boolean;running:boolean;message:string};
 const LEVEL_NAMES=['Novice','Cautious','Tactical','Strategic','Expert'] as const;
-const MAP_NAMES:{id:CaptureMapId;name:string}[]=[{id:'globe',name:'Atlas Front'},{id:'archipelago',name:'Far Archipelagos'},{id:'ringlands-v3',name:'Ringlands Continents'}];
+const MAP_NAMES:{id:CaptureMapId;name:string}[]=[{id:'globe',name:'Atlas Front'},{id:'archipelago',name:'Far Archipelagos'},{id:'meridian-reach-v1',name:'Meridian Reach'}];
 const LEVEL_HELP=['Explores random legal moves.','Protects weak borders and attacks clear advantages.','Uses battle odds to press favorable attacks.','Targets regions and reinforces frontiers.','Compares top attacks with independent simulations.'] as const;
 const PHASE_NAMES={trade:'Cards',deploy:'Deploy',attack:'Attack',occupy:'Move troops',fortify:'Fortify',completed:'Complete'} as const;
 const random={integer:(max:number)=>Math.floor(Math.random()*max)};
@@ -44,7 +44,7 @@ function Choice({label,selected,onPress}:{label:string;selected:boolean;onPress:
   style={[styles.choice,selected&&styles.choiceSelected]}><Copy style={{fontWeight:selected?'900':'600'}}>{selected?'✓ ':''}{label}</Copy></Pressable>;}
 
 function Setup({initialSeats,mapId,onStart,onCancel,onNetwork}:{initialSeats:readonly CaptureSeatOption[];mapId:CaptureMapId;onStart:(seats:readonly CaptureSeatOption[],mapId:CaptureMapId)=>void;onCancel:()=>void;onNetwork?:()=>void}){
-  const [seats,setSeats]=useState(()=>initialSeats.map(seat=>({...seat}))),[map,setMap]=useState<CaptureMapId>(mapId==='ringlands'||mapId==='ringlands-v2'?'ringlands-v3':mapId);
+  const [seats,setSeats]=useState(()=>initialSeats.map(seat=>({...seat}))),[map,setMap]=useState<CaptureMapId>(mapId.startsWith('ringlands')?'meridian-reach-v1':mapId);
   const resize=(count:number)=>setSeats(current=>Array.from({length:count},(_,index)=>current[index]??{kind:index===0?'human':'computer',level:3}));
   const update=(index:number,next:CaptureSeatOption)=>setSeats(current=>current.map((seat,i)=>i===index?next:seat));
   return <>
