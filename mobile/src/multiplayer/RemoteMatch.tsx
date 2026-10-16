@@ -174,7 +174,7 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave}:{match:M
   return <View testID="remote-capture-match" style={captureStyles.screen}>
     <View style={captureStyles.header}><View style={{flex:1,minWidth:0}}><Copy accessibilityRole="header" style={captureStyles.title}>Capture the Globe · LAN</Copy><Copy testID="remote-match-status" accessibilityLiveRegion="polite" style={captureStyles.status}>{connected?status:'Reconnecting…'}</Copy></View>
       <Button label="Refresh" secondary onPress={()=>void client.reconcile().catch(()=>undefined)}/></View>
-    <GlobeMap mapId={state.mapId} territories={state.territories} players={state.players.map(player=>player.actorId)} selected={selected} legalTargets={targets} disabled={!canAct||!!dialog} onTerritory={press} onResetSelection={()=>setSelected(null)} testID="remote-capture-map"/>
+    <GlobeMap mapId={state.mapId} territories={state.territories} players={state.players.map(player=>player.actorId)} viewerActorId={actor} selected={selected} legalTargets={targets} disabled={!canAct||!!dialog} onTerritory={press} onResetSelection={()=>setSelected(null)} testID="remote-capture-map"/>
     <View style={captureStyles.panel}>
       {pending?.state==='uncertain'&&<Button label="Retry same request" onPress={()=>void client.retryPending()}/>}
       {!connected&&<Button label="Reconnect" onPress={()=>void client.reconnect().catch(()=>undefined)}/>}
