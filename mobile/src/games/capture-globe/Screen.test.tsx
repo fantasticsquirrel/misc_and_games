@@ -26,12 +26,21 @@ test('renders the complete authored map, accessible non-gesture controls, resear
   act(()=>view.getByTestId('capture-globe-screen').props.onLayout({nativeEvent:{layout:{width:900,height:700}}}));expect(StyleSheet.flatten(view.getByTestId('capture-header').props.style).flexDirection).toBe('row');
   fireEvent.press(view.getByRole('button',{name:'Help'}));expect(view.getByText(/Defenders roll up to two and win ties/)).toBeTruthy();fireEvent.press(view.getByRole('button',{name:'Close'}));
   fireEvent.press(view.getByRole('button',{name:'New'}));for(let count=2;count<=8;count+=1)expect(view.getByRole('button',{name:`${count} seats`})).toBeTruthy();
-  expect(view.getByRole('radio',{name:'Meridian Reach'})).toBeTruthy();expect(view.queryByRole('radio',{name:'Ringlands Continents'})).toBeNull();expect(view.queryByRole('radio',{name:'Ringlands'})).toBeNull();fireEvent.press(view.getByRole('radio',{name:'Meridian Reach'}));
+  expect(view.getByRole('radio',{name:'Meridian Reach'})).toBeTruthy();expect(view.getByRole('radio',{name:'Shattered Reaches'})).toBeTruthy();expect(view.queryByRole('radio',{name:'Ringlands Continents'})).toBeNull();expect(view.queryByRole('radio',{name:'Ringlands'})).toBeNull();fireEvent.press(view.getByRole('radio',{name:'Meridian Reach'}));
   fireEvent.press(view.getByRole('button',{name:'8 seats'}));expect(view.getByText('Seat 8')).toBeTruthy();
   expect(view.getAllByText(/^Seat [1-8]$/)).toHaveLength(8);fireEvent.press(view.getByRole('button',{name:'Start new match'}));
   expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(48);expect(view.queryByRole('button',{name:/^undo$/i})).toBeNull();
   expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain('Meridian Reach');
   expect(view.getByTestId('territory-orinth-1')).toBeTruthy();expect(view.queryByTestId('territory-veyra-1')).toBeNull();
+});
+
+test('starts Shattered Reaches as an additive offline map identity without replacing historical setup choices',()=>{
+  const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={emptyData()}/>);
+  fireEvent.press(view.getByRole('button',{name:'New'}));
+  for(const name of ['Atlas Front','Far Archipelagos','Meridian Reach','Shattered Reaches'])expect(view.getByRole('radio',{name:new RegExp(name)})).toBeTruthy();
+  fireEvent.press(view.getByRole('radio',{name:'Shattered Reaches'}));fireEvent.press(view.getByRole('button',{name:'Start new match'}));
+  expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain('Shattered Reaches');expect(view.getByTestId('territory-aurelian-1')).toBeTruthy();
+  expect(view.queryByTestId('territory-orinth-1')).toBeNull();expect(view.queryByTestId('territory-veyra-1')).toBeNull();
 });
 
 test('polygon hit surface selects authoritative geometry while overlapping 48dp marker buttons remain direct and accessible',()=>{
@@ -47,8 +56,8 @@ test('polygon hit surface selects authoritative geometry while overlapping 48dp 
   expect(distance*fit).toBeLessThan(48);expect(view.getByTestId(`territory-${pair[1].id}`).props.accessibilityRole).toBe('button');
 });
 
-test('Meridian Reach fitted view keeps all interior controls at 48dp while labels stay uncluttered',()=>{
-  const state=createCaptureGame({mapId:'meridian-reach-v1',seed:91},['seat_1','seat_2','seat_3'],{random}),view=render(<GlobeMap mapId="meridian-reach-v1" territories={state.territories} players={state.players.map(player=>player.actorId)} selected={null} onTerritory={()=>{}} testID="continental-map"/>);
+test.each(['meridian-reach-v1','shattered-reaches-v1'] as const)('%s fitted view keeps all interior controls at 48dp while labels stay uncluttered',mapId=>{
+  const state=createCaptureGame({mapId,seed:91},['seat_1','seat_2','seat_3'],{random}),view=render(<GlobeMap mapId={mapId} territories={state.territories} players={state.players.map(player=>player.actorId)} selected={null} onTerritory={()=>{}} testID="continental-map"/>);
   act(()=>view.getByTestId('continental-map').props.onLayout({nativeEvent:{layout:{width:300,height:220}}}));
   expect(view.getAllByTestId(/^capture-shape-/)).toHaveLength(48);expect(view.queryAllByTestId(/^territory-label-/)).toHaveLength(0);
   for(const control of view.getAllByTestId(/^territory-(?!label-)/))expect(StyleSheet.flatten(control.props.style)).toMatchObject({width:48,height:48});

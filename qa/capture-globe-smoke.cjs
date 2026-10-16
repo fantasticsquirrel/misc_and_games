@@ -64,16 +64,16 @@ module.exports=async function captureGlobeSmoke(page,viewport,output){
     await button('Reset map and selection').click();
 
     await button('New').click();await page.getByTestId('board-game-dialog').waitFor();for(let count=2;count<=8;count+=1)assert(await button(`${count} seats`).isVisible());
-    await page.getByRole('radio',{name:'Meridian Reach',exact:true}).click();assert.equal(await page.getByRole('radio',{name:'Ringlands Continents',exact:true}).count(),0,'legacy Ringlands maps are restore-only');await button('8 seats').click();assert.equal(await page.getByText(/^Seat [1-8]$/).count(),8);
+    await page.getByRole('radio',{name:'Meridian Reach',exact:true}).click();await page.getByRole('radio',{name:'Shattered Reaches',exact:true}).click();assert.equal(await page.getByRole('radio',{name:'Ringlands Continents',exact:true}).count(),0,'legacy Ringlands maps are restore-only');await button('8 seats').click();assert.equal(await page.getByText(/^Seat [1-8]$/).count(),8);
     await button('Cancel').click();
     const globeFull=path.join(beforeDir,`after-full-${viewport.name}.png`),globeComponent=path.join(beforeDir,`after-component-${viewport.name}.png`);await screenshotAndCrop(page.getByTestId('capture-map'),globeFull,globeComponent);
     fs.copyFileSync(globeFull,path.join(beforeDir,`after-globe-full-${viewport.name}.png`));fs.copyFileSync(globeComponent,path.join(beforeDir,`after-globe-component-${viewport.name}.png`));
-    for(const [mapId,mapName] of [['archipelago','Far Archipelagos'],['meridian-reach-v1','Meridian Reach']]){
+    for(const [mapId,mapName] of [['archipelago','Far Archipelagos'],['meridian-reach-v1','Meridian Reach'],['shattered-reaches-v1','Shattered Reaches']]){
       await button('New').click();await page.getByTestId('board-game-dialog').waitFor();await page.getByRole('radio',{name:mapName,exact:true}).click();await button('Start new match').click();
       await page.getByTestId('capture-map').waitFor();await page.getByText(new RegExp(mapName.toUpperCase())).waitFor();
       assert.equal(await page.locator(territorySelector).count(),48,`${mapName} renders all controls`);for(const control of await page.locator(territorySelector).all()){const box=await control.boundingBox();assert(box&&box.width>=48&&box.height>=48,`${mapName} territory keeps a 48px target`);}
       await screenshotAndCrop(page.getByTestId('capture-map'),path.join(beforeDir,`after-${mapId}-full-${viewport.name}.png`),path.join(beforeDir,`after-${mapId}-component-${viewport.name}.png`));
-      if(mapId==='meridian-reach-v1'){
+      if(mapId==='meridian-reach-v1'||mapId==='shattered-reaches-v1'){
         await button('Deploy troops').click();const continentalHit=await exposedTerritoryHit(page,`${territorySelector}[aria-label*="seat 1"]`);assert(continentalHit?.testId,'continental territory exposes a touch point');
         await touch(cdp,'touchStart',[{id:71,x:continentalHit.x,y:continentalHit.y}]);await touch(cdp,'touchEnd',[]);await page.waitForFunction(id=>[...document.querySelector(`[data-testid="${id}"]`)?.children??[]].some(child=>{const style=getComputedStyle(child);return parseFloat(style.borderTopWidth)>0&&style.borderTopColor==='rgb(255, 243, 196)';}),continentalHit.testId);
         const selectedBeforeGesture=await visiblySelectedTerritories(page);assert.deepEqual(selectedBeforeGesture,[continentalHit.testId]);await screenshotAndCrop(page.getByTestId('capture-map'),path.join(beforeDir,`selected-${mapId}-full-${viewport.name}.png`),path.join(beforeDir,`selected-${mapId}-component-${viewport.name}.png`));
@@ -86,6 +86,6 @@ module.exports=async function captureGlobeSmoke(page,viewport,output){
       await screenshotAndCrop(page.getByTestId('capture-map'),path.join(beforeDir,`zoom-${mapId}-full-${viewport.name}.png`),path.join(beforeDir,`zoom-${mapId}-component-${viewport.name}.png`));await button('Fit map').click();
     }
     await button('All games').click();await button('Play Capture the Globe').waitFor();
-    return{viewport:viewport.name,territories:48,touch:true,pinch:true,pan:true,wheel:true,fit:true,continentalSelection:true,continentalTouchPinchPanFit:true,setupSeats:[2,8],renderer:'chromium-headless-software',screenshots:{before:true,after:true,component:true,fictionalZoomDetail:true,maps:['globe','archipelago','meridian-reach-v1']}};
+    return{viewport:viewport.name,territories:48,touch:true,pinch:true,pan:true,wheel:true,fit:true,continentalSelection:true,continentalTouchPinchPanFit:true,setupSeats:[2,8],renderer:'chromium-headless-software',screenshots:{before:true,after:true,component:true,fictionalZoomDetail:true,maps:['globe','archipelago','meridian-reach-v1','shattered-reaches-v1']}};
   }finally{await cdp.detach();}
 };

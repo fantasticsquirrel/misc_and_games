@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
-process.env.CAPTURE_TOURNAMENT_MAPS ??= 'globe,meridian-reach-v1';
+process.env.CAPTURE_TOURNAMENT_MAPS ??= 'meridian-reach-v1,shattered-reaches-v1';
 process.env.CAPTURE_TOURNAMENT_SEEDS ??= '3';
 process.env.CAPTURE_TOURNAMENT_MAX_ACTIONS ??= '12000';
 process.env.CAPTURE_TOURNAMENT_PROFILE ??= 'full';

@@ -167,6 +167,16 @@ test('Meridian Reach survives authoritative room creation, persistence, and view
   assert.equal(JSON.stringify(actor).includes('rngState'),false);assert.equal(JSON.stringify(spectator).includes('"deck"'),false);
 });
 
+test('Shattered Reaches survives authoritative room creation, persistence, and viewer projection',async()=>{
+  const match=await startMixed(3,3,true,'shattered-reaches-v1');
+  const stored=await services.pool.query<{canonical_state:unknown}>('SELECT canonical_state FROM matches WHERE id=$1',[match.matchId]);
+  const decoded=captureGlobeGameModule.deserializeState(stored.rows[0]!.canonical_state);assert.equal(decoded.valid,true);if(!decoded.valid)return;
+  assert.equal(decoded.state.mapId,'shattered-reaches-v1');assert.equal(Object.keys(decoded.state.territories).length,48);assert.equal(decoded.state.deck.length,50);
+  const actor=await match.coordinator.getMatchView(match.host.sessionToken,match.matchId,0),spectator=await match.coordinator.getMatchView(match.spectator.sessionToken,match.matchId,0);
+  assert.equal((actor.state as {mapId:string}).mapId,'shattered-reaches-v1');assert.equal((spectator.state as {mapId:string}).mapId,'shattered-reaches-v1');
+  assert.equal(JSON.stringify(actor).includes('rngState'),false);assert.equal(JSON.stringify(spectator).includes('"deck"'),false);
+});
+
 test('module-owned resignation neutralizes territories consistently and completes a two-seat mixed match without generic-state drift',async()=>{
   const match=await startMixed(2,1);
   const result=await match.coordinator.executeAction(match.host.sessionToken,resign(match.matchId,'capture_resign',0));

@@ -36,6 +36,8 @@ test('Capture adapter accepts a complete setup transition and privately projects
   assert.equal(captureGlobeGameModule.deserializeState(captureGlobeGameModule.serializeState(priorVersion)).valid,true);
   const priorV3=captureGlobeGameModule.createGame({mapId:'ringlands-v3',seed:19},['seat_1','seat_2'],{random:noRandom});
   assert.equal(captureGlobeGameModule.deserializeState(captureGlobeGameModule.serializeState(priorV3)).valid,true);
+  const shattered=captureGlobeGameModule.createGame({mapId:'shattered-reaches-v1',seed:19},['seat_1','seat_2'],{random:noRandom});
+  assert.equal(captureGlobeGameModule.deserializeState(captureGlobeGameModule.serializeState(shattered)).valid,true);
 });
 
 test('Chess adapter explicitly rejects legacy-engine no-ops and accepts a legal move', () => {

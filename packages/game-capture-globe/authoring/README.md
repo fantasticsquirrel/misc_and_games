@@ -181,3 +181,54 @@ Regenerate, byte-check, and run the nine focused tests with pinned Shapely
 Do not hand-edit `src/generated/meridian-reach-v1-geography.ts`. The layout,
 generator, and checked-in generated artifact are the complete offline source;
 no reference image or checkout is needed.
+
+## Shattered Reaches v1
+
+`shattered-reaches-v1-layout.json` and
+`generate_shattered_reaches_v1.py` derive the new **Shattered Reaches** map
+from the approved `candidate-03-shattered-reaches` export. This adds a seventh
+loadable map ID without changing any existing map, territory, card, save, or
+LAN identity. The immutable input is the checked-in portable geography export
+at `authoring/capture-globe-azgaar/evidence/candidate-03-shattered-reaches/`;
+the generator refuses drift in its candidate ID, seed, template, source
+commit, geography SHA-256, or approved landform SHA-256.
+
+The source's real SVG `M`/`C`/`Z` feature paths are sampled adaptively at 0.04
+source unit tolerance (0.028571429 game unit after fitting). The 1400×700
+geography receives one uniform 5/7 scale and a 60-unit vertical offset in the
+1000×620 game frame. Lake paths are subtracted, lake islands restored, and all
+82 land components and 55 holes retained. No seed rerun, outline redraw,
+nonuniform scale, coast smoothing, or coast simplification occurs.
+
+The packed 17,681-cell land graph supplies elevation- and terrain-weighted
+growth for 48 connected political territories. The generated cells are then
+intersected and reconciled against the sampled curved land union on one 0.001
+precision grid. Adjacency is derived only from positive canonical shared
+boundary; 13 explicit water routes are emitted separately (eight connections
+for the four seeded offshore features and five short supplemental strait
+links). Small remaining islands attach to their nearest territory as
+multipolygon parts. Seven connected graph-grown regions have unequal sizes
+12/9/7/6/5/5/4 and unequal reviewed bonuses.
+
+The generator rejects source drift, invalid geometry, union gap/overlap/excess,
+lost holes, disconnected cell growth or regions, non-water routes, leaf nodes,
+unsafe polylabels, unreachable 48px fitted controls, excessive coordinate
+complexity, or visible raster drift from the approved curved source. The
+checkpoint and amplified source-versus-output overlay are written under
+`docs/assets/capture-globe/shattered-reaches-v1/`.
+
+Regenerate, verify deterministic bytes, and run the focused Shapely 2.1.2
+tests from the repository root:
+
+```sh
+/tmp/capture-globe-geography-venv/bin/python packages/game-capture-globe/authoring/generate_shattered_reaches_v1.py
+/tmp/capture-globe-geography-venv/bin/python packages/game-capture-globe/authoring/generate_shattered_reaches_v1.py --check --no-assets
+/tmp/capture-globe-geography-venv/bin/python -m unittest discover \
+  -s packages/game-capture-globe/authoring \
+  -p 'test_shattered_reaches_v1_geography.py' -v
+```
+
+Do not hand-edit `src/generated/shattered-reaches-v1-geography.ts`. Azgaar
+attribution, pinned version/commit, and the complete MIT license are preserved
+in `authoring/capture-globe-azgaar/NOTICE.md` and
+`authoring/capture-globe-azgaar/LICENSE-AZGAAAR-FMG.txt`.

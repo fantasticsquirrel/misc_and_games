@@ -29,7 +29,7 @@ import { captureGlobeSessionCodec, type CaptureSeatOption } from './session';
 type Dialog='help'|'new'|'cards'|'resign'|'handoff'|{type:'deploy';territoryId:string;amount:number}|{type:'attack';from:string;to:string;amount:number}|{type:'occupy';amount:number}|{type:'fortify';from:string;to:string;amount:number}|null;
 type Session={state:CaptureState;seats:readonly CaptureSeatOption[];selected:string|null;dialog:Dialog;held:boolean;running:boolean;message:string};
 const LEVEL_NAMES=['Novice','Cautious','Tactical','Strategic','Expert'] as const;
-const MAP_NAMES:{id:CaptureMapId;name:string}[]=[{id:'globe',name:'Atlas Front'},{id:'archipelago',name:'Far Archipelagos'},{id:'meridian-reach-v1',name:'Meridian Reach'}];
+const MAP_NAMES:{id:CaptureMapId;name:string}[]=[{id:'globe',name:'Atlas Front'},{id:'archipelago',name:'Far Archipelagos'},{id:'meridian-reach-v1',name:'Meridian Reach'},{id:'shattered-reaches-v1',name:'Shattered Reaches'}];
 const LEVEL_HELP=['Explores random legal moves.','Protects weak borders and attacks clear advantages.','Uses battle odds to press favorable attacks.','Targets regions and reinforces frontiers.','Compares top attacks with independent simulations.'] as const;
 const PHASE_NAMES={trade:'Cards',deploy:'Deploy',attack:'Attack',occupy:'Move troops',fortify:'Fortify',completed:'Complete'} as const;
 const random={integer:(max:number)=>Math.floor(Math.random()*max)};

@@ -34,3 +34,13 @@ test('Capture lobby presents all eight canonical seats and host computer control
   expect(view.getAllByRole('button',{name:/AI [1-5] · next/})).toHaveLength(7);expect(view.getByRole('button',{name:'Start match'})).toBeEnabled();
   view.unmount();client.changeServer();
 });
+
+test('Capture LAN room setup keeps historical choices and selects Shattered Reaches as a new map identity',async()=>{
+  const captureIdentity={...identity,games:[{gameId:'capture-globe.conquest.v1',moduleVersion:'1.0.0',rulesVersion:'conquest-1',stateSchemaVersion:'1',playerCount:{min:2,max:8},spectatorPolicy:'allowed',clientCapabilities:['capture-map','capture-conquest-v1','private-hands','computer-seats','module-resignation','server-seeded-rng']}]};
+  const transport:RequestTransport={cancelAll(){},async request(request){if(request.path==='/v1/server')return{status:200,body:captureIdentity};if(request.path==='/v1/pairings/redeem')return{status:201,body:credentials};if(request.path==='/v1/matches')return{status:200,body:{matches:[]}};throw new Error(`unexpected ${request.path}`);}};
+  const client=new LanMultiplayerClient(()=>transport,createMemoryVault());await client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'capture-globe.conquest.v1','PAIR');
+  const view=render(<LocalNetworkScreen client={client} gameId="capture-globe.conquest.v1" onClose={jest.fn()}/>);
+  for(const name of ['✓ Globe','Archipelagos','Meridian Reach','Shattered Reaches'])expect(view.getByRole('button',{name})).toBeTruthy();
+  fireEvent.press(view.getByRole('button',{name:'Shattered Reaches'}));await waitFor(()=>expect(view.getByRole('button',{name:'✓ Shattered Reaches'})).toBeTruthy());
+  view.unmount();client.changeServer();
+});

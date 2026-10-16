@@ -12,8 +12,9 @@ import { GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, GLOBE_TERRITORY_GEOMETRY
 import { MERIDIAN_REACH_V1_AUDIT, MERIDIAN_REACH_V1_REGIONS, MERIDIAN_REACH_V1_ROUTES, MERIDIAN_REACH_V1_SOURCE, MERIDIAN_REACH_V1_TERRITORIES } from './generated/meridian-reach-v1-geography.js';
 import { RINGLANDS_V2_AUDIT, RINGLANDS_V2_REGIONS, RINGLANDS_V2_ROUTES, RINGLANDS_V2_SOURCE, RINGLANDS_V2_TERRITORIES } from './generated/ringlands-v2-geography.js';
 import { RINGLANDS_V3_AUDIT, RINGLANDS_V3_REGIONS, RINGLANDS_V3_ROUTES, RINGLANDS_V3_SOURCE, RINGLANDS_V3_TERRITORIES } from './generated/ringlands-v3-geography.js';
+import { SHATTERED_REACHES_V1_AUDIT, SHATTERED_REACHES_V1_REGIONS, SHATTERED_REACHES_V1_ROUTES, SHATTERED_REACHES_V1_SOURCE, SHATTERED_REACHES_V1_TERRITORIES } from './generated/shattered-reaches-v1-geography.js';
 
-export { GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, MERIDIAN_REACH_V1_AUDIT, MERIDIAN_REACH_V1_SOURCE, RINGLANDS_V2_AUDIT, RINGLANDS_V2_SOURCE, RINGLANDS_V3_AUDIT, RINGLANDS_V3_SOURCE };
+export { GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, MERIDIAN_REACH_V1_AUDIT, MERIDIAN_REACH_V1_SOURCE, RINGLANDS_V2_AUDIT, RINGLANDS_V2_SOURCE, RINGLANDS_V3_AUDIT, RINGLANDS_V3_SOURCE, SHATTERED_REACHES_V1_AUDIT, SHATTERED_REACHES_V1_SOURCE };
 
 type AuthoredRegion = {
   readonly id: string;
@@ -122,6 +123,15 @@ function buildMeridianReachV1Map():CaptureMapDefinition{
   return{id:'meridian-reach-v1',name:'Meridian Reach',width:1000,height:620,regions,territories,routes:MERIDIAN_REACH_V1_ROUTES.map(([left,right])=>[left,right])};
 }
 
+function buildShatteredReachesV1Map():CaptureMapDefinition{
+  const regions:CaptureRegionDefinition[]=SHATTERED_REACHES_V1_REGIONS.map(region=>({...region,territoryIds:[...region.territoryIds]}));
+  const territories:CaptureTerritoryDefinition[]=Object.entries(SHATTERED_REACHES_V1_TERRITORIES).map(([id,authored])=>{
+    const geometry:CaptureMultiPolygonGeometry=authored.polygons.map(polygon=>({outer:polygon[0]!.map(([x,y])=>({x,y})),holes:polygon.slice(1).map(ring=>ring.map(([x,y])=>({x,y})))}));
+    return{id,name:authored.name,regionId:authored.regionId,center:{x:authored.center[0],y:authored.center[1]},points:geometry[0]!.outer,geometry,adjacent:[...authored.adjacent]};
+  });
+  return{id:'shattered-reaches-v1',name:'Shattered Reaches',width:1000,height:620,regions,territories,routes:SHATTERED_REACHES_V1_ROUTES.map(([left,right])=>[left,right])};
+}
+
 export const CAPTURE_MAPS:Readonly<Record<CaptureMapId,CaptureMapDefinition>>={
   globe:buildWorldMap(),
   archipelago:buildAbstractMap('archipelago','The Far Archipelagos',archipelagoRegions,false),
@@ -129,12 +139,13 @@ export const CAPTURE_MAPS:Readonly<Record<CaptureMapId,CaptureMapDefinition>>={
   'ringlands-v2':buildRinglandsV2Map(),
   'ringlands-v3':buildRinglandsV3Map(),
   'meridian-reach-v1':buildMeridianReachV1Map(),
+  'shattered-reaches-v1':buildShatteredReachesV1Map(),
 };
 
 export function getCaptureMap(id:CaptureMapId):CaptureMapDefinition{return CAPTURE_MAPS[id];}
 
 export function auditCaptureMap(map:CaptureMapDefinition):readonly string[]{
-  const issues:string[]=[],expectedRegionCount=map.id==='ringlands-v3'?4:map.id==='meridian-reach-v1'?7:6;if(map.territories.length!==48)issues.push('territory-count');if(map.regions.length!==expectedRegionCount)issues.push('region-count');
+  const issues:string[]=[],expectedRegionCount=map.id==='ringlands-v3'?4:map.id==='meridian-reach-v1'||map.id==='shattered-reaches-v1'?7:6;if(map.territories.length!==48)issues.push('territory-count');if(map.regions.length!==expectedRegionCount)issues.push('region-count');
   const ids=new Set(map.territories.map(territory=>territory.id));if(ids.size!==map.territories.length)issues.push('duplicate-territory');const byId=new Map(map.territories.map(territory=>[territory.id,territory]));
   for(const territory of map.territories){if(territory.points.length<3||!territory.geometry.length||captureGeometryArea(territory.geometry)<.01)issues.push(`shape:${territory.id}`);if(!capturePointInGeometry(territory.center,territory.geometry))issues.push(`center:${territory.id}`);if(!territory.adjacent.length)issues.push(`isolated:${territory.id}`);
     if(territory.geometry.flatMap(polygon=>[polygon.outer,...polygon.holes]).flat().some(point=>!Number.isFinite(point.x)||!Number.isFinite(point.y)||point.x<0||point.x>map.width||point.y<0||point.y>map.height))issues.push(`bounds:${territory.id}`);

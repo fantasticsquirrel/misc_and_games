@@ -1,0 +1,932 @@
+{
+  "design": {
+    "profile": "full",
+    "maps": [
+      "meridian-reach-v1",
+      "shattered-reaches-v1"
+    ],
+    "seatCounts": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "seedsPerPair": 3,
+    "maxActionsPerGame": 12000,
+    "traceEveryTurns": 25,
+    "openingAndLevelPairing": "For each map/seat-count/seed, repeat the identical seed across every opening seat and all five cyclic level assignments.",
+    "strengthPairing": "For every pair of levels on every map, repeat one seed with both level-to-seat assignments and both opening seats.",
+    "independenceLimit": "Only 3 setup seed(s) are independently selected per map/case. Opener, level-rotation, and seat-assignment repeats sharing a seed are paired and correlated, not independent replications.",
+    "crossMapComparison": {
+      "numericSeedsIdenticalAcrossMaps": true,
+      "mapDependentSeedOffset": 0,
+      "numericSeedPairing": "The selected maps (meridian-reach-v1, shattered-reaches-v1) use identical numeric setup seeds and otherwise identical tournament settings for every matching case.",
+      "territorialLayoutsRemainMapSpecific": true,
+      "territorialLayouts": "Each map keeps its existing map-specific territories, adjacency, regions, and bonuses; this runner does not normalize territorial layouts across maps.",
+      "transformedSeedOffsetOccurrences": 2,
+      "sourceTransformation": "Exactly 2 map-dependent seed offsets were replaced with 0 at runtime; the existing tournament harness file is unchanged."
+    }
+  },
+  "completion": {
+    "games": 1290,
+    "completed": 1256,
+    "censored": 34,
+    "interval": {
+      "estimate": 0.9736434108527132,
+      "low": 0.9633956247919959,
+      "high": 0.9810785674120577,
+      "confidence": 0.95
+    },
+    "pacingClasses": {
+      "completed": 1256,
+      "policy-stopped": 0,
+      "long-no-conquest-window": 1,
+      "still-changing-at-cap": 33
+    }
+  },
+  "cases": [
+    {
+      "mapId": "meridian-reach-v1",
+      "seatCount": 2,
+      "games": 30,
+      "completed": 30,
+      "censored": 0,
+      "completionInterval": {
+        "estimate": 1,
+        "low": 0.8864829086095221,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 0,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        18,
+        12
+      ],
+      "actions": {
+        "p50": 379,
+        "p95": 1629,
+        "max": 8286
+      },
+      "turns": {
+        "p50": 27,
+        "p95": 96,
+        "max": 211
+      },
+      "elapsedMs": {
+        "p50": 132.7781349999999,
+        "p95": 354.993919,
+        "max": 745.0250710000078
+      }
+    },
+    {
+      "mapId": "meridian-reach-v1",
+      "seatCount": 3,
+      "games": 45,
+      "completed": 43,
+      "censored": 2,
+      "completionInterval": {
+        "estimate": 0.9555555555555556,
+        "low": 0.8517222081611939,
+        "high": 0.9877261309595557,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 2,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        15,
+        15,
+        13
+      ],
+      "actions": {
+        "p50": 943,
+        "p95": 7942,
+        "max": 12000
+      },
+      "turns": {
+        "p50": 48,
+        "p95": 209,
+        "max": 276
+      },
+      "elapsedMs": {
+        "p50": 278.7701920000054,
+        "p95": 850.1249749999915,
+        "max": 9272.41933399998
+      }
+    },
+    {
+      "mapId": "meridian-reach-v1",
+      "seatCount": 4,
+      "games": 60,
+      "completed": 60,
+      "censored": 0,
+      "completionInterval": {
+        "estimate": 1,
+        "low": 0.9398260695220669,
+        "high": 0.9999999999999999,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 0,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        17,
+        17,
+        13,
+        13
+      ],
+      "actions": {
+        "p50": 1016,
+        "p95": 4739,
+        "max": 9097
+      },
+      "turns": {
+        "p50": 59,
+        "p95": 157,
+        "max": 276
+      },
+      "elapsedMs": {
+        "p50": 428.8027229999643,
+        "p95": 2887.071896999885,
+        "max": 7045.710531000033
+      }
+    },
+    {
+      "mapId": "meridian-reach-v1",
+      "seatCount": 5,
+      "games": 75,
+      "completed": 71,
+      "censored": 4,
+      "completionInterval": {
+        "estimate": 0.9466666666666667,
+        "low": 0.8707382679518444,
+        "high": 0.9790669110399569,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 4,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        14,
+        14,
+        13,
+        16,
+        14
+      ],
+      "actions": {
+        "p50": 1782,
+        "p95": 11642,
+        "max": 12000
+      },
+      "turns": {
+        "p50": 80,
+        "p95": 232,
+        "max": 335
+      },
+      "elapsedMs": {
+        "p50": 631.7813579999347,
+        "p95": 6637.569143999834,
+        "max": 10429.696022999968
+      }
+    },
+    {
+      "mapId": "meridian-reach-v1",
+      "seatCount": 6,
+      "games": 90,
+      "completed": 84,
+      "censored": 6,
+      "completionInterval": {
+        "estimate": 0.9333333333333333,
+        "low": 0.8620973805849326,
+        "high": 0.9690904934496107,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 6,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        14,
+        12,
+        17,
+        12,
+        15,
+        14
+      ],
+      "actions": {
+        "p50": 1742,
+        "p95": 12000,
+        "max": 12000
+      },
+      "turns": {
+        "p50": 82,
+        "p95": 238,
+        "max": 264
+      },
+      "elapsedMs": {
+        "p50": 733.4980989997857,
+        "p95": 9506.34922200028,
+        "max": 12088.822771000327
+      }
+    },
+    {
+      "mapId": "meridian-reach-v1",
+      "seatCount": 7,
+      "games": 105,
+      "completed": 101,
+      "censored": 4,
+      "completionInterval": {
+        "estimate": 0.9619047619047619,
+        "low": 0.9061155814676505,
+        "high": 0.9850877819522184,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 4,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        11,
+        9,
+        7,
+        21,
+        17,
+        19,
+        17
+      ],
+      "actions": {
+        "p50": 1745,
+        "p95": 6704,
+        "max": 12000
+      },
+      "turns": {
+        "p50": 84,
+        "p95": 183,
+        "max": 1529
+      },
+      "elapsedMs": {
+        "p50": 735.537685999705,
+        "p95": 3574.763186000171,
+        "max": 12839.993701999949
+      }
+    },
+    {
+      "mapId": "meridian-reach-v1",
+      "seatCount": 8,
+      "games": 120,
+      "completed": 116,
+      "censored": 4,
+      "completionInterval": {
+        "estimate": 0.9666666666666667,
+        "low": 0.9174184205147198,
+        "high": 0.9869626598330794,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 4,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        16,
+        15,
+        11,
+        14,
+        11,
+        18,
+        14,
+        17
+      ],
+      "actions": {
+        "p50": 1943,
+        "p95": 6564,
+        "max": 12000
+      },
+      "turns": {
+        "p50": 91,
+        "p95": 197,
+        "max": 278
+      },
+      "elapsedMs": {
+        "p50": 847.8745850000996,
+        "p95": 3872.9910160000436,
+        "max": 12334.469127000426
+      }
+    },
+    {
+      "mapId": "shattered-reaches-v1",
+      "seatCount": 2,
+      "games": 30,
+      "completed": 30,
+      "censored": 0,
+      "completionInterval": {
+        "estimate": 1,
+        "low": 0.8864829086095221,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 0,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        17,
+        13
+      ],
+      "actions": {
+        "p50": 353,
+        "p95": 1111,
+        "max": 2499
+      },
+      "turns": {
+        "p50": 23,
+        "p95": 58,
+        "max": 103
+      },
+      "elapsedMs": {
+        "p50": 95.62340199982282,
+        "p95": 275.83820600027684,
+        "max": 281.40970700012986
+      }
+    },
+    {
+      "mapId": "shattered-reaches-v1",
+      "seatCount": 3,
+      "games": 45,
+      "completed": 45,
+      "censored": 0,
+      "completionInterval": {
+        "estimate": 1,
+        "low": 0.9213457380593594,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 0,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        15,
+        17,
+        13
+      ],
+      "actions": {
+        "p50": 886,
+        "p95": 3287,
+        "max": 6680
+      },
+      "turns": {
+        "p50": 47,
+        "p95": 121,
+        "max": 204
+      },
+      "elapsedMs": {
+        "p50": 292.00509299954865,
+        "p95": 1401.4760430000024,
+        "max": 3782.8871839995263
+      }
+    },
+    {
+      "mapId": "shattered-reaches-v1",
+      "seatCount": 4,
+      "games": 60,
+      "completed": 59,
+      "censored": 1,
+      "completionInterval": {
+        "estimate": 0.9833333333333333,
+        "low": 0.9114466177322051,
+        "high": 0.9970519161391262,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 1,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        15,
+        21,
+        14,
+        9
+      ],
+      "actions": {
+        "p50": 1733,
+        "p95": 6605,
+        "max": 12000
+      },
+      "turns": {
+        "p50": 80,
+        "p95": 176,
+        "max": 290
+      },
+      "elapsedMs": {
+        "p50": 352.5653410005616,
+        "p95": 5276.133376000449,
+        "max": 9112.83752600092
+      }
+    },
+    {
+      "mapId": "shattered-reaches-v1",
+      "seatCount": 5,
+      "games": 75,
+      "completed": 73,
+      "censored": 2,
+      "completionInterval": {
+        "estimate": 0.9733333333333334,
+        "low": 0.9078833515671513,
+        "high": 0.9926564649763995,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 2,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        10,
+        21,
+        9,
+        16,
+        17
+      ],
+      "actions": {
+        "p50": 1710,
+        "p95": 6024,
+        "max": 12000
+      },
+      "turns": {
+        "p50": 83,
+        "p95": 176,
+        "max": 256
+      },
+      "elapsedMs": {
+        "p50": 566.0034630001755,
+        "p95": 3034.7106470010476,
+        "max": 10984.317166000954
+      }
+    },
+    {
+      "mapId": "shattered-reaches-v1",
+      "seatCount": 6,
+      "games": 90,
+      "completed": 89,
+      "censored": 1,
+      "completionInterval": {
+        "estimate": 0.9888888888888889,
+        "low": 0.9397144555232022,
+        "high": 0.9980359664644876,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 1,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        12,
+        17,
+        13,
+        16,
+        12,
+        19
+      ],
+      "actions": {
+        "p50": 2307,
+        "p95": 5042,
+        "max": 12000
+      },
+      "turns": {
+        "p50": 102,
+        "p95": 160,
+        "max": 241
+      },
+      "elapsedMs": {
+        "p50": 767.2999479998834,
+        "p95": 3217.899879999226,
+        "max": 13158.061312000616
+      }
+    },
+    {
+      "mapId": "shattered-reaches-v1",
+      "seatCount": 7,
+      "games": 105,
+      "completed": 103,
+      "censored": 2,
+      "completionInterval": {
+        "estimate": 0.9809523809523809,
+        "low": 0.9331930898467633,
+        "high": 0.9947609277347496,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 2,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        16,
+        22,
+        12,
+        13,
+        13,
+        11,
+        16
+      ],
+      "actions": {
+        "p50": 1974,
+        "p95": 7489,
+        "max": 12000
+      },
+      "turns": {
+        "p50": 97,
+        "p95": 201,
+        "max": 247
+      },
+      "elapsedMs": {
+        "p50": 881.8961050000507,
+        "p95": 6510.803403000464,
+        "max": 16659.247512000962
+      }
+    },
+    {
+      "mapId": "shattered-reaches-v1",
+      "seatCount": 8,
+      "games": 120,
+      "completed": 113,
+      "censored": 7,
+      "completionInterval": {
+        "estimate": 0.9416666666666667,
+        "low": 0.8844727405319686,
+        "high": 0.9714593533686271,
+        "confidence": 0.95
+      },
+      "censorReasons": {
+        "action-cap": 7,
+        "zero-action": 0,
+        "no-current-actor": 0
+      },
+      "openingWins": [
+        16,
+        15,
+        9,
+        15,
+        20,
+        10,
+        11,
+        17
+      ],
+      "actions": {
+        "p50": 2355,
+        "p95": 12000,
+        "max": 12000
+      },
+      "turns": {
+        "p50": 103,
+        "p95": 240,
+        "max": 402
+      },
+      "elapsedMs": {
+        "p50": 953.7827310014982,
+        "p95": 10791.022396000102,
+        "max": 13404.589786001015
+      }
+    }
+  ],
+  "strengthComparisons": [
+    {
+      "lower": 1,
+      "higher": 2,
+      "games": 24,
+      "higherWins": 24,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.8620194241710247,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 1,
+      "higher": 3,
+      "games": 24,
+      "higherWins": 24,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.8620194241710247,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 1,
+      "higher": 4,
+      "games": 24,
+      "higherWins": 24,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.8620194241710247,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 1,
+      "higher": 5,
+      "games": 24,
+      "higherWins": 24,
+      "lowerWins": 0,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 1,
+        "low": 0.8620194241710247,
+        "high": 1,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 1,
+        "maximumHigherWinRate": 1
+      }
+    },
+    {
+      "lower": 2,
+      "higher": 3,
+      "games": 24,
+      "higherWins": 23,
+      "lowerWins": 1,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 0.9583333333333334,
+        "low": 0.7975777375115778,
+        "high": 0.992606734645195,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0.9583333333333334,
+        "maximumHigherWinRate": 0.9583333333333334
+      }
+    },
+    {
+      "lower": 2,
+      "higher": 4,
+      "games": 24,
+      "higherWins": 23,
+      "lowerWins": 1,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 0.9583333333333334,
+        "low": 0.7975777375115778,
+        "high": 0.992606734645195,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0.9583333333333334,
+        "maximumHigherWinRate": 0.9583333333333334
+      }
+    },
+    {
+      "lower": 2,
+      "higher": 5,
+      "games": 24,
+      "higherWins": 23,
+      "lowerWins": 1,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 0.9583333333333334,
+        "low": 0.7975777375115778,
+        "high": 0.992606734645195,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0.9583333333333334,
+        "maximumHigherWinRate": 0.9583333333333334
+      }
+    },
+    {
+      "lower": 3,
+      "higher": 4,
+      "games": 24,
+      "higherWins": 16,
+      "lowerWins": 7,
+      "censored": 1,
+      "higherWinRateAmongResolved": {
+        "estimate": 0.6956521739130435,
+        "low": 0.49133870939427393,
+        "high": 0.8439617197902755,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0.6666666666666666,
+        "maximumHigherWinRate": 0.7083333333333334
+      }
+    },
+    {
+      "lower": 3,
+      "higher": 5,
+      "games": 24,
+      "higherWins": 14,
+      "lowerWins": 10,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 0.5833333333333334,
+        "low": 0.3883433764938864,
+        "high": 0.7553265275346177,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0.5833333333333334,
+        "maximumHigherWinRate": 0.5833333333333334
+      }
+    },
+    {
+      "lower": 4,
+      "higher": 5,
+      "games": 24,
+      "higherWins": 17,
+      "lowerWins": 7,
+      "censored": 0,
+      "higherWinRateAmongResolved": {
+        "estimate": 0.7083333333333334,
+        "low": 0.508319363412903,
+        "high": 0.8508553966583573,
+        "confidence": 0.95
+      },
+      "censorSensitivity": {
+        "minimumHigherWinRate": 0.7083333333333334,
+        "maximumHigherWinRate": 0.7083333333333334
+      }
+    }
+  ],
+  "regionEvidence": {
+    "meridian-reach-v1": {
+      "norvale": {
+        "territories": 9,
+        "bonus": 6,
+        "captures": 2628,
+        "breaks": 1843,
+        "holdRuns": 21043,
+        "holdRunsPerCapture": 8.007229832572298,
+        "winnerHeldAtFinish": 606
+      },
+      "sundervale": {
+        "territories": 5,
+        "bonus": 3,
+        "captures": 4612,
+        "breaks": 3507,
+        "holdRuns": 34460,
+        "holdRunsPerCapture": 7.4718126626192545,
+        "winnerHeldAtFinish": 619
+      },
+      "vesper": {
+        "territories": 12,
+        "bonus": 7,
+        "captures": 2635,
+        "breaks": 2006,
+        "holdRuns": 11418,
+        "holdRunsPerCapture": 4.333206831119544,
+        "winnerHeldAtFinish": 615
+      },
+      "amber": {
+        "territories": 6,
+        "bonus": 4,
+        "captures": 5946,
+        "breaks": 4494,
+        "holdRuns": 28738,
+        "holdRunsPerCapture": 4.833165153044063,
+        "winnerHeldAtFinish": 622
+      },
+      "eastmere": {
+        "territories": 4,
+        "bonus": 3,
+        "captures": 5900,
+        "breaks": 3522,
+        "holdRuns": 43753,
+        "holdRunsPerCapture": 7.4157627118644065,
+        "winnerHeldAtFinish": 623
+      },
+      "tala": {
+        "territories": 7,
+        "bonus": 5,
+        "captures": 3039,
+        "breaks": 2145,
+        "holdRuns": 28843,
+        "holdRunsPerCapture": 9.490950970714051,
+        "winnerHeldAtFinish": 611
+      },
+      "koru": {
+        "territories": 5,
+        "bonus": 3,
+        "captures": 5637,
+        "breaks": 3406,
+        "holdRuns": 38175,
+        "holdRunsPerCapture": 6.7722192655667905,
+        "winnerHeldAtFinish": 622
+      }
+    },
+    "shattered-reaches-v1": {
+      "aurelian": {
+        "territories": 12,
+        "bonus": 7,
+        "captures": 2014,
+        "breaks": 1352,
+        "holdRuns": 15601,
+        "holdRunsPerCapture": 7.746276067527309,
+        "winnerHeldAtFinish": 615
+      },
+      "vesper": {
+        "territories": 9,
+        "bonus": 5,
+        "captures": 3271,
+        "breaks": 2631,
+        "holdRuns": 15752,
+        "holdRunsPerCapture": 4.815652705594619,
+        "winnerHeldAtFinish": 623
+      },
+      "glassmere": {
+        "territories": 7,
+        "bonus": 4,
+        "captures": 4186,
+        "breaks": 3178,
+        "holdRuns": 25936,
+        "holdRunsPerCapture": 6.195891065456283,
+        "winnerHeldAtFinish": 626
+      },
+      "cinder": {
+        "territories": 6,
+        "bonus": 4,
+        "captures": 3887,
+        "breaks": 3168,
+        "holdRuns": 20478,
+        "holdRunsPerCapture": 5.268330331875482,
+        "winnerHeldAtFinish": 630
+      },
+      "thornwake": {
+        "territories": 5,
+        "bonus": 3,
+        "captures": 4052,
+        "breaks": 3136,
+        "holdRuns": 33139,
+        "holdRunsPerCapture": 8.178430404738402,
+        "winnerHeldAtFinish": 623
+      },
+      "skyrend": {
+        "territories": 5,
+        "bonus": 3,
+        "captures": 3428,
+        "breaks": 2517,
+        "holdRuns": 37281,
+        "holdRunsPerCapture": 10.87543757292882,
+        "winnerHeldAtFinish": 624
+      },
+      "shoals": {
+        "territories": 4,
+        "bonus": 3,
+        "captures": 8788,
+        "breaks": 5337,
+        "holdRuns": 40589,
+        "holdRunsPerCapture": 4.618684569868002,
+        "winnerHeldAtFinish": 632
+      }
+    }
+  },
+  "bounds": {
+    "allRunsWithinDeclaredBudget": true,
+    "maxObservedRunActions": 64,
+    "maxObservedGameActions": 12000
+  },
+  "disclaimer": "Software-policy evidence only. Capped games remain censored, are never relabeled draws, and are included in sensitivity bounds. Game-level Wilson intervals are descriptive for these sampled games; paired repeats sharing a setup seed are correlated and the intervals are not independent proof. Results are not Elo, human skill, mathematical balance, installed-device timing, or production performance."
+}

@@ -39,6 +39,13 @@ test.each([1,2,3,4,5] as const)('level %i AI produces bounded legal progress on 
   expect(result.state.mapId).toBe('meridian-reach-v1');expect(result.state.rngDraws).toBeGreaterThanOrEqual(state.rngDraws);
 });
 
+test.each([1,2,3,4,5] as const)('level %i AI produces bounded legal progress on Shattered Reaches',level=>{
+  const state=createCaptureGame({mapId:'shattered-reaches-v1',seed:7_700+level},['seat_1','seat_2','seat_3'],{random}),actor=currentCaptureActor(state)!;
+  const result=runCaptureAiTurn(state,actor,level,`shattered_${level}`);
+  expect(result.actions).toBeGreaterThan(0);expect(result.actions).toBeLessThanOrEqual(CAPTURE_AI_BUDGETS[level].maxTurnActions);
+  expect(result.state.mapId).toBe('shattered-reaches-v1');expect(result.state.rngDraws).toBeGreaterThanOrEqual(state.rngDraws);
+});
+
 test('seeded decisions are restart-stable for the same canonical state',()=>{
   const state=make(),actor=currentCaptureActor(state)!;
   const first=chooseCaptureAiAction(state,actor,4);const reconstructed=JSON.parse(JSON.stringify(state)) as CaptureState;

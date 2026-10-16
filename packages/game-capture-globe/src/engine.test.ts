@@ -1,5 +1,5 @@
 import { captureGlobeGameModule } from './module';
-import { CAPTURE_MAPS, GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, MERIDIAN_REACH_V1_AUDIT, MERIDIAN_REACH_V1_SOURCE, RINGLANDS_V2_AUDIT, RINGLANDS_V2_SOURCE, RINGLANDS_V3_AUDIT, RINGLANDS_V3_SOURCE, auditCaptureMap, getCaptureMap } from './maps';
+import { CAPTURE_MAPS, GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, MERIDIAN_REACH_V1_AUDIT, MERIDIAN_REACH_V1_SOURCE, RINGLANDS_V2_AUDIT, RINGLANDS_V2_SOURCE, RINGLANDS_V3_AUDIT, RINGLANDS_V3_SOURCE, SHATTERED_REACHES_V1_AUDIT, SHATTERED_REACHES_V1_SOURCE, auditCaptureMap, getCaptureMap } from './maps';
 import { capturePointInGeometry, captureRingSignedArea } from './geometry';
 import { buildCaptureIslandCoast, refineCaptureOutlines } from './refinement';
 import {
@@ -30,10 +30,10 @@ function winningAttackSeed(state:CaptureState,actorId:string,from:string,to:stri
 }
 
 test('all original and versioned maps have 48 polygon territories, connected regions, reciprocal borders, and genuinely different topology',()=>{
-  expect(Object.keys(CAPTURE_MAPS)).toEqual(['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1']);
+  expect(Object.keys(CAPTURE_MAPS)).toEqual(['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1']);
   for(const map of Object.values(CAPTURE_MAPS)){
     expect(auditCaptureMap(map)).toEqual([]);
-    expect(map.territories).toHaveLength(48);expect(map.regions).toHaveLength(map.id==='ringlands-v3'?4:map.id==='meridian-reach-v1'?7:6);
+    expect(map.territories).toHaveLength(48);expect(map.regions).toHaveLength(map.id==='ringlands-v3'?4:map.id==='meridian-reach-v1'||map.id==='shattered-reaches-v1'?7:6);
     expect(new Set(map.territories.map(territory=>territory.name)).size).toBe(48);
     expect(map.territories.every(territory=>territory.points.length>=4)).toBe(true);
   }
@@ -44,6 +44,7 @@ test('all original and versioned maps have 48 polygon territories, connected reg
   expect(CAPTURE_MAPS['ringlands-v2'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b)).not.toEqual(degrees('ringlands'));
   expect(CAPTURE_MAPS['ringlands-v3'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b)).not.toEqual(CAPTURE_MAPS['ringlands-v2'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b));
   expect(CAPTURE_MAPS['meridian-reach-v1'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b)).not.toEqual(CAPTURE_MAPS['ringlands-v3'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b));
+  expect(CAPTURE_MAPS['shattered-reaches-v1'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b)).not.toEqual(CAPTURE_MAPS['meridian-reach-v1'].territories.map(territory=>territory.adjacent.length).sort((a,b)=>a-b));
   expect(CAPTURE_MAPS.globe.routes.length).toBeGreaterThanOrEqual(8);
 });
 
@@ -98,6 +99,22 @@ test('Meridian Reach v1 is an exact geography-first partition with uneven region
   expect(map.name).toBe('Meridian Reach');expect(map.regions.map(region=>region.territoryIds.length)).toEqual([9,5,12,6,4,7,5]);expect(map.regions.map(region=>region.bonus)).toEqual([6,3,7,4,3,5,3]);
   expect(edges.size-routes.size).toBe(MERIDIAN_REACH_V1_AUDIT.landEdges);expect(routes.size).toBe(MERIDIAN_REACH_V1_AUDIT.seaRoutes);
   expect(map.territories.every(territory=>capturePointInGeometry(territory.center,territory.geometry))).toBe(true);
+});
+
+test('Shattered Reaches v1 preserves the approved curved Azgaar land union and derives a bounded terrain-grown graph',()=>{
+  expect(SHATTERED_REACHES_V1_SOURCE).toMatchObject({kind:'azgaar-derived-geography',mapId:'shattered-reaches-v1',name:'Shattered Reaches',version:1,offline:true,
+    candidate:'candidate-03-shattered-reaches',seed:'918273645',template:'shattered',sourceCommit:'df28d5bc781614ec97fa6165337239b2ec011966',license:'MIT',trueUpstreamCurvedFeaturePaths:true});
+  expect(SHATTERED_REACHES_V1_AUDIT).toMatchObject({territories:48,regions:7,regionSizes:[12,9,7,6,5,5,4],landComponents:82,lakeHoles:55,landEdges:77,seaRoutes:13,offshoreSeaRoutes:8,supplementalStraitRoutes:5,edges:90,
+    articulationTerritories:['aurelian-9'],bridges:[],geometryValidity:{overlapArea:0,gapArea:0,excessArea:0,symmetricDifferenceArea:0,positiveSharedEdges:77},
+    aspectFit:{source:[1400,700],target:[1000,620],scale:.714285714286,offset:[0,60],contentBounds:[0,60,1000,560]},
+    degree:{mean:3.75,median:3,minimum:2,maximum:7,histogram:{2:14,3:11,4:9,5:5,6:5,7:4}}});
+  expect(SHATTERED_REACHES_V1_AUDIT.approvedCurves).toMatchObject({adaptiveToleranceSourceUnits:.04,adaptiveToleranceGameUnits:.028571429,sampledPoints:26258,sourceRenderPathSha256:'0e53ccb1a619a53ecf9e46fe1cf8ad5d528e9493741254a7e268e249fcf45785'});
+  expect(SHATTERED_REACHES_V1_AUDIT.coordinateCount).toBeLessThan(40_000);expect(SHATTERED_REACHES_V1_AUDIT.maximumTerritoryCoordinateCount).toBeLessThan(2_500);
+  expect(SHATTERED_REACHES_V1_AUDIT.minimumCenterClearance).toBeGreaterThan(6);expect(SHATTERED_REACHES_V1_AUDIT.touchReachability.phone.unreachable).toEqual([]);expect(SHATTERED_REACHES_V1_AUDIT.touchReachability.tablet.unreachable).toEqual([]);
+  const map=getCaptureMap('shattered-reaches-v1'),routes=new Set(map.routes.map(route=>[...route].sort().join(':'))),edges=new Set(map.territories.flatMap(territory=>territory.adjacent.map(adjacent=>[territory.id,adjacent].sort().join(':'))));
+  expect(map.name).toBe('Shattered Reaches');expect(map.regions.map(region=>region.territoryIds.length)).toEqual([12,9,7,6,5,5,4]);expect(map.regions.map(region=>region.bonus)).toEqual([7,5,4,4,3,3,3]);
+  expect(edges.size-routes.size).toBe(SHATTERED_REACHES_V1_AUDIT.landEdges);expect(routes.size).toBe(SHATTERED_REACHES_V1_AUDIT.seaRoutes);
+  expect(map.territories.every(territory=>capturePointInGeometry(territory.center,territory.geometry))).toBe(true);expect(map.territories.some(territory=>territory.geometry.length>1)).toBe(true);expect(map.territories.some(territory=>territory.geometry.some(polygon=>polygon.holes.length>0))).toBe(true);
 });
 
 test('fictional-map refinement is deterministic and processes a shared edge once with exact peer cancellation',()=>{
@@ -156,6 +173,13 @@ test.each([2,3,4,5,6,7,8])('Meridian Reach supports %i-seat setup with canonical
   const state=create(count,9_001+count,'meridian-reach-v1');
   expect(state.mapId).toBe('meridian-reach-v1');expect(state.players).toHaveLength(count);expect(Object.keys(state.territories)).toHaveLength(48);
   expect(state.deck).toHaveLength(50);expect(new Set(state.deck.filter(card=>card.territoryId).map(card=>card.territoryId))).toEqual(new Set(getCaptureMap('meridian-reach-v1').territories.map(territory=>territory.id)));
+  expect(validateCaptureState(state).valid).toBe(true);
+});
+
+test.each([2,3,4,5,6,7,8])('Shattered Reaches supports %i-seat setup with canonical cards and valid state',count=>{
+  const state=create(count,9_001+count,'shattered-reaches-v1');
+  expect(state.mapId).toBe('shattered-reaches-v1');expect(state.players).toHaveLength(count);expect(Object.keys(state.territories)).toHaveLength(48);
+  expect(state.deck).toHaveLength(50);expect(new Set(state.deck.filter(card=>card.territoryId).map(card=>card.territoryId))).toEqual(new Set(getCaptureMap('shattered-reaches-v1').territories.map(territory=>territory.id)));
   expect(validateCaptureState(state).valid).toBe(true);
 });
 

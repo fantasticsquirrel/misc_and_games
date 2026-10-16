@@ -8,7 +8,7 @@ import {
   runCaptureAiTurn,
 } from '@little-game-hub/game-capture-globe';
 
-const canonicalMaps=['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1'];
+const canonicalMaps=['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1'];
 const requestedMaps=(process.env.CAPTURE_TOURNAMENT_MAPS??canonicalMaps.join(',')).split(',').map(value=>value.trim()).filter(Boolean);
 if(!requestedMaps.length||new Set(requestedMaps).size!==requestedMaps.length||requestedMaps.some(value=>!canonicalMaps.includes(value)))throw Error(`CAPTURE_TOURNAMENT_MAPS must be a unique comma-separated subset of ${canonicalMaps.join(',')}`);
 const allMaps=requestedMaps;

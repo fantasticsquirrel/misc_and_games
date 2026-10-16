@@ -147,6 +147,56 @@ release gate. The scoped OWASP Top 10:2025 disposition and compact artifacts
 are in `evidence/capture-globe/meridian-reach-v1/`. Installed-device, physical
 LAN, signing, distribution, and dependency remediation remain unverified.
 
+## Shattered Reaches v1 increment
+
+Shattered Reaches adds the seventh loadable map ID and fourth new-match choice
+without changing the six historical map definitions or schema-1 state. The
+approved candidate-03 cubic source is hash pinned and adaptively sampled; its
+48-territory union has zero overlap/gap/excess/symmetric difference, 82 land
+components, 55 holes, 77 positive-boundary land edges, 13 explicit water
+routes, seven connected unequal regions, strict interior centers, and no
+unreachable fitted phone/tablet controls. Full generation and `--check`
+matched byte-for-byte, and the independent authoring suite passed 8/8.
+
+The preserved early exported-app checkpoint passed at 320×640 and 1024×768
+with before/after full-page and component captures, all 48 controls, selection,
+pinch, pan, wheel, Fit/Reset, 2/8-seat setup, card art, and no captured browser
+errors. A supervising host subsequently repeated the post-export run with two
+passing journeys under `/tmp/capture-globe-shattered-evidence/final-host/`.
+Original-resolution inspection confirms the approved silhouette, lakes, and
+island systems remain recognizable at Fit and zoom. The QA source was then
+made additive by retaining the same gesture evidence for Meridian as well as
+Shattered; that final harness-only edit still needs a host rerun because this
+sandbox rejects loopback listeners and Chromium sockets. The command is
+`GAME_HUB_EVIDENCE=/tmp/capture-globe-shattered-evidence/final-current node qa/capture-globe-screenshot-runner.cjs`.
+
+The matched full paired profile ran 1,290 games at a 12,000-action cap using
+three independently selected seeds per map/case and identical numeric seeds
+across Meridian and Shattered. It completed 1,256; 34 remain censored, including
+33 still-changing boards and one long no-conquest window. Shattered completed
+632/645 versus Meridian 624/645. All AI work stayed inside declared budgets.
+Opener/level/assignment repetitions sharing a seed are correlated, so these
+are descriptive pacing/coverage results—not universal fairness, Elo,
+monotonic-strength, human-play, or bonus-validation evidence.
+
+Current checks pass: 8 focused Shattered authoring tests; 9 research tests and
+reproducible graph exports; the seven-map root contract; all-workspace
+typecheck; the 73-suite/1,289-test mobile/package matrix followed by the added
+focused offline/LAN choice passes; server adapter tests; and web/Android
+exports. A supervising-host server run passed 63/64 and independently passed
+the Shattered persistence/projection case; it exposed a stale-navigation
+failure caused by reusing a fake client in the newly modified client test. The
+historical Meridian test is restored and the Shattered room-body assertion is
+now an isolated additive test; it typechecks, builds, and passes an isolated
+client contract, but the complete current 65-test host matrix must be rerun. This
+sandbox cannot start that matrix because its disposable PostgreSQL directory
+cannot be `chown`ed (`EINVAL`). A fresh registry advisory request is also
+blocked by DNS (`EAI_AGAIN`); no dependency or lockfile changed and prior
+inherited advisories remain an open gate. Exact
+provenance, graph/raster metrics, simulation results, OWASP Top 10:2025
+disposition, artifacts, and supervisor commands are in
+[the Shattered evidence record](capture-globe-shattered-reaches.md).
+
 ## Rendered proof
 
 The lifecycle harness uses a data-only test fixture with no engine import. It covers offline trade, deploy, attack, occupation, fortify, private same-device handoff, victory, and rematch; a restored held computer turn that remains unchanged until Resume, advances after Resume, and is paused and persisted by All games; mixed offline and LAN setup for 2–8 seats; and the authoritative two-client LAN journey through private hands, an across-turn Leave screen → reopen network → Refresh matches → Open path, victory, and rematch.

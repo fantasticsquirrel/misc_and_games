@@ -227,6 +227,25 @@ test('Capture client validates eight-seat rooms and projections, and owns a lost
   await assert.rejects(unsafeClient.openMatch(MATCH_ID));assert.equal(unsafeClient.getSnapshot().stage,'home');
 });
 
+test('Capture client forwards the additive Shattered Reaches identity when creating a LAN room',async t=>{
+  const members=[{playerId:HOST_ID,displayName:'Player',role:'host' as const,ready:true,seatIndex:0,actorId:'seat_1'}];
+  const seats=[{seatIndex:0,actorId:'seat_1',kind:'human' as const,playerId:HOST_ID,displayName:'Player',ready:true,aiLevel:null},
+    {seatIndex:1,actorId:'seat_2',kind:'computer' as const,playerId:null,displayName:'Computer · level 3',ready:true,aiLevel:3 as const}];
+  const room={id:ROOM_ID,gameId:'capture-globe.conquest.v1',status:'lobby',hostPlayerId:HOST_ID,members,seats,minSeats:2,maxSeats:8};
+  let created:unknown;
+  const transport=new FakeTransport(async request=>{
+    if(request.path==='/v1/server')return ok(identity);
+    if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);
+    if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path==='/v1/rooms'){created=request.body;return ok({room,roomCode:'ABCDEFGH23'},201);}
+    throw new Error(`unexpected ${request.path}`);
+  });
+  const client=new LanMultiplayerClient(()=>transport,createMemoryVault(),()=> 'capture_room',60_000);t.after(()=>client.changeServer());
+  await client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'capture-globe.conquest.v1','PAIR');
+  await client.createRoom({mapId:'shattered-reaches-v1'});
+  assert.deepEqual(created,{gameId:'capture-globe.conquest.v1',settings:{mapId:'shattered-reaches-v1'}});assert.equal(client.getSnapshot().stage,'lobby');
+});
+
 let services:Services;
 before(async()=>{services=await createServices();});
 beforeEach(async()=>{await resetDatabase(services.pool);});
