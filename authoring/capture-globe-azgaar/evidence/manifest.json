@@ -1,0 +1,84 @@
+{
+  "format": "capture-globe-azgaar-evidence-v1",
+  "source": {
+    "repository": "https://github.com/fantasticsquirrel/EDURPG.git",
+    "commit": "df28d5bc781614ec97fa6165337239b2ec011966",
+    "packageVersion": "1.114.1",
+    "runtimeVersion": "1.114.2",
+    "licenseSha256": "c44f4951b37a818ee45fc8cbb0a195a64bf0aec2ac5b27f3849f5626d318dffc"
+  },
+  "generator": {
+    "wrapper": "../capture.mjs",
+    "candidateSettings": "../candidates.json",
+    "browserExecutable": "/usr/bin/google-chrome-stable",
+    "virtualOrigin": true,
+    "viteBuild": true,
+    "geometryFingerprintFormat": "capture-globe-azgaar-landmass-v1"
+  },
+  "distinctGeometryFingerprints": true,
+  "candidates": [
+    {
+      "id": "candidate-01-riven-continents",
+      "seed": "184739205",
+      "template": "continents",
+      "geometrySha256": "b55b6f6696967dfdd14b65e67eb0c62b0583c49d0a807be189ac5de316dfe854",
+      "geographyFileSha256": "a6889a4ff9bb4275ffe7b9c37469150e98e2eb8045e2fc2f355a5b50d52d75f6",
+      "summary": {
+        "gridPointCount": 49928,
+        "packedCellCount": 25356,
+        "packedVertexCount": 51184,
+        "packedBoundaryPointCount": 474,
+        "landCellCount": 18865,
+        "waterCellCount": 6491,
+        "featureCount": 74,
+        "islandCount": 51,
+        "lakeCount": 22,
+        "holeRingCount": 22,
+        "coastRingCount": 73,
+        "coastVertexCount": 8457
+      }
+    },
+    {
+      "id": "candidate-02-old-world-basin",
+      "seed": "604218937",
+      "template": "oldWorld",
+      "geometrySha256": "73cb6de9c43a4c29f42d4bc9a8c2a27e692bb52fd582129931b4baf8a6dcb073",
+      "geographyFileSha256": "6a2ed9aed810d1165c7844051d692184f96712b189f7d03000427d8a1674cce0",
+      "summary": {
+        "gridPointCount": 49928,
+        "packedCellCount": 28198,
+        "packedVertexCount": 56868,
+        "packedBoundaryPointCount": 474,
+        "landCellCount": 22061,
+        "waterCellCount": 6137,
+        "featureCount": 71,
+        "islandCount": 37,
+        "lakeCount": 30,
+        "holeRingCount": 30,
+        "coastRingCount": 67,
+        "coastVertexCount": 8105
+      }
+    },
+    {
+      "id": "candidate-03-shattered-reaches",
+      "seed": "918273645",
+      "template": "shattered",
+      "geometrySha256": "aa45a68040591d898c7d531f7ba805b2ecc696c20bf68409bf67cc331d0649be",
+      "geographyFileSha256": "974cf0603b0fa990663a19e80fdc502058686991bffa5daa8996733014c3f8c6",
+      "summary": {
+        "gridPointCount": 49928,
+        "packedCellCount": 24952,
+        "packedVertexCount": 50376,
+        "packedBoundaryPointCount": 474,
+        "landCellCount": 17681,
+        "waterCellCount": 7271,
+        "featureCount": 138,
+        "islandCount": 82,
+        "lakeCount": 55,
+        "holeRingCount": 55,
+        "coastRingCount": 137,
+        "coastVertexCount": 10184
+      }
+    }
+  ]
+}
