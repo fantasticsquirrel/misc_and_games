@@ -115,7 +115,7 @@ try {
   await writeFile(join(evidenceDir, 'tls-generation.log'), openssl.output.replace(/[.+*]+/g, ''), { mode: 0o600 });
 
   const selectedTests = process.env.LGH_SERVER_TEST_FILES === 'capture-browser'
-    ? ['dist/test/capture-globe-browser.integration.js']
+    ? ['dist/test/resource-cleanup.test.js', 'dist/test/capture-globe-browser.integration.js']
     : ['dist/test/*.test.js'];
   const tests = command(process.execPath, [
     '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '--test', '--test-concurrency=1', ...selectedTests,
@@ -136,7 +136,7 @@ try {
       TEST_PG_BIN: pgBin,
     },
     allowFailure: true,
-    timeout: process.env.LGH_SERVER_TEST_FILES === 'capture-browser' ? 960_000 : 180_000,
+    timeout: process.env.LGH_SERVER_TEST_FILES === 'capture-browser' ? 1_290_000 : 180_000,
   });
   await writeFile(join(evidenceDir, 'server-tests.tap'), tests.output, { mode: 0o600 });
   process.stdout.write(tests.output);

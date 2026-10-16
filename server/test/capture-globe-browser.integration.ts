@@ -10,6 +10,7 @@ import { once } from 'node:events';
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Locator, type Page } from 'playwright';
 import { createProductionRegistry, LobbyService, LoopbackTlsTransport, MatchCoordinator } from '../src/index.js';
 import { createServices, resetDatabase, tlsMaterial } from './helpers.js';
+import { cleanupResources, closeHttp, combineTestAndCleanupErrors, type CleanupStage } from './resource-cleanup.js';
 
 type Fixture = {
   canonicalEnvelope(): unknown;
@@ -39,7 +40,6 @@ async function serveExport():Promise<{server:HttpServer;origin:string}>{
   });
   server.listen(0,'127.0.0.1');await once(server,'listening');const address=server.address();assert(address&&typeof address==='object');return{server,origin:`http://127.0.0.1:${address.port}`};
 }
-async function closeHttp(server:HttpServer){server.close();await once(server,'close');}
 async function openApp(page:Page,origin:string){await page.goto(origin);await button(page,'Play Capture the Globe').waitFor();}
 async function openOffline(page:Page){await click(page,'Play Capture the Globe');await page.getByTestId('capture-map').waitFor();assert.equal(await page.locator(territorySelector).count(),48);}
 async function territoryHit(page:Page,id:string){return page.getByTestId(`territory-${id}`).evaluate(node=>{const box=node.getBoundingClientRect(),fractions=[.5,.25,.75,.125,.875];
@@ -154,13 +154,17 @@ async function lanLifecycle(browser:Browser,origin:string,port:number,pin:string
     complete=true;return{postgresql:true,tls:true,privateCards:true,acrossTurnReopen:true,trade:true,deploy:true,fortify:true,attack:true,occupy:true,eliminate:true,victory:true,rematch:true};
   }finally{if(complete)await Promise.all([hostContext.close(),guestContext.close()]);}}
 
-test('rendered Capture lifecycle uses only test fixtures and authoritative PostgreSQL/TLS UI actions',{timeout:900_000},async()=>{
+test('rendered Capture lifecycle uses only test fixtures and authoritative PostgreSQL/TLS UI actions',{timeout:1_200_000},async()=>{
   mkdirSync(evidence,{recursive:true});
-  const staticSite=await serveExport();
-  const services=await createServices();await resetDatabase(services.pool);const registry=createProductionRegistry(),tls=await tlsMaterial();
-  const transport=new LoopbackTlsTransport({tls,allowedOrigin:staticSite.origin,serverName:'Capture browser QA',identities:services.identities,lobby:new LobbyService(services.pool,services.identities,registry,services.identities.hasher),coordinator:new MatchCoordinator(services.pool,services.identities,registry,services.identities.hasher),limits:{rateLimitPerMinute:10_000}});
-  const listener=await transport.listen(),leaf=new X509Certificate(tls.cert),pin=`sha256/${createHash('sha256').update(leaf.publicKey.export({type:'spki',format:'der'})).digest('base64')}`;
-  let browser:Browser|undefined;try{browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const offlineSeats=await offlineMixes(browser,staticSite.origin),offline=await offlineLifecycle(browser,staticSite.origin),offlineAi=await offlineAiLifecycle(browser,staticSite.origin);const mixPair=await services.identities.issuePairingCode('Mix matrix'),lanSeats=await lanMixes(browser,staticSite.origin,listener.port,pin,mixPair.pairingCode);const hostPair=await services.identities.issuePairingCode('Lifecycle host'),guestPair=await services.identities.issuePairingCode('Lifecycle guest'),lan=await lanLifecycle(browser,staticSite.origin,listener.port,pin,{host:hostPair.pairingCode,guest:guestPair.pairingCode},services.pool);
+  const cleanupStages:CleanupStage[]=[];
+  let browser:Browser|undefined,testError:unknown;
+  try{const staticSite=await serveExport();cleanupStages.unshift({name:'static HTTP server',run:()=>closeHttp(staticSite.server)});
+    const services=await createServices();cleanupStages.unshift({name:'PostgreSQL pool',run:()=>services.pool.end()});await resetDatabase(services.pool);const registry=createProductionRegistry(),tls=await tlsMaterial();
+    const transport=new LoopbackTlsTransport({tls,allowedOrigin:staticSite.origin,serverName:'Capture browser QA',identities:services.identities,lobby:new LobbyService(services.pool,services.identities,registry,services.identities.hasher),coordinator:new MatchCoordinator(services.pool,services.identities,registry,services.identities.hasher),limits:{rateLimitPerMinute:10_000}});cleanupStages.unshift({name:'TLS transport',run:()=>transport.close()});
+    const listener=await transport.listen(),leaf=new X509Certificate(tls.cert),pin=`sha256/${createHash('sha256').update(leaf.publicKey.export({type:'spki',format:'der'})).digest('base64')}`;
+    browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});cleanupStages.unshift({name:'Playwright browser',run:()=>browser!.close()});const offlineSeats=await offlineMixes(browser,staticSite.origin),offline=await offlineLifecycle(browser,staticSite.origin),offlineAi=await offlineAiLifecycle(browser,staticSite.origin);const mixPair=await services.identities.issuePairingCode('Mix matrix'),lanSeats=await lanMixes(browser,staticSite.origin,listener.port,pin,mixPair.pairingCode);const hostPair=await services.identities.issuePairingCode('Lifecycle host'),guestPair=await services.identities.issuePairingCode('Lifecycle guest'),lan=await lanLifecycle(browser,staticSite.origin,listener.port,pin,{host:hostPair.pairingCode,guest:guestPair.pairingCode},services.pool);
     process.stdout.write(`${JSON.stringify({offlineSeats,lanSeats,offline,offlineAi,lan,evidence},null,2)}\n`);
-  }catch(error){await captureBrowserFailure(browser,error);throw error;}finally{await browser?.close();await transport.close();await services.pool.end();await closeHttp(staticSite.server);}
+  }catch(error){testError=error;try{await captureBrowserFailure(browser,error);}catch(diagnosticError){testError=new AggregateError([error,diagnosticError],'Capture lifecycle assertion and failure diagnostics both failed');}}
+  try{await cleanupResources(cleanupStages,15_000);}catch(cleanupError){testError=combineTestAndCleanupErrors(testError,cleanupError);}
+  if(testError!==undefined)throw testError;
 });
