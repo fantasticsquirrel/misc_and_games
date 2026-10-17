@@ -1,0 +1,186 @@
+
+> misc-and-games@0.1.14 test:capture-lifecycle
+> npm run export:web --workspace mobile && LGH_SERVER_TEST_FILES=capture-browser node server/scripts/run-postgres-tests.mjs
+
+
+> mobile@0.1.14 export:web
+> expo export --platform web --max-workers 2 --output-dir dist-web
+
+Expo Autolinking module resolution enabled
+Starting Metro Bundler
+
+Web Bundled 1432ms mobile/index.ts (385 modules)
+
+› web bundles (1):
+_expo/static/js/web/index-2c0a982145c9da49a790baed973db95a.js (2.6MB)
+
+› Files (3):
+favicon.ico (15KB)
+index.html (1.2KB)
+metadata.json (49B)
+
+Exported: dist-web
+[capture lifecycle] LAN 2 seats · create room
+[capture lifecycle] LAN 2 seats · claim human seat
+[capture lifecycle] LAN 2 seats · add AI 1/1
+[capture lifecycle] LAN 2 seats · mark ready
+[capture lifecycle] LAN 2 seats · start match
+[capture lifecycle] LAN 2 seats · wait for remote screen
+[capture lifecycle] LAN 2 seats · remote screen visible
+[capture lifecycle] LAN 2 seats · leave match
+[capture lifecycle] LAN 2 seats · complete
+[capture lifecycle] LAN 3 seats · create room
+[capture lifecycle] LAN 3 seats · claim human seat
+[capture lifecycle] LAN 3 seats · add AI 1/2
+[capture lifecycle] LAN 3 seats · add AI 2/2
+[capture lifecycle] LAN 3 seats · mark ready
+[capture lifecycle] LAN 3 seats · start match
+[capture lifecycle] LAN 3 seats · wait for remote screen
+[capture lifecycle] LAN 3 seats · remote screen visible
+[capture lifecycle] LAN 3 seats · leave match
+[capture lifecycle] LAN 3 seats · complete
+[capture lifecycle] LAN 4 seats · create room
+[capture lifecycle] LAN 4 seats · claim human seat
+[capture lifecycle] LAN 4 seats · add AI 1/3
+[capture lifecycle] LAN 4 seats · add AI 2/3
+[capture lifecycle] LAN 4 seats · add AI 3/3
+[capture lifecycle] LAN 4 seats · mark ready
+[capture lifecycle] LAN 4 seats · start match
+[capture lifecycle] LAN 4 seats · wait for remote screen
+[capture lifecycle] LAN 4 seats · remote screen visible
+[capture lifecycle] LAN 4 seats · leave match
+[capture lifecycle] LAN 4 seats · complete
+[capture lifecycle] LAN 5 seats · create room
+[capture lifecycle] LAN 5 seats · claim human seat
+[capture lifecycle] LAN 5 seats · add AI 1/4
+[capture lifecycle] LAN 5 seats · add AI 2/4
+[capture lifecycle] LAN 5 seats · add AI 3/4
+[capture lifecycle] LAN 5 seats · add AI 4/4
+[capture lifecycle] LAN 5 seats · mark ready
+[capture lifecycle] LAN 5 seats · start match
+[capture lifecycle] LAN 5 seats · wait for remote screen
+[capture lifecycle] LAN 5 seats · remote screen visible
+[capture lifecycle] LAN 5 seats · leave match
+[capture lifecycle] LAN 5 seats · complete
+[capture lifecycle] LAN 6 seats · create room
+[capture lifecycle] LAN 6 seats · claim human seat
+[capture lifecycle] LAN 6 seats · add AI 1/5
+[capture lifecycle] LAN 6 seats · add AI 2/5
+[capture lifecycle] LAN 6 seats · add AI 3/5
+[capture lifecycle] LAN 6 seats · add AI 4/5
+[capture lifecycle] LAN 6 seats · add AI 5/5
+[capture lifecycle] LAN 6 seats · mark ready
+[capture lifecycle] LAN 6 seats · start match
+[capture lifecycle] LAN 6 seats · wait for remote screen
+[capture lifecycle] LAN 6 seats · remote screen visible
+[capture lifecycle] LAN 6 seats · leave match
+[capture lifecycle] LAN 6 seats · complete
+[capture lifecycle] LAN 7 seats · create room
+[capture lifecycle] LAN 7 seats · claim human seat
+[capture lifecycle] LAN 7 seats · add AI 1/6
+[capture lifecycle] LAN 7 seats · add AI 2/6
+[capture lifecycle] LAN 7 seats · add AI 3/6
+[capture lifecycle] LAN 7 seats · add AI 4/6
+[capture lifecycle] LAN 7 seats · add AI 5/6
+[capture lifecycle] LAN 7 seats · add AI 6/6
+[capture lifecycle] LAN 7 seats · mark ready
+[capture lifecycle] LAN 7 seats · start match
+[capture lifecycle] LAN 7 seats · wait for remote screen
+[capture lifecycle] LAN 7 seats · remote screen visible
+[capture lifecycle] LAN 7 seats · leave match
+[capture lifecycle] LAN 7 seats · complete
+[capture lifecycle] LAN 8 seats · create room
+[capture lifecycle] LAN 8 seats · claim human seat
+[capture lifecycle] LAN 8 seats · add AI 1/7
+[capture lifecycle] LAN 8 seats · add AI 2/7
+[capture lifecycle] LAN 8 seats · add AI 3/7
+[capture lifecycle] LAN 8 seats · add AI 4/7
+[capture lifecycle] LAN 8 seats · add AI 5/7
+[capture lifecycle] LAN 8 seats · add AI 6/7
+[capture lifecycle] LAN 8 seats · add AI 7/7
+[capture lifecycle] LAN 8 seats · mark ready
+[capture lifecycle] LAN 8 seats · start match
+[capture lifecycle] LAN 8 seats · wait for remote screen
+[capture lifecycle] LAN 8 seats · remote screen visible
+[capture lifecycle] LAN 8 seats · leave match
+[capture lifecycle] LAN 8 seats · complete
+{
+  "offlineSeats": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "lanSeats": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "offline": {
+    "trade": true,
+    "deploy": true,
+    "fortify": true,
+    "handoff": true,
+    "privateCards": true,
+    "reloads": 2,
+    "attack": true,
+    "occupy": true,
+    "eliminate": true,
+    "victory": true,
+    "rematch": true,
+    "gestures": true
+  },
+  "offlineAi": {
+    "restoredHeld": true,
+    "waitedBeforeResume": true,
+    "resumeAdvanced": true,
+    "allGamesPaused": true,
+    "reopenWaited": true
+  },
+  "lan": {
+    "postgresql": true,
+    "tls": true,
+    "privateCards": true,
+    "acrossTurnReopen": true,
+    "trade": true,
+    "deploy": true,
+    "fortify": true,
+    "attack": true,
+    "occupy": true,
+    "eliminate": true,
+    "victory": true,
+    "rematch": true
+  },
+  "evidence": "/tmp/capture-globe-evidence"
+}
+[capture lifecycle] cleanup · Playwright browser · start
+[capture lifecycle] cleanup · Playwright browser · complete (216ms)
+[capture lifecycle] cleanup · TLS transport · start
+[capture lifecycle] cleanup · TLS transport · complete (2ms)
+[capture lifecycle] cleanup · PostgreSQL pool · start
+[capture lifecycle] cleanup · PostgreSQL pool · complete (1ms)
+[capture lifecycle] cleanup · static HTTP server · start
+[capture lifecycle] cleanup · static HTTP server · complete (1ms)
+✔ rendered Capture lifecycle uses only test fixtures and authoritative PostgreSQL/TLS UI actions (730616.284475ms)
+[capture lifecycle] cleanup · stuck resource · start
+✔ HTTP cleanup registers its completion callback before close can complete (1.608716ms)
+[capture lifecycle] cleanup · stuck resource · failed (23ms)
+[capture lifecycle] cleanup · later resource · start
+[capture lifecycle] cleanup · later resource · complete (0ms)
+✔ resource cleanup times out explicitly, continues later stages, and retains assertion failures (27.364522ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 732109.849677
+Phase B evidence: /tmp/lan-phase-b-evidence-2026-10-16T22-31-14-287Z

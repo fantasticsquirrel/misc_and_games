@@ -1,0 +1,14 @@
+[capture lifecycle] cleanup · stuck resource · start
+✔ HTTP cleanup registers its completion callback before close can complete (4.748519ms)
+[capture lifecycle] cleanup · stuck resource · failed (25ms)
+[capture lifecycle] cleanup · later resource · start
+[capture lifecycle] cleanup · later resource · complete (0ms)
+✔ resource cleanup times out explicitly, continues later stages, and retains assertion failures (30.408267ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 64.483139

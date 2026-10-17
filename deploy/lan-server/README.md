@@ -15,7 +15,7 @@ Build from the reviewed checkout as a normal user—never with `sudo`:
 sha256sum --check ./artifacts/little-game-hub-lan-*.tar.gz.sha256
 ```
 
-The builder refuses UID 0, runs `npm ci --ignore-scripts`, typechecks/builds only reviewed local scripts as that unprivileged user, assembles the exact runtime dependency closure from the integrity-pinned lockfile, compiles the internal game packages, checks the production migration ledger and Chess/Checkers registry, and emits a normalized tar/gzip archive. Rebuilding the same source with the same Node/npm/tool versions and `SOURCE_DATE_EPOCH` produces the reproducibility boundary; `payload/release.json` records the source revision, whether relevant inputs were modified, and the build Node version.
+The builder refuses UID 0, runs `npm ci --ignore-scripts`, typechecks/builds only reviewed local scripts as that unprivileged user, assembles the exact runtime dependency closure from the integrity-pinned lockfile, compiles the internal game packages, checks the production migration ledger and Capture/Checkers/Chess registry, and emits a normalized tar/gzip archive. Rebuilding the same source with the same Node/npm/tool versions and `SOURCE_DATE_EPOCH` produces the reproducibility boundary; `payload/release.json` records the source revision, whether relevant inputs were modified, and the build Node version.
 
 For a disposable build with no host Node or jq prerequisite, run as a non-root user with Docker access:
 

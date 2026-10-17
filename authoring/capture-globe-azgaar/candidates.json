@@ -1,0 +1,28 @@
+{
+  "format": "capture-globe-azgaar-candidate-set-v1",
+  "graph": {
+    "width": 1400,
+    "height": 700,
+    "desiredCells": 50000,
+    "pointsSlider": 8,
+    "seaLevel": 20,
+    "lakeElevationLimit": 20
+  },
+  "candidates": [
+    {
+      "id": "candidate-01-riven-continents",
+      "seed": "184739205",
+      "template": "continents"
+    },
+    {
+      "id": "candidate-02-old-world-basin",
+      "seed": "604218937",
+      "template": "oldWorld"
+    },
+    {
+      "id": "candidate-03-shattered-reaches",
+      "seed": "918273645",
+      "template": "shattered"
+    }
+  ]
+}

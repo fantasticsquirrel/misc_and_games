@@ -121,7 +121,7 @@ test('rooms enforce admission, seats, readiness, host start, and module bounds',
   assert.equal(room.status, 'started');
   assert.equal(room.matchId, started.matchId);
   assert.deepEqual(createProductionRegistry().manifests().map(item => item.gameId).sort(), [
-    'checkers.american.v1', 'chess.casual.v1',
+    'capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1',
   ]);
 });
 
@@ -374,7 +374,7 @@ test('draw offers, decline, acceptance, resignation, reconstruction, and two-pla
     multiActor.host.sessionToken, lifecycle(multiActor.matchId, 'three_actor_draw', 0, { type: 'draw.offer' }),
   );
   assert.equal(rejected.status, 'rejected');
-  assert.equal(rejected.status === 'rejected' ? rejected.gameCode : null, 'two-player-lifecycle-required');
+  assert.equal(rejected.status === 'rejected' ? rejected.gameCode : null, 'two-human-player-lifecycle-required');
 
   const revoked = await setupMatch(services, false);
   await services.pool.query(
@@ -860,6 +860,31 @@ test('loopback TLS/WSS commits before ACK/broadcast and reconciliation repairs a
     });
     assert.equal(resumable.status, 200);
     assert.equal((resumable.body as { matches: unknown[] }).matches.length, 1);
+    const preflightHeaders = {
+      'Access-Control-Request-Method': 'GET',
+      'Access-Control-Request-Headers': 'authorization',
+    };
+    const matchQueryPreflight = await httpsJson({
+      origin: listener.origin, method: 'OPTIONS', path: `/v1/matches/${match.matchId}?sinceRevision=0`, ca: tls.cert,
+      requestOrigin: 'https://app.test', headers: preflightHeaders,
+    });
+    assert.equal(matchQueryPreflight.status, 204);
+    assert.equal(matchQueryPreflight.headers['access-control-allow-origin'], 'https://app.test');
+    assert.equal(matchQueryPreflight.headers['access-control-allow-methods'], 'GET, POST, PUT');
+    assert.equal(matchQueryPreflight.headers['access-control-allow-headers'], 'Authorization, Content-Type');
+    for (const path of [
+      `/v1/matches/${match.matchId}?sessionToken=secret`,
+      `/v1/matches/${match.matchId}?unknown=0`,
+      `/v1/matches/${match.matchId}?sinceRevision=0&sinceRevision=1`,
+      `/v1/matches/${match.matchId}?sinceRevision=not-an-integer`,
+      '/v1/matches?sinceRevision=0',
+    ]) {
+      const deniedPreflight = await httpsJson({
+        origin: listener.origin, method: 'OPTIONS', path, ca: tls.cert,
+        requestOrigin: 'https://app.test', headers: preflightHeaders,
+      });
+      assert.equal(deniedPreflight.status, 400, path);
+    }
     const queryCredential = await httpsJson({
       origin: listener.origin, method: 'GET', path: `/v1/matches/${match.matchId}?sessionToken=secret`, ca: tls.cert,
     });

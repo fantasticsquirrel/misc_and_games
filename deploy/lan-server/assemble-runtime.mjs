@@ -26,6 +26,7 @@ const internalLocations = new Map([
   ['@little-game-hub/game-core', 'packages/game-core'],
   ['@little-game-hub/game-chess', 'packages/game-chess'],
   ['@little-game-hub/game-checkers', 'packages/game-checkers'],
+  ['@little-game-hub/game-capture-globe', 'packages/game-capture-globe'],
   ['@little-game-hub/protocol', 'packages/protocol'],
 ]);
 const assembled = new Map();
@@ -178,7 +179,7 @@ if (JSON.stringify(migrationFiles) !== JSON.stringify([...migrationNames].sort()
 await writeFile(join(runtime, 'schema-migrations.json'), `${JSON.stringify(migrationNames, null, 2)}\n`, 'utf8');
 const modules = await import(`file://${join(runtime, 'server', 'dist', 'src', 'modules.js')}`);
 const gameIds = modules.createProductionRegistry().manifests().map(manifest => manifest.gameId).sort();
-if (JSON.stringify(gameIds) !== JSON.stringify(['checkers.american.v1', 'chess.casual.v1'])) {
+if (JSON.stringify(gameIds) !== JSON.stringify(['capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1'])) {
   throw new Error('Production game registry differs from the reviewed LAN release set');
 }
 await writeFile(join(runtime, 'runtime-games.json'), `${JSON.stringify(gameIds, null, 2)}\n`, 'utf8');

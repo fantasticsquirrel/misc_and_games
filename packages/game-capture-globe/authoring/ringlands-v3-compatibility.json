@@ -1,0 +1,96 @@
+{
+  "map": {"id": "ringlands-v3", "name": "Ringlands Continents", "version": 3},
+  "regions": [
+    {
+      "id": "veyra", "name": "Veyran Expanse", "bonus": 9, "color": "#718f72",
+      "territories": [
+        ["veyra-1", "Skallin Reach"], ["veyra-2", "Whitepine Coast"],
+        ["veyra-3", "Ternwatch"], ["veyra-4", "Rook Highlands"],
+        ["veyra-5", "Far Harbors"], ["veyra-6", "Alder March"],
+        ["veyra-7", "Glass Prairie"], ["veyra-8", "Mere Crown"],
+        ["veyra-9", "Ironwater"], ["veyra-10", "Long Gulf"],
+        ["veyra-11", "Wolfwood"], ["veyra-12", "Greenfold"],
+        ["veyra-13", "Lake Aster"], ["veyra-14", "Red Basin"],
+        ["veyra-15", "Knife Cape"], ["veyra-16", "Sable Lowlands"],
+        ["veyra-17", "Orchard Vale"], ["veyra-18", "Copper Run"],
+        ["veyra-19", "Southhorn"], ["veyra-20", "Stormfoot"]
+      ]
+    },
+    {
+      "id": "issara", "name": "Issaran Spine", "bonus": 5, "color": "#778fa1",
+      "territories": [
+        ["issara-1", "Needle North"], ["issara-2", "Blue Notch"],
+        ["issara-3", "Rain Ladder"], ["issara-4", "Cloud Step"],
+        ["issara-5", "Narrowfields"], ["issara-6", "Kite Pass"],
+        ["issara-7", "Juniper Stair"], ["issara-8", "Hanging Vale"],
+        ["issara-9", "Spinefoot"]
+      ]
+    },
+    {
+      "id": "oruna", "name": "Orunan Crescent", "bonus": 7, "color": "#ae8463",
+      "territories": [
+        ["oruna-1", "Dawn Cliffs"], ["oruna-2", "Gold Canopy"],
+        ["oruna-3", "Amber Crown"], ["oruna-4", "Sunward"],
+        ["oruna-5", "Saffron Hook"], ["oruna-6", "Inner Haven"],
+        ["oruna-7", "Pearl Bight"], ["oruna-8", "Reed Arc"],
+        ["oruna-9", "Crescent Fields"], ["oruna-10", "Lotus Bend"],
+        ["oruna-11", "Evening Horn"]
+      ]
+    },
+    {
+      "id": "keth", "name": "Kethra", "bonus": 4, "color": "#887a9b",
+      "territories": [
+        ["keth-1", "West Lantern"], ["keth-2", "Heather Sound"],
+        ["keth-3", "Stone Orchard"], ["keth-4", "Velvet Moor"],
+        ["keth-5", "Quiet Forge"], ["keth-6", "Salt Garden"],
+        ["keth-7", "South Loom"], ["keth-8", "Violet Strand"]
+      ]
+    }
+  ],
+  "seaRoutes": [
+    ["issara-2", "veyra-4"], ["issara-3", "oruna-1"],
+    ["issara-6", "oruna-6"], ["issara-6", "veyra-15"],
+    ["issara-9", "keth-4"], ["keth-2", "veyra-20"],
+    ["keth-6", "oruna-11"]
+  ],
+  "landEdges": [
+    ["issara-1", "issara-2"], ["issara-2", "issara-3"],
+    ["issara-3", "issara-4"], ["issara-4", "issara-5"],
+    ["issara-5", "issara-6"], ["issara-6", "issara-7"],
+    ["issara-7", "issara-8"], ["issara-8", "issara-9"],
+    ["keth-1", "keth-2"], ["keth-2", "keth-3"],
+    ["keth-2", "keth-7"], ["keth-3", "keth-4"],
+    ["keth-3", "keth-7"], ["keth-4", "keth-5"],
+    ["keth-4", "keth-7"], ["keth-4", "keth-8"],
+    ["keth-5", "keth-6"], ["keth-5", "keth-8"],
+    ["keth-6", "keth-8"], ["keth-7", "keth-8"],
+    ["oruna-1", "oruna-2"], ["oruna-10", "oruna-11"],
+    ["oruna-10", "oruna-9"], ["oruna-11", "oruna-6"],
+    ["oruna-2", "oruna-3"], ["oruna-3", "oruna-4"],
+    ["oruna-4", "oruna-5"], ["oruna-5", "oruna-6"],
+    ["oruna-5", "oruna-7"], ["oruna-7", "oruna-8"],
+    ["oruna-8", "oruna-9"],
+    ["veyra-1", "veyra-2"], ["veyra-1", "veyra-6"],
+    ["veyra-10", "veyra-14"], ["veyra-10", "veyra-15"],
+    ["veyra-10", "veyra-5"], ["veyra-10", "veyra-9"],
+    ["veyra-11", "veyra-12"], ["veyra-11", "veyra-16"],
+    ["veyra-11", "veyra-6"], ["veyra-12", "veyra-13"],
+    ["veyra-12", "veyra-16"], ["veyra-12", "veyra-17"],
+    ["veyra-12", "veyra-6"], ["veyra-12", "veyra-7"],
+    ["veyra-13", "veyra-14"], ["veyra-13", "veyra-17"],
+    ["veyra-13", "veyra-18"], ["veyra-13", "veyra-7"],
+    ["veyra-13", "veyra-8"], ["veyra-14", "veyra-15"],
+    ["veyra-14", "veyra-18"], ["veyra-14", "veyra-19"],
+    ["veyra-14", "veyra-8"], ["veyra-14", "veyra-9"],
+    ["veyra-15", "veyra-19"], ["veyra-16", "veyra-17"],
+    ["veyra-17", "veyra-18"], ["veyra-17", "veyra-20"],
+    ["veyra-18", "veyra-19"], ["veyra-18", "veyra-20"],
+    ["veyra-2", "veyra-3"], ["veyra-2", "veyra-6"],
+    ["veyra-2", "veyra-7"], ["veyra-3", "veyra-4"],
+    ["veyra-3", "veyra-7"], ["veyra-3", "veyra-8"],
+    ["veyra-4", "veyra-5"], ["veyra-4", "veyra-8"],
+    ["veyra-4", "veyra-9"], ["veyra-5", "veyra-9"],
+    ["veyra-6", "veyra-7"], ["veyra-7", "veyra-8"],
+    ["veyra-8", "veyra-9"]
+  ]
+}

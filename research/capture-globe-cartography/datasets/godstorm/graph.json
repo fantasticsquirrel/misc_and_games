@@ -1,0 +1,908 @@
+{
+  "schema_version": 1,
+  "dataset": "godstorm",
+  "map_name": "Risk GodStorm",
+  "source": {
+    "repository": "https://github.com/jibrankhan/Domination",
+    "git_hash": "aa7c1a205a93c0cb44b1517fad0d1ff9822fff84",
+    "path": "Domination/game/Risk/maps/godstorm.map",
+    "url": "https://github.com/jibrankhan/Domination/blob/aa7c1a205a93c0cb44b1517fad0d1ff9822fff84/Domination/game/Risk/maps/godstorm.map"
+  },
+  "processing": {
+    "raw_border_rows": 42,
+    "raw_directed_link_occurrences": 138,
+    "raw_distinct_directed_links": 138,
+    "raw_undirected_edge_count": 69,
+    "symmetrized": true,
+    "undirected_edge_count": 69
+  },
+  "validation": {
+    "asymmetric_links": [],
+    "duplicate_links": [],
+    "duplicate_border_sources": [],
+    "unknown_links": [],
+    "self_links": []
+  },
+  "regions": [
+    {
+      "id": 1,
+      "name": "Germania",
+      "raw_name": "Germania",
+      "bonus": 5,
+      "color": "green"
+    },
+    {
+      "id": 2,
+      "name": "Atlantis",
+      "raw_name": "Atlantis",
+      "bonus": 3,
+      "color": "magenta"
+    },
+    {
+      "id": 3,
+      "name": "Asia Minor",
+      "raw_name": "Asia_Minor",
+      "bonus": 3,
+      "color": "cyan"
+    },
+    {
+      "id": 4,
+      "name": "Africa",
+      "raw_name": "Africa",
+      "bonus": 5,
+      "color": "yellow"
+    },
+    {
+      "id": 5,
+      "name": "Europa",
+      "raw_name": "Europa",
+      "bonus": 7,
+      "color": "red"
+    },
+    {
+      "id": 6,
+      "name": "Hyrkania",
+      "raw_name": "Hyrkania",
+      "bonus": 2,
+      "color": "orange"
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "name": "Dacia",
+      "raw_name": "Dacia",
+      "region_id": 5,
+      "x": 355,
+      "y": 175,
+      "region": "Europa",
+      "region_bonus": 7
+    },
+    {
+      "id": 2,
+      "name": "Thracia",
+      "raw_name": "Thracia",
+      "region_id": 5,
+      "x": 403,
+      "y": 196,
+      "region": "Europa",
+      "region_bonus": 7
+    },
+    {
+      "id": 3,
+      "name": "Dalmatia",
+      "raw_name": "Dalmatia",
+      "region_id": 5,
+      "x": 316,
+      "y": 214,
+      "region": "Europa",
+      "region_bonus": 7
+    },
+    {
+      "id": 4,
+      "name": "Liguria",
+      "raw_name": "Liguria",
+      "region_id": 5,
+      "x": 265,
+      "y": 229,
+      "region": "Europa",
+      "region_bonus": 7
+    },
+    {
+      "id": 5,
+      "name": "Roma",
+      "raw_name": "Roma",
+      "region_id": 5,
+      "x": 294,
+      "y": 287,
+      "region": "Europa",
+      "region_bonus": 7
+    },
+    {
+      "id": 6,
+      "name": "Apulia",
+      "raw_name": "Apulia",
+      "region_id": 5,
+      "x": 327,
+      "y": 300,
+      "region": "Europa",
+      "region_bonus": 7
+    },
+    {
+      "id": 7,
+      "name": "Corsica",
+      "raw_name": "Corsica",
+      "region_id": 5,
+      "x": 259,
+      "y": 310,
+      "region": "Europa",
+      "region_bonus": 7
+    },
+    {
+      "id": 8,
+      "name": "Sicilia",
+      "raw_name": "Sicilia",
+      "region_id": 5,
+      "x": 343,
+      "y": 347,
+      "region": "Europa",
+      "region_bonus": 7
+    },
+    {
+      "id": 9,
+      "name": "Graecia",
+      "raw_name": "Graecia",
+      "region_id": 5,
+      "x": 401,
+      "y": 263,
+      "region": "Europa",
+      "region_bonus": 7
+    },
+    {
+      "id": 10,
+      "name": "Minoa",
+      "raw_name": "Minoa",
+      "region_id": 5,
+      "x": 445,
+      "y": 290,
+      "region": "Europa",
+      "region_bonus": 7
+    },
+    {
+      "id": 11,
+      "name": "Ionia",
+      "raw_name": "Ionia",
+      "region_id": 5,
+      "x": 476,
+      "y": 218,
+      "region": "Europa",
+      "region_bonus": 7
+    },
+    {
+      "id": 12,
+      "name": "Anatolia",
+      "raw_name": "Anatolia",
+      "region_id": 5,
+      "x": 540,
+      "y": 177,
+      "region": "Europa",
+      "region_bonus": 7
+    },
+    {
+      "id": 13,
+      "name": "Hibernia",
+      "raw_name": "Hibernia",
+      "region_id": 1,
+      "x": 86,
+      "y": 169,
+      "region": "Germania",
+      "region_bonus": 5
+    },
+    {
+      "id": 14,
+      "name": "Caledonia",
+      "raw_name": "Caledonia",
+      "region_id": 1,
+      "x": 142,
+      "y": 135,
+      "region": "Germania",
+      "region_bonus": 5
+    },
+    {
+      "id": 15,
+      "name": "Anglia",
+      "raw_name": "Anglia",
+      "region_id": 1,
+      "x": 142,
+      "y": 184,
+      "region": "Germania",
+      "region_bonus": 5
+    },
+    {
+      "id": 16,
+      "name": "Thule",
+      "raw_name": "Thule",
+      "region_id": 1,
+      "x": 210,
+      "y": 78,
+      "region": "Germania",
+      "region_bonus": 5
+    },
+    {
+      "id": 17,
+      "name": "Varangia",
+      "raw_name": "Varangia",
+      "region_id": 1,
+      "x": 314,
+      "y": 16,
+      "region": "Germania",
+      "region_bonus": 5
+    },
+    {
+      "id": 18,
+      "name": "Galicia",
+      "raw_name": "Galicia",
+      "region_id": 1,
+      "x": 330,
+      "y": 90,
+      "region": "Germania",
+      "region_bonus": 5
+    },
+    {
+      "id": 19,
+      "name": "Alemannia",
+      "raw_name": "Alemannia",
+      "region_id": 1,
+      "x": 231,
+      "y": 189,
+      "region": "Germania",
+      "region_bonus": 5
+    },
+    {
+      "id": 20,
+      "name": "Gaul",
+      "raw_name": "Gaul",
+      "region_id": 1,
+      "x": 188,
+      "y": 258,
+      "region": "Germania",
+      "region_bonus": 5
+    },
+    {
+      "id": 21,
+      "name": "Iberia",
+      "raw_name": "Iberia",
+      "region_id": 1,
+      "x": 148,
+      "y": 343,
+      "region": "Germania",
+      "region_bonus": 5
+    },
+    {
+      "id": 22,
+      "name": "Atlas",
+      "raw_name": "Atlas",
+      "region_id": 4,
+      "x": 173,
+      "y": 404,
+      "region": "Africa",
+      "region_bonus": 5
+    },
+    {
+      "id": 23,
+      "name": "Carthage",
+      "raw_name": "Carthage",
+      "region_id": 4,
+      "x": 290,
+      "y": 361,
+      "region": "Africa",
+      "region_bonus": 5
+    },
+    {
+      "id": 24,
+      "name": "Gaitulia",
+      "raw_name": "Gaitulia",
+      "region_id": 4,
+      "x": 257,
+      "y": 409,
+      "region": "Africa",
+      "region_bonus": 5
+    },
+    {
+      "id": 25,
+      "name": "Cyrenaica",
+      "raw_name": "Cyrenaica",
+      "region_id": 4,
+      "x": 386,
+      "y": 375,
+      "region": "Africa",
+      "region_bonus": 5
+    },
+    {
+      "id": 26,
+      "name": "Nubia",
+      "raw_name": "Nubia",
+      "region_id": 4,
+      "x": 447,
+      "y": 410,
+      "region": "Africa",
+      "region_bonus": 5
+    },
+    {
+      "id": 27,
+      "name": "Egypt",
+      "raw_name": "Egypt",
+      "region_id": 4,
+      "x": 517,
+      "y": 365,
+      "region": "Africa",
+      "region_bonus": 5
+    },
+    {
+      "id": 28,
+      "name": "Kush",
+      "raw_name": "Kush",
+      "region_id": 4,
+      "x": 583,
+      "y": 398,
+      "region": "Africa",
+      "region_bonus": 5
+    },
+    {
+      "id": 29,
+      "name": "Parthia",
+      "raw_name": "Parthia",
+      "region_id": 3,
+      "x": 648,
+      "y": 154,
+      "region": "Asia Minor",
+      "region_bonus": 3
+    },
+    {
+      "id": 30,
+      "name": "Sumer",
+      "raw_name": "Sumer",
+      "region_id": 3,
+      "x": 667,
+      "y": 234,
+      "region": "Asia Minor",
+      "region_bonus": 3
+    },
+    {
+      "id": 31,
+      "name": "Assyria",
+      "raw_name": "Assyria",
+      "region_id": 3,
+      "x": 611,
+      "y": 231,
+      "region": "Asia Minor",
+      "region_bonus": 3
+    },
+    {
+      "id": 32,
+      "name": "Phoenicia",
+      "raw_name": "Phoenicia",
+      "region_id": 3,
+      "x": 545,
+      "y": 267,
+      "region": "Asia Minor",
+      "region_bonus": 3
+    },
+    {
+      "id": 33,
+      "name": "Babylon",
+      "raw_name": "Babylon",
+      "region_id": 3,
+      "x": 614,
+      "y": 283,
+      "region": "Asia Minor",
+      "region_bonus": 3
+    },
+    {
+      "id": 34,
+      "name": "Sheba",
+      "raw_name": "Sheba",
+      "region_id": 3,
+      "x": 631,
+      "y": 359,
+      "region": "Asia Minor",
+      "region_bonus": 3
+    },
+    {
+      "id": 35,
+      "name": "Hesperide",
+      "raw_name": "Hesperide",
+      "region_id": 2,
+      "x": 37,
+      "y": 245,
+      "region": "Atlantis",
+      "region_bonus": 3
+    },
+    {
+      "id": 36,
+      "name": "Tritonis",
+      "raw_name": "Tritonis",
+      "region_id": 2,
+      "x": 35,
+      "y": 306,
+      "region": "Atlantis",
+      "region_bonus": 3
+    },
+    {
+      "id": 37,
+      "name": "Poseidonis",
+      "raw_name": "Poseidonis",
+      "region_id": 2,
+      "x": 18,
+      "y": 371,
+      "region": "Atlantis",
+      "region_bonus": 3
+    },
+    {
+      "id": 38,
+      "name": "Oricalcos",
+      "raw_name": "Oricalcos",
+      "region_id": 2,
+      "x": 55,
+      "y": 412,
+      "region": "Atlantis",
+      "region_bonus": 3
+    },
+    {
+      "id": 39,
+      "name": "Rus",
+      "raw_name": "Rus",
+      "region_id": 6,
+      "x": 475,
+      "y": 39,
+      "region": "Hyrkania",
+      "region_bonus": 2
+    },
+    {
+      "id": 40,
+      "name": "Scythia",
+      "raw_name": "Scythia",
+      "region_id": 6,
+      "x": 422,
+      "y": 103,
+      "region": "Hyrkania",
+      "region_bonus": 2
+    },
+    {
+      "id": 41,
+      "name": "Cimmeria",
+      "raw_name": "Cimmeria",
+      "region_id": 6,
+      "x": 512,
+      "y": 91,
+      "region": "Hyrkania",
+      "region_bonus": 2
+    },
+    {
+      "id": 42,
+      "name": "Sarmathia",
+      "raw_name": "Sarmathia",
+      "region_id": 6,
+      "x": 621,
+      "y": 67,
+      "region": "Hyrkania",
+      "region_bonus": 2
+    }
+  ],
+  "edges": [
+    {
+      "source": 1,
+      "target": 2,
+      "source_name": "Dacia",
+      "target_name": "Thracia"
+    },
+    {
+      "source": 1,
+      "target": 3,
+      "source_name": "Dacia",
+      "target_name": "Dalmatia"
+    },
+    {
+      "source": 1,
+      "target": 40,
+      "source_name": "Dacia",
+      "target_name": "Scythia"
+    },
+    {
+      "source": 2,
+      "target": 3,
+      "source_name": "Thracia",
+      "target_name": "Dalmatia"
+    },
+    {
+      "source": 2,
+      "target": 9,
+      "source_name": "Thracia",
+      "target_name": "Graecia"
+    },
+    {
+      "source": 3,
+      "target": 4,
+      "source_name": "Dalmatia",
+      "target_name": "Liguria"
+    },
+    {
+      "source": 3,
+      "target": 6,
+      "source_name": "Dalmatia",
+      "target_name": "Apulia"
+    },
+    {
+      "source": 3,
+      "target": 9,
+      "source_name": "Dalmatia",
+      "target_name": "Graecia"
+    },
+    {
+      "source": 4,
+      "target": 5,
+      "source_name": "Liguria",
+      "target_name": "Roma"
+    },
+    {
+      "source": 4,
+      "target": 20,
+      "source_name": "Liguria",
+      "target_name": "Gaul"
+    },
+    {
+      "source": 5,
+      "target": 6,
+      "source_name": "Roma",
+      "target_name": "Apulia"
+    },
+    {
+      "source": 5,
+      "target": 7,
+      "source_name": "Roma",
+      "target_name": "Corsica"
+    },
+    {
+      "source": 6,
+      "target": 8,
+      "source_name": "Apulia",
+      "target_name": "Sicilia"
+    },
+    {
+      "source": 6,
+      "target": 9,
+      "source_name": "Apulia",
+      "target_name": "Graecia"
+    },
+    {
+      "source": 8,
+      "target": 23,
+      "source_name": "Sicilia",
+      "target_name": "Carthage"
+    },
+    {
+      "source": 9,
+      "target": 10,
+      "source_name": "Graecia",
+      "target_name": "Minoa"
+    },
+    {
+      "source": 9,
+      "target": 11,
+      "source_name": "Graecia",
+      "target_name": "Ionia"
+    },
+    {
+      "source": 10,
+      "target": 11,
+      "source_name": "Minoa",
+      "target_name": "Ionia"
+    },
+    {
+      "source": 10,
+      "target": 27,
+      "source_name": "Minoa",
+      "target_name": "Egypt"
+    },
+    {
+      "source": 11,
+      "target": 12,
+      "source_name": "Ionia",
+      "target_name": "Anatolia"
+    },
+    {
+      "source": 12,
+      "target": 32,
+      "source_name": "Anatolia",
+      "target_name": "Phoenicia"
+    },
+    {
+      "source": 13,
+      "target": 14,
+      "source_name": "Hibernia",
+      "target_name": "Caledonia"
+    },
+    {
+      "source": 13,
+      "target": 15,
+      "source_name": "Hibernia",
+      "target_name": "Anglia"
+    },
+    {
+      "source": 13,
+      "target": 35,
+      "source_name": "Hibernia",
+      "target_name": "Hesperide"
+    },
+    {
+      "source": 14,
+      "target": 15,
+      "source_name": "Caledonia",
+      "target_name": "Anglia"
+    },
+    {
+      "source": 14,
+      "target": 16,
+      "source_name": "Caledonia",
+      "target_name": "Thule"
+    },
+    {
+      "source": 15,
+      "target": 19,
+      "source_name": "Anglia",
+      "target_name": "Alemannia"
+    },
+    {
+      "source": 15,
+      "target": 20,
+      "source_name": "Anglia",
+      "target_name": "Gaul"
+    },
+    {
+      "source": 16,
+      "target": 17,
+      "source_name": "Thule",
+      "target_name": "Varangia"
+    },
+    {
+      "source": 16,
+      "target": 19,
+      "source_name": "Thule",
+      "target_name": "Alemannia"
+    },
+    {
+      "source": 17,
+      "target": 18,
+      "source_name": "Varangia",
+      "target_name": "Galicia"
+    },
+    {
+      "source": 17,
+      "target": 39,
+      "source_name": "Varangia",
+      "target_name": "Rus"
+    },
+    {
+      "source": 18,
+      "target": 19,
+      "source_name": "Galicia",
+      "target_name": "Alemannia"
+    },
+    {
+      "source": 19,
+      "target": 20,
+      "source_name": "Alemannia",
+      "target_name": "Gaul"
+    },
+    {
+      "source": 20,
+      "target": 21,
+      "source_name": "Gaul",
+      "target_name": "Iberia"
+    },
+    {
+      "source": 21,
+      "target": 22,
+      "source_name": "Iberia",
+      "target_name": "Atlas"
+    },
+    {
+      "source": 21,
+      "target": 38,
+      "source_name": "Iberia",
+      "target_name": "Oricalcos"
+    },
+    {
+      "source": 22,
+      "target": 23,
+      "source_name": "Atlas",
+      "target_name": "Carthage"
+    },
+    {
+      "source": 22,
+      "target": 24,
+      "source_name": "Atlas",
+      "target_name": "Gaitulia"
+    },
+    {
+      "source": 22,
+      "target": 38,
+      "source_name": "Atlas",
+      "target_name": "Oricalcos"
+    },
+    {
+      "source": 23,
+      "target": 24,
+      "source_name": "Carthage",
+      "target_name": "Gaitulia"
+    },
+    {
+      "source": 23,
+      "target": 25,
+      "source_name": "Carthage",
+      "target_name": "Cyrenaica"
+    },
+    {
+      "source": 24,
+      "target": 25,
+      "source_name": "Gaitulia",
+      "target_name": "Cyrenaica"
+    },
+    {
+      "source": 24,
+      "target": 26,
+      "source_name": "Gaitulia",
+      "target_name": "Nubia"
+    },
+    {
+      "source": 25,
+      "target": 26,
+      "source_name": "Cyrenaica",
+      "target_name": "Nubia"
+    },
+    {
+      "source": 25,
+      "target": 27,
+      "source_name": "Cyrenaica",
+      "target_name": "Egypt"
+    },
+    {
+      "source": 26,
+      "target": 27,
+      "source_name": "Nubia",
+      "target_name": "Egypt"
+    },
+    {
+      "source": 26,
+      "target": 28,
+      "source_name": "Nubia",
+      "target_name": "Kush"
+    },
+    {
+      "source": 27,
+      "target": 28,
+      "source_name": "Egypt",
+      "target_name": "Kush"
+    },
+    {
+      "source": 27,
+      "target": 32,
+      "source_name": "Egypt",
+      "target_name": "Phoenicia"
+    },
+    {
+      "source": 28,
+      "target": 34,
+      "source_name": "Kush",
+      "target_name": "Sheba"
+    },
+    {
+      "source": 29,
+      "target": 30,
+      "source_name": "Parthia",
+      "target_name": "Sumer"
+    },
+    {
+      "source": 29,
+      "target": 31,
+      "source_name": "Parthia",
+      "target_name": "Assyria"
+    },
+    {
+      "source": 29,
+      "target": 42,
+      "source_name": "Parthia",
+      "target_name": "Sarmathia"
+    },
+    {
+      "source": 30,
+      "target": 31,
+      "source_name": "Sumer",
+      "target_name": "Assyria"
+    },
+    {
+      "source": 30,
+      "target": 33,
+      "source_name": "Sumer",
+      "target_name": "Babylon"
+    },
+    {
+      "source": 31,
+      "target": 32,
+      "source_name": "Assyria",
+      "target_name": "Phoenicia"
+    },
+    {
+      "source": 31,
+      "target": 33,
+      "source_name": "Assyria",
+      "target_name": "Babylon"
+    },
+    {
+      "source": 32,
+      "target": 33,
+      "source_name": "Phoenicia",
+      "target_name": "Babylon"
+    },
+    {
+      "source": 32,
+      "target": 34,
+      "source_name": "Phoenicia",
+      "target_name": "Sheba"
+    },
+    {
+      "source": 33,
+      "target": 34,
+      "source_name": "Babylon",
+      "target_name": "Sheba"
+    },
+    {
+      "source": 35,
+      "target": 36,
+      "source_name": "Hesperide",
+      "target_name": "Tritonis"
+    },
+    {
+      "source": 36,
+      "target": 37,
+      "source_name": "Tritonis",
+      "target_name": "Poseidonis"
+    },
+    {
+      "source": 37,
+      "target": 38,
+      "source_name": "Poseidonis",
+      "target_name": "Oricalcos"
+    },
+    {
+      "source": 39,
+      "target": 40,
+      "source_name": "Rus",
+      "target_name": "Scythia"
+    },
+    {
+      "source": 39,
+      "target": 41,
+      "source_name": "Rus",
+      "target_name": "Cimmeria"
+    },
+    {
+      "source": 39,
+      "target": 42,
+      "source_name": "Rus",
+      "target_name": "Sarmathia"
+    },
+    {
+      "source": 40,
+      "target": 41,
+      "source_name": "Scythia",
+      "target_name": "Cimmeria"
+    },
+    {
+      "source": 41,
+      "target": 42,
+      "source_name": "Cimmeria",
+      "target_name": "Sarmathia"
+    }
+  ]
+}

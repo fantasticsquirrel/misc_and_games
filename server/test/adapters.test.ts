@@ -2,14 +2,42 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { checkersGameModule } from '@little-game-hub/game-checkers/module';
 import { chessGameModule } from '@little-game-hub/game-chess/module';
+import { captureGlobeGameModule } from '@little-game-hub/game-capture-globe/module';
 import { createProductionRegistry } from '../src/modules.js';
 
 const noRandom = { integer: () => 0 };
 
-test('production registry exposes concrete Chess and Checkers modules but no test game', () => {
+test('production registry exposes concrete Chess, Checkers, and Capture modules but no test game', () => {
   const gameIds = createProductionRegistry().manifests().map(manifest => manifest.gameId).sort();
-  assert.deepEqual(gameIds, ['checkers.american.v1', 'chess.casual.v1']);
+  assert.deepEqual(gameIds, ['capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1']);
   assert.equal(gameIds.some(id => id.startsWith('test.')), false);
+});
+
+test('Capture adapter accepts a complete setup transition and privately projects hands', () => {
+  const state = captureGlobeGameModule.createGame(
+    { mapId: 'meridian-reach-v1', seed: 19 }, ['seat_1', 'seat_2', 'seat_3'], { random: noRandom },
+  );
+  assert.deepEqual(captureGlobeGameModule.getPhase(state).eligibleActors, ['seat_1']);
+  const started = captureGlobeGameModule.applyAction(
+    state, 'seat_1', { type: 'begin-deploy' }, { commandId: 'deploy', nowMs: 1, random: noRandom },
+  );
+  assert.equal(started.accepted, true);
+  assert.equal(captureGlobeGameModule.deserializeState(captureGlobeGameModule.serializeState(state)).valid, true);
+  const actor = captureGlobeGameModule.projectState(state, { kind: 'actor', actorId: 'seat_1' });
+  const spectator = captureGlobeGameModule.projectState(state, { kind: 'spectator' });
+  assert.deepEqual(actor.hand, []);
+  assert.deepEqual(spectator.hand, []);
+  assert.equal('deck' in spectator, false);
+  assert.equal('rngState' in spectator, false);
+  assert.deepEqual(([1,2,3,4,5] as const).map(level=>captureGlobeGameModule.computerActionBudget(level)),[20,28,36,48,64]);
+  const legacy=captureGlobeGameModule.createGame({mapId:'ringlands',seed:19},['seat_1','seat_2'],{random:noRandom});
+  assert.equal(captureGlobeGameModule.deserializeState(captureGlobeGameModule.serializeState(legacy)).valid,true);
+  const priorVersion=captureGlobeGameModule.createGame({mapId:'ringlands-v2',seed:19},['seat_1','seat_2'],{random:noRandom});
+  assert.equal(captureGlobeGameModule.deserializeState(captureGlobeGameModule.serializeState(priorVersion)).valid,true);
+  const priorV3=captureGlobeGameModule.createGame({mapId:'ringlands-v3',seed:19},['seat_1','seat_2'],{random:noRandom});
+  assert.equal(captureGlobeGameModule.deserializeState(captureGlobeGameModule.serializeState(priorV3)).valid,true);
+  const shattered=captureGlobeGameModule.createGame({mapId:'shattered-reaches-v1',seed:19},['seat_1','seat_2'],{random:noRandom});
+  assert.equal(captureGlobeGameModule.deserializeState(captureGlobeGameModule.serializeState(shattered)).valid,true);
 });
 
 test('Chess adapter explicitly rejects legacy-engine no-ops and accepts a legal move', () => {

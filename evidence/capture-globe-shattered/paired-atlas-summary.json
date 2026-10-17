@@ -1,0 +1,189 @@
+{
+  "completion": {
+    "games": 1290,
+    "completed": 1245,
+    "censored": 45,
+    "interval": {
+      "estimate": 0.9651162790697675,
+      "low": 0.9536422743529568,
+      "high": 0.9738282908228731,
+      "confidence": 0.95
+    },
+    "pacingClasses": {
+      "completed": 1245,
+      "policy-stopped": 0,
+      "long-no-conquest-window": 0,
+      "still-changing-at-cap": 45
+    }
+  },
+  "cases": [
+    {
+      "map": "globe",
+      "n": 2,
+      "games": 30,
+      "completed": 28,
+      "censored": 2,
+      "actions": {
+        "p50": 343,
+        "p95": 6629,
+        "max": 12000
+      }
+    },
+    {
+      "map": "globe",
+      "n": 3,
+      "games": 45,
+      "completed": 45,
+      "censored": 0,
+      "actions": {
+        "p50": 723,
+        "p95": 5957,
+        "max": 11547
+      }
+    },
+    {
+      "map": "globe",
+      "n": 4,
+      "games": 60,
+      "completed": 58,
+      "censored": 2,
+      "actions": {
+        "p50": 1317,
+        "p95": 7626,
+        "max": 12000
+      }
+    },
+    {
+      "map": "globe",
+      "n": 5,
+      "games": 75,
+      "completed": 73,
+      "censored": 2,
+      "actions": {
+        "p50": 1933,
+        "p95": 7651,
+        "max": 12000
+      }
+    },
+    {
+      "map": "globe",
+      "n": 6,
+      "games": 90,
+      "completed": 82,
+      "censored": 8,
+      "actions": {
+        "p50": 2152,
+        "p95": 12000,
+        "max": 12000
+      }
+    },
+    {
+      "map": "globe",
+      "n": 7,
+      "games": 105,
+      "completed": 93,
+      "censored": 12,
+      "actions": {
+        "p50": 2276,
+        "p95": 12000,
+        "max": 12000
+      }
+    },
+    {
+      "map": "globe",
+      "n": 8,
+      "games": 120,
+      "completed": 114,
+      "censored": 6,
+      "actions": {
+        "p50": 2679,
+        "p95": 10735,
+        "max": 12000
+      }
+    },
+    {
+      "map": "shattered-reaches-v1",
+      "n": 2,
+      "games": 30,
+      "completed": 30,
+      "censored": 0,
+      "actions": {
+        "p50": 353,
+        "p95": 1111,
+        "max": 2499
+      }
+    },
+    {
+      "map": "shattered-reaches-v1",
+      "n": 3,
+      "games": 45,
+      "completed": 45,
+      "censored": 0,
+      "actions": {
+        "p50": 886,
+        "p95": 3287,
+        "max": 6680
+      }
+    },
+    {
+      "map": "shattered-reaches-v1",
+      "n": 4,
+      "games": 60,
+      "completed": 59,
+      "censored": 1,
+      "actions": {
+        "p50": 1733,
+        "p95": 6605,
+        "max": 12000
+      }
+    },
+    {
+      "map": "shattered-reaches-v1",
+      "n": 5,
+      "games": 75,
+      "completed": 73,
+      "censored": 2,
+      "actions": {
+        "p50": 1710,
+        "p95": 6024,
+        "max": 12000
+      }
+    },
+    {
+      "map": "shattered-reaches-v1",
+      "n": 6,
+      "games": 90,
+      "completed": 89,
+      "censored": 1,
+      "actions": {
+        "p50": 2307,
+        "p95": 5042,
+        "max": 12000
+      }
+    },
+    {
+      "map": "shattered-reaches-v1",
+      "n": 7,
+      "games": 105,
+      "completed": 103,
+      "censored": 2,
+      "actions": {
+        "p50": 1974,
+        "p95": 7489,
+        "max": 12000
+      }
+    },
+    {
+      "map": "shattered-reaches-v1",
+      "n": 8,
+      "games": 120,
+      "completed": 113,
+      "censored": 7,
+      "actions": {
+        "p50": 2355,
+        "p95": 12000,
+        "max": 12000
+      }
+    }
+  ]
+}

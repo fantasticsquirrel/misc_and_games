@@ -1,0 +1,891 @@
+{
+  "dataset": "lotr-independent",
+  "source": {
+    "repository": "https://github.com/pantinor/lotr-risk",
+    "git_hash": "cf96bf0becbc58cf7c06e7c0969b80c994074175",
+    "path": "src/main/java/lotr/TerritoryCard.java",
+    "url": "https://github.com/pantinor/lotr-risk/blob/cf96bf0becbc58cf7c06e7c0969b80c994074175/src/main/java/lotr/TerritoryCard.java"
+  },
+  "counts": {
+    "nodes": 64,
+    "edges": 101,
+    "regions": 9
+  },
+  "handshake": {
+    "degree_sum": 202,
+    "twice_edge_count": 202,
+    "holds": true
+  },
+  "region_sizes": {
+    "full_list": [
+      {
+        "region": "Arnor",
+        "size": 11
+      },
+      {
+        "region": "Gondor",
+        "size": 10
+      },
+      {
+        "region": "Rhovanion",
+        "size": 8
+      },
+      {
+        "region": "Rohan",
+        "size": 7
+      },
+      {
+        "region": "Eriador",
+        "size": 7
+      },
+      {
+        "region": "Mordor",
+        "size": 6
+      },
+      {
+        "region": "Haradawaith",
+        "size": 6
+      },
+      {
+        "region": "Mirkwood",
+        "size": 5
+      },
+      {
+        "region": "Rhun",
+        "size": 4
+      }
+    ],
+    "mean": 7.111111,
+    "median": 7,
+    "population_sd": 2.131481,
+    "min": 4,
+    "max": 11,
+    "range": 7,
+    "histogram": {
+      "4": 1,
+      "5": 1,
+      "6": 2,
+      "7": 2,
+      "8": 1,
+      "10": 1,
+      "11": 1
+    }
+  },
+  "degree": {
+    "full_list": [
+      {
+        "id": 1,
+        "name": "Old Forest",
+        "degree": 4
+      },
+      {
+        "id": 2,
+        "name": "Buckland",
+        "degree": 4
+      },
+      {
+        "id": 3,
+        "name": "South Downs",
+        "degree": 4
+      },
+      {
+        "id": 4,
+        "name": "Weather Hills",
+        "degree": 5
+      },
+      {
+        "id": 5,
+        "name": "Eastern Angmar",
+        "degree": 2
+      },
+      {
+        "id": 6,
+        "name": "Rhudaur",
+        "degree": 3
+      },
+      {
+        "id": 7,
+        "name": "Forodwaith",
+        "degree": 6
+      },
+      {
+        "id": 8,
+        "name": "Angmar",
+        "degree": 2
+      },
+      {
+        "id": 9,
+        "name": "North Downs",
+        "degree": 2
+      },
+      {
+        "id": 10,
+        "name": "Fornost",
+        "degree": 5
+      },
+      {
+        "id": 11,
+        "name": "Borderlands",
+        "degree": 7
+      },
+      {
+        "id": 12,
+        "name": "Ithilien",
+        "degree": 4
+      },
+      {
+        "id": 13,
+        "name": "Anfalas",
+        "degree": 3
+      },
+      {
+        "id": 14,
+        "name": "Lebennin",
+        "degree": 3
+      },
+      {
+        "id": 15,
+        "name": "Druwaith Iaur",
+        "degree": 2
+      },
+      {
+        "id": 16,
+        "name": "Belfalas",
+        "degree": 4
+      },
+      {
+        "id": 17,
+        "name": "Andrast",
+        "degree": 1
+      },
+      {
+        "id": 18,
+        "name": "Vale Of Erech",
+        "degree": 2
+      },
+      {
+        "id": 19,
+        "name": "Minas Tirith",
+        "degree": 3
+      },
+      {
+        "id": 20,
+        "name": "South Ithilien",
+        "degree": 2
+      },
+      {
+        "id": 21,
+        "name": "Lamedon",
+        "degree": 3
+      },
+      {
+        "id": 22,
+        "name": "Brown Lands",
+        "degree": 6
+      },
+      {
+        "id": 23,
+        "name": "Dead Marshes",
+        "degree": 4
+      },
+      {
+        "id": 24,
+        "name": "The Wold",
+        "degree": 4
+      },
+      {
+        "id": 25,
+        "name": "Gladden Fields",
+        "degree": 3
+      },
+      {
+        "id": 26,
+        "name": "Emyn Muil",
+        "degree": 5
+      },
+      {
+        "id": 27,
+        "name": "Moria",
+        "degree": 2
+      },
+      {
+        "id": 28,
+        "name": "Rhun Hills",
+        "degree": 1
+      },
+      {
+        "id": 29,
+        "name": "Lorien",
+        "degree": 3
+      },
+      {
+        "id": 30,
+        "name": "Eregion",
+        "degree": 3
+      },
+      {
+        "id": 31,
+        "name": "Minhiriath",
+        "degree": 6
+      },
+      {
+        "id": 32,
+        "name": "Gap Of Rohan",
+        "degree": 5
+      },
+      {
+        "id": 33,
+        "name": "Dunland",
+        "degree": 3
+      },
+      {
+        "id": 34,
+        "name": "Enedwaith",
+        "degree": 3
+      },
+      {
+        "id": 35,
+        "name": "Fangorn",
+        "degree": 3
+      },
+      {
+        "id": 36,
+        "name": "West Rohan",
+        "degree": 2
+      },
+      {
+        "id": 37,
+        "name": "The Shire",
+        "degree": 2
+      },
+      {
+        "id": 38,
+        "name": "Evendim Hills",
+        "degree": 3
+      },
+      {
+        "id": 39,
+        "name": "Mithlond",
+        "degree": 6
+      },
+      {
+        "id": 40,
+        "name": "Lune Valley",
+        "degree": 4
+      },
+      {
+        "id": 41,
+        "name": "Tower Hills",
+        "degree": 4
+      },
+      {
+        "id": 42,
+        "name": "Harlindon",
+        "degree": 1
+      },
+      {
+        "id": 43,
+        "name": "Forlindon",
+        "degree": 1
+      },
+      {
+        "id": 44,
+        "name": "Udun Vale",
+        "degree": 2
+      },
+      {
+        "id": 45,
+        "name": "Minas Morgul",
+        "degree": 2
+      },
+      {
+        "id": 46,
+        "name": "Barad Dur",
+        "degree": 2
+      },
+      {
+        "id": 47,
+        "name": "Gorgoroth",
+        "degree": 4
+      },
+      {
+        "id": 48,
+        "name": "Nurn",
+        "degree": 1
+      },
+      {
+        "id": 49,
+        "name": "Mount Doom",
+        "degree": 3
+      },
+      {
+        "id": 50,
+        "name": "Harad",
+        "degree": 3
+      },
+      {
+        "id": 51,
+        "name": "Deep Harad",
+        "degree": 2
+      },
+      {
+        "id": 52,
+        "name": "Umbar",
+        "degree": 3
+      },
+      {
+        "id": 53,
+        "name": "Near Harad",
+        "degree": 2
+      },
+      {
+        "id": 54,
+        "name": "Khand",
+        "degree": 1
+      },
+      {
+        "id": 55,
+        "name": "Harondor",
+        "degree": 2
+      },
+      {
+        "id": 56,
+        "name": "Eastern Mirkwood",
+        "degree": 4
+      },
+      {
+        "id": 57,
+        "name": "South Mirkwood",
+        "degree": 4
+      },
+      {
+        "id": 58,
+        "name": "Carrock",
+        "degree": 4
+      },
+      {
+        "id": 59,
+        "name": "Anduin Valley",
+        "degree": 5
+      },
+      {
+        "id": 60,
+        "name": "North Mirkwood",
+        "degree": 3
+      },
+      {
+        "id": 61,
+        "name": "Esgaroth",
+        "degree": 2
+      },
+      {
+        "id": 62,
+        "name": "South Rhun",
+        "degree": 2
+      },
+      {
+        "id": 63,
+        "name": "North Rhun",
+        "degree": 3
+      },
+      {
+        "id": 64,
+        "name": "Withered Heath",
+        "degree": 3
+      }
+    ],
+    "mean": 3.15625,
+    "median": 3.0,
+    "population_sd": 1.394394,
+    "min": 1,
+    "max": 7,
+    "range": 6,
+    "histogram": {
+      "1": 6,
+      "2": 17,
+      "3": 18,
+      "4": 13,
+      "5": 5,
+      "6": 4,
+      "7": 1
+    }
+  },
+  "regions": [
+    {
+      "id": 1,
+      "name": "Arnor",
+      "bonus": 7,
+      "size": 11,
+      "bonus_per_node": 0.636364,
+      "internal_edges": 17,
+      "external_edges": 10,
+      "boundary_nodes": [
+        {
+          "id": 2,
+          "name": "Buckland"
+        },
+        {
+          "id": 3,
+          "name": "South Downs"
+        },
+        {
+          "id": 5,
+          "name": "Eastern Angmar"
+        },
+        {
+          "id": 6,
+          "name": "Rhudaur"
+        },
+        {
+          "id": 7,
+          "name": "Forodwaith"
+        },
+        {
+          "id": 11,
+          "name": "Borderlands"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Gondor",
+      "bonus": 7,
+      "size": 10,
+      "bonus_per_node": 0.7,
+      "internal_edges": 10,
+      "external_edges": 7,
+      "boundary_nodes": [
+        {
+          "id": 12,
+          "name": "Ithilien"
+        },
+        {
+          "id": 15,
+          "name": "Druwaith Iaur"
+        },
+        {
+          "id": 16,
+          "name": "Belfalas"
+        },
+        {
+          "id": 19,
+          "name": "Minas Tirith"
+        },
+        {
+          "id": 20,
+          "name": "South Ithilien"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Rhovanion",
+      "bonus": 5,
+      "size": 8,
+      "bonus_per_node": 0.625,
+      "internal_edges": 8,
+      "external_edges": 12,
+      "boundary_nodes": [
+        {
+          "id": 22,
+          "name": "Brown Lands"
+        },
+        {
+          "id": 23,
+          "name": "Dead Marshes"
+        },
+        {
+          "id": 24,
+          "name": "The Wold"
+        },
+        {
+          "id": 25,
+          "name": "Gladden Fields"
+        },
+        {
+          "id": 26,
+          "name": "Emyn Muil"
+        },
+        {
+          "id": 27,
+          "name": "Moria"
+        },
+        {
+          "id": 29,
+          "name": "Lorien"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Rohan",
+      "bonus": 4,
+      "size": 7,
+      "bonus_per_node": 0.571429,
+      "internal_edges": 7,
+      "external_edges": 11,
+      "boundary_nodes": [
+        {
+          "id": 30,
+          "name": "Eregion"
+        },
+        {
+          "id": 31,
+          "name": "Minhiriath"
+        },
+        {
+          "id": 32,
+          "name": "Gap Of Rohan"
+        },
+        {
+          "id": 35,
+          "name": "Fangorn"
+        },
+        {
+          "id": 36,
+          "name": "West Rohan"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Eriador",
+      "bonus": 3,
+      "size": 7,
+      "bonus_per_node": 0.428571,
+      "internal_edges": 8,
+      "external_edges": 5,
+      "boundary_nodes": [
+        {
+          "id": 37,
+          "name": "The Shire"
+        },
+        {
+          "id": 38,
+          "name": "Evendim Hills"
+        },
+        {
+          "id": 39,
+          "name": "Mithlond"
+        },
+        {
+          "id": 40,
+          "name": "Lune Valley"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Mordor",
+      "bonus": 2,
+      "size": 6,
+      "bonus_per_node": 0.333333,
+      "internal_edges": 6,
+      "external_edges": 2,
+      "boundary_nodes": [
+        {
+          "id": 44,
+          "name": "Udun Vale"
+        },
+        {
+          "id": 45,
+          "name": "Minas Morgul"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Haradawaith",
+      "bonus": 2,
+      "size": 6,
+      "bonus_per_node": 0.333333,
+      "internal_edges": 5,
+      "external_edges": 3,
+      "boundary_nodes": [
+        {
+          "id": 52,
+          "name": "Umbar"
+        },
+        {
+          "id": 55,
+          "name": "Harondor"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Mirkwood",
+      "bonus": 4,
+      "size": 5,
+      "bonus_per_node": 0.8,
+      "internal_edges": 6,
+      "external_edges": 8,
+      "boundary_nodes": [
+        {
+          "id": 56,
+          "name": "Eastern Mirkwood"
+        },
+        {
+          "id": 57,
+          "name": "South Mirkwood"
+        },
+        {
+          "id": 58,
+          "name": "Carrock"
+        },
+        {
+          "id": 59,
+          "name": "Anduin Valley"
+        },
+        {
+          "id": 60,
+          "name": "North Mirkwood"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Rhun",
+      "bonus": 2,
+      "size": 4,
+      "bonus_per_node": 0.5,
+      "internal_edges": 3,
+      "external_edges": 4,
+      "boundary_nodes": [
+        {
+          "id": 61,
+          "name": "Esgaroth"
+        },
+        {
+          "id": 62,
+          "name": "South Rhun"
+        },
+        {
+          "id": 63,
+          "name": "North Rhun"
+        },
+        {
+          "id": 64,
+          "name": "Withered Heath"
+        }
+      ]
+    }
+  ],
+  "overall": {
+    "intra_region_edges": 70,
+    "inter_region_edges": 31,
+    "articulation_points": [
+      {
+        "id": 13,
+        "name": "Anfalas"
+      },
+      {
+        "id": 22,
+        "name": "Brown Lands"
+      },
+      {
+        "id": 39,
+        "name": "Mithlond"
+      },
+      {
+        "id": 47,
+        "name": "Gorgoroth"
+      },
+      {
+        "id": 50,
+        "name": "Harad"
+      },
+      {
+        "id": 53,
+        "name": "Near Harad"
+      }
+    ],
+    "bridges": [
+      {
+        "source": 13,
+        "target": 17,
+        "source_name": "Anfalas",
+        "target_name": "Andrast"
+      },
+      {
+        "source": 22,
+        "target": 28,
+        "source_name": "Brown Lands",
+        "target_name": "Rhun Hills"
+      },
+      {
+        "source": 39,
+        "target": 42,
+        "source_name": "Mithlond",
+        "target_name": "Harlindon"
+      },
+      {
+        "source": 39,
+        "target": 43,
+        "source_name": "Mithlond",
+        "target_name": "Forlindon"
+      },
+      {
+        "source": 47,
+        "target": 48,
+        "source_name": "Gorgoroth",
+        "target_name": "Nurn"
+      },
+      {
+        "source": 50,
+        "target": 53,
+        "source_name": "Harad",
+        "target_name": "Near Harad"
+      },
+      {
+        "source": 53,
+        "target": 54,
+        "source_name": "Near Harad",
+        "target_name": "Khand"
+      }
+    ],
+    "connected_components": {
+      "count": 1,
+      "components": [
+        {
+          "size": 64,
+          "node_ids": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51,
+            52,
+            53,
+            54,
+            55,
+            56,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64
+          ],
+          "nodes": [
+            "Old Forest",
+            "Buckland",
+            "South Downs",
+            "Weather Hills",
+            "Eastern Angmar",
+            "Rhudaur",
+            "Forodwaith",
+            "Angmar",
+            "North Downs",
+            "Fornost",
+            "Borderlands",
+            "Ithilien",
+            "Anfalas",
+            "Lebennin",
+            "Druwaith Iaur",
+            "Belfalas",
+            "Andrast",
+            "Vale Of Erech",
+            "Minas Tirith",
+            "South Ithilien",
+            "Lamedon",
+            "Brown Lands",
+            "Dead Marshes",
+            "The Wold",
+            "Gladden Fields",
+            "Emyn Muil",
+            "Moria",
+            "Rhun Hills",
+            "Lorien",
+            "Eregion",
+            "Minhiriath",
+            "Gap Of Rohan",
+            "Dunland",
+            "Enedwaith",
+            "Fangorn",
+            "West Rohan",
+            "The Shire",
+            "Evendim Hills",
+            "Mithlond",
+            "Lune Valley",
+            "Tower Hills",
+            "Harlindon",
+            "Forlindon",
+            "Udun Vale",
+            "Minas Morgul",
+            "Barad Dur",
+            "Gorgoroth",
+            "Nurn",
+            "Mount Doom",
+            "Harad",
+            "Deep Harad",
+            "Umbar",
+            "Near Harad",
+            "Khand",
+            "Harondor",
+            "Eastern Mirkwood",
+            "South Mirkwood",
+            "Carrock",
+            "Anduin Valley",
+            "North Mirkwood",
+            "Esgaroth",
+            "South Rhun",
+            "North Rhun",
+            "Withered Heath"
+          ]
+        }
+      ]
+    },
+    "average_shortest_path_length": 4.623016,
+    "shortest_path_pair_count": 2016,
+    "diameter": 10
+  }
+}

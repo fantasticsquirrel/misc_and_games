@@ -8,12 +8,12 @@ The server operations-readiness milestone did not edit mobile UI, Android source
 
 ## User flow
 
-Chess and Checkers keep their existing computer and same-device modes. From **New game**, choose **Play on local network** to enter the separate network flow. Opening or leaving it does not replace the offline position or write a remote position into an offline save.
+Chess, Checkers and Capture the Globe keep their computer and same-device modes. From **New game**, choose **Play on local network** to enter the separate network flow. Opening or leaving it does not replace the offline position or write a remote position into an offline save.
 
 1. Enter a numeric private/loopback IPv4 address, HTTPS port, and the server certificate identity (`sha256/...`). The certificate PIN identifies the selected server certificate; it is not a pairing/admission token.
 2. On first use, enter the one-time pairing code supplied out of band by the server operator. The Phase B identity response is the source of truth for server ID, certificate identity, protocol, games, versions, and capabilities.
-3. Create a room or join its separately scoped room code. Choose a seat, mark ready, and let the host start after both seats are ready.
-4. Play only from server-confirmed Chess or Checkers projections. The UI shows eligible moves, turn/check state, Chess promotion, Checkers forced continuation, pending confirmation, and terminal result.
+3. Create a room or join its separately scoped room code. Choose a seat, mark ready, and let the host start when the game’s required seats are ready. Capture hosts can configure 2–8 total human/computer seats and levels 1–5.
+4. Play only from server-confirmed Chess, Checkers or Capture projections. Capture exposes the current player’s private hand, public card counts, map/phase/action hints and an explicit **Continue computer turn** control; deck order and RNG state never render.
 5. Leaving a screen or disconnecting does not resign or leave the room. Use the confirmed **Resign match** and **Leave room** controls for those distinct durable operations. Either player can offer a draw; only the other player can accept or decline it. After a completed match, either player can offer one fresh rematch, with an optional side swap, and only the other player can accept or decline. Undo remains intentionally absent.
 
 Unsupported protocol/module/rules/schema/capability combinations fail with a useful update/unavailable state before a board renders.
@@ -24,6 +24,7 @@ Unsupported protocol/module/rules/schema/capability combinations fail with a use
 
 - The authenticated seat determines the actor; the app never sends a player/actor claim.
 - One command may be pending per match. The board is not optimistically replaced.
+- Bot advancement is also a human-actor-triggered pending command; spectators never receive that control. A lost acknowledgement retains its exact command ID/revision envelope until receipt replay and authoritative reconciliation; no client timer silently advances a bot.
 - A retry keeps the original command ID and exact payload. A new intention receives a new ID.
 - Game actions and match decisions share the same receipt/revision reconciliation path. Controls are rendered only when advertised by the authoritative match view and are disabled while a match request is pending or disconnected.
 - Explicit room leave has its own stable per-room command ID. A lost acknowledgement can be retried even after reconciliation observes that the server already removed the membership; the durable leave receipt returns the original result. Rejoining advances a membership generation, so an older leave retry cannot remove the new membership.
@@ -31,7 +32,7 @@ Unsupported protocol/module/rules/schema/capability combinations fail with a use
 - Only a matching accepted/rejected receipt plus a sufficiently new authoritative revision resolves pending state. An older ACK may resolve its command without rolling the displayed board backward.
 - App background/leave cancels owned requests and marks in-flight commands uncertain. Resume/reconnect retries the same uncertain command safely.
 - Connection generation, immutable transport/identity context, navigation epoch, match identity, and delivery ownership are checked after every awaited boundary before network retries, vault changes, state publication, or UI side effects. Stale callbacks cannot publish into a new server/game/screen.
-- Projected Chess/Checkers board, action hints, viewer, phase, lifecycle controls/offers, room/match IDs, game/version, revision, outcome, and events are validated before rendering.
+- Projected Chess/Checkers boards and Capture’s exact 48-territory/public-player/private-hand shape, action hints, viewer, phase, lifecycle controls/offers, computer-turn metadata, room/match IDs, game/version, revision, outcome, and events are validated before rendering.
 
 Remote state and credentials use separate paths from versioned offline saves. Remote matches never call the offline session codec or overwrite local positions.
 
@@ -58,7 +59,7 @@ The server accepts exactly one configured `allowedOrigin`. It is normally an exa
 
 ## Server endpoints used by the app
 
-`GET /v1/server` returns protocol/server identity and registered game manifests without credentials. Pair/resume, room/join/read/seat/readiness/start, resumable match listing, and match reconciliation retain their Phase B authorization and bounds. `POST /v1/matches/:matchId/actions` handles module actions; `POST /v1/matches/:matchId/commands` handles the explicit resign/draw/rematch allowlist through the same bounded actor-scoped receipt path. `POST /v1/rooms/:roomId/leave` performs an explicit generation-safe membership departure. Browsers authenticate all three with headers, never URL credentials.
+`GET /v1/server` returns protocol/server identity and registered game manifests without credentials. Pair/resume, room/join/read/seat/readiness/start, resumable match listing, and match reconciliation retain their authorization and bounds. `PUT /v1/rooms/:roomId/computers/:index` is the host-only Capture bot-seat control. `POST /v1/matches/:matchId/actions` handles module actions; `POST /v1/matches/:matchId/commands` handles lifecycle commands; `POST /v1/matches/:matchId/computers/advance` handles explicit bounded bot work with its own durable receipt. `POST /v1/rooms/:roomId/leave` performs an explicit generation-safe membership departure. Browsers authenticate mutations with headers, never URL credentials.
 
 HTTP action/lifecycle commits do not fan out through the WSS subscriber set in this milestone. All app clients therefore use periodic authoritative HTTP reconciliation; the real two-client test proves convergence after lost action/lifecycle acknowledgements. This limitation must remain documented if transports are mixed.
 

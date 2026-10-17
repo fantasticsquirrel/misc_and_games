@@ -1,0 +1,31 @@
+source,target,source_name,target_name
+1,2,Harpalus,Sea of Rains
+1,4,Harpalus,Bay of Dew
+1,5,Harpalus,Aristotle
+2,3,Sea of Rains,Ocean of Storms
+2,4,Sea of Rains,Bay of Dew
+2,5,Sea of Rains,Aristotle
+2,6,Sea of Rains,Sea of Serenity
+2,9,Sea of Rains,Rhaeticus
+2,11,Sea of Rains,Sea of Clouds
+3,4,Ocean of Storms,Bay of Dew
+3,10,Ocean of Storms,Byrgius
+3,11,Ocean of Storms,Sea of Clouds
+4,10,Bay of Dew,Byrgius
+5,6,Aristotle,Sea of Serenity
+5,7,Aristotle,Sea of Crisis
+6,7,Sea of Serenity,Sea of Crisis
+6,8,Sea of Serenity,Sea of Nectar
+6,9,Sea of Serenity,Rhaeticus
+7,8,Sea of Crisis,Sea of Nectar
+8,9,Sea of Nectar,Rhaeticus
+8,12,Sea of Nectar,Straight Wall
+9,11,Rhaeticus,Sea of Clouds
+9,12,Rhaeticus,Straight Wall
+10,11,Byrgius,Sea of Clouds
+10,13,Byrgius,Marsh of Diseases
+11,12,Sea of Clouds,Straight Wall
+11,13,Sea of Clouds,Marsh of Diseases
+11,14,Sea of Clouds,Tycho
+12,14,Straight Wall,Tycho
+13,14,Marsh of Diseases,Tycho

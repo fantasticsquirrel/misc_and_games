@@ -41,6 +41,18 @@ export interface MatchLifecycleCommand {
 
 export type ClientCommand = GameActionCommand | MatchLifecycleCommand;
 
+export interface ComputerAdvanceCommand {
+  readonly protocolVersion: typeof PROTOCOL_VERSION;
+  readonly type: 'match.computers.advance';
+  readonly matchId: string;
+  readonly commandId: string;
+  readonly expectedRevision: number;
+}
+
+export type ComputerAdvanceValidationResult =
+  | { readonly accepted: true; readonly command: ComputerAdvanceCommand }
+  | { readonly accepted: false; readonly error: { readonly code: CommandRejectionCode } };
+
 export interface RoomLeaveCommand {
   readonly protocolVersion: typeof PROTOCOL_VERSION;
   readonly type: 'room.leave';
@@ -182,4 +194,20 @@ export function parseRoomLeaveCommand(raw: string): RoomLeaveValidationResult {
   if (typeof value.roomId !== 'string' || typeof value.commandId !== 'string'
     || !IDENTIFIER.test(value.roomId) || !IDENTIFIER.test(value.commandId)) return reject('invalid-id');
   return { accepted: true, command: value as unknown as RoomLeaveCommand };
+}
+
+export function parseComputerAdvanceCommand(raw: string): ComputerAdvanceValidationResult {
+  if (typeof raw !== 'string') return reject('invalid-json');
+  if (utf8Bytes(raw) > MAX_COMMAND_BYTES) return reject('command-too-large');
+  let value: unknown;
+  try { value = JSON.parse(raw); } catch { return reject('invalid-json'); }
+  if (!isObject(value)) return reject('invalid-shape');
+  const fields = ['protocolVersion', 'type', 'matchId', 'commandId', 'expectedRevision'];
+  if (Object.keys(value).length !== fields.length || Object.keys(value).some(key => !fields.includes(key))) return reject('unknown-field');
+  if (value.protocolVersion !== PROTOCOL_VERSION || value.type !== 'match.computers.advance') return reject('unsupported-version');
+  if (typeof value.matchId !== 'string' || typeof value.commandId !== 'string'
+    || !IDENTIFIER.test(value.matchId) || !IDENTIFIER.test(value.commandId)) return reject('invalid-id');
+  if (!Number.isSafeInteger(value.expectedRevision) || Number(value.expectedRevision) < 0
+    || Number(value.expectedRevision) > MAX_REVISION) return reject('invalid-revision');
+  return { accepted: true, command: value as unknown as ComputerAdvanceCommand };
 }

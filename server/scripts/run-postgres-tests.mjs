@@ -70,6 +70,7 @@ try {
     { mode: 0o600 },
   );
   command('npm', ['run', 'build', '--workspace', '@little-game-hub/multiplayer-client']);
+  command('npm', ['run', 'build', '--workspace', '@little-game-hub/game-capture-globe']);
   const build = command('npm', ['run', 'build', '--workspace', 'server']);
   await writeFile(join(evidenceDir, 'server-build.log'), build.output, { mode: 0o600 });
 
@@ -113,8 +114,11 @@ try {
   await writeFile(hashKeyPath, hashKey, { mode: 0o600 });
   await writeFile(join(evidenceDir, 'tls-generation.log'), openssl.output.replace(/[.+*]+/g, ''), { mode: 0o600 });
 
+  const selectedTests = process.env.LGH_SERVER_TEST_FILES === 'capture-browser'
+    ? ['dist/test/resource-cleanup.test.js', 'dist/test/capture-globe-browser.integration.js']
+    : ['dist/test/*.test.js'];
   const tests = command(process.execPath, [
-    '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '--test', '--test-concurrency=1', 'dist/test/*.test.js',
+    '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '--test', '--test-concurrency=1', ...selectedTests,
   ], {
     cwd: serverDir,
     env: {
@@ -132,7 +136,7 @@ try {
       TEST_PG_BIN: pgBin,
     },
     allowFailure: true,
-    timeout: 180_000,
+    timeout: process.env.LGH_SERVER_TEST_FILES === 'capture-browser' ? 1_290_000 : 180_000,
   });
   await writeFile(join(evidenceDir, 'server-tests.tap'), tests.output, { mode: 0o600 });
   process.stdout.write(tests.output);

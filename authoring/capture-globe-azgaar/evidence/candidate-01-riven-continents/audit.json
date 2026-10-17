@@ -1,0 +1,114 @@
+{
+  "candidate": {
+    "id": "candidate-01-riven-continents",
+    "seed": "184739205",
+    "template": "continents"
+  },
+  "settings": {
+    "graphWidth": 1400,
+    "graphHeight": 700,
+    "desiredCells": 50000,
+    "pointsSlider": 8,
+    "seaLevel": 20,
+    "lakeElevationLimit": 20,
+    "mapSizePercent": 15,
+    "latitudePercent": 34,
+    "longitudePercent": 50,
+    "mapCoordinates": {
+      "latT": 27,
+      "latN": 38,
+      "latS": 11,
+      "lonT": 54,
+      "lonW": -27,
+      "lonE": 27
+    },
+    "precipitation": 110,
+    "heightExponent": 2
+  },
+  "summary": {
+    "gridPointCount": 49928,
+    "packedCellCount": 25356,
+    "packedVertexCount": 51184,
+    "packedBoundaryPointCount": 474,
+    "landCellCount": 18865,
+    "waterCellCount": 6491,
+    "featureCount": 74,
+    "islandCount": 51,
+    "lakeCount": 22,
+    "holeRingCount": 22,
+    "coastRingCount": 73,
+    "coastVertexCount": 8457
+  },
+  "geometrySha256": "b55b6f6696967dfdd14b65e67eb0c62b0583c49d0a807be189ac5de316dfe854",
+  "geographyFileSha256": "a6889a4ff9bb4275ffe7b9c37469150e98e2eb8045e2fc2f355a5b50d52d75f6",
+  "deterministicReplay": {
+    "geometrySha256": "b55b6f6696967dfdd14b65e67eb0c62b0583c49d0a807be189ac5de316dfe854",
+    "matches": true
+  },
+  "topologyValidation": {
+    "passed": true,
+    "issues": [],
+    "warnings": [
+      "asymmetricNeighborEdges: 3",
+      "invalidVertexCellReferences: 3"
+    ],
+    "counters": {
+      "invalidCellNeighborIndices": 0,
+      "asymmetricNeighborEdges": 3,
+      "invalidCellVertexIndices": 0,
+      "invalidVertexReferences": 0,
+      "invalidVertexCellIndices": 0,
+      "invalidVertexCellReferences": 3,
+      "boundaryPointReferences": 1169,
+      "invalidFeatureVertexIndices": 0,
+      "disconnectedCoastSteps": 0,
+      "shortCoastChains": 0,
+      "nonFiniteCoastPoints": 0
+    }
+  },
+  "runtimeNetwork": {
+    "firstPass": {
+      "blockedExternalUrls": [
+        "https://www.googletagmanager.com/gtag/js?id=G-VJL3J26W7R"
+      ],
+      "ignoredBlockedExternalConsoleErrors": [
+        {
+          "kind": "console",
+          "text": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector",
+          "url": "https://www.googletagmanager.com/gtag/js?id=G-VJL3J26W7R"
+        }
+      ]
+    },
+    "replay": {
+      "blockedExternalUrls": [
+        "https://www.googletagmanager.com/gtag/js?id=G-VJL3J26W7R"
+      ],
+      "ignoredBlockedExternalConsoleErrors": [
+        {
+          "kind": "console",
+          "text": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector",
+          "url": "https://www.googletagmanager.com/gtag/js?id=G-VJL3J26W7R"
+        }
+      ]
+    }
+  },
+  "images": {
+    "fullworld-highres.png": {
+      "width": 3200,
+      "height": 1600
+    },
+    "thumbnail-normal-fit.png": {
+      "width": 1200,
+      "height": 600
+    },
+    "focus.png": {
+      "width": 2000,
+      "height": 1400,
+      "featureId": 4
+    },
+    "terrain-reference.png": {
+      "width": 2400,
+      "height": 1200
+    }
+  }
+}

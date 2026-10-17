@@ -6,9 +6,10 @@ import { analyzeChess, createChess } from '@little-game-hub/game-chess';
 import { chessGameModule } from '@little-game-hub/game-chess/module';
 import type { CheckersPiece, CheckersState } from '@little-game-hub/game-checkers';
 import { checkersGameModule } from '@little-game-hub/game-checkers/module';
+import { captureGlobeGameModule, createCaptureGame } from '@little-game-hub/game-capture-globe';
 import {
   LanMultiplayerClient, createMemoryVault, type CredentialVault, type RequestTransport,
-  type ServerConnection, type StoredCredentials, type TransportResponse,
+  type MatchView, type ServerConnection, type StoredCredentials, type TransportResponse,
 } from '@little-game-hub/multiplayer-client';
 import { createProductionRegistry, LobbyService, LoopbackTlsTransport, MatchCoordinator } from '../src/index.js';
 import { createServices, httpsJson, resetDatabase, tlsMaterial, type Services } from './helpers.js';
@@ -25,12 +26,23 @@ const credentials = (playerId = HOST_ID): StoredCredentials => ({
 const identity = { protocolVersion: 1, serverId: SERVER_ID, serverName: 'Family server', certificatePin: PIN, games: [
   { gameId:'chess.casual.v1',moduleVersion:'1.0.0',rulesVersion:'casual-1',stateSchemaVersion:'1',playerCount:{min:2,max:2},spectatorPolicy:'allowed',clientCapabilities:['square-board','chess-casual-v1'] },
   { gameId:'checkers.american.v1',moduleVersion:'1.0.0',rulesVersion:'american-english-1',stateSchemaVersion:'1',playerCount:{min:2,max:2},spectatorPolicy:'allowed',clientCapabilities:['square-board','checkers-american-v1'] },
+  { gameId:'capture-globe.conquest.v1',moduleVersion:'1.0.0',rulesVersion:'conquest-1',stateSchemaVersion:'1',playerCount:{min:2,max:8},spectatorPolicy:'allowed',clientCapabilities:['capture-map','capture-conquest-v1','private-hands','computer-seats','module-resignation','server-seeded-rng'] },
 ] };
 function chessView(revision = 0, matchId = MATCH_ID) {
   const state = analyzeChess(createChess());
   return { matchId,roomId:ROOM_ID,gameId:'chess.casual.v1',revision,lifecycle:'active',viewer:{kind:'actor',actorId:'seat_1'},
     state:{board:state.board,turnActorId:'seat_1',inCheck:false,status:'playing',lastMove:null},phase:{id:'move',eligibleActors:['seat_1'],pendingActors:[]},
     availableActions:state.legalMoves,outcome:{status:'ongoing',eliminatedActors:[]},controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:['resign','draw.offer']},events:[],reconciliation:{requestedRevision:0,currentRevision:revision,completeEventWindow:true} };
+}
+function captureView(revision=0,matchId=MATCH_ID,seatCount=8){
+  const actors=Array.from({length:seatCount},(_,index)=>`seat_${index+1}`);
+  const state=createCaptureGame({mapId:'meridian-reach-v1',seed:8181},actors,{random:{integer:()=>0}});
+  const viewer={kind:'actor' as const,actorId:'seat_1'};
+  const phase=captureGlobeGameModule.getPhase(state);
+  return{matchId,roomId:ROOM_ID,gameId:'capture-globe.conquest.v1',revision,lifecycle:'active',viewer,
+    state:captureGlobeGameModule.projectState(state,viewer),phase:{id:phase.id,eligibleActors:[...phase.eligibleActors],pendingActors:[...phase.pendingActors]},
+    availableActions:captureGlobeGameModule.availableActions(state,'seat_1'),outcome:captureGlobeGameModule.getOutcome(state),computerTurn:null,
+    controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:['resign']},events:[],reconciliation:{requestedRevision:0,currentRevision:revision,completeEventWindow:true}};
 }
 class FakeTransport implements RequestTransport {
   cancelled = 0;
@@ -180,19 +192,74 @@ test('pause during delivery retries the original command and game selection cann
   client.leaveScreen();await client.selectGame('checkers.american.v1');await client.createRoom();client.leaveScreen();await client.selectGame('chess.casual.v1');await client.createRoom();assert.deepEqual(createdGames,['checkers.american.v1','chess.casual.v1']);
 });
 
+test('Capture client validates eight-seat rooms and projections, and owns a lost computer ACK until exact-payload retry',async t=>{
+  const members=[{playerId:HOST_ID,displayName:'Player',role:'host' as const,ready:true,seatIndex:0,actorId:'seat_1'}];
+  const seats=[{seatIndex:0,actorId:'seat_1',kind:'human' as const,playerId:HOST_ID,displayName:'Player',ready:true,aiLevel:null},
+    ...Array.from({length:7},(_,offset)=>({seatIndex:offset+1,actorId:`seat_${offset+2}`,kind:'computer' as const,playerId:null,displayName:`Computer · level ${offset%5+1}`,ready:true,aiLevel:(offset%5+1) as 1|2|3|4|5}))];
+  const room={id:ROOM_ID,gameId:'capture-globe.conquest.v1',status:'lobby',hostPlayerId:HOST_ID,members,seats,minSeats:2,maxSeats:8};
+  let botCalls=0,revision=0;const botBodies:unknown[]=[];
+  const transport=new FakeTransport(async request=>{
+    if(request.path==='/v1/server')return ok(identity);
+    if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);
+    if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path==='/v1/rooms')return ok({room,roomCode:'ABCDEFGH23'},201);
+    if(request.path===`/v1/rooms/${ROOM_ID}/computers/7`)return ok(room);
+    if(request.path.startsWith(`/v1/matches/${MATCH_ID}?`))return ok(captureView(revision));
+    if(request.path.endsWith('/computers/advance')){botBodies.push(request.body);botCalls+=1;revision=1;if(botCalls===1)throw new Error('computer ACK lost');return ok({status:'accepted',commandId:'capture_bot',revision:1,actions:12,complete:true,events:[],duplicate:true});}
+    throw new Error(`unexpected ${request.path}`);
+  });
+  const client=new LanMultiplayerClient(()=>transport,createMemoryVault(),()=> 'capture_bot',60_000);t.after(()=>client.changeServer());
+  await client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'capture-globe.conquest.v1','PAIR');
+  await client.createRoom({mapId:'meridian-reach-v1'});assert.equal(client.getSnapshot().room?.seats.length,8);
+  await client.setComputerSeat(7,5);assert.equal(client.getSnapshot().room?.seats[7]?.aiLevel,2);
+  await client.openMatch(MATCH_ID);assert.equal(Object.keys((client.getSnapshot().match!.state as {territories:object}).territories).length,48);
+  await client.advanceComputers();assert.equal(client.getSnapshot().pending?.state,'uncertain');assert.equal(client.getSnapshot().pending?.commandType,'match.computers.advance');
+  await Promise.all([client.retryPending(),client.retryPending()]);
+  assert.equal(botCalls,2,'concurrent explicit retry is single-flight');assert.deepEqual(botBodies[1],botBodies[0]);assert.equal(client.getSnapshot().pending,null);
+
+  const unsafe=new FakeTransport(request=>{
+    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path.includes(MATCH_ID)){const view=captureView();const state={...(view.state as unknown as Record<string,unknown>),deck:[]};return ok({...view,state});}
+    return Promise.reject(new Error('unexpected'));
+  });
+  const unsafeClient=new LanMultiplayerClient(()=>unsafe,createMemoryVault());t.after(()=>unsafeClient.changeServer());
+  await unsafeClient.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'capture-globe.conquest.v1','PAIR');
+  await assert.rejects(unsafeClient.openMatch(MATCH_ID));assert.equal(unsafeClient.getSnapshot().stage,'home');
+});
+
+test('Capture client forwards the additive Shattered Reaches identity when creating a LAN room',async t=>{
+  const members=[{playerId:HOST_ID,displayName:'Player',role:'host' as const,ready:true,seatIndex:0,actorId:'seat_1'}];
+  const seats=[{seatIndex:0,actorId:'seat_1',kind:'human' as const,playerId:HOST_ID,displayName:'Player',ready:true,aiLevel:null},
+    {seatIndex:1,actorId:'seat_2',kind:'computer' as const,playerId:null,displayName:'Computer · level 3',ready:true,aiLevel:3 as const}];
+  const room={id:ROOM_ID,gameId:'capture-globe.conquest.v1',status:'lobby',hostPlayerId:HOST_ID,members,seats,minSeats:2,maxSeats:8};
+  let created:unknown;
+  const transport=new FakeTransport(async request=>{
+    if(request.path==='/v1/server')return ok(identity);
+    if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);
+    if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path==='/v1/rooms'){created=request.body;return ok({room,roomCode:'ABCDEFGH23'},201);}
+    throw new Error(`unexpected ${request.path}`);
+  });
+  const client=new LanMultiplayerClient(()=>transport,createMemoryVault(),()=> 'capture_room',60_000);t.after(()=>client.changeServer());
+  await client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'capture-globe.conquest.v1','PAIR');
+  await client.createRoom({mapId:'shattered-reaches-v1'});
+  assert.deepEqual(created,{gameId:'capture-globe.conquest.v1',settings:{mapId:'shattered-reaches-v1'}});assert.equal(client.getSnapshot().stage,'lobby');
+});
+
 let services:Services;
 before(async()=>{services=await createServices();});
 beforeEach(async()=>{await resetDatabase(services.pool);});
 after(async()=>{await services.pool.end();});
 
 class HttpsClientTransport implements RequestTransport {
-  dropNextActionAck=false;dropNextCommandAck=false;dropNextLeaveAck=false;
-  readonly actionBodies:unknown[]=[];readonly commandBodies:unknown[]=[];readonly leaveBodies:unknown[]=[];
-  constructor(readonly origin:string,readonly ca:Buffer){}
+  dropNextActionAck=false;dropNextCommandAck=false;dropNextLeaveAck=false;dropNextBotAck=false;
+  readonly actionBodies:unknown[]=[];readonly commandBodies:unknown[]=[];readonly leaveBodies:unknown[]=[];readonly botBodies:unknown[]=[];
+  constructor(public origin:string,readonly ca:Buffer){}
   async request(request:Parameters<RequestTransport['request']>[0]):Promise<TransportResponse>{
     const response=await httpsJson({origin:this.origin,ca:this.ca,method:request.method,path:request.path,token:request.token,body:request.body});
     if(request.path.endsWith('/actions')){this.actionBodies.push(request.body);if(this.dropNextActionAck){this.dropNextActionAck=false;throw new Error('simulated lost ACK');}}
     if(request.path.endsWith('/commands')){this.commandBodies.push(request.body);if(this.dropNextCommandAck){this.dropNextCommandAck=false;throw new Error('simulated lost lifecycle ACK');}}
+    if(request.path.endsWith('/computers/advance')){this.botBodies.push(request.body);if(this.dropNextBotAck){this.dropNextBotAck=false;throw new Error('simulated lost computer ACK');}}
     if(request.path.endsWith('/leave')){this.leaveBodies.push(request.body);if(this.dropNextLeaveAck){this.dropNextLeaveAck=false;throw new Error('simulated lost leave ACK');}}
     return {status:response.status,body:response.body};
   }
@@ -256,4 +323,52 @@ test('two app clients use real loopback TLS and disposable PostgreSQL for rooms,
     await host.reconcile();assert.ok(host.getSnapshot().match!.availableActions.some(action=>(action as {promotion?:string}).promotion==='q'));
     await host.sendAction({type:'move',from:'a7',to:'a8',promotion:'q'});const promoted=(host.getSnapshot().match!.state as {board:Array<{square:string;type:string}|null>}).board.find(piece=>piece?.square==='a8');assert.equal(promoted?.type,'q');
   }finally{hostClient?.changeServer();guestClient?.changeServer();await server.close();}
+});
+
+test('exact-loopback TLS client starts every two-to-eight-seat Capture mix and safely retries bounded bot work', {timeout:60_000},async()=>{
+  const tls=await tlsMaterial(),registry=createProductionRegistry();
+  const lobby=new LobbyService(services.pool,services.identities,registry,services.identities.hasher);
+  const coordinator=new MatchCoordinator(services.pool,services.identities,registry,services.identities.hasher);
+  let server=new LoopbackTlsTransport({tls,allowedOrigin:'http://127.0.0.1:18081',serverName:'Capture integration server',identities:services.identities,lobby,coordinator,limits:{rateLimitPerMinute:10_000}});
+  let listener=await server.listen();let client:LanMultiplayerClient|undefined;
+  try{
+    const leaf=new X509Certificate(tls.cert),pin=`sha256/${createHash('sha256').update(leaf.publicKey.export({type:'spki',format:'der'})).digest('base64')}`;
+    const pairing=await services.identities.issuePairingCode('Capture host');const transport=new HttpsClientTransport(listener.origin,tls.cert);let command=0;
+    const captureClient=new LanMultiplayerClient(()=>transport,createMemoryVault(),()=>`capture_tls_${++command}`,60_000);client=captureClient;
+    await captureClient.connect({host:'127.0.0.1',port:listener.port,certificatePin:pin},'capture-globe.conquest.v1',pairing.pairingCode,'Capture test client');
+    for(let seatCount=2;seatCount<=8;seatCount+=1){
+      await captureClient.createRoom({mapId:seatCount%2?'archipelago':'globe',seed:seatCount});
+      await captureClient.claimSeat(0);for(let seat=1;seat<seatCount;seat+=1)await captureClient.setComputerSeat(seat,((seat+seatCount)%5+1) as 1|2|3|4|5);
+      assert.equal(captureClient.getSnapshot().room?.seats.length,seatCount);await captureClient.setReady(true);await captureClient.startMatch();
+      const matchId:string=captureClient.getSnapshot().match!.matchId;let match:MatchView=captureClient.getSnapshot().match!;
+      assert.equal(match.gameId,'capture-globe.conquest.v1');assert.equal((match.state as {turnActorId:string}).turnActorId,'seat_1');
+      await captureClient.sendAction({type:'begin-deploy'});match=captureClient.getSnapshot().match!;
+      const projection=match.state as {reinforcements:number;territories:Record<string,{owner:string}>};
+      const territoryId=Object.entries(projection.territories).find(([,territory])=>territory.owner==='seat_1')![0];
+      await captureClient.sendAction({type:'deploy',territoryId,troops:projection.reinforcements});
+      await captureClient.sendAction({type:'finish-deploy'});await captureClient.sendAction({type:'end-attack'});await captureClient.sendAction({type:'end-turn'});
+      if(seatCount===2)transport.dropNextBotAck=true;
+      await captureClient.advanceComputers();
+      if(seatCount===2){assert.equal(captureClient.getSnapshot().pending?.state,'uncertain');
+        await server.close();const rebuiltRegistry=createProductionRegistry();
+        server=new LoopbackTlsTransport({tls,allowedOrigin:'http://127.0.0.1:18081',serverName:'Capture integration server',identities:services.identities,
+          lobby:new LobbyService(services.pool,services.identities,rebuiltRegistry,services.identities.hasher),
+          coordinator:new MatchCoordinator(services.pool,services.identities,rebuiltRegistry,services.identities.hasher),limits:{rateLimitPerMinute:10_000}});
+        listener=await server.listen();transport.origin=listener.origin;await captureClient.retryPending();assert.deepEqual(transport.botBodies.at(-1),transport.botBodies.at(-2));
+        const receiptId=(transport.botBodies.at(-1) as {commandId:string}).commandId;
+        const replay=await services.pool.query<{count:string}>('SELECT count(*)::text AS count FROM bot_advance_receipts WHERE match_id=$1 AND command_id=$2',[matchId,receiptId]);assert.equal(replay.rows[0]!.count,'1');}
+      let boundedReceipts=1;
+      while(captureClient.getSnapshot().match?.computerTurn&&boundedReceipts<32){await captureClient.advanceComputers();boundedReceipts+=1;}
+      assert.equal(captureClient.getSnapshot().match?.computerTurn,null,`all ${seatCount-1} computers yield explicitly back to the client`);
+      const persisted:{rows:Array<{seats:string;bots:string;max_actions:string;settings:Record<string,unknown>}>}=await services.pool.query<{seats:string;bots:string;max_actions:string;settings:Record<string,unknown>}>(
+        `SELECT (SELECT count(*) FROM match_seats WHERE match_id=$1)::text AS seats,
+                (SELECT count(*) FROM match_seats WHERE match_id=$1 AND seat_kind='computer')::text AS bots,
+                (SELECT COALESCE(max((response->>'actions')::int),0) FROM bot_advance_receipts WHERE match_id=$1)::text AS max_actions,
+                r.settings
+           FROM matches m JOIN rooms r ON r.id=m.room_id WHERE m.id=$1`,[matchId]);
+      assert.equal(persisted.rows[0]!.seats,String(seatCount));assert.equal(persisted.rows[0]!.bots,String(seatCount-1));
+      assert(Number(persisted.rows[0]!.max_actions)<=64);assert.equal('seed' in persisted.rows[0]!.settings,false,'client seed is not authoritative');
+      captureClient.leaveScreen();
+    }
+  }finally{client?.changeServer();await server.close();}
 });

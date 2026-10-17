@@ -1,0 +1,3971 @@
+{
+  "kind": "capture-globe-paired-comparison-aggregate",
+  "originalSummary": {
+    "kind": "paired-seeded-software-tournament",
+    "rulesVersion": "conquest-1",
+    "design": {
+      "profile": "full",
+      "maps": [
+        "globe",
+        "meridian-reach-v1"
+      ],
+      "seatCounts": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "seedsPerPair": 3,
+      "maxActionsPerGame": 12000,
+      "traceEveryTurns": 25,
+      "openingAndLevelPairing": "For each map/seat-count/seed, repeat the identical seed across every opening seat and all five cyclic level assignments.",
+      "strengthPairing": "For every pair of levels on every map, repeat one seed with both level-to-seat assignments and both opening seats.",
+      "independenceLimit": "Only 3 setup seed(s) are independently selected per map/case. Opener, level-rotation, and seat-assignment repeats sharing a seed are paired and correlated, not independent replications.",
+      "crossMapComparison": {
+        "numericSeedPairing": "Both map-dependent seed offsets replaced by zero; identical numeric setup seeds, openers and cyclic levels across globe and Meridian. Map territory ordering remains map-specific.",
+        "executedHarnessSha256": "057148b693378f73c6b124acacbd990fc16d66839f609d6ae1e6ac7680e6355f",
+        "sourceCommit": "34c91f5"
+      }
+    },
+    "disclaimer": "Software-policy evidence only. Capped games remain censored, are never relabeled draws, and are included in sensitivity bounds. Game-level Wilson intervals are descriptive for these sampled games; paired repeats sharing a setup seed are correlated and the intervals are not independent proof. Results are not Elo, human skill, mathematical balance, installed-device timing, or production performance.",
+    "completion": {
+      "games": 1290,
+      "completed": 1237,
+      "censored": 53,
+      "interval": {
+        "estimate": 0.9589147286821705,
+        "low": 0.9466511022099023,
+        "high": 0.9684531887635831,
+        "confidence": 0.95
+      },
+      "pacingClasses": {
+        "completed": 1237,
+        "policy-stopped": 0,
+        "long-no-conquest-window": 1,
+        "still-changing-at-cap": 52
+      }
+    },
+    "configuredBudgets": {
+      "1": {
+        "maxCandidates": 48,
+        "maxRolloutActions": 0,
+        "maxTurnActions": 20
+      },
+      "2": {
+        "maxCandidates": 64,
+        "maxRolloutActions": 0,
+        "maxTurnActions": 28
+      },
+      "3": {
+        "maxCandidates": 96,
+        "maxRolloutActions": 0,
+        "maxTurnActions": 36
+      },
+      "4": {
+        "maxCandidates": 128,
+        "maxRolloutActions": 0,
+        "maxTurnActions": 48
+      },
+      "5": {
+        "maxCandidates": 256,
+        "maxRolloutActions": 40,
+        "maxTurnActions": 64
+      }
+    },
+    "perLevel": {
+      "1": {
+        "appearances": 1314,
+        "resolvedGames": 1001,
+        "wins": 0,
+        "censoredAppearances": 62,
+        "resolvedWinRate": {
+          "estimate": 0,
+          "low": 0,
+          "high": 0.003823090126841882,
+          "confidence": 0.95
+        },
+        "timedRuns": 12089,
+        "runMsP50": 0.5248370000626892,
+        "runMsP95": 1.428059000056237,
+        "perActionMsP50": 0.0636884999985341,
+        "perActionMsP95": 0.1207242500036955
+      },
+      "2": {
+        "appearances": 1314,
+        "resolvedGames": 1001,
+        "wins": 58,
+        "censoredAppearances": 68,
+        "resolvedWinRate": {
+          "estimate": 0.057942057942057944,
+          "low": 0.04508771490257931,
+          "high": 0.07417645568908407,
+          "confidence": 0.95
+        },
+        "timedRuns": 26422,
+        "runMsP50": 0.8319709999996121,
+        "runMsP95": 2.3944620000002033,
+        "perActionMsP50": 0.053226214284742515,
+        "perActionMsP95": 0.16903466665341207
+      },
+      "3": {
+        "appearances": 1314,
+        "resolvedGames": 997,
+        "wins": 158,
+        "censoredAppearances": 75,
+        "resolvedWinRate": {
+          "estimate": 0.1584754262788365,
+          "low": 0.13712342171842978,
+          "high": 0.1824492259412998,
+          "confidence": 0.95
+        },
+        "timedRuns": 40424,
+        "runMsP50": 1.5164540000259876,
+        "runMsP95": 3.667113999996218,
+        "perActionMsP50": 0.057679305556424275,
+        "perActionMsP95": 0.3483628571432616
+      },
+      "4": {
+        "appearances": 1314,
+        "resolvedGames": 998,
+        "wins": 394,
+        "censoredAppearances": 63,
+        "resolvedWinRate": {
+          "estimate": 0.39478957915831664,
+          "low": 0.36492170698753934,
+          "high": 0.4254643181086436,
+          "confidence": 0.95
+        },
+        "timedRuns": 31565,
+        "runMsP50": 1.2135370000032708,
+        "runMsP95": 2.9335970000001907,
+        "perActionMsP50": 0.051243666666171826,
+        "perActionMsP95": 0.1667589999657745
+      },
+      "5": {
+        "appearances": 1314,
+        "resolvedGames": 1003,
+        "wins": 627,
+        "censoredAppearances": 58,
+        "resolvedWinRate": {
+          "estimate": 0.6251246261216351,
+          "low": 0.5947412637447373,
+          "high": 0.6545531635018127,
+          "confidence": 0.95
+        },
+        "timedRuns": 32073,
+        "runMsP50": 22.133031000150368,
+        "runMsP95": 102.31331399991177,
+        "perActionMsP50": 0.9353274594602251,
+        "perActionMsP95": 1.7817799354839559
+      }
+    },
+    "strengthComparisons": [
+      {
+        "lower": 1,
+        "higher": 2,
+        "games": 24,
+        "higherWins": 24,
+        "lowerWins": 0,
+        "censored": 0,
+        "higherWinRateAmongResolved": {
+          "estimate": 1,
+          "low": 0.8620194241710247,
+          "high": 1,
+          "confidence": 0.95
+        },
+        "censorSensitivity": {
+          "minimumHigherWinRate": 1,
+          "maximumHigherWinRate": 1
+        }
+      },
+      {
+        "lower": 1,
+        "higher": 3,
+        "games": 24,
+        "higherWins": 24,
+        "lowerWins": 0,
+        "censored": 0,
+        "higherWinRateAmongResolved": {
+          "estimate": 1,
+          "low": 0.8620194241710247,
+          "high": 1,
+          "confidence": 0.95
+        },
+        "censorSensitivity": {
+          "minimumHigherWinRate": 1,
+          "maximumHigherWinRate": 1
+        }
+      },
+      {
+        "lower": 1,
+        "higher": 4,
+        "games": 24,
+        "higherWins": 24,
+        "lowerWins": 0,
+        "censored": 0,
+        "higherWinRateAmongResolved": {
+          "estimate": 1,
+          "low": 0.8620194241710247,
+          "high": 1,
+          "confidence": 0.95
+        },
+        "censorSensitivity": {
+          "minimumHigherWinRate": 1,
+          "maximumHigherWinRate": 1
+        }
+      },
+      {
+        "lower": 1,
+        "higher": 5,
+        "games": 24,
+        "higherWins": 24,
+        "lowerWins": 0,
+        "censored": 0,
+        "higherWinRateAmongResolved": {
+          "estimate": 1,
+          "low": 0.8620194241710247,
+          "high": 1,
+          "confidence": 0.95
+        },
+        "censorSensitivity": {
+          "minimumHigherWinRate": 1,
+          "maximumHigherWinRate": 1
+        }
+      },
+      {
+        "lower": 2,
+        "higher": 3,
+        "games": 24,
+        "higherWins": 22,
+        "lowerWins": 2,
+        "censored": 0,
+        "higherWinRateAmongResolved": {
+          "estimate": 0.9166666666666666,
+          "low": 0.741507847985494,
+          "high": 0.9768416721570266,
+          "confidence": 0.95
+        },
+        "censorSensitivity": {
+          "minimumHigherWinRate": 0.9166666666666666,
+          "maximumHigherWinRate": 0.9166666666666666
+        }
+      },
+      {
+        "lower": 2,
+        "higher": 4,
+        "games": 24,
+        "higherWins": 22,
+        "lowerWins": 2,
+        "censored": 0,
+        "higherWinRateAmongResolved": {
+          "estimate": 0.9166666666666666,
+          "low": 0.741507847985494,
+          "high": 0.9768416721570266,
+          "confidence": 0.95
+        },
+        "censorSensitivity": {
+          "minimumHigherWinRate": 0.9166666666666666,
+          "maximumHigherWinRate": 0.9166666666666666
+        }
+      },
+      {
+        "lower": 2,
+        "higher": 5,
+        "games": 24,
+        "higherWins": 23,
+        "lowerWins": 1,
+        "censored": 0,
+        "higherWinRateAmongResolved": {
+          "estimate": 0.9583333333333334,
+          "low": 0.7975777375115778,
+          "high": 0.992606734645195,
+          "confidence": 0.95
+        },
+        "censorSensitivity": {
+          "minimumHigherWinRate": 0.9583333333333334,
+          "maximumHigherWinRate": 0.9583333333333334
+        }
+      },
+      {
+        "lower": 3,
+        "higher": 4,
+        "games": 24,
+        "higherWins": 21,
+        "lowerWins": 2,
+        "censored": 1,
+        "higherWinRateAmongResolved": {
+          "estimate": 0.9130434782608695,
+          "low": 0.7320359570190598,
+          "high": 0.9758205045927666,
+          "confidence": 0.95
+        },
+        "censorSensitivity": {
+          "minimumHigherWinRate": 0.875,
+          "maximumHigherWinRate": 0.9166666666666666
+        }
+      },
+      {
+        "lower": 3,
+        "higher": 5,
+        "games": 24,
+        "higherWins": 18,
+        "lowerWins": 6,
+        "censored": 0,
+        "higherWinRateAmongResolved": {
+          "estimate": 0.75,
+          "low": 0.5510017468789357,
+          "high": 0.8800079652065766,
+          "confidence": 0.95
+        },
+        "censorSensitivity": {
+          "minimumHigherWinRate": 0.75,
+          "maximumHigherWinRate": 0.75
+        }
+      },
+      {
+        "lower": 4,
+        "higher": 5,
+        "games": 24,
+        "higherWins": 16,
+        "lowerWins": 8,
+        "censored": 0,
+        "higherWinRateAmongResolved": {
+          "estimate": 0.6666666666666666,
+          "low": 0.4670595949408046,
+          "high": 0.8202802131162036,
+          "confidence": 0.95
+        },
+        "censorSensitivity": {
+          "minimumHigherWinRate": 0.6666666666666666,
+          "maximumHigherWinRate": 0.6666666666666666
+        }
+      }
+    ],
+    "regionEvidence": {
+      "globe": {
+        "northreach": {
+          "territories": 8,
+          "bonus": 5,
+          "captures": 3616,
+          "breaks": 2744,
+          "holdRuns": 28658,
+          "holdRunsPerCapture": 7.9253318584070795,
+          "winnerHeldAtFinish": 611
+        },
+        "southreach": {
+          "territories": 6,
+          "bonus": 3,
+          "captures": 2319,
+          "breaks": 1416,
+          "holdRuns": 52215,
+          "holdRunsPerCapture": 22.516170763260025,
+          "winnerHeldAtFinish": 604
+        },
+        "westfold": {
+          "territories": 7,
+          "bonus": 4,
+          "captures": 4266,
+          "breaks": 3392,
+          "holdRuns": 31665,
+          "holdRunsPerCapture": 7.422644163150492,
+          "winnerHeldAtFinish": 607
+        },
+        "sunlands": {
+          "territories": 7,
+          "bonus": 4,
+          "captures": 4958,
+          "breaks": 3690,
+          "holdRuns": 36538,
+          "holdRunsPerCapture": 7.369503832190399,
+          "winnerHeldAtFinish": 609
+        },
+        "eastreach": {
+          "territories": 12,
+          "bonus": 7,
+          "captures": 3254,
+          "breaks": 2612,
+          "holdRuns": 20344,
+          "holdRunsPerCapture": 6.2519975414874,
+          "winnerHeldAtFinish": 605
+        },
+        "isleward": {
+          "territories": 8,
+          "bonus": 3,
+          "captures": 3486,
+          "breaks": 2785,
+          "holdRuns": 32079,
+          "holdRunsPerCapture": 9.20223752151463,
+          "winnerHeldAtFinish": 605
+        }
+      },
+      "meridian-reach-v1": {
+        "norvale": {
+          "territories": 9,
+          "bonus": 6,
+          "captures": 2628,
+          "breaks": 1843,
+          "holdRuns": 21043,
+          "holdRunsPerCapture": 8.007229832572298,
+          "winnerHeldAtFinish": 606
+        },
+        "sundervale": {
+          "territories": 5,
+          "bonus": 3,
+          "captures": 4612,
+          "breaks": 3507,
+          "holdRuns": 34460,
+          "holdRunsPerCapture": 7.4718126626192545,
+          "winnerHeldAtFinish": 619
+        },
+        "vesper": {
+          "territories": 12,
+          "bonus": 7,
+          "captures": 2635,
+          "breaks": 2006,
+          "holdRuns": 11418,
+          "holdRunsPerCapture": 4.333206831119544,
+          "winnerHeldAtFinish": 615
+        },
+        "amber": {
+          "territories": 6,
+          "bonus": 4,
+          "captures": 5946,
+          "breaks": 4494,
+          "holdRuns": 28738,
+          "holdRunsPerCapture": 4.833165153044063,
+          "winnerHeldAtFinish": 622
+        },
+        "eastmere": {
+          "territories": 4,
+          "bonus": 3,
+          "captures": 5900,
+          "breaks": 3522,
+          "holdRuns": 43753,
+          "holdRunsPerCapture": 7.4157627118644065,
+          "winnerHeldAtFinish": 623
+        },
+        "tala": {
+          "territories": 7,
+          "bonus": 5,
+          "captures": 3039,
+          "breaks": 2145,
+          "holdRuns": 28843,
+          "holdRunsPerCapture": 9.490950970714051,
+          "winnerHeldAtFinish": 611
+        },
+        "koru": {
+          "territories": 5,
+          "bonus": 3,
+          "captures": 5637,
+          "breaks": 3406,
+          "holdRuns": 38175,
+          "holdRunsPerCapture": 6.7722192655667905,
+          "winnerHeldAtFinish": 622
+        }
+      }
+    },
+    "cases": [
+      {
+        "mapId": "globe",
+        "seatCount": 2,
+        "games": 30,
+        "completed": 28,
+        "censored": 2,
+        "completionInterval": {
+          "estimate": 0.9333333333333333,
+          "low": 0.7867618227892791,
+          "high": 0.9815233646723066,
+          "confidence": 0.95
+        },
+        "censorReasons": {
+          "action-cap": 2,
+          "zero-action": 0,
+          "no-current-actor": 0
+        },
+        "openingWins": [
+          13,
+          15
+        ],
+        "actions": {
+          "p50": 343,
+          "p95": 6629,
+          "max": 12000
+        },
+        "turns": {
+          "p50": 26,
+          "p95": 196,
+          "max": 265
+        },
+        "elapsedMs": {
+          "p50": 189.35361900000498,
+          "p95": 947.6668639999966,
+          "max": 1194.7130869999955
+        }
+      },
+      {
+        "mapId": "globe",
+        "seatCount": 3,
+        "games": 45,
+        "completed": 45,
+        "censored": 0,
+        "completionInterval": {
+          "estimate": 1,
+          "low": 0.9213457380593594,
+          "high": 1,
+          "confidence": 0.95
+        },
+        "censorReasons": {
+          "action-cap": 0,
+          "zero-action": 0,
+          "no-current-actor": 0
+        },
+        "openingWins": [
+          22,
+          10,
+          13
+        ],
+        "actions": {
+          "p50": 723,
+          "p95": 5957,
+          "max": 11547
+        },
+        "turns": {
+          "p50": 46,
+          "p95": 166,
+          "max": 277
+        },
+        "elapsedMs": {
+          "p50": 273.15403899998637,
+          "p95": 1121.2304929999991,
+          "max": 2547.5447280000044
+        }
+      },
+      {
+        "mapId": "globe",
+        "seatCount": 4,
+        "games": 60,
+        "completed": 58,
+        "censored": 2,
+        "completionInterval": {
+          "estimate": 0.9666666666666667,
+          "low": 0.8863601247107462,
+          "high": 0.9908108735098498,
+          "confidence": 0.95
+        },
+        "censorReasons": {
+          "action-cap": 2,
+          "zero-action": 0,
+          "no-current-actor": 0
+        },
+        "openingWins": [
+          14,
+          10,
+          15,
+          19
+        ],
+        "actions": {
+          "p50": 1317,
+          "p95": 7626,
+          "max": 12000
+        },
+        "turns": {
+          "p50": 66,
+          "p95": 211,
+          "max": 355
+        },
+        "elapsedMs": {
+          "p50": 447.63713499998994,
+          "p95": 2254.7206099999676,
+          "max": 4121.786848000022
+        }
+      },
+      {
+        "mapId": "globe",
+        "seatCount": 5,
+        "games": 75,
+        "completed": 73,
+        "censored": 2,
+        "completionInterval": {
+          "estimate": 0.9733333333333334,
+          "low": 0.9078833515671513,
+          "high": 0.9926564649763995,
+          "confidence": 0.95
+        },
+        "censorReasons": {
+          "action-cap": 2,
+          "zero-action": 0,
+          "no-current-actor": 0
+        },
+        "openingWins": [
+          19,
+          13,
+          15,
+          11,
+          15
+        ],
+        "actions": {
+          "p50": 1933,
+          "p95": 7651,
+          "max": 12000
+        },
+        "turns": {
+          "p50": 90,
+          "p95": 193,
+          "max": 265
+        },
+        "elapsedMs": {
+          "p50": 704.4251660000882,
+          "p95": 3389.687890999936,
+          "max": 10092.48227399998
+        }
+      },
+      {
+        "mapId": "globe",
+        "seatCount": 6,
+        "games": 90,
+        "completed": 82,
+        "censored": 8,
+        "completionInterval": {
+          "estimate": 0.9111111111111111,
+          "low": 0.8342928001780631,
+          "high": 0.9542700546752215,
+          "confidence": 0.95
+        },
+        "censorReasons": {
+          "action-cap": 8,
+          "zero-action": 0,
+          "no-current-actor": 0
+        },
+        "openingWins": [
+          20,
+          12,
+          14,
+          17,
+          11,
+          8
+        ],
+        "actions": {
+          "p50": 2152,
+          "p95": 12000,
+          "max": 12000
+        },
+        "turns": {
+          "p50": 96,
+          "p95": 257,
+          "max": 289
+        },
+        "elapsedMs": {
+          "p50": 776.8494099998788,
+          "p95": 6421.701745999919,
+          "max": 13591.110773000168
+        }
+      },
+      {
+        "mapId": "globe",
+        "seatCount": 7,
+        "games": 105,
+        "completed": 93,
+        "censored": 12,
+        "completionInterval": {
+          "estimate": 0.8857142857142857,
+          "low": 0.8107971091681477,
+          "high": 0.9334036376051448,
+          "confidence": 0.95
+        },
+        "censorReasons": {
+          "action-cap": 12,
+          "zero-action": 0,
+          "no-current-actor": 0
+        },
+        "openingWins": [
+          11,
+          6,
+          15,
+          16,
+          17,
+          15,
+          13
+        ],
+        "actions": {
+          "p50": 2276,
+          "p95": 12000,
+          "max": 12000
+        },
+        "turns": {
+          "p50": 101,
+          "p95": 249,
+          "max": 324
+        },
+        "elapsedMs": {
+          "p50": 849.3985000005923,
+          "p95": 9703.145004999882,
+          "max": 12175.133753000177
+        }
+      },
+      {
+        "mapId": "globe",
+        "seatCount": 8,
+        "games": 120,
+        "completed": 114,
+        "censored": 6,
+        "completionInterval": {
+          "estimate": 0.95,
+          "low": 0.8951958053541377,
+          "high": 0.9768859506955258,
+          "confidence": 0.95
+        },
+        "censorReasons": {
+          "action-cap": 6,
+          "zero-action": 0,
+          "no-current-actor": 0
+        },
+        "openingWins": [
+          15,
+          12,
+          14,
+          14,
+          21,
+          13,
+          16,
+          9
+        ],
+        "actions": {
+          "p50": 2679,
+          "p95": 10735,
+          "max": 12000
+        },
+        "turns": {
+          "p50": 110,
+          "p95": 247,
+          "max": 318
+        },
+        "elapsedMs": {
+          "p50": 1051.5331719990354,
+          "p95": 4232.735055000521,
+          "max": 10371.625983000384
+        }
+      },
+      {
+        "mapId": "meridian-reach-v1",
+        "seatCount": 2,
+        "games": 30,
+        "completed": 30,
+        "censored": 0,
+        "completionInterval": {
+          "estimate": 1,
+          "low": 0.8864829086095221,
+          "high": 1,
+          "confidence": 0.95
+        },
+        "censorReasons": {
+          "action-cap": 0,
+          "zero-action": 0,
+          "no-current-actor": 0
+        },
+        "openingWins": [
+          18,
+          12
+        ],
+        "actions": {
+          "p50": 379,
+          "p95": 1629,
+          "max": 8286
+        },
+        "turns": {
+          "p50": 27,
+          "p95": 96,
+          "max": 211
+        },
+        "elapsedMs": {
+          "p50": 116.51994999975432,
+          "p95": 279.5873190002749,
+          "max": 591.6413409999805
+        }
+      },
+      {
+        "mapId": "meridian-reach-v1",
+        "seatCount": 3,
+        "games": 45,
+        "completed": 43,
+        "censored": 2,
+        "completionInterval": {
+          "estimate": 0.9555555555555556,
+          "low": 0.8517222081611939,
+          "high": 0.9877261309595557,
+          "confidence": 0.95
+        },
+        "censorReasons": {
+          "action-cap": 2,
+          "zero-action": 0,
+          "no-current-actor": 0
+        },
+        "openingWins": [
+          15,
+          15,
+          13
+        ],
+        "actions": {
+          "p50": 943,
+          "p95": 7942,
+          "max": 12000
+        },
+        "turns": {
+          "p50": 48,
+          "p95": 209,
+          "max": 276
+        },
+        "elapsedMs": {
+          "p50": 300.5394390000729,
+          "p95": 750.9065139999148,
+          "max": 8260.213501000311
+        }
+      },
+      {
+        "mapId": "meridian-reach-v1",
+        "seatCount": 4,
+        "games": 60,
+        "completed": 60,
+        "censored": 0,
+        "completionInterval": {
+          "estimate": 1,
+          "low": 0.9398260695220669,
+          "high": 0.9999999999999999,
+          "confidence": 0.95
+        },
+        "censorReasons": {
+          "action-cap": 0,
+          "zero-action": 0,
+          "no-current-actor": 0
+        },
+        "openingWins": [
+          17,
+          17,
+          13,
+          13
+        ],
+        "actions": {
+          "p50": 1016,
+          "p95": 4739,
+          "max": 9097
+        },
+        "turns": {
+          "p50": 59,
+          "p95": 157,
+          "max": 276
+        },
+        "elapsedMs": {
+          "p50": 309.60414599988144,
+          "p95": 2288.0714119989425,
+          "max": 6205.588404999115
+        }
+      },
+      {
+        "mapId": "meridian-reach-v1",
+        "seatCount": 5,
+        "games": 75,
+        "completed": 71,
+        "censored": 4,
+        "completionInterval": {
+          "estimate": 0.9466666666666667,
+          "low": 0.8707382679518444,
+          "high": 0.9790669110399569,
+          "confidence": 0.95
+        },
+        "censorReasons": {
+          "action-cap": 4,
+          "zero-action": 0,
+          "no-current-actor": 0
+        },
+        "openingWins": [
+          14,
+          14,
+          13,
+          16,
+          14
+        ],
+        "actions": {
+          "p50": 1782,
+          "p95": 11642,
+          "max": 12000
+        },
+        "turns": {
+          "p50": 80,
+          "p95": 232,
+          "max": 335
+        },
+        "elapsedMs": {
+          "p50": 599.0784179995535,
+          "p95": 5920.984050000552,
+          "max": 10083.044173000962
+        }
+      },
+      {
+        "mapId": "meridian-reach-v1",
+        "seatCount": 6,
+        "games": 90,
+        "completed": 84,
+        "censored": 6,
+        "completionInterval": {
+          "estimate": 0.9333333333333333,
+          "low": 0.8620973805849326,
+          "high": 0.9690904934496107,
+          "confidence": 0.95
+        },
+        "censorReasons": {
+          "action-cap": 6,
+          "zero-action": 0,
+          "no-current-actor": 0
+        },
+        "openingWins": [
+          14,
+          12,
+          17,
+          12,
+          15,
+          14
+        ],
+        "actions": {
+          "p50": 1742,
+          "p95": 12000,
+          "max": 12000
+        },
+        "turns": {
+          "p50": 82,
+          "p95": 238,
+          "max": 264
+        },
+        "elapsedMs": {
+          "p50": 700.3289030002197,
+          "p95": 8199.981564000947,
+          "max": 10414.120733001037
+        }
+      },
+      {
+        "mapId": "meridian-reach-v1",
+        "seatCount": 7,
+        "games": 105,
+        "completed": 101,
+        "censored": 4,
+        "completionInterval": {
+          "estimate": 0.9619047619047619,
+          "low": 0.9061155814676505,
+          "high": 0.9850877819522184,
+          "confidence": 0.95
+        },
+        "censorReasons": {
+          "action-cap": 4,
+          "zero-action": 0,
+          "no-current-actor": 0
+        },
+        "openingWins": [
+          11,
+          9,
+          7,
+          21,
+          17,
+          19,
+          17
+        ],
+        "actions": {
+          "p50": 1745,
+          "p95": 6704,
+          "max": 12000
+        },
+        "turns": {
+          "p50": 84,
+          "p95": 183,
+          "max": 1529
+        },
+        "elapsedMs": {
+          "p50": 537.2418709993362,
+          "p95": 2128.7773199982475,
+          "max": 9765.107054998865
+        }
+      },
+      {
+        "mapId": "meridian-reach-v1",
+        "seatCount": 8,
+        "games": 120,
+        "completed": 116,
+        "censored": 4,
+        "completionInterval": {
+          "estimate": 0.9666666666666667,
+          "low": 0.9174184205147198,
+          "high": 0.9869626598330794,
+          "confidence": 0.95
+        },
+        "censorReasons": {
+          "action-cap": 4,
+          "zero-action": 0,
+          "no-current-actor": 0
+        },
+        "openingWins": [
+          16,
+          15,
+          11,
+          14,
+          11,
+          18,
+          14,
+          17
+        ],
+        "actions": {
+          "p50": 1943,
+          "p95": 6564,
+          "max": 12000
+        },
+        "turns": {
+          "p50": 91,
+          "p95": 197,
+          "max": 278
+        },
+        "elapsedMs": {
+          "p50": 699.6787559976801,
+          "p95": 3589.1108229989186,
+          "max": 9711.295417003334
+        }
+      }
+    ],
+    "bounds": {
+      "allRunsWithinDeclaredBudget": true,
+      "maxObservedRunActions": 64,
+      "maxObservedGameActions": 12000
+    }
+  },
+  "derived": {
+    "quantileMethod": "Sort ascending and select floor((n - 1) * p), matching the tournament harness.",
+    "completion": {
+      "all": {
+        "games": 1290,
+        "completed": 1237,
+        "censored": 53,
+        "completionRate": 0.9589147286821705
+      },
+      "mixed": {
+        "games": 1050,
+        "completed": 998,
+        "censored": 52,
+        "completionRate": 0.9504761904761905
+      },
+      "strength": {
+        "games": 240,
+        "completed": 239,
+        "censored": 1,
+        "completionRate": 0.9958333333333333
+      }
+    },
+    "completedActionQuantiles": {
+      "games": 1237,
+      "p10": 335,
+      "p50": 1375,
+      "p90": 4283,
+      "p95": 6135,
+      "label": "Actions in completed games only; censored games are excluded."
+    },
+    "allGamesObservedActionQuantiles": {
+      "games": 1290,
+      "p10": 338,
+      "p50": 1443,
+      "p90": 5467,
+      "p95": 9386,
+      "censored": 53,
+      "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+    },
+    "perSeatCount": {
+      "2": {
+        "completion": {
+          "all": {
+            "games": 300,
+            "completed": 297,
+            "censored": 3,
+            "completionRate": 0.99
+          },
+          "mixed": {
+            "games": 60,
+            "completed": 58,
+            "censored": 2,
+            "completionRate": 0.9666666666666667
+          },
+          "strength": {
+            "games": 240,
+            "completed": 239,
+            "censored": 1,
+            "completionRate": 0.9958333333333333
+          }
+        },
+        "completedActionQuantiles": {
+          "games": 297,
+          "p10": 252,
+          "p50": 386,
+          "p90": 1424,
+          "p95": 2756,
+          "label": "Actions in completed games only; censored games are excluded."
+        },
+        "allGamesObservedActionQuantiles": {
+          "games": 300,
+          "p10": 252,
+          "p50": 386,
+          "p90": 1582,
+          "p95": 3229,
+          "censored": 3,
+          "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+        },
+        "absoluteWinningSeatCounts": {
+          "all": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 297,
+            "counts": {
+              "seat_1": 138,
+              "seat_2": 159
+            }
+          },
+          "mixed": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 58,
+            "counts": {
+              "seat_1": 22,
+              "seat_2": 36
+            }
+          },
+          "strength": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 239,
+            "counts": {
+              "seat_1": 116,
+              "seat_2": 123
+            }
+          }
+        }
+      },
+      "3": {
+        "completion": {
+          "all": {
+            "games": 90,
+            "completed": 88,
+            "censored": 2,
+            "completionRate": 0.9777777777777777
+          },
+          "mixed": {
+            "games": 90,
+            "completed": 88,
+            "censored": 2,
+            "completionRate": 0.9777777777777777
+          },
+          "strength": {
+            "games": 0,
+            "completed": 0,
+            "censored": 0,
+            "completionRate": null
+          }
+        },
+        "completedActionQuantiles": {
+          "games": 88,
+          "p10": 340,
+          "p50": 849,
+          "p90": 4137,
+          "p95": 7144,
+          "label": "Actions in completed games only; censored games are excluded."
+        },
+        "allGamesObservedActionQuantiles": {
+          "games": 90,
+          "p10": 340,
+          "p50": 927,
+          "p90": 5957,
+          "p95": 7942,
+          "censored": 2,
+          "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+        },
+        "absoluteWinningSeatCounts": {
+          "all": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 88,
+            "counts": {
+              "seat_1": 30,
+              "seat_2": 31,
+              "seat_3": 27
+            }
+          },
+          "mixed": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 88,
+            "counts": {
+              "seat_1": 30,
+              "seat_2": 31,
+              "seat_3": 27
+            }
+          },
+          "strength": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 0,
+            "counts": {}
+          }
+        }
+      },
+      "4": {
+        "completion": {
+          "all": {
+            "games": 120,
+            "completed": 118,
+            "censored": 2,
+            "completionRate": 0.9833333333333333
+          },
+          "mixed": {
+            "games": 120,
+            "completed": 118,
+            "censored": 2,
+            "completionRate": 0.9833333333333333
+          },
+          "strength": {
+            "games": 0,
+            "completed": 0,
+            "censored": 0,
+            "completionRate": null
+          }
+        },
+        "completedActionQuantiles": {
+          "games": 118,
+          "p10": 577,
+          "p50": 1081,
+          "p90": 4060,
+          "p95": 5467,
+          "label": "Actions in completed games only; censored games are excluded."
+        },
+        "allGamesObservedActionQuantiles": {
+          "games": 120,
+          "p10": 577,
+          "p50": 1109,
+          "p90": 4699,
+          "p95": 6696,
+          "censored": 2,
+          "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+        },
+        "absoluteWinningSeatCounts": {
+          "all": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 118,
+            "counts": {
+              "seat_1": 29,
+              "seat_2": 31,
+              "seat_3": 30,
+              "seat_4": 28
+            }
+          },
+          "mixed": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 118,
+            "counts": {
+              "seat_1": 29,
+              "seat_2": 31,
+              "seat_3": 30,
+              "seat_4": 28
+            }
+          },
+          "strength": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 0,
+            "counts": {}
+          }
+        }
+      },
+      "5": {
+        "completion": {
+          "all": {
+            "games": 150,
+            "completed": 144,
+            "censored": 6,
+            "completionRate": 0.96
+          },
+          "mixed": {
+            "games": 150,
+            "completed": 144,
+            "censored": 6,
+            "completionRate": 0.96
+          },
+          "strength": {
+            "games": 0,
+            "completed": 0,
+            "censored": 0,
+            "completionRate": null
+          }
+        },
+        "completedActionQuantiles": {
+          "games": 144,
+          "p10": 755,
+          "p50": 1782,
+          "p90": 5085,
+          "p95": 6703,
+          "label": "Actions in completed games only; censored games are excluded."
+        },
+        "allGamesObservedActionQuantiles": {
+          "games": 150,
+          "p10": 755,
+          "p50": 1842,
+          "p90": 6388,
+          "p95": 8747,
+          "censored": 6,
+          "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+        },
+        "absoluteWinningSeatCounts": {
+          "all": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 144,
+            "counts": {
+              "seat_1": 31,
+              "seat_2": 34,
+              "seat_3": 19,
+              "seat_4": 32,
+              "seat_5": 28
+            }
+          },
+          "mixed": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 144,
+            "counts": {
+              "seat_1": 31,
+              "seat_2": 34,
+              "seat_3": 19,
+              "seat_4": 32,
+              "seat_5": 28
+            }
+          },
+          "strength": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 0,
+            "counts": {}
+          }
+        }
+      },
+      "6": {
+        "completion": {
+          "all": {
+            "games": 180,
+            "completed": 166,
+            "censored": 14,
+            "completionRate": 0.9222222222222223
+          },
+          "mixed": {
+            "games": 180,
+            "completed": 166,
+            "censored": 14,
+            "completionRate": 0.9222222222222223
+          },
+          "strength": {
+            "games": 0,
+            "completed": 0,
+            "censored": 0,
+            "completionRate": null
+          }
+        },
+        "completedActionQuantiles": {
+          "games": 166,
+          "p10": 900,
+          "p50": 1769,
+          "p90": 4457,
+          "p95": 7033,
+          "label": "Actions in completed games only; censored games are excluded."
+        },
+        "allGamesObservedActionQuantiles": {
+          "games": 180,
+          "p10": 902,
+          "p50": 1913,
+          "p90": 9173,
+          "p95": 12000,
+          "censored": 14,
+          "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+        },
+        "absoluteWinningSeatCounts": {
+          "all": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 166,
+            "counts": {
+              "seat_1": 29,
+              "seat_2": 30,
+              "seat_3": 28,
+              "seat_4": 38,
+              "seat_5": 25,
+              "seat_6": 16
+            }
+          },
+          "mixed": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 166,
+            "counts": {
+              "seat_1": 29,
+              "seat_2": 30,
+              "seat_3": 28,
+              "seat_4": 38,
+              "seat_5": 25,
+              "seat_6": 16
+            }
+          },
+          "strength": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 0,
+            "counts": {}
+          }
+        }
+      },
+      "7": {
+        "completion": {
+          "all": {
+            "games": 210,
+            "completed": 194,
+            "censored": 16,
+            "completionRate": 0.9238095238095239
+          },
+          "mixed": {
+            "games": 210,
+            "completed": 194,
+            "censored": 16,
+            "completionRate": 0.9238095238095239
+          },
+          "strength": {
+            "games": 0,
+            "completed": 0,
+            "censored": 0,
+            "completionRate": null
+          }
+        },
+        "completedActionQuantiles": {
+          "games": 194,
+          "p10": 921,
+          "p50": 1814,
+          "p90": 4029,
+          "p95": 5464,
+          "label": "Actions in completed games only; censored games are excluded."
+        },
+        "allGamesObservedActionQuantiles": {
+          "games": 210,
+          "p10": 926,
+          "p50": 1971,
+          "p90": 6910,
+          "p95": 12000,
+          "censored": 16,
+          "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+        },
+        "absoluteWinningSeatCounts": {
+          "all": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 194,
+            "counts": {
+              "seat_1": 21,
+              "seat_2": 22,
+              "seat_3": 32,
+              "seat_4": 35,
+              "seat_5": 30,
+              "seat_6": 27,
+              "seat_7": 27
+            }
+          },
+          "mixed": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 194,
+            "counts": {
+              "seat_1": 21,
+              "seat_2": 22,
+              "seat_3": 32,
+              "seat_4": 35,
+              "seat_5": 30,
+              "seat_6": 27,
+              "seat_7": 27
+            }
+          },
+          "strength": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 0,
+            "counts": {}
+          }
+        }
+      },
+      "8": {
+        "completion": {
+          "all": {
+            "games": 240,
+            "completed": 230,
+            "censored": 10,
+            "completionRate": 0.9583333333333334
+          },
+          "mixed": {
+            "games": 240,
+            "completed": 230,
+            "censored": 10,
+            "completionRate": 0.9583333333333334
+          },
+          "strength": {
+            "games": 0,
+            "completed": 0,
+            "censored": 0,
+            "completionRate": null
+          }
+        },
+        "completedActionQuantiles": {
+          "games": 230,
+          "p10": 1071,
+          "p50": 2154,
+          "p90": 5090,
+          "p95": 6564,
+          "label": "Actions in completed games only; censored games are excluded."
+        },
+        "allGamesObservedActionQuantiles": {
+          "games": 240,
+          "p10": 1072,
+          "p50": 2209,
+          "p90": 6154,
+          "p95": 9386,
+          "censored": 10,
+          "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+        },
+        "absoluteWinningSeatCounts": {
+          "all": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 230,
+            "counts": {
+              "seat_1": 24,
+              "seat_2": 17,
+              "seat_3": 36,
+              "seat_4": 30,
+              "seat_5": 41,
+              "seat_6": 30,
+              "seat_7": 23,
+              "seat_8": 29
+            }
+          },
+          "mixed": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 230,
+            "counts": {
+              "seat_1": 24,
+              "seat_2": 17,
+              "seat_3": 36,
+              "seat_4": 30,
+              "seat_5": 41,
+              "seat_6": 30,
+              "seat_7": 23,
+              "seat_8": 29
+            }
+          },
+          "strength": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 0,
+            "counts": {}
+          }
+        }
+      }
+    },
+    "perMap": {
+      "globe": {
+        "completion": {
+          "all": {
+            "games": 645,
+            "completed": 613,
+            "censored": 32,
+            "completionRate": 0.9503875968992248
+          },
+          "mixed": {
+            "games": 525,
+            "completed": 493,
+            "censored": 32,
+            "completionRate": 0.939047619047619
+          },
+          "strength": {
+            "games": 120,
+            "completed": 120,
+            "censored": 0,
+            "completionRate": 1
+          }
+        },
+        "perSeatCount": {
+          "2": {
+            "completion": {
+              "all": {
+                "games": 150,
+                "completed": 148,
+                "censored": 2,
+                "completionRate": 0.9866666666666667
+              },
+              "mixed": {
+                "games": 30,
+                "completed": 28,
+                "censored": 2,
+                "completionRate": 0.9333333333333333
+              },
+              "strength": {
+                "games": 120,
+                "completed": 120,
+                "censored": 0,
+                "completionRate": 1
+              }
+            },
+            "completedActionQuantiles": {
+              "games": 148,
+              "p10": 256,
+              "p50": 385,
+              "p90": 1543,
+              "p95": 3317,
+              "label": "Actions in completed games only; censored games are excluded."
+            },
+            "allGamesObservedActionQuantiles": {
+              "games": 150,
+              "p10": 256,
+              "p50": 386,
+              "p90": 1909,
+              "p95": 4476,
+              "censored": 2,
+              "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+            },
+            "absoluteWinningSeatCounts": {
+              "all": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 148,
+                "counts": {
+                  "seat_1": 72,
+                  "seat_2": 76
+                }
+              },
+              "mixed": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 28,
+                "counts": {
+                  "seat_1": 11,
+                  "seat_2": 17
+                }
+              },
+              "strength": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 120,
+                "counts": {
+                  "seat_1": 61,
+                  "seat_2": 59
+                }
+              }
+            }
+          },
+          "3": {
+            "completion": {
+              "all": {
+                "games": 45,
+                "completed": 45,
+                "censored": 0,
+                "completionRate": 1
+              },
+              "mixed": {
+                "games": 45,
+                "completed": 45,
+                "censored": 0,
+                "completionRate": 1
+              },
+              "strength": {
+                "games": 0,
+                "completed": 0,
+                "censored": 0,
+                "completionRate": null
+              }
+            },
+            "completedActionQuantiles": {
+              "games": 45,
+              "p10": 338,
+              "p50": 723,
+              "p90": 3767,
+              "p95": 5957,
+              "label": "Actions in completed games only; censored games are excluded."
+            },
+            "allGamesObservedActionQuantiles": {
+              "games": 45,
+              "p10": 338,
+              "p50": 723,
+              "p90": 3767,
+              "p95": 5957,
+              "censored": 0,
+              "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+            },
+            "absoluteWinningSeatCounts": {
+              "all": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 45,
+                "counts": {
+                  "seat_1": 15,
+                  "seat_2": 18,
+                  "seat_3": 12
+                }
+              },
+              "mixed": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 45,
+                "counts": {
+                  "seat_1": 15,
+                  "seat_2": 18,
+                  "seat_3": 12
+                }
+              },
+              "strength": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 0,
+                "counts": {}
+              }
+            }
+          },
+          "4": {
+            "completion": {
+              "all": {
+                "games": 60,
+                "completed": 58,
+                "censored": 2,
+                "completionRate": 0.9666666666666667
+              },
+              "mixed": {
+                "games": 60,
+                "completed": 58,
+                "censored": 2,
+                "completionRate": 0.9666666666666667
+              },
+              "strength": {
+                "games": 0,
+                "completed": 0,
+                "censored": 0,
+                "completionRate": null
+              }
+            },
+            "completedActionQuantiles": {
+              "games": 58,
+              "p10": 619,
+              "p50": 1277,
+              "p90": 3847,
+              "p95": 6004,
+              "label": "Actions in completed games only; censored games are excluded."
+            },
+            "allGamesObservedActionQuantiles": {
+              "games": 60,
+              "p10": 619,
+              "p50": 1317,
+              "p90": 5467,
+              "p95": 7626,
+              "censored": 2,
+              "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+            },
+            "absoluteWinningSeatCounts": {
+              "all": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 58,
+                "counts": {
+                  "seat_1": 14,
+                  "seat_2": 14,
+                  "seat_3": 17,
+                  "seat_4": 13
+                }
+              },
+              "mixed": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 58,
+                "counts": {
+                  "seat_1": 14,
+                  "seat_2": 14,
+                  "seat_3": 17,
+                  "seat_4": 13
+                }
+              },
+              "strength": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 0,
+                "counts": {}
+              }
+            }
+          },
+          "5": {
+            "completion": {
+              "all": {
+                "games": 75,
+                "completed": 73,
+                "censored": 2,
+                "completionRate": 0.9733333333333334
+              },
+              "mixed": {
+                "games": 75,
+                "completed": 73,
+                "censored": 2,
+                "completionRate": 0.9733333333333334
+              },
+              "strength": {
+                "games": 0,
+                "completed": 0,
+                "censored": 0,
+                "completionRate": null
+              }
+            },
+            "completedActionQuantiles": {
+              "games": 73,
+              "p10": 757,
+              "p50": 1920,
+              "p90": 4057,
+              "p95": 5863,
+              "label": "Actions in completed games only; censored games are excluded."
+            },
+            "allGamesObservedActionQuantiles": {
+              "games": 75,
+              "p10": 757,
+              "p50": 1933,
+              "p90": 5085,
+              "p95": 7651,
+              "censored": 2,
+              "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+            },
+            "absoluteWinningSeatCounts": {
+              "all": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 73,
+                "counts": {
+                  "seat_1": 21,
+                  "seat_2": 16,
+                  "seat_3": 10,
+                  "seat_4": 15,
+                  "seat_5": 11
+                }
+              },
+              "mixed": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 73,
+                "counts": {
+                  "seat_1": 21,
+                  "seat_2": 16,
+                  "seat_3": 10,
+                  "seat_4": 15,
+                  "seat_5": 11
+                }
+              },
+              "strength": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 0,
+                "counts": {}
+              }
+            }
+          },
+          "6": {
+            "completion": {
+              "all": {
+                "games": 90,
+                "completed": 82,
+                "censored": 8,
+                "completionRate": 0.9111111111111111
+              },
+              "mixed": {
+                "games": 90,
+                "completed": 82,
+                "censored": 8,
+                "completionRate": 0.9111111111111111
+              },
+              "strength": {
+                "games": 0,
+                "completed": 0,
+                "censored": 0,
+                "completionRate": null
+              }
+            },
+            "completedActionQuantiles": {
+              "games": 82,
+              "p10": 1008,
+              "p50": 1912,
+              "p90": 4454,
+              "p95": 5959,
+              "label": "Actions in completed games only; censored games are excluded."
+            },
+            "allGamesObservedActionQuantiles": {
+              "games": 90,
+              "p10": 1008,
+              "p50": 2152,
+              "p90": 7608,
+              "p95": 12000,
+              "censored": 8,
+              "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+            },
+            "absoluteWinningSeatCounts": {
+              "all": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 82,
+                "counts": {
+                  "seat_1": 12,
+                  "seat_2": 15,
+                  "seat_3": 16,
+                  "seat_4": 17,
+                  "seat_5": 13,
+                  "seat_6": 9
+                }
+              },
+              "mixed": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 82,
+                "counts": {
+                  "seat_1": 12,
+                  "seat_2": 15,
+                  "seat_3": 16,
+                  "seat_4": 17,
+                  "seat_5": 13,
+                  "seat_6": 9
+                }
+              },
+              "strength": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 0,
+                "counts": {}
+              }
+            }
+          },
+          "7": {
+            "completion": {
+              "all": {
+                "games": 105,
+                "completed": 93,
+                "censored": 12,
+                "completionRate": 0.8857142857142857
+              },
+              "mixed": {
+                "games": 105,
+                "completed": 93,
+                "censored": 12,
+                "completionRate": 0.8857142857142857
+              },
+              "strength": {
+                "games": 0,
+                "completed": 0,
+                "censored": 0,
+                "completionRate": null
+              }
+            },
+            "completedActionQuantiles": {
+              "games": 93,
+              "p10": 899,
+              "p50": 1955,
+              "p90": 4453,
+              "p95": 5630,
+              "label": "Actions in completed games only; censored games are excluded."
+            },
+            "allGamesObservedActionQuantiles": {
+              "games": 105,
+              "p10": 920,
+              "p50": 2276,
+              "p90": 12000,
+              "p95": 12000,
+              "censored": 12,
+              "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+            },
+            "absoluteWinningSeatCounts": {
+              "all": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 93,
+                "counts": {
+                  "seat_1": 14,
+                  "seat_2": 11,
+                  "seat_3": 14,
+                  "seat_4": 16,
+                  "seat_5": 14,
+                  "seat_6": 13,
+                  "seat_7": 11
+                }
+              },
+              "mixed": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 93,
+                "counts": {
+                  "seat_1": 14,
+                  "seat_2": 11,
+                  "seat_3": 14,
+                  "seat_4": 16,
+                  "seat_5": 14,
+                  "seat_6": 13,
+                  "seat_7": 11
+                }
+              },
+              "strength": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 0,
+                "counts": {}
+              }
+            }
+          },
+          "8": {
+            "completion": {
+              "all": {
+                "games": 120,
+                "completed": 114,
+                "censored": 6,
+                "completionRate": 0.95
+              },
+              "mixed": {
+                "games": 120,
+                "completed": 114,
+                "censored": 6,
+                "completionRate": 0.95
+              },
+              "strength": {
+                "games": 0,
+                "completed": 0,
+                "censored": 0,
+                "completionRate": null
+              }
+            },
+            "completedActionQuantiles": {
+              "games": 114,
+              "p10": 1146,
+              "p50": 2586,
+              "p90": 5876,
+              "p95": 7676,
+              "label": "Actions in completed games only; censored games are excluded."
+            },
+            "allGamesObservedActionQuantiles": {
+              "games": 120,
+              "p10": 1146,
+              "p50": 2679,
+              "p90": 7676,
+              "p95": 10735,
+              "censored": 6,
+              "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+            },
+            "absoluteWinningSeatCounts": {
+              "all": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 114,
+                "counts": {
+                  "seat_1": 14,
+                  "seat_2": 5,
+                  "seat_3": 20,
+                  "seat_4": 17,
+                  "seat_5": 20,
+                  "seat_6": 16,
+                  "seat_7": 9,
+                  "seat_8": 13
+                }
+              },
+              "mixed": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 114,
+                "counts": {
+                  "seat_1": 14,
+                  "seat_2": 5,
+                  "seat_3": 20,
+                  "seat_4": 17,
+                  "seat_5": 20,
+                  "seat_6": 16,
+                  "seat_7": 9,
+                  "seat_8": 13
+                }
+              },
+              "strength": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 0,
+                "counts": {}
+              }
+            }
+          }
+        },
+        "seedSampleClusters": [
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 2,
+            "seed": 10386,
+            "games": 10,
+            "completed": 10,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 6,
+            "expectedFirstOpenerWinsAmongCompleted": 5
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 2,
+            "seed": 20359,
+            "games": 10,
+            "completed": 8,
+            "censored": 2,
+            "completionRate": 0.8,
+            "firstOpenerWins": 4,
+            "expectedFirstOpenerWinsAmongCompleted": 4
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 2,
+            "seed": 30332,
+            "games": 10,
+            "completed": 10,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 3,
+            "expectedFirstOpenerWinsAmongCompleted": 5
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 3,
+            "seed": 10579,
+            "games": 15,
+            "completed": 15,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 7,
+            "expectedFirstOpenerWinsAmongCompleted": 4.999999999999999
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 3,
+            "seed": 20552,
+            "games": 15,
+            "completed": 15,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 3,
+            "expectedFirstOpenerWinsAmongCompleted": 4.999999999999999
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 3,
+            "seed": 30525,
+            "games": 15,
+            "completed": 15,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 12,
+            "expectedFirstOpenerWinsAmongCompleted": 4.999999999999999
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 4,
+            "seed": 10772,
+            "games": 20,
+            "completed": 20,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 3,
+            "expectedFirstOpenerWinsAmongCompleted": 5
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 4,
+            "seed": 20745,
+            "games": 20,
+            "completed": 19,
+            "censored": 1,
+            "completionRate": 0.95,
+            "firstOpenerWins": 4,
+            "expectedFirstOpenerWinsAmongCompleted": 4.75
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 4,
+            "seed": 30718,
+            "games": 20,
+            "completed": 19,
+            "censored": 1,
+            "completionRate": 0.95,
+            "firstOpenerWins": 7,
+            "expectedFirstOpenerWinsAmongCompleted": 4.75
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 5,
+            "seed": 10965,
+            "games": 25,
+            "completed": 25,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 7,
+            "expectedFirstOpenerWinsAmongCompleted": 5.000000000000002
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 5,
+            "seed": 20938,
+            "games": 25,
+            "completed": 24,
+            "censored": 1,
+            "completionRate": 0.96,
+            "firstOpenerWins": 7,
+            "expectedFirstOpenerWinsAmongCompleted": 4.800000000000002
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 5,
+            "seed": 30911,
+            "games": 25,
+            "completed": 24,
+            "censored": 1,
+            "completionRate": 0.96,
+            "firstOpenerWins": 5,
+            "expectedFirstOpenerWinsAmongCompleted": 4.800000000000002
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 6,
+            "seed": 11158,
+            "games": 30,
+            "completed": 28,
+            "censored": 2,
+            "completionRate": 0.9333333333333333,
+            "firstOpenerWins": 7,
+            "expectedFirstOpenerWinsAmongCompleted": 4.666666666666666
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 6,
+            "seed": 21131,
+            "games": 30,
+            "completed": 28,
+            "censored": 2,
+            "completionRate": 0.9333333333333333,
+            "firstOpenerWins": 6,
+            "expectedFirstOpenerWinsAmongCompleted": 4.666666666666666
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 6,
+            "seed": 31104,
+            "games": 30,
+            "completed": 26,
+            "censored": 4,
+            "completionRate": 0.8666666666666667,
+            "firstOpenerWins": 7,
+            "expectedFirstOpenerWinsAmongCompleted": 4.333333333333332
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 7,
+            "seed": 11351,
+            "games": 35,
+            "completed": 34,
+            "censored": 1,
+            "completionRate": 0.9714285714285714,
+            "firstOpenerWins": 6,
+            "expectedFirstOpenerWinsAmongCompleted": 4.857142857142858
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 7,
+            "seed": 21324,
+            "games": 35,
+            "completed": 28,
+            "censored": 7,
+            "completionRate": 0.8,
+            "firstOpenerWins": 4,
+            "expectedFirstOpenerWinsAmongCompleted": 3.9999999999999987
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 7,
+            "seed": 31297,
+            "games": 35,
+            "completed": 31,
+            "censored": 4,
+            "completionRate": 0.8857142857142857,
+            "firstOpenerWins": 1,
+            "expectedFirstOpenerWinsAmongCompleted": 4.428571428571428
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 8,
+            "seed": 11544,
+            "games": 40,
+            "completed": 40,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 5,
+            "expectedFirstOpenerWinsAmongCompleted": 5
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 8,
+            "seed": 21517,
+            "games": 40,
+            "completed": 37,
+            "censored": 3,
+            "completionRate": 0.925,
+            "firstOpenerWins": 3,
+            "expectedFirstOpenerWinsAmongCompleted": 4.625
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 8,
+            "seed": 31490,
+            "games": 40,
+            "completed": 37,
+            "censored": 3,
+            "completionRate": 0.925,
+            "firstOpenerWins": 7,
+            "expectedFirstOpenerWinsAmongCompleted": 4.625
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500033,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500034,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500035,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500036,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500065,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 1,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500066,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500067,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500097,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500098,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 3,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500129,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510006,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510007,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510008,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510009,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510038,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 1,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510039,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510040,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510070,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510071,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510102,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 4,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 519979,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 519980,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 519981,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 519982,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 520011,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 520012,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 3,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 520013,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 520043,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 520044,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 520075,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 3,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          }
+        ],
+        "mixedFirstOpenerVersusExpected": {
+          "completed": 493,
+          "censored": 32,
+          "firstOpenerWins": 114,
+          "expectedFirstOpenerWins": 99.30238095238087,
+          "observedMinusExpected": 14.697619047619128,
+          "firstOpenerWinRateAmongCompleted": 0.23123732251521298,
+          "expectedWinRateAmongCompleted": 0.20142470781416
+        },
+        "absoluteWinningSeatCounts": {
+          "all": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 613,
+            "counts": {
+              "seat_1": 162,
+              "seat_2": 155,
+              "seat_3": 89,
+              "seat_4": 78,
+              "seat_5": 58,
+              "seat_6": 38,
+              "seat_7": 20,
+              "seat_8": 13
+            }
+          },
+          "mixed": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 493,
+            "counts": {
+              "seat_1": 101,
+              "seat_2": 96,
+              "seat_3": 89,
+              "seat_4": 78,
+              "seat_5": 58,
+              "seat_6": 38,
+              "seat_7": 20,
+              "seat_8": 13
+            }
+          },
+          "strength": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 120,
+            "counts": {
+              "seat_1": 61,
+              "seat_2": 59
+            }
+          }
+        },
+        "regionOccupancy": {
+          "totalAiRuns": 74924,
+          "holdRunsLabel": "Post-AI-run occupancy samples, not actual turns.",
+          "holdRunsPerCaptureLabel": "Sampled occupied post-AI runs divided by captures; not an uninterrupted duration.",
+          "regions": {
+            "eastreach": {
+              "captures": 3254,
+              "breaks": 2612,
+              "holdRuns": 20344,
+              "holdRunsDividedByTotalAiRuns": 0.27152848219529124,
+              "holdRunsPerCapture": 6.2519975414874,
+              "holdRunsPerCaptureLabel": "Not uninterrupted duration."
+            },
+            "isleward": {
+              "captures": 3486,
+              "breaks": 2785,
+              "holdRuns": 32079,
+              "holdRunsDividedByTotalAiRuns": 0.4281538625807485,
+              "holdRunsPerCapture": 9.20223752151463,
+              "holdRunsPerCaptureLabel": "Not uninterrupted duration."
+            },
+            "northreach": {
+              "captures": 3616,
+              "breaks": 2744,
+              "holdRuns": 28658,
+              "holdRunsDividedByTotalAiRuns": 0.3824942608509957,
+              "holdRunsPerCapture": 7.9253318584070795,
+              "holdRunsPerCaptureLabel": "Not uninterrupted duration."
+            },
+            "southreach": {
+              "captures": 2319,
+              "breaks": 1416,
+              "holdRuns": 52215,
+              "holdRunsDividedByTotalAiRuns": 0.6969061982809247,
+              "holdRunsPerCapture": 22.516170763260025,
+              "holdRunsPerCaptureLabel": "Not uninterrupted duration."
+            },
+            "sunlands": {
+              "captures": 4958,
+              "breaks": 3690,
+              "holdRuns": 36538,
+              "holdRunsDividedByTotalAiRuns": 0.48766750306977735,
+              "holdRunsPerCapture": 7.369503832190399,
+              "holdRunsPerCaptureLabel": "Not uninterrupted duration."
+            },
+            "westfold": {
+              "captures": 4266,
+              "breaks": 3392,
+              "holdRuns": 31665,
+              "holdRunsDividedByTotalAiRuns": 0.4226282633068176,
+              "holdRunsPerCapture": 7.422644163150492,
+              "holdRunsPerCaptureLabel": "Not uninterrupted duration."
+            }
+          }
+        }
+      },
+      "meridian-reach-v1": {
+        "completion": {
+          "all": {
+            "games": 645,
+            "completed": 624,
+            "censored": 21,
+            "completionRate": 0.9674418604651163
+          },
+          "mixed": {
+            "games": 525,
+            "completed": 505,
+            "censored": 20,
+            "completionRate": 0.9619047619047619
+          },
+          "strength": {
+            "games": 120,
+            "completed": 119,
+            "censored": 1,
+            "completionRate": 0.9916666666666667
+          }
+        },
+        "perSeatCount": {
+          "2": {
+            "completion": {
+              "all": {
+                "games": 150,
+                "completed": 149,
+                "censored": 1,
+                "completionRate": 0.9933333333333333
+              },
+              "mixed": {
+                "games": 30,
+                "completed": 30,
+                "censored": 0,
+                "completionRate": 1
+              },
+              "strength": {
+                "games": 120,
+                "completed": 119,
+                "censored": 1,
+                "completionRate": 0.9916666666666667
+              }
+            },
+            "completedActionQuantiles": {
+              "games": 149,
+              "p10": 233,
+              "p50": 386,
+              "p90": 1356,
+              "p95": 2533,
+              "label": "Actions in completed games only; censored games are excluded."
+            },
+            "allGamesObservedActionQuantiles": {
+              "games": 150,
+              "p10": 233,
+              "p50": 386,
+              "p90": 1377,
+              "p95": 2660,
+              "censored": 1,
+              "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+            },
+            "absoluteWinningSeatCounts": {
+              "all": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 149,
+                "counts": {
+                  "seat_1": 66,
+                  "seat_2": 83
+                }
+              },
+              "mixed": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 30,
+                "counts": {
+                  "seat_1": 11,
+                  "seat_2": 19
+                }
+              },
+              "strength": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 119,
+                "counts": {
+                  "seat_1": 55,
+                  "seat_2": 64
+                }
+              }
+            }
+          },
+          "3": {
+            "completion": {
+              "all": {
+                "games": 45,
+                "completed": 43,
+                "censored": 2,
+                "completionRate": 0.9555555555555556
+              },
+              "mixed": {
+                "games": 45,
+                "completed": 43,
+                "censored": 2,
+                "completionRate": 0.9555555555555556
+              },
+              "strength": {
+                "games": 0,
+                "completed": 0,
+                "censored": 0,
+                "completionRate": null
+              }
+            },
+            "completedActionQuantiles": {
+              "games": 43,
+              "p10": 367,
+              "p50": 936,
+              "p90": 3962,
+              "p95": 7144,
+              "label": "Actions in completed games only; censored games are excluded."
+            },
+            "allGamesObservedActionQuantiles": {
+              "games": 45,
+              "p10": 367,
+              "p50": 943,
+              "p90": 7144,
+              "p95": 7942,
+              "censored": 2,
+              "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+            },
+            "absoluteWinningSeatCounts": {
+              "all": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 43,
+                "counts": {
+                  "seat_1": 15,
+                  "seat_2": 13,
+                  "seat_3": 15
+                }
+              },
+              "mixed": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 43,
+                "counts": {
+                  "seat_1": 15,
+                  "seat_2": 13,
+                  "seat_3": 15
+                }
+              },
+              "strength": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 0,
+                "counts": {}
+              }
+            }
+          },
+          "4": {
+            "completion": {
+              "all": {
+                "games": 60,
+                "completed": 60,
+                "censored": 0,
+                "completionRate": 1
+              },
+              "mixed": {
+                "games": 60,
+                "completed": 60,
+                "censored": 0,
+                "completionRate": 1
+              },
+              "strength": {
+                "games": 0,
+                "completed": 0,
+                "censored": 0,
+                "completionRate": null
+              }
+            },
+            "completedActionQuantiles": {
+              "games": 60,
+              "p10": 535,
+              "p50": 1016,
+              "p90": 4060,
+              "p95": 4739,
+              "label": "Actions in completed games only; censored games are excluded."
+            },
+            "allGamesObservedActionQuantiles": {
+              "games": 60,
+              "p10": 535,
+              "p50": 1016,
+              "p90": 4060,
+              "p95": 4739,
+              "censored": 0,
+              "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+            },
+            "absoluteWinningSeatCounts": {
+              "all": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 60,
+                "counts": {
+                  "seat_1": 15,
+                  "seat_2": 17,
+                  "seat_3": 13,
+                  "seat_4": 15
+                }
+              },
+              "mixed": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 60,
+                "counts": {
+                  "seat_1": 15,
+                  "seat_2": 17,
+                  "seat_3": 13,
+                  "seat_4": 15
+                }
+              },
+              "strength": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 0,
+                "counts": {}
+              }
+            }
+          },
+          "5": {
+            "completion": {
+              "all": {
+                "games": 75,
+                "completed": 71,
+                "censored": 4,
+                "completionRate": 0.9466666666666667
+              },
+              "mixed": {
+                "games": 75,
+                "completed": 71,
+                "censored": 4,
+                "completionRate": 0.9466666666666667
+              },
+              "strength": {
+                "games": 0,
+                "completed": 0,
+                "censored": 0,
+                "completionRate": null
+              }
+            },
+            "completedActionQuantiles": {
+              "games": 71,
+              "p10": 671,
+              "p50": 1685,
+              "p90": 6055,
+              "p95": 6703,
+              "label": "Actions in completed games only; censored games are excluded."
+            },
+            "allGamesObservedActionQuantiles": {
+              "games": 75,
+              "p10": 671,
+              "p50": 1782,
+              "p90": 6703,
+              "p95": 11642,
+              "censored": 4,
+              "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+            },
+            "absoluteWinningSeatCounts": {
+              "all": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 71,
+                "counts": {
+                  "seat_1": 10,
+                  "seat_2": 18,
+                  "seat_3": 9,
+                  "seat_4": 17,
+                  "seat_5": 17
+                }
+              },
+              "mixed": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 71,
+                "counts": {
+                  "seat_1": 10,
+                  "seat_2": 18,
+                  "seat_3": 9,
+                  "seat_4": 17,
+                  "seat_5": 17
+                }
+              },
+              "strength": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 0,
+                "counts": {}
+              }
+            }
+          },
+          "6": {
+            "completion": {
+              "all": {
+                "games": 90,
+                "completed": 84,
+                "censored": 6,
+                "completionRate": 0.9333333333333333
+              },
+              "mixed": {
+                "games": 90,
+                "completed": 84,
+                "censored": 6,
+                "completionRate": 0.9333333333333333
+              },
+              "strength": {
+                "games": 0,
+                "completed": 0,
+                "censored": 0,
+                "completionRate": null
+              }
+            },
+            "completedActionQuantiles": {
+              "games": 84,
+              "p10": 894,
+              "p50": 1645,
+              "p90": 4108,
+              "p95": 7725,
+              "label": "Actions in completed games only; censored games are excluded."
+            },
+            "allGamesObservedActionQuantiles": {
+              "games": 90,
+              "p10": 894,
+              "p50": 1742,
+              "p90": 9173,
+              "p95": 12000,
+              "censored": 6,
+              "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+            },
+            "absoluteWinningSeatCounts": {
+              "all": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 84,
+                "counts": {
+                  "seat_1": 17,
+                  "seat_2": 15,
+                  "seat_3": 12,
+                  "seat_4": 21,
+                  "seat_5": 12,
+                  "seat_6": 7
+                }
+              },
+              "mixed": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 84,
+                "counts": {
+                  "seat_1": 17,
+                  "seat_2": 15,
+                  "seat_3": 12,
+                  "seat_4": 21,
+                  "seat_5": 12,
+                  "seat_6": 7
+                }
+              },
+              "strength": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 0,
+                "counts": {}
+              }
+            }
+          },
+          "7": {
+            "completion": {
+              "all": {
+                "games": 105,
+                "completed": 101,
+                "censored": 4,
+                "completionRate": 0.9619047619047619
+              },
+              "mixed": {
+                "games": 105,
+                "completed": 101,
+                "censored": 4,
+                "completionRate": 0.9619047619047619
+              },
+              "strength": {
+                "games": 0,
+                "completed": 0,
+                "censored": 0,
+                "completionRate": null
+              }
+            },
+            "completedActionQuantiles": {
+              "games": 101,
+              "p10": 957,
+              "p50": 1650,
+              "p90": 3709,
+              "p95": 4875,
+              "label": "Actions in completed games only; censored games are excluded."
+            },
+            "allGamesObservedActionQuantiles": {
+              "games": 105,
+              "p10": 957,
+              "p50": 1745,
+              "p90": 3992,
+              "p95": 6704,
+              "censored": 4,
+              "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+            },
+            "absoluteWinningSeatCounts": {
+              "all": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 101,
+                "counts": {
+                  "seat_1": 7,
+                  "seat_2": 11,
+                  "seat_3": 18,
+                  "seat_4": 19,
+                  "seat_5": 16,
+                  "seat_6": 14,
+                  "seat_7": 16
+                }
+              },
+              "mixed": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 101,
+                "counts": {
+                  "seat_1": 7,
+                  "seat_2": 11,
+                  "seat_3": 18,
+                  "seat_4": 19,
+                  "seat_5": 16,
+                  "seat_6": 14,
+                  "seat_7": 16
+                }
+              },
+              "strength": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 0,
+                "counts": {}
+              }
+            }
+          },
+          "8": {
+            "completion": {
+              "all": {
+                "games": 120,
+                "completed": 116,
+                "censored": 4,
+                "completionRate": 0.9666666666666667
+              },
+              "mixed": {
+                "games": 120,
+                "completed": 116,
+                "censored": 4,
+                "completionRate": 0.9666666666666667
+              },
+              "strength": {
+                "games": 0,
+                "completed": 0,
+                "censored": 0,
+                "completionRate": null
+              }
+            },
+            "completedActionQuantiles": {
+              "games": 116,
+              "p10": 1020,
+              "p50": 1880,
+              "p90": 4517,
+              "p95": 5789,
+              "label": "Actions in completed games only; censored games are excluded."
+            },
+            "allGamesObservedActionQuantiles": {
+              "games": 120,
+              "p10": 1020,
+              "p50": 1943,
+              "p90": 5303,
+              "p95": 6564,
+              "censored": 4,
+              "label": "Censored: includes observed action counts for both completed and right-censored games; capped values are not completion durations."
+            },
+            "absoluteWinningSeatCounts": {
+              "all": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 116,
+                "counts": {
+                  "seat_1": 10,
+                  "seat_2": 12,
+                  "seat_3": 16,
+                  "seat_4": 13,
+                  "seat_5": 21,
+                  "seat_6": 14,
+                  "seat_7": 14,
+                  "seat_8": 16
+                }
+              },
+              "mixed": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 116,
+                "counts": {
+                  "seat_1": 10,
+                  "seat_2": 12,
+                  "seat_3": 16,
+                  "seat_4": 13,
+                  "seat_5": 21,
+                  "seat_6": 14,
+                  "seat_7": 14,
+                  "seat_8": 16
+                }
+              },
+              "strength": {
+                "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+                "completedGames": 0,
+                "counts": {}
+              }
+            }
+          }
+        },
+        "seedSampleClusters": [
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 2,
+            "seed": 10386,
+            "games": 10,
+            "completed": 10,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 5,
+            "expectedFirstOpenerWinsAmongCompleted": 5
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 2,
+            "seed": 20359,
+            "games": 10,
+            "completed": 10,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 6,
+            "expectedFirstOpenerWinsAmongCompleted": 5
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 2,
+            "seed": 30332,
+            "games": 10,
+            "completed": 10,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 7,
+            "expectedFirstOpenerWinsAmongCompleted": 5
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 3,
+            "seed": 10579,
+            "games": 15,
+            "completed": 15,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 5,
+            "expectedFirstOpenerWinsAmongCompleted": 4.999999999999999
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 3,
+            "seed": 20552,
+            "games": 15,
+            "completed": 14,
+            "censored": 1,
+            "completionRate": 0.9333333333333333,
+            "firstOpenerWins": 4,
+            "expectedFirstOpenerWinsAmongCompleted": 4.666666666666666
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 3,
+            "seed": 30525,
+            "games": 15,
+            "completed": 14,
+            "censored": 1,
+            "completionRate": 0.9333333333333333,
+            "firstOpenerWins": 6,
+            "expectedFirstOpenerWinsAmongCompleted": 4.666666666666666
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 4,
+            "seed": 10772,
+            "games": 20,
+            "completed": 20,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 6,
+            "expectedFirstOpenerWinsAmongCompleted": 5
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 4,
+            "seed": 20745,
+            "games": 20,
+            "completed": 20,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 6,
+            "expectedFirstOpenerWinsAmongCompleted": 5
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 4,
+            "seed": 30718,
+            "games": 20,
+            "completed": 20,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 5,
+            "expectedFirstOpenerWinsAmongCompleted": 5
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 5,
+            "seed": 10965,
+            "games": 25,
+            "completed": 25,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 5,
+            "expectedFirstOpenerWinsAmongCompleted": 5.000000000000002
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 5,
+            "seed": 20938,
+            "games": 25,
+            "completed": 23,
+            "censored": 2,
+            "completionRate": 0.92,
+            "firstOpenerWins": 3,
+            "expectedFirstOpenerWinsAmongCompleted": 4.600000000000001
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 5,
+            "seed": 30911,
+            "games": 25,
+            "completed": 23,
+            "censored": 2,
+            "completionRate": 0.92,
+            "firstOpenerWins": 6,
+            "expectedFirstOpenerWinsAmongCompleted": 4.600000000000001
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 6,
+            "seed": 11158,
+            "games": 30,
+            "completed": 30,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 3,
+            "expectedFirstOpenerWinsAmongCompleted": 5
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 6,
+            "seed": 21131,
+            "games": 30,
+            "completed": 27,
+            "censored": 3,
+            "completionRate": 0.9,
+            "firstOpenerWins": 6,
+            "expectedFirstOpenerWinsAmongCompleted": 4.499999999999999
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 6,
+            "seed": 31104,
+            "games": 30,
+            "completed": 27,
+            "censored": 3,
+            "completionRate": 0.9,
+            "firstOpenerWins": 5,
+            "expectedFirstOpenerWinsAmongCompleted": 4.499999999999999
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 7,
+            "seed": 11351,
+            "games": 35,
+            "completed": 32,
+            "censored": 3,
+            "completionRate": 0.9142857142857143,
+            "firstOpenerWins": 3,
+            "expectedFirstOpenerWinsAmongCompleted": 4.571428571428571
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 7,
+            "seed": 21324,
+            "games": 35,
+            "completed": 34,
+            "censored": 1,
+            "completionRate": 0.9714285714285714,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 4.857142857142858
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 7,
+            "seed": 31297,
+            "games": 35,
+            "completed": 35,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 6,
+            "expectedFirstOpenerWinsAmongCompleted": 5.000000000000001
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 8,
+            "seed": 11544,
+            "games": 40,
+            "completed": 37,
+            "censored": 3,
+            "completionRate": 0.925,
+            "firstOpenerWins": 4,
+            "expectedFirstOpenerWinsAmongCompleted": 4.625
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 8,
+            "seed": 21517,
+            "games": 40,
+            "completed": 40,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 3,
+            "expectedFirstOpenerWinsAmongCompleted": 5
+          },
+          {
+            "series": "paired-opening-level-rotation",
+            "seatCount": 8,
+            "seed": 31490,
+            "games": 40,
+            "completed": 39,
+            "censored": 1,
+            "completionRate": 0.975,
+            "firstOpenerWins": 9,
+            "expectedFirstOpenerWinsAmongCompleted": 4.875
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500033,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500034,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500035,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500036,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500065,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500066,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500067,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500097,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500098,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 3,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 500129,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 4,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510006,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510007,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510008,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510009,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510038,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510039,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 1,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510040,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 3,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510070,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510071,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 510102,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 3,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 519979,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 519980,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 519981,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 519982,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 520011,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 520012,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 520013,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 520043,
+            "games": 4,
+            "completed": 3,
+            "censored": 1,
+            "completionRate": 0.75,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 1.5
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 520044,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 2,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          },
+          {
+            "series": "paired-strength",
+            "seatCount": 2,
+            "seed": 520075,
+            "games": 4,
+            "completed": 4,
+            "censored": 0,
+            "completionRate": 1,
+            "firstOpenerWins": 4,
+            "expectedFirstOpenerWinsAmongCompleted": 2
+          }
+        ],
+        "mixedFirstOpenerVersusExpected": {
+          "completed": 505,
+          "censored": 20,
+          "firstOpenerWins": 105,
+          "expectedFirstOpenerWins": 101.46190476190468,
+          "observedMinusExpected": 3.5380952380953232,
+          "firstOpenerWinRateAmongCompleted": 0.2079207920792079,
+          "expectedWinRateAmongCompleted": 0.20091466289486073
+        },
+        "absoluteWinningSeatCounts": {
+          "all": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 624,
+            "counts": {
+              "seat_1": 140,
+              "seat_2": 169,
+              "seat_3": 83,
+              "seat_4": 85,
+              "seat_5": 66,
+              "seat_6": 35,
+              "seat_7": 30,
+              "seat_8": 16
+            }
+          },
+          "mixed": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 505,
+            "counts": {
+              "seat_1": 85,
+              "seat_2": 105,
+              "seat_3": 83,
+              "seat_4": 85,
+              "seat_5": 66,
+              "seat_6": 35,
+              "seat_7": 30,
+              "seat_8": 16
+            }
+          },
+          "strength": {
+            "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+            "completedGames": 119,
+            "counts": {
+              "seat_1": 55,
+              "seat_2": 64
+            }
+          }
+        },
+        "regionOccupancy": {
+          "totalAiRuns": 67649,
+          "holdRunsLabel": "Post-AI-run occupancy samples, not actual turns.",
+          "holdRunsPerCaptureLabel": "Sampled occupied post-AI runs divided by captures; not an uninterrupted duration.",
+          "regions": {
+            "amber": {
+              "captures": 5946,
+              "breaks": 4494,
+              "holdRuns": 28738,
+              "holdRunsDividedByTotalAiRuns": 0.42481041848364354,
+              "holdRunsPerCapture": 4.833165153044063,
+              "holdRunsPerCaptureLabel": "Not uninterrupted duration."
+            },
+            "eastmere": {
+              "captures": 5900,
+              "breaks": 3522,
+              "holdRuns": 43753,
+              "holdRunsDividedByTotalAiRuns": 0.646764918919718,
+              "holdRunsPerCapture": 7.4157627118644065,
+              "holdRunsPerCaptureLabel": "Not uninterrupted duration."
+            },
+            "koru": {
+              "captures": 5637,
+              "breaks": 3406,
+              "holdRuns": 38175,
+              "holdRunsDividedByTotalAiRuns": 0.5643098937160934,
+              "holdRunsPerCapture": 6.7722192655667905,
+              "holdRunsPerCaptureLabel": "Not uninterrupted duration."
+            },
+            "norvale": {
+              "captures": 2628,
+              "breaks": 1843,
+              "holdRuns": 21043,
+              "holdRunsDividedByTotalAiRuns": 0.31106150866975124,
+              "holdRunsPerCapture": 8.007229832572298,
+              "holdRunsPerCaptureLabel": "Not uninterrupted duration."
+            },
+            "sundervale": {
+              "captures": 4612,
+              "breaks": 3507,
+              "holdRuns": 34460,
+              "holdRunsDividedByTotalAiRuns": 0.5093940782568848,
+              "holdRunsPerCapture": 7.4718126626192545,
+              "holdRunsPerCaptureLabel": "Not uninterrupted duration."
+            },
+            "tala": {
+              "captures": 3039,
+              "breaks": 2145,
+              "holdRuns": 28843,
+              "holdRunsDividedByTotalAiRuns": 0.42636254785732236,
+              "holdRunsPerCapture": 9.490950970714051,
+              "holdRunsPerCaptureLabel": "Not uninterrupted duration."
+            },
+            "vesper": {
+              "captures": 2635,
+              "breaks": 2006,
+              "holdRuns": 11418,
+              "holdRunsDividedByTotalAiRuns": 0.16878298274919068,
+              "holdRunsPerCapture": 4.333206831119544,
+              "holdRunsPerCaptureLabel": "Not uninterrupted duration."
+            }
+          }
+        }
+      }
+    },
+    "mixedFirstOpenerVersusExpected": {
+      "completed": 998,
+      "censored": 52,
+      "firstOpenerWins": 219,
+      "expectedFirstOpenerWins": 200.76428571428343,
+      "observedMinusExpected": 18.23571428571657,
+      "firstOpenerWinRateAmongCompleted": 0.21943887775551102,
+      "expectedWinRateAmongCompleted": 0.20116661895218782
+    },
+    "absoluteWinningSeatCounts": {
+      "all": {
+        "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+        "completedGames": 1237,
+        "counts": {
+          "seat_1": 302,
+          "seat_2": 324,
+          "seat_3": 172,
+          "seat_4": 163,
+          "seat_5": 124,
+          "seat_6": 73,
+          "seat_7": 50,
+          "seat_8": 29
+        }
+      },
+      "mixed": {
+        "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+        "completedGames": 998,
+        "counts": {
+          "seat_1": 186,
+          "seat_2": 201,
+          "seat_3": 172,
+          "seat_4": 163,
+          "seat_5": 124,
+          "seat_6": 73,
+          "seat_7": 50,
+          "seat_8": 29
+        }
+      },
+      "strength": {
+        "label": "Absolute seat identity; counts include completed games only and are not opener-relative.",
+        "completedGames": 239,
+        "counts": {
+          "seat_1": 116,
+          "seat_2": 123
+        }
+      }
+    },
+    "pairingValidation": {
+      "tupleFields": [
+        "series",
+        "seatCount",
+        "seed",
+        "firstSeatIndex",
+        "levels"
+      ],
+      "label": "Map-independent tuple equality; mapId and map-specific pairKey are intentionally excluded.",
+      "expectedMaps": [
+        "globe",
+        "meridian-reach-v1"
+      ],
+      "uniqueTuples": 645,
+      "matchedTuples": 645,
+      "unmatchedTupleCount": 0,
+      "valid": true,
+      "unmatchedTuples": []
+    }
+  }
+}

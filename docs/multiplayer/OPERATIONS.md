@@ -59,7 +59,7 @@ Review-only template examples coexist with the installer in `deploy/lan-server/`
 3. Copy `production.json.example`, select the intended physical interface/address/subnet, and set all absolute paths. Write the final config mode `0600`, owned by the service user.
 4. Supply a certificate with the selected IPv4 address as an IP SAN and its matching private key. Keep the key mode `0600` and service-user owned.
 5. Generate the credential hash key once with a cryptographically secure source as exactly 32 raw bytes, mode `0600`. Never print it or place it in JSON, shell history, logs, the repository, or evidence.
-6. Provision a dedicated PostgreSQL database/role and private Unix-socket directory with TCP disabled for that database instance. Apply the three ordered files in `server/migrations/` through the operator's reviewed migration procedure.
+6. Provision a dedicated PostgreSQL database/role and private Unix-socket directory with TCP disabled for that database instance. Apply the four ordered files in `server/migrations/` through the operator's reviewed migration procedure.
 7. Replace the service-template placeholders in a staging copy and review the hardening directives and paths for the target host.
 
 These remain useful manual review steps. The prerelease `Install` launcher automates its own two units, private cluster, first-install credentials, migrations, and readiness after an operator explicitly runs it on the target host. Its separately confirmed Ubuntu 24.04-only prerequisite path uses an ephemeral official-repository source list without adding repository configuration and refuses any global-cluster change. It still omits all firewall, gateway/router, proxy, global database, phone installation, and release actions.

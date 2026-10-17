@@ -70,6 +70,7 @@ export function createProductionPool(config: ProductionDatabaseConfig): Pool {
 const REQUIRED_RELATIONS = [
   'players', 'devices', 'pairing_codes', 'sessions', 'rooms', 'room_members', 'room_seats', 'matches', 'match_seats',
   'match_events', 'command_receipts', 'room_departure_receipts', 'rematch_links',
+  'bot_advance_receipts',
   'server_schema_migrations',
 ] as const;
 

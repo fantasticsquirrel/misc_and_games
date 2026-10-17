@@ -1,0 +1,1 @@
+0a999bd74f043dcd02034bd6924e833ad19f4205339ba751cbeff99fea11f3b2  capture-globe-meridian-paired-12000.json

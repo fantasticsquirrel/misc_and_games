@@ -1,0 +1,777 @@
+{
+  "dataset": "risk2210-independent-earth",
+  "source": {
+    "repository": "https://github.com/stevezg/risk2210ad",
+    "git_hash": "6e3b1f359d9d8b3a8eb84633c4e8f31860edea6b",
+    "path": "server/engine/MapGraph.cpp",
+    "url": "https://github.com/stevezg/risk2210ad/blob/6e3b1f359d9d8b3a8eb84633c4e8f31860edea6b/server/engine/MapGraph.cpp"
+  },
+  "counts": {
+    "nodes": 55,
+    "edges": 103,
+    "regions": 11
+  },
+  "handshake": {
+    "degree_sum": 206,
+    "twice_edge_count": 206,
+    "holds": true
+  },
+  "region_sizes": {
+    "full_list": [
+      {
+        "region": "North America",
+        "size": 9
+      },
+      {
+        "region": "South America",
+        "size": 4
+      },
+      {
+        "region": "Europe",
+        "size": 7
+      },
+      {
+        "region": "Africa",
+        "size": 6
+      },
+      {
+        "region": "Asia",
+        "size": 12
+      },
+      {
+        "region": "Australia",
+        "size": 4
+      },
+      {
+        "region": "US Pacific",
+        "size": 3
+      },
+      {
+        "region": "Asia Pacific",
+        "size": 2
+      },
+      {
+        "region": "N. Atlantic",
+        "size": 3
+      },
+      {
+        "region": "S. Atlantic",
+        "size": 2
+      },
+      {
+        "region": "Indian",
+        "size": 3
+      }
+    ],
+    "mean": 5.0,
+    "median": 4,
+    "population_sd": 3.045115,
+    "min": 2,
+    "max": 12,
+    "range": 10,
+    "histogram": {
+      "2": 2,
+      "3": 3,
+      "4": 2,
+      "6": 1,
+      "7": 1,
+      "9": 1,
+      "12": 1
+    }
+  },
+  "degree": {
+    "full_list": [
+      {
+        "id": 1,
+        "name": "Northwestern Oil Emirate",
+        "degree": 3
+      },
+      {
+        "id": 2,
+        "name": "Nunavut",
+        "degree": 4
+      },
+      {
+        "id": 3,
+        "name": "Exiled States of America",
+        "degree": 3
+      },
+      {
+        "id": 4,
+        "name": "Alberta",
+        "degree": 4
+      },
+      {
+        "id": 5,
+        "name": "Canada",
+        "degree": 5
+      },
+      {
+        "id": 6,
+        "name": "Republique du Quebec",
+        "degree": 3
+      },
+      {
+        "id": 7,
+        "name": "Continental Biospheres",
+        "degree": 5
+      },
+      {
+        "id": 8,
+        "name": "American Republic",
+        "degree": 5
+      },
+      {
+        "id": 9,
+        "name": "Mexico",
+        "degree": 3
+      },
+      {
+        "id": 10,
+        "name": "Nuevo Timoto",
+        "degree": 4
+      },
+      {
+        "id": 11,
+        "name": "Andean Nations",
+        "degree": 3
+      },
+      {
+        "id": 12,
+        "name": "Amazon Desert",
+        "degree": 6
+      },
+      {
+        "id": 13,
+        "name": "Argentina",
+        "degree": 2
+      },
+      {
+        "id": 14,
+        "name": "Iceland GRC",
+        "degree": 3
+      },
+      {
+        "id": 15,
+        "name": "New Avalon",
+        "degree": 5
+      },
+      {
+        "id": 16,
+        "name": "Jotenheim",
+        "degree": 4
+      },
+      {
+        "id": 17,
+        "name": "Warsaw Republic",
+        "degree": 5
+      },
+      {
+        "id": 18,
+        "name": "Ukrayina",
+        "degree": 6
+      },
+      {
+        "id": 19,
+        "name": "Andorra",
+        "degree": 4
+      },
+      {
+        "id": 20,
+        "name": "Imperial Balkania",
+        "degree": 6
+      },
+      {
+        "id": 21,
+        "name": "Saharan Empire",
+        "degree": 7
+      },
+      {
+        "id": 22,
+        "name": "Egypt",
+        "degree": 4
+      },
+      {
+        "id": 23,
+        "name": "Ministry of Djibouti",
+        "degree": 5
+      },
+      {
+        "id": 24,
+        "name": "Zaire Military Zone",
+        "degree": 3
+      },
+      {
+        "id": 25,
+        "name": "Lesotho",
+        "degree": 3
+      },
+      {
+        "id": 26,
+        "name": "Madagascar",
+        "degree": 3
+      },
+      {
+        "id": 27,
+        "name": "Middle East",
+        "degree": 5
+      },
+      {
+        "id": 28,
+        "name": "Afghanistan",
+        "degree": 5
+      },
+      {
+        "id": 29,
+        "name": "Enclave of the Bear",
+        "degree": 4
+      },
+      {
+        "id": 30,
+        "name": "Siberia",
+        "degree": 5
+      },
+      {
+        "id": 31,
+        "name": "Sakha",
+        "degree": 3
+      },
+      {
+        "id": 32,
+        "name": "Pevek",
+        "degree": 5
+      },
+      {
+        "id": 33,
+        "name": "Alden",
+        "degree": 4
+      },
+      {
+        "id": 34,
+        "name": "Khan Industrial State",
+        "degree": 5
+      },
+      {
+        "id": 35,
+        "name": "Japan",
+        "degree": 3
+      },
+      {
+        "id": 36,
+        "name": "Hong Kong",
+        "degree": 7
+      },
+      {
+        "id": 37,
+        "name": "United Indiastan",
+        "degree": 5
+      },
+      {
+        "id": 38,
+        "name": "Angkhor Wat",
+        "degree": 3
+      },
+      {
+        "id": 39,
+        "name": "Java Cartel",
+        "degree": 4
+      },
+      {
+        "id": 40,
+        "name": "New Guinea",
+        "degree": 3
+      },
+      {
+        "id": 41,
+        "name": "Aboriginal League",
+        "degree": 4
+      },
+      {
+        "id": 42,
+        "name": "Australian Testing Ground",
+        "degree": 2
+      },
+      {
+        "id": 43,
+        "name": "Poseidon",
+        "degree": 2
+      },
+      {
+        "id": 44,
+        "name": "Hawaiian Preserve",
+        "degree": 2
+      },
+      {
+        "id": 45,
+        "name": "New Atlantis",
+        "degree": 3
+      },
+      {
+        "id": 46,
+        "name": "Neo Tokyo",
+        "degree": 4
+      },
+      {
+        "id": 47,
+        "name": "Sung Tzu",
+        "degree": 2
+      },
+      {
+        "id": 48,
+        "name": "Western Ireland",
+        "degree": 2
+      },
+      {
+        "id": 49,
+        "name": "New York",
+        "degree": 3
+      },
+      {
+        "id": 50,
+        "name": "Nova Brasilia",
+        "degree": 2
+      },
+      {
+        "id": 51,
+        "name": "Neo Paulo",
+        "degree": 2
+      },
+      {
+        "id": 52,
+        "name": "The Ivory Reef",
+        "degree": 2
+      },
+      {
+        "id": 53,
+        "name": "South Ceylon",
+        "degree": 2
+      },
+      {
+        "id": 54,
+        "name": "Microcorp",
+        "degree": 3
+      },
+      {
+        "id": 55,
+        "name": "Akara",
+        "degree": 2
+      }
+    ],
+    "mean": 3.745455,
+    "median": 4,
+    "population_sd": 1.337816,
+    "min": 2,
+    "max": 7,
+    "range": 5,
+    "histogram": {
+      "2": 11,
+      "3": 16,
+      "4": 11,
+      "5": 12,
+      "6": 3,
+      "7": 2
+    }
+  },
+  "regions": [
+    {
+      "id": 1,
+      "name": "North America",
+      "bonus": 5,
+      "size": 9,
+      "bonus_per_node": 0.555556,
+      "internal_edges": 15,
+      "external_edges": 5,
+      "boundary_nodes": [
+        {
+          "id": 1,
+          "name": "Northwestern Oil Emirate"
+        },
+        {
+          "id": 3,
+          "name": "Exiled States of America"
+        },
+        {
+          "id": 7,
+          "name": "Continental Biospheres"
+        },
+        {
+          "id": 8,
+          "name": "American Republic"
+        },
+        {
+          "id": 9,
+          "name": "Mexico"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "South America",
+      "bonus": 2,
+      "size": 4,
+      "bonus_per_node": 0.5,
+      "internal_edges": 5,
+      "external_edges": 5,
+      "boundary_nodes": [
+        {
+          "id": 10,
+          "name": "Nuevo Timoto"
+        },
+        {
+          "id": 12,
+          "name": "Amazon Desert"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Europe",
+      "bonus": 5,
+      "size": 7,
+      "bonus_per_node": 0.714286,
+      "internal_edges": 12,
+      "external_edges": 9,
+      "boundary_nodes": [
+        {
+          "id": 14,
+          "name": "Iceland GRC"
+        },
+        {
+          "id": 15,
+          "name": "New Avalon"
+        },
+        {
+          "id": 18,
+          "name": "Ukrayina"
+        },
+        {
+          "id": 19,
+          "name": "Andorra"
+        },
+        {
+          "id": 20,
+          "name": "Imperial Balkania"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Africa",
+      "bonus": 3,
+      "size": 6,
+      "bonus_per_node": 0.5,
+      "internal_edges": 9,
+      "external_edges": 7,
+      "boundary_nodes": [
+        {
+          "id": 21,
+          "name": "Saharan Empire"
+        },
+        {
+          "id": 22,
+          "name": "Egypt"
+        },
+        {
+          "id": 26,
+          "name": "Madagascar"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Asia",
+      "bonus": 7,
+      "size": 12,
+      "bonus_per_node": 0.583333,
+      "internal_edges": 22,
+      "external_edges": 10,
+      "boundary_nodes": [
+        {
+          "id": 27,
+          "name": "Middle East"
+        },
+        {
+          "id": 28,
+          "name": "Afghanistan"
+        },
+        {
+          "id": 29,
+          "name": "Enclave of the Bear"
+        },
+        {
+          "id": 32,
+          "name": "Pevek"
+        },
+        {
+          "id": 35,
+          "name": "Japan"
+        },
+        {
+          "id": 36,
+          "name": "Hong Kong"
+        },
+        {
+          "id": 37,
+          "name": "United Indiastan"
+        },
+        {
+          "id": 38,
+          "name": "Angkhor Wat"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Australia",
+      "bonus": 2,
+      "size": 4,
+      "bonus_per_node": 0.5,
+      "internal_edges": 5,
+      "external_edges": 3,
+      "boundary_nodes": [
+        {
+          "id": 39,
+          "name": "Java Cartel"
+        },
+        {
+          "id": 41,
+          "name": "Aboriginal League"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "US Pacific",
+      "bonus": 2,
+      "size": 3,
+      "bonus_per_node": 0.666667,
+      "internal_edges": 2,
+      "external_edges": 3,
+      "boundary_nodes": [
+        {
+          "id": 43,
+          "name": "Poseidon"
+        },
+        {
+          "id": 45,
+          "name": "New Atlantis"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Asia Pacific",
+      "bonus": 1,
+      "size": 2,
+      "bonus_per_node": 0.5,
+      "internal_edges": 1,
+      "external_edges": 4,
+      "boundary_nodes": [
+        {
+          "id": 46,
+          "name": "Neo Tokyo"
+        },
+        {
+          "id": 47,
+          "name": "Sung Tzu"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "N. Atlantic",
+      "bonus": 2,
+      "size": 3,
+      "bonus_per_node": 0.666667,
+      "internal_edges": 2,
+      "external_edges": 3,
+      "boundary_nodes": [
+        {
+          "id": 48,
+          "name": "Western Ireland"
+        },
+        {
+          "id": 49,
+          "name": "New York"
+        },
+        {
+          "id": 50,
+          "name": "Nova Brasilia"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "S. Atlantic",
+      "bonus": 1,
+      "size": 2,
+      "bonus_per_node": 0.5,
+      "internal_edges": 1,
+      "external_edges": 2,
+      "boundary_nodes": [
+        {
+          "id": 51,
+          "name": "Neo Paulo"
+        },
+        {
+          "id": 52,
+          "name": "The Ivory Reef"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Indian",
+      "bonus": 2,
+      "size": 3,
+      "bonus_per_node": 0.666667,
+      "internal_edges": 2,
+      "external_edges": 3,
+      "boundary_nodes": [
+        {
+          "id": 53,
+          "name": "South Ceylon"
+        },
+        {
+          "id": 54,
+          "name": "Microcorp"
+        },
+        {
+          "id": 55,
+          "name": "Akara"
+        }
+      ]
+    }
+  ],
+  "overall": {
+    "intra_region_edges": 76,
+    "inter_region_edges": 27,
+    "articulation_points": [],
+    "bridges": [],
+    "connected_components": {
+      "count": 1,
+      "components": [
+        {
+          "size": 55,
+          "node_ids": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51,
+            52,
+            53,
+            54,
+            55
+          ],
+          "nodes": [
+            "Northwestern Oil Emirate",
+            "Nunavut",
+            "Exiled States of America",
+            "Alberta",
+            "Canada",
+            "Republique du Quebec",
+            "Continental Biospheres",
+            "American Republic",
+            "Mexico",
+            "Nuevo Timoto",
+            "Andean Nations",
+            "Amazon Desert",
+            "Argentina",
+            "Iceland GRC",
+            "New Avalon",
+            "Jotenheim",
+            "Warsaw Republic",
+            "Ukrayina",
+            "Andorra",
+            "Imperial Balkania",
+            "Saharan Empire",
+            "Egypt",
+            "Ministry of Djibouti",
+            "Zaire Military Zone",
+            "Lesotho",
+            "Madagascar",
+            "Middle East",
+            "Afghanistan",
+            "Enclave of the Bear",
+            "Siberia",
+            "Sakha",
+            "Pevek",
+            "Alden",
+            "Khan Industrial State",
+            "Japan",
+            "Hong Kong",
+            "United Indiastan",
+            "Angkhor Wat",
+            "Java Cartel",
+            "New Guinea",
+            "Aboriginal League",
+            "Australian Testing Ground",
+            "Poseidon",
+            "Hawaiian Preserve",
+            "New Atlantis",
+            "Neo Tokyo",
+            "Sung Tzu",
+            "Western Ireland",
+            "New York",
+            "Nova Brasilia",
+            "Neo Paulo",
+            "The Ivory Reef",
+            "South Ceylon",
+            "Microcorp",
+            "Akara"
+          ]
+        }
+      ]
+    },
+    "average_shortest_path_length": 4.116498,
+    "shortest_path_pair_count": 1485,
+    "diameter": 9
+  }
+}

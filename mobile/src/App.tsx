@@ -12,8 +12,6 @@ import { isSnakeDifficultyScoreKey } from './games/snake/modes';
 import { createStore, type GameStore } from './storage/store';
 import { createAppMultiplayerClient } from './multiplayer/client';
 import type { LanMultiplayerClient } from '@little-game-hub/multiplayer-client';
-import { screenshotFixture } from './multiplayer/fixtures';
-import { LocalNetworkScreen } from './multiplayer/LocalNetworkScreen';
 
 const localStore = createStore(AsyncStorage);
 function highestModeBest(best: Record<string, number>, legacyKey: string, isModeScoreKey: (id: string) => boolean) {
@@ -83,8 +81,6 @@ export default function App({ store = localStore, multiplayer }: { store?: GameS
     setSystemBackSignal(0);
     setSelection({ id, owner: ++owner.current });
   }
-  const lanFixture = screenshotFixture();
-  if (lanFixture) return <SafeAreaProvider><SafeAreaView style={local.safe}><View style={local.page}><LocalNetworkScreen client={networkClient} gameId={lanFixture.gameId} fixture={lanFixture.snapshot} onClose={()=>undefined}/></View></SafeAreaView></SafeAreaProvider>;
   return <SafeAreaProvider><SafeAreaView testID="app-safe" style={[local.safe, immersive && local.immersiveSafe]}>
     <StatusBar style={immersive ? "light" : "dark"}/>
     <View testID="app-page" style={[local.page, immersive && local.immersivePage]}>

@@ -20,6 +20,7 @@
   "dependencies": {
     "@little-game-hub/game-checkers": "0.1.0",
     "@little-game-hub/game-chess": "0.1.0",
+    "@little-game-hub/game-capture-globe": "0.1.0",
     "@little-game-hub/game-core": "0.1.0",
     "@little-game-hub/protocol": "0.1.0",
     "pg": "8.23.1",

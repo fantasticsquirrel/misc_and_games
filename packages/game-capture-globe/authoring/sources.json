@@ -1,0 +1,16 @@
+{
+  "naturalEarthLand": {
+    "dataset": "Natural Earth 1:50m Physical Vectors — Land",
+    "version": "5.1.2",
+    "sourceUrl": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_50m_land.geojson",
+    "sha256": "e874b27a51d146452be360cafb3cc50c86001074a67d534113e6534682f9826b",
+    "license": "Public domain",
+    "licenseUrl": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/LICENSE.md",
+    "licenseSha256": "2631b5b39b6d1acc56de75235109b5af2dbb4b0ac5a127b6f06185977247fd4b"
+  },
+  "projection": {
+    "name": "Equal Earth",
+    "epsg": 8857,
+    "reference": "https://epsg.io/8857"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "id": "shattered-reaches-v1",
+  "name": "Shattered Reaches",
+  "version": 1,
+  "width": 1000,
+  "height": 620,
+  "sourceWidth": 1400,
+  "sourceHeight": 700,
+  "sourceCandidate": "candidate-03-shattered-reaches",
+  "sourceLandformSha256": "aa45a68040591d898c7d531f7ba805b2ecc696c20bf68409bf67cc331d0649be",
+  "sourceGeographySha256": "974cf0603b0fa990663a19e80fdc502058686991bffa5daa8996733014c3f8c6",
+  "sourceCommit": "df28d5bc781614ec97fa6165337239b2ec011966",
+  "seaLevel": 20,
+  "curveToleranceSourceUnits": 0.04,
+  "precision": 0.001,
+  "minimumSharedBorder": 0.01,
+  "territoryFeatureQuotas": {"4": 43, "61": 2, "5": 1, "26": 1, "2": 1},
+  "routesPerOffshoreFeature": 2,
+  "regions": [
+    {"id":"aurelian","name":"Aurelian Reach","size":12,"bonus":7,"color":"#8d9670","territoryNames":["Amber Head","Bracken Sound","Cairnfield","Dusk Prairie","Elder Gulf","Foxglove","Granite Mere","Hollow Coast","Juniper Rise","Kingsward","Longwater","Morrow Fen"]},
+    {"id":"vesper","name":"Vesper March","size":9,"bonus":5,"color":"#7d879d","territoryNames":["Nightglass","Owl Cape","Pale Harbor","Quiet Steppe","Raven Crown","Silver Bight","Ternwatch","Umber Gate","Violet Moor"]},
+    {"id":"glassmere","name":"Glassmere","size":7,"bonus":4,"color":"#6f9993","territoryNames":["Clearwater","Drift Isle","Heron Basin","Mirror Lake","Reedbank","Still Cape","White Current"]},
+    {"id":"cinder","name":"Cinder Vale","size":6,"bonus":4,"color":"#aa795d","territoryNames":["Ashen Hook","Coalbright","Ember Plain","Flintshore","Red Hollow","Saffron Pass"]},
+    {"id":"thornwake","name":"Thornwake","size":5,"bonus":3,"color":"#718a68","territoryNames":["Briar Coast","Green Scar","Mossward","Thistle Bay","Wildwood"]},
+    {"id":"skyrend","name":"Skyrend","size":5,"bonus":3,"color":"#8c7c96","territoryNames":["Cloudbreak","Gale Horn","Rainspire","Stormrest","Windward"]},
+    {"id":"shoals","name":"Pale Shoals","size":4,"bonus":3,"color":"#a99d70","territoryNames":["Far Lantern","North Skerry","Pearl Key","Sunder Isle"]}
+  ]
+}

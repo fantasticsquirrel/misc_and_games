@@ -1,10 +1,10 @@
-import type { ClientCommand, GameActionCommand, MatchLifecycleCommand } from '@little-game-hub/protocol';
+import type { ClientCommand, ComputerAdvanceCommand, GameActionCommand, MatchLifecycleCommand } from '@little-game-hub/protocol';
 import type { GameViewer, JsonValue } from '@little-game-hub/game-core';
 import type { Pool, PoolClient } from 'pg';
 import { transaction } from './database.js';
 import { DomainError } from './errors.js';
 import { IdentityService, type AuthenticatedSession } from './identity.js';
-import { GameRegistry, type RegisteredGameModule } from './modules.js';
+import { authoritativeGameSettings, GameRegistry, type RegisteredGameModule } from './modules.js';
 import { createRoomCode, randomId, secureRandom, stableJson, type SecretHasher } from './security.js';
 
 const MAX_RECONCILE_EVENTS = 256;
@@ -27,6 +27,24 @@ export type CommandResponse =
       readonly duplicate?: true;
     };
 
+export type BotAdvanceResponse =
+  | {
+      readonly status: 'accepted';
+      readonly commandId: string;
+      readonly revision: number;
+      readonly actions: number;
+      readonly complete: boolean;
+      readonly events: readonly ProjectedEvent[];
+      readonly duplicate?: true;
+    }
+  | {
+      readonly status: 'rejected';
+      readonly commandId: string;
+      readonly code: 'revision-conflict' | 'computer-turn-unavailable' | 'match-not-active';
+      readonly currentRevision: number;
+      readonly duplicate?: true;
+    };
+
 export interface ProjectedEvent {
   readonly revision: number;
   readonly ordinal: number;
@@ -44,6 +62,7 @@ export interface MatchView {
   readonly phase: JsonValue;
   readonly availableActions: readonly JsonValue[];
   readonly outcome: JsonValue;
+  readonly computerTurn: null | { readonly actorId: string; readonly level: 1 | 2 | 3 | 4 | 5 };
   readonly controls: {
     readonly drawOffer: null | { readonly actorId: string };
     readonly rematchOffer: null | { readonly actorId: string; readonly swapSeats: boolean };
@@ -199,6 +218,127 @@ export class MatchCoordinator {
     });
   }
 
+  async advanceComputers(sessionToken: string, command: ComputerAdvanceCommand): Promise<BotAdvanceResponse> {
+    return transaction(this.pool, async client => {
+      const session = await this.identities.lockSession(client, sessionToken);
+      const match = await this.#lockMatch(client, command.matchId);
+      // Advancing a computer mutates the match. Spectators may observe the
+      // projected state, but only a durable human seat may explicitly drive it.
+      const viewer = await this.#authorizeViewer(client, match, session, true);
+      const payloadHash = this.hasher.hash('command', stableJson(command));
+      const receipt = await client.query<{ payload_hash: string; response: BotAdvanceResponse }>(
+        `SELECT payload_hash, response FROM bot_advance_receipts
+          WHERE match_id = $1 AND requested_by_player_id = $2 AND command_id = $3`,
+        [match.id, session.playerId, command.commandId],
+      );
+      if (receipt.rows[0]) {
+        if (receipt.rows[0].payload_hash !== payloadHash) throw new DomainError('command-id-reused', 409);
+        await this.identities.assertSessionCurrent(client, session.sessionId);
+        return { ...receipt.rows[0].response, duplicate: true };
+      }
+      const reject = async (code: Extract<BotAdvanceResponse, { status: 'rejected' }>['code']): Promise<BotAdvanceResponse> => {
+        const response: BotAdvanceResponse = {
+          status: 'rejected', commandId: command.commandId, code, currentRevision: match.revision,
+        };
+        await this.#insertBotReceipt(client, match.id, session.playerId, command.commandId, payloadHash, response, match.revision);
+        await this.identities.assertSessionCurrent(client, session.sessionId);
+        return response;
+      };
+      if (command.expectedRevision !== match.revision) return reject('revision-conflict');
+      if (match.lifecycle !== 'active') return reject('match-not-active');
+      const module = this.#moduleForMatch(match);
+      if (!module.chooseComputerAction) return reject('computer-turn-unavailable');
+      const decoded = module.deserializeState(match.canonical_state);
+      if (!decoded.valid) throw new Error('Persisted match state failed module validation');
+      const seats = await client.query<{ actor_id: string; seat_kind: 'human' | 'computer'; ai_level: 1 | 2 | 3 | 4 | 5 | null }>(
+        `SELECT actor_id, seat_kind, ai_level FROM match_seats
+          WHERE match_id = $1 AND revoked_at IS NULL ORDER BY seat_index FOR SHARE`,
+        [match.id],
+      );
+      const byActor = new Map(seats.rows.map(seat => [seat.actor_id, seat]));
+      let state = decoded.state;
+      const canonicalEvents: unknown[] = [];
+      const maxActorActions = 64;
+      const budgetFor = (seat: typeof seats.rows[number]): number => {
+        const budget = module.computerActionBudget?.(seat.ai_level!) ?? maxActorActions;
+        if (!Number.isInteger(budget) || budget < 1 || budget > maxActorActions) throw new Error('Computer policy declared an invalid action budget');
+        return budget;
+      };
+      // The client and wire contract bound one durable advancement receipt to
+      // 64 actions. Actor budgets are independent within that transaction, but
+      // consecutive actors must continue in a later explicit request when the
+      // transaction-wide response limit is reached.
+      const maxActions = maxActorActions;
+      let actions = 0;
+      let actionActor: string | undefined;
+      let actorActions = 0;
+      let actorBudget = 0;
+      const advancedActors = new Set<string>();
+      while (actions < maxActions) {
+        const phase = module.getPhase(state);
+        const actorId = phase.eligibleActors[0];
+        if (!actorId) break;
+        const seat = byActor.get(actorId);
+        if (!seat || seat.seat_kind !== 'computer' || seat.ai_level === null) break;
+        if (actionActor !== actorId) {
+          if (advancedActors.has(actorId)) break;
+          advancedActors.add(actorId);
+          actionActor = actorId;
+          actorActions = 0;
+          actorBudget = budgetFor(seat);
+        }
+        if (actorActions >= actorBudget) break;
+        const action = module.chooseComputerAction(state, actorId, seat.ai_level);
+        if (action === null) throw new Error('Computer policy returned no action for an eligible computer');
+        const result = module.applyAction(state, actorId, action, {
+          commandId: `${command.commandId}_${actions}`,
+          nowMs: Date.now(),
+          random: secureRandom,
+        });
+        if (!result.accepted) throw new Error(`Computer policy returned rejected action: ${result.rejection.code}`);
+        if (result.scheduled.length) throw new Error('Scheduled actions are not supported');
+        const valid = module.validateState(result.state);
+        if (!valid.valid) throw new Error('Game module returned invalid computer state');
+        state = valid.state;
+        canonicalEvents.push(...result.events);
+        actions += 1;
+        actorActions += 1;
+        if (module.getOutcome(state).status === 'completed') break;
+      }
+      if (actions === 0) return reject('computer-turn-unavailable');
+      const outcome = module.getOutcome(state);
+      const revision = match.revision + 1;
+      const lifecycle = outcome.status === 'completed' ? 'completed' : 'active';
+      const canonical = module.serializeState(state);
+      await client.query(
+        `UPDATE matches
+            SET canonical_state = $2::jsonb, revision = $3, outcome = $4::jsonb, lifecycle = $5::varchar,
+                completed_at = CASE WHEN $5::varchar = 'completed' THEN clock_timestamp() ELSE NULL END,
+                draw_offered_by = CASE WHEN $5::varchar = 'completed' THEN NULL ELSE draw_offered_by END
+          WHERE id = $1`,
+        [match.id, JSON.stringify(canonical), revision, JSON.stringify(outcome), lifecycle],
+      );
+      const projectedEvents: ProjectedEvent[] = [];
+      for (const [ordinal, event] of canonicalEvents.entries()) {
+        await client.query(
+          `INSERT INTO match_events (match_id, revision, ordinal, event_kind, canonical_event)
+           VALUES ($1, $2, $3, 'module', $4::jsonb)`,
+          [match.id, revision, ordinal, JSON.stringify(event)],
+        );
+        const projected = module.projectEvent(event, viewer);
+        if (projected !== null) projectedEvents.push({ revision, ordinal, event: projected });
+      }
+      const nextActor = module.getPhase(state).eligibleActors[0];
+      const complete = outcome.status === 'completed' || !nextActor || byActor.get(nextActor)?.seat_kind !== 'computer';
+      const response: BotAdvanceResponse = {
+        status: 'accepted', commandId: command.commandId, revision, actions, complete, events: projectedEvents,
+      };
+      await this.#insertBotReceipt(client, match.id, session.playerId, command.commandId, payloadHash, response, revision);
+      await this.identities.assertSessionCurrent(client, session.sessionId);
+      return response;
+    });
+  }
+
   async getMatchView(sessionToken: string, matchId: string, sinceRevision = 0): Promise<MatchView> {
     if (!Number.isSafeInteger(sinceRevision) || sinceRevision < 0) throw new DomainError('invalid-revision', 400);
     return transaction(this.pool, async client => {
@@ -229,6 +369,7 @@ export class MatchCoordinator {
         availableActions: viewer.kind === 'actor' && match.lifecycle === 'active'
           ? module.availableActions(decoded.state, viewer.actorId) : [],
         outcome: match.outcome,
+        computerTurn: await this.#computerTurn(client, match.id, phase.eligibleActors[0]),
         controls: await this.#controlsFor(client, match, viewer),
         events: eventWindow.complete ? eventWindow.events : [],
         reconciliation: {
@@ -298,10 +439,45 @@ export class MatchCoordinator {
     };
     const action = command.action;
     const lifecycleSeats = await this.#activeSeats(client, match.id);
-    if (lifecycleSeats.length !== 2) return reject('two-player-lifecycle-required');
 
     if (action.type === 'resign') {
       if (match.lifecycle !== 'active') return reject('match-not-active');
+      const module = this.#moduleForMatch(match);
+      if (module.applyResignation) {
+        const decoded = module.deserializeState(match.canonical_state);
+        if (!decoded.valid) throw new Error('Persisted match state failed module validation');
+        const result = module.applyResignation(decoded.state, actorId, {
+          commandId: command.commandId, nowMs: Date.now(), random: secureRandom,
+        });
+        if (!result.accepted) return reject(result.rejection.code);
+        if (result.scheduled.length) throw new Error('Scheduled resignation actions are not supported');
+        const valid = module.validateState(result.state);
+        if (!valid.valid) throw new Error('Game module returned invalid resignation state');
+        const outcome = module.getOutcome(valid.state);
+        const revision = match.revision + 1;
+        const lifecycle = outcome.status === 'completed' ? 'completed' : 'active';
+        await client.query(
+          `UPDATE matches SET canonical_state = $2::jsonb, revision = $3, lifecycle = $4::varchar,
+              outcome = $5::jsonb, completed_at = CASE WHEN $4::varchar = 'completed' THEN clock_timestamp() ELSE NULL END,
+              draw_offered_by = CASE WHEN $4::varchar = 'completed' THEN NULL ELSE draw_offered_by END
+            WHERE id = $1`,
+          [match.id, JSON.stringify(module.serializeState(valid.state)), revision, lifecycle, JSON.stringify(outcome)],
+        );
+        const projected: ProjectedEvent[] = [];
+        for (const [ordinal, event] of result.events.entries()) {
+          await client.query(
+            `INSERT INTO match_events (match_id, revision, ordinal, event_kind, canonical_event)
+             VALUES ($1, $2, $3, 'module', $4::jsonb)`,
+            [match.id, revision, ordinal, JSON.stringify(event)],
+          );
+          const eventView = module.projectEvent(event, { kind: 'actor', actorId });
+          if (eventView !== null) projected.push({ revision, ordinal, event: eventView });
+        }
+        return { response: { status: 'accepted', commandId: command.commandId, revision, events: projected } };
+      }
+      if (lifecycleSeats.length !== 2 || lifecycleSeats.some(seat => seat.seat_kind !== 'human')) {
+        return reject('two-human-player-lifecycle-required');
+      }
       const winners = lifecycleSeats.map(seat => seat.actor_id).filter(candidate => candidate !== actorId);
       if (!winners.length) return reject('opponent-unavailable');
       const outcome: JsonValue = {
@@ -315,6 +491,10 @@ export class MatchCoordinator {
         [match.id, revision, JSON.stringify(outcome)],
       );
       return accept({ type: 'match.resigned', actorId, outcome });
+    }
+
+    if (lifecycleSeats.length !== 2 || lifecycleSeats.some(seat => seat.seat_kind !== 'human')) {
+      return reject('two-human-player-lifecycle-required');
     }
 
     if (action.type.startsWith('draw.')) {
@@ -392,10 +572,10 @@ export class MatchCoordinator {
   }
 
   async #activeSeats(client: PoolClient, matchId: string): Promise<Array<{
-    actor_id: string; player_id: string; seat_index: number;
+    actor_id: string; player_id: string | null; seat_index: number; seat_kind: 'human' | 'computer';
   }>> {
-    const result = await client.query<{ actor_id: string; player_id: string; seat_index: number }>(
-      `SELECT actor_id, player_id, seat_index FROM match_seats
+    const result = await client.query<{ actor_id: string; player_id: string | null; seat_index: number; seat_kind: 'human' | 'computer' }>(
+      `SELECT actor_id, player_id, seat_index, seat_kind FROM match_seats
         WHERE match_id = $1 AND revoked_at IS NULL ORDER BY seat_index FOR SHARE`,
       [matchId],
     );
@@ -442,7 +622,11 @@ export class MatchCoordinator {
     const module = this.#moduleForMatch(original);
     let state: unknown;
     try {
-      state = module.createGame(originalRoom.settings, seats.map(seat => seat.actor_id), { random: secureRandom });
+      state = module.createGame(
+        authoritativeGameSettings(module, originalRoom.settings),
+        seats.map(seat => seat.actor_id),
+        { random: secureRandom },
+      );
     } catch {
       throw new DomainError('invalid-game-settings', 400);
     }
@@ -549,16 +733,18 @@ export class MatchCoordinator {
 
   async #controlsFor(client: PoolClient, match: LockedMatch, viewer: GameViewer): Promise<MatchView['controls']> {
     const available: MatchLifecycleCommand['action']['type'][] = [];
-    const seats = await client.query<{ count: string }>(
-      'SELECT count(*)::text AS count FROM match_seats WHERE match_id = $1 AND revoked_at IS NULL',
+    const seats = await client.query<{ seat_kind: 'human' | 'computer' }>(
+      'SELECT seat_kind FROM match_seats WHERE match_id = $1 AND revoked_at IS NULL ORDER BY seat_index',
       [match.id],
     );
-    if (viewer.kind === 'actor' && Number(seats.rows[0]?.count ?? 0) === 2) {
+    const twoHumans = seats.rows.length === 2 && seats.rows.every(seat => seat.seat_kind === 'human');
+    const moduleResignation = this.#moduleForMatch(match).applyResignation !== undefined;
+    if (viewer.kind === 'actor') {
       if (match.lifecycle === 'active') {
-        available.push('resign');
-        if (match.draw_offered_by === null) available.push('draw.offer');
-        else if (match.draw_offered_by !== viewer.actorId) available.push('draw.accept', 'draw.decline');
-      } else if (match.rematch_match_id === null) {
+        if (moduleResignation || twoHumans) available.push('resign');
+        if (twoHumans && match.draw_offered_by === null) available.push('draw.offer');
+        else if (twoHumans && match.draw_offered_by !== viewer.actorId) available.push('draw.accept', 'draw.decline');
+      } else if (twoHumans && match.rematch_match_id === null) {
         if (match.rematch_offered_by === null) available.push('rematch.offer');
         else if (match.rematch_offered_by !== viewer.actorId) available.push('rematch.accept', 'rematch.decline');
       }
@@ -572,6 +758,17 @@ export class MatchCoordinator {
       rematchMatchId: match.rematch_match_id,
       available,
     };
+  }
+
+  async #computerTurn(client: PoolClient, matchId: string, actorId: string | undefined): Promise<MatchView['computerTurn']> {
+    if (!actorId) return null;
+    const result = await client.query<{ ai_level: 1 | 2 | 3 | 4 | 5 }>(
+      `SELECT ai_level FROM match_seats
+        WHERE match_id = $1 AND actor_id = $2 AND revoked_at IS NULL AND seat_kind = 'computer'
+        FOR SHARE`,
+      [matchId, actorId],
+    );
+    return result.rows[0] ? { actorId, level: result.rows[0].ai_level } : null;
   }
 
   async #authorizeViewer(
@@ -641,6 +838,23 @@ export class MatchCoordinator {
         (match_id, actor_id, command_id, payload_hash, response, resulting_revision)
        VALUES ($1, $2, $3, $4, $5::jsonb, $6)`,
       [matchId, actorId, commandId, payloadHash, JSON.stringify(response), revision],
+    );
+  }
+
+  async #insertBotReceipt(
+    client: PoolClient,
+    matchId: string,
+    playerId: string,
+    commandId: string,
+    payloadHash: string,
+    response: BotAdvanceResponse,
+    revision: number,
+  ): Promise<void> {
+    await client.query(
+      `INSERT INTO bot_advance_receipts
+        (match_id, requested_by_player_id, command_id, payload_hash, response, resulting_revision)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6)`,
+      [matchId, playerId, commandId, payloadHash, JSON.stringify(response), revision],
     );
   }
 }

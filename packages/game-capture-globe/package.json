@@ -1,0 +1,33 @@
+{
+  "name": "@little-game-hub/game-capture-globe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "react-native": "./src/index.ts",
+      "browser": "./src/index.ts",
+      "default": "./dist/index.js"
+    },
+    "./module": {
+      "types": "./src/module.ts",
+      "react-native": "./src/module.ts",
+      "browser": "./src/module.ts",
+      "default": "./dist/module.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@little-game-hub/game-core": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.14",
+    "typescript": "6.0.3"
+  }
+}

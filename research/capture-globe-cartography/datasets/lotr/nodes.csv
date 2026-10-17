@@ -1,0 +1,65 @@
+id,name,raw_name,region_id,region,region_bonus,x,y
+1,Forodwaith,Forodwaith,5,Arnor,7,13,150
+2,Eastern Angmar,Eastern_Angmar,5,Arnor,7,56,154
+3,Borderlands,Borderlands,5,Arnor,7,78,251
+4,Angmar,Angmar,5,Arnor,7,79,210
+5,North Downs,North_Downs,5,Arnor,7,117,251
+6,Fornost,Fornost,5,Arnor,7,150,258
+7,Buckland,Buckland,5,Arnor,7,188,275
+8,Old Forest,Old_Forest,5,Arnor,7,187,249
+9,South Downs,South_Downs,5,Arnor,7,222,249
+10,Weather Hills,Weather_Hills,5,Arnor,7,161,225
+11,Rhudaur,Rhudaur,5,Arnor,7,148,180
+12,Carrock,Carrock,2,Mirkwood,4,115,140
+13,North Mirkwood,North_Mirkwood,2,Mirkwood,4,112,105
+14,Eastern Mirkwood,Eastern_Mirkwood,2,Mirkwood,4,194,90
+15,Anduin Valley,Anduin_Valley,2,Mirkwood,4,227,116
+16,South Mirkwood,South_Mirkwood,2,Mirkwood,4,260,90
+17,Eregion,Eregion,3,Rohan,4,220,204
+18,Minhiriath,Minhiriath,3,Rohan,4,276,295
+19,Dunland,Dunland,3,Rohan,4,282,235
+20,Enedwaith,Enedwaith,3,Rohan,4,352,251
+21,West Rohan,West_Rohan,3,Rohan,4,413,266
+22,Fangorn,Fangorn,3,Rohan,4,356,186
+23,Gap of Rohan,Gap_of_Rohan,3,Rohan,4,416,190
+24,Rhun Hills,Rhun_Hills,4,Rhovanion,5,334,15
+25,Brown Lands,Brown_Lands,4,Rhovanion,5,354,59
+26,Emyn Muil,Emyn_Muil,4,Rhovanion,5,330,102
+27,The Wold,The_Wold,4,Rhovanion,5,347,141
+28,Lorien,Lorien,4,Rhovanion,5,287,164
+29,Gladden Fields,Gladden_Fields,4,Rhovanion,5,220,147
+30,Moria,Moria,4,Rhovanion,5,232,178
+31,Dead Marshes,Dead_Marshes,4,Rhovanion,5,422,111
+32,Druwaith Iaur,Druwaith_Iaur,1,Gondor,7,478,307
+33,Andras,Andras,1,Gondor,7,530,322
+34,Anfalas,Anfalas,1,Gondor,7,521,284
+35,Vale of Erech,Vale_of_Erech,1,Gondor,7,488,252
+36,Lamedon,Lamedon,1,Gondor,7,497,218
+37,Belfalas,Belfalas,1,Gondor,7,548,213
+38,Lebennin,Lebennin,1,Gondor,7,521,177
+39,Minis Tirith,Minis_Tirith,1,Gondor,7,485,167
+40,Ithilien,Ithilien,1,Gondor,7,496,133
+41,South Ithilien,South_Ithilien,1,Gondor,7,557,134
+42,Forlindon,Forlindon,6,Eriador,3,120,392
+43,Lune Valley,Lune_Valley,6,Eriador,3,84,316
+44,Mithlond,Mithlond,6,Eriador,3,148,359
+45,Harlindon,Harlindon,6,Eriador,3,236,368
+46,Tower Hills,Tower_Hills,6,Eriador,3,162,318
+47,The Shire,The_Shire,6,Eriador,3,202,302
+48,Evendim Hills,Evendim_Hills,6,Eriador,3,100,291
+49,North Rhun,North_Rhun,7,Rhun,2,22,16
+50,Withered Heath,Withered_Heath,7,Rhun,2,54,57
+51,Esgaroth,Esgaroth,7,Rhun,2,130,63
+52,South Rhun,South_Rhun,7,Rhun,2,173,15
+53,Harandor,Harandor,8,Haradwaith,2,589,146
+54,Umbar,Umbar,8,Haradwaith,2,627,182
+55,Deep Harad,Deep_Harad,8,Haradwaith,2,663,173
+56,Harad,Harad,8,Haradwaith,2,646,114
+57,Near Harad,Near_Harad,8,Haradwaith,2,644,63
+58,Khand,Khand,8,Haradwaith,2,614,17
+59,Udun Value,Udun_Value,9,Mordor,2,467,88
+60,Mount Doom,Mount_Doom,9,Mordor,2,493,68
+61,Barad-Dur,Barad-Dur,9,Mordor,2,478,32
+62,Minas Morgul,Minas_Morgul,9,Mordor,2,522,95
+63,Gorgoroth,Gorgoroth,9,Mordor,2,521,19
+64,Nurn,Nurn,9,Mordor,2,564,73

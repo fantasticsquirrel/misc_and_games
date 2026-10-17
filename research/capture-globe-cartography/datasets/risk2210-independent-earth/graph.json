@@ -1,0 +1,1388 @@
+{
+  "schema_version": 1,
+  "dataset": "risk2210-independent-earth",
+  "map_name": "Risk 2210 A.D. Earth (C++ reference)",
+  "source": {
+    "repository": "https://github.com/stevezg/risk2210ad",
+    "git_hash": "6e3b1f359d9d8b3a8eb84633c4e8f31860edea6b",
+    "path": "server/engine/MapGraph.cpp",
+    "url": "https://github.com/stevezg/risk2210ad/blob/6e3b1f359d9d8b3a8eb84633c4e8f31860edea6b/server/engine/MapGraph.cpp"
+  },
+  "processing": {
+    "parser": "C++ AddRegion/AddTerritory/Link declarations",
+    "included_territory_types": [
+      "Land",
+      "Water"
+    ],
+    "source_ids_are_zero_based": true,
+    "dataset_ids_are_one_based": true,
+    "symmetrized": true,
+    "undirected_edge_count": 103
+  },
+  "validation": {
+    "unknown_links": [],
+    "self_links": [],
+    "cross_partition_links_excluded": []
+  },
+  "regions": [
+    {
+      "id": 1,
+      "name": "North America",
+      "raw_name": "NA",
+      "bonus": 5,
+      "territory_type": "Land"
+    },
+    {
+      "id": 2,
+      "name": "South America",
+      "raw_name": "SA",
+      "bonus": 2,
+      "territory_type": "Land"
+    },
+    {
+      "id": 3,
+      "name": "Europe",
+      "raw_name": "EU",
+      "bonus": 5,
+      "territory_type": "Land"
+    },
+    {
+      "id": 4,
+      "name": "Africa",
+      "raw_name": "AF",
+      "bonus": 3,
+      "territory_type": "Land"
+    },
+    {
+      "id": 5,
+      "name": "Asia",
+      "raw_name": "AS",
+      "bonus": 7,
+      "territory_type": "Land"
+    },
+    {
+      "id": 6,
+      "name": "Australia",
+      "raw_name": "AU",
+      "bonus": 2,
+      "territory_type": "Land"
+    },
+    {
+      "id": 7,
+      "name": "US Pacific",
+      "raw_name": "USP",
+      "bonus": 2,
+      "territory_type": "Water"
+    },
+    {
+      "id": 8,
+      "name": "Asia Pacific",
+      "raw_name": "ASP",
+      "bonus": 1,
+      "territory_type": "Water"
+    },
+    {
+      "id": 9,
+      "name": "N. Atlantic",
+      "raw_name": "NAT",
+      "bonus": 2,
+      "territory_type": "Water"
+    },
+    {
+      "id": 10,
+      "name": "S. Atlantic",
+      "raw_name": "SAT",
+      "bonus": 1,
+      "territory_type": "Water"
+    },
+    {
+      "id": 11,
+      "name": "Indian",
+      "raw_name": "IND",
+      "bonus": 2,
+      "territory_type": "Water"
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "source_id": 0,
+      "name": "Northwestern Oil Emirate",
+      "raw_name": "Northwestern Oil Emirate",
+      "territory_type": "Land",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": 7.83,
+      "y": 9.54
+    },
+    {
+      "id": 2,
+      "source_id": 1,
+      "name": "Nunavut",
+      "raw_name": "Nunavut",
+      "territory_type": "Land",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": 16.97,
+      "y": 9.16
+    },
+    {
+      "id": 3,
+      "source_id": 2,
+      "name": "Exiled States of America",
+      "raw_name": "Exiled States of America",
+      "territory_type": "Land",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": 35.51,
+      "y": 8.78
+    },
+    {
+      "id": 4,
+      "source_id": 3,
+      "name": "Alberta",
+      "raw_name": "Alberta",
+      "territory_type": "Land",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": 13.84,
+      "y": 16.03
+    },
+    {
+      "id": 5,
+      "source_id": 4,
+      "name": "Canada",
+      "raw_name": "Canada",
+      "territory_type": "Land",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": 19.84,
+      "y": 18.7
+    },
+    {
+      "id": 6,
+      "source_id": 5,
+      "name": "Republique du Quebec",
+      "raw_name": "Republique du Quebec",
+      "territory_type": "Land",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": 26.63,
+      "y": 20.61
+    },
+    {
+      "id": 7,
+      "source_id": 6,
+      "name": "Continental Biospheres",
+      "raw_name": "Continental Biospheres",
+      "territory_type": "Land",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": 13.05,
+      "y": 25.57
+    },
+    {
+      "id": 8,
+      "source_id": 7,
+      "name": "American Republic",
+      "raw_name": "American Republic",
+      "territory_type": "Land",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": 19.06,
+      "y": 29.77
+    },
+    {
+      "id": 9,
+      "source_id": 8,
+      "name": "Mexico",
+      "raw_name": "Mexico",
+      "territory_type": "Land",
+      "region_id": 1,
+      "region": "North America",
+      "region_bonus": 5,
+      "x": 12.79,
+      "y": 37.4
+    },
+    {
+      "id": 10,
+      "source_id": 9,
+      "name": "Nuevo Timoto",
+      "raw_name": "Nuevo Timoto",
+      "territory_type": "Land",
+      "region_id": 2,
+      "region": "South America",
+      "region_bonus": 2,
+      "x": 18.8,
+      "y": 51.76
+    },
+    {
+      "id": 11,
+      "source_id": 10,
+      "name": "Andean Nations",
+      "raw_name": "Andean Nations",
+      "territory_type": "Land",
+      "region_id": 2,
+      "region": "South America",
+      "region_bonus": 2,
+      "x": 15.14,
+      "y": 58.4
+    },
+    {
+      "id": 12,
+      "source_id": 11,
+      "name": "Amazon Desert",
+      "raw_name": "Amazon Desert",
+      "territory_type": "Land",
+      "region_id": 2,
+      "region": "South America",
+      "region_bonus": 2,
+      "x": 21.93,
+      "y": 60.69
+    },
+    {
+      "id": 13,
+      "source_id": 12,
+      "name": "Argentina",
+      "raw_name": "Argentina",
+      "territory_type": "Land",
+      "region_id": 2,
+      "region": "South America",
+      "region_bonus": 2,
+      "x": 14.88,
+      "y": 73.66
+    },
+    {
+      "id": 14,
+      "source_id": 13,
+      "name": "Iceland GRC",
+      "raw_name": "Iceland GRC",
+      "territory_type": "Land",
+      "region_id": 3,
+      "region": "Europe",
+      "region_bonus": 5,
+      "x": 39.69,
+      "y": 15.27
+    },
+    {
+      "id": 15,
+      "source_id": 14,
+      "name": "New Avalon",
+      "raw_name": "New Avalon",
+      "territory_type": "Land",
+      "region_id": 3,
+      "region": "Europe",
+      "region_bonus": 5,
+      "x": 39.95,
+      "y": 23.28
+    },
+    {
+      "id": 16,
+      "source_id": 15,
+      "name": "Jotenheim",
+      "raw_name": "Jotenheim",
+      "territory_type": "Land",
+      "region_id": 3,
+      "region": "Europe",
+      "region_bonus": 5,
+      "x": 49.35,
+      "y": 9.92
+    },
+    {
+      "id": 17,
+      "source_id": 16,
+      "name": "Warsaw Republic",
+      "raw_name": "Warsaw Republic",
+      "territory_type": "Land",
+      "region_id": 3,
+      "region": "Europe",
+      "region_bonus": 5,
+      "x": 47.52,
+      "y": 24.05
+    },
+    {
+      "id": 18,
+      "source_id": 17,
+      "name": "Ukrayina",
+      "raw_name": "Ukrayina",
+      "territory_type": "Land",
+      "region_id": 3,
+      "region": "Europe",
+      "region_bonus": 5,
+      "x": 59.53,
+      "y": 19.85
+    },
+    {
+      "id": 19,
+      "source_id": 18,
+      "name": "Andorra",
+      "raw_name": "Andorra",
+      "territory_type": "Land",
+      "region_id": 3,
+      "region": "Europe",
+      "region_bonus": 5,
+      "x": 39.95,
+      "y": 32.82
+    },
+    {
+      "id": 20,
+      "source_id": 19,
+      "name": "Imperial Balkania",
+      "raw_name": "Imperial Balkania",
+      "territory_type": "Land",
+      "region_id": 3,
+      "region": "Europe",
+      "region_bonus": 5,
+      "x": 50.13,
+      "y": 28.85
+    },
+    {
+      "id": 21,
+      "source_id": 20,
+      "name": "Saharan Empire",
+      "raw_name": "Saharan Empire",
+      "territory_type": "Land",
+      "region_id": 4,
+      "region": "Africa",
+      "region_bonus": 3,
+      "x": 41.78,
+      "y": 47.33
+    },
+    {
+      "id": 22,
+      "source_id": 21,
+      "name": "Egypt",
+      "raw_name": "Egypt",
+      "territory_type": "Land",
+      "region_id": 4,
+      "region": "Africa",
+      "region_bonus": 3,
+      "x": 50.65,
+      "y": 43.51
+    },
+    {
+      "id": 23,
+      "source_id": 22,
+      "name": "Ministry of Djibouti",
+      "raw_name": "Ministry of Djibouti",
+      "territory_type": "Land",
+      "region_id": 4,
+      "region": "Africa",
+      "region_bonus": 3,
+      "x": 55.35,
+      "y": 52.29
+    },
+    {
+      "id": 24,
+      "source_id": 23,
+      "name": "Zaire Military Zone",
+      "raw_name": "Zaire Military Zone",
+      "territory_type": "Land",
+      "region_id": 4,
+      "region": "Africa",
+      "region_bonus": 3,
+      "x": 50.91,
+      "y": 63.36
+    },
+    {
+      "id": 25,
+      "source_id": 24,
+      "name": "Lesotho",
+      "raw_name": "Lesotho",
+      "territory_type": "Land",
+      "region_id": 4,
+      "region": "Africa",
+      "region_bonus": 3,
+      "x": 51.96,
+      "y": 76.34
+    },
+    {
+      "id": 26,
+      "source_id": 25,
+      "name": "Madagascar",
+      "raw_name": "Madagascar",
+      "territory_type": "Land",
+      "region_id": 4,
+      "region": "Africa",
+      "region_bonus": 3,
+      "x": 61.36,
+      "y": 75.95
+    },
+    {
+      "id": 27,
+      "source_id": 26,
+      "name": "Middle East",
+      "raw_name": "Middle East",
+      "territory_type": "Land",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": 61.88,
+      "y": 41.37
+    },
+    {
+      "id": 28,
+      "source_id": 27,
+      "name": "Afghanistan",
+      "raw_name": "Afghanistan",
+      "territory_type": "Land",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": 67.36,
+      "y": 30.92
+    },
+    {
+      "id": 29,
+      "source_id": 28,
+      "name": "Enclave of the Bear",
+      "raw_name": "Enclave of the Bear",
+      "territory_type": "Land",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": 69.19,
+      "y": 17.94
+    },
+    {
+      "id": 30,
+      "source_id": 29,
+      "name": "Siberia",
+      "raw_name": "Siberia",
+      "territory_type": "Land",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": 74.93,
+      "y": 9.16
+    },
+    {
+      "id": 31,
+      "source_id": 30,
+      "name": "Sakha",
+      "raw_name": "Sakha",
+      "territory_type": "Land",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": 84.07,
+      "y": 8.78
+    },
+    {
+      "id": 32,
+      "source_id": 31,
+      "name": "Pevek",
+      "raw_name": "Pevek",
+      "territory_type": "Land",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": 91.38,
+      "y": 9.92
+    },
+    {
+      "id": 33,
+      "source_id": 32,
+      "name": "Alden",
+      "raw_name": "Alden",
+      "territory_type": "Land",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": 82.25,
+      "y": 19.47
+    },
+    {
+      "id": 34,
+      "source_id": 33,
+      "name": "Khan Industrial State",
+      "raw_name": "Khan Industrial State",
+      "territory_type": "Land",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": 83.03,
+      "y": 26.34
+    },
+    {
+      "id": 35,
+      "source_id": 34,
+      "name": "Japan",
+      "raw_name": "Japan",
+      "territory_type": "Land",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": 92.69,
+      "y": 31.68
+    },
+    {
+      "id": 36,
+      "source_id": 35,
+      "name": "Hong Kong",
+      "raw_name": "Hong Kong",
+      "territory_type": "Land",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": 80.42,
+      "y": 35.11
+    },
+    {
+      "id": 37,
+      "source_id": 36,
+      "name": "United Indiastan",
+      "raw_name": "United Indiastan",
+      "territory_type": "Land",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": 73.89,
+      "y": 44.27
+    },
+    {
+      "id": 38,
+      "source_id": 37,
+      "name": "Angkhor Wat",
+      "raw_name": "Angkhor Wat",
+      "territory_type": "Land",
+      "region_id": 5,
+      "region": "Asia",
+      "region_bonus": 7,
+      "x": 83.03,
+      "y": 47.71
+    },
+    {
+      "id": 39,
+      "source_id": 38,
+      "name": "Java Cartel",
+      "raw_name": "Java Cartel",
+      "territory_type": "Land",
+      "region_id": 6,
+      "region": "Australia",
+      "region_bonus": 2,
+      "x": 87.73,
+      "y": 63.74
+    },
+    {
+      "id": 40,
+      "source_id": 39,
+      "name": "New Guinea",
+      "raw_name": "New Guinea",
+      "territory_type": "Land",
+      "region_id": 6,
+      "region": "Australia",
+      "region_bonus": 2,
+      "x": 96.34,
+      "y": 65.27
+    },
+    {
+      "id": 41,
+      "source_id": 40,
+      "name": "Aboriginal League",
+      "raw_name": "Aboriginal League",
+      "territory_type": "Land",
+      "region_id": 6,
+      "region": "Australia",
+      "region_bonus": 2,
+      "x": 86.42,
+      "y": 82.06
+    },
+    {
+      "id": 42,
+      "source_id": 41,
+      "name": "Australian Testing Ground",
+      "raw_name": "Australian Testing Ground",
+      "territory_type": "Land",
+      "region_id": 6,
+      "region": "Australia",
+      "region_bonus": 2,
+      "x": 93.99,
+      "y": 80.15
+    },
+    {
+      "id": 43,
+      "source_id": 42,
+      "name": "Poseidon",
+      "raw_name": "Poseidon",
+      "territory_type": "Water",
+      "region_id": 7,
+      "region": "US Pacific",
+      "region_bonus": 2,
+      "x": 6.27,
+      "y": 21.76
+    },
+    {
+      "id": 44,
+      "source_id": 43,
+      "name": "Hawaiian Preserve",
+      "raw_name": "Hawaiian Preserve",
+      "territory_type": "Water",
+      "region_id": 7,
+      "region": "US Pacific",
+      "region_bonus": 2,
+      "x": 6.27,
+      "y": 33.97
+    },
+    {
+      "id": 45,
+      "source_id": 44,
+      "name": "New Atlantis",
+      "raw_name": "New Atlantis",
+      "territory_type": "Water",
+      "region_id": 7,
+      "region": "US Pacific",
+      "region_bonus": 2,
+      "x": 8.62,
+      "y": 45.8
+    },
+    {
+      "id": 46,
+      "source_id": 45,
+      "name": "Neo Tokyo",
+      "raw_name": "Neo Tokyo",
+      "territory_type": "Water",
+      "region_id": 8,
+      "region": "Asia Pacific",
+      "region_bonus": 1,
+      "x": 93.73,
+      "y": 40.84
+    },
+    {
+      "id": 47,
+      "source_id": 46,
+      "name": "Sung Tzu",
+      "raw_name": "Sung Tzu",
+      "territory_type": "Water",
+      "region_id": 8,
+      "region": "Asia Pacific",
+      "region_bonus": 1,
+      "x": 94.26,
+      "y": 52.67
+    },
+    {
+      "id": 48,
+      "source_id": 47,
+      "name": "Western Ireland",
+      "raw_name": "Western Ireland",
+      "territory_type": "Water",
+      "region_id": 9,
+      "region": "N. Atlantic",
+      "region_bonus": 2,
+      "x": 32.64,
+      "y": 32.06
+    },
+    {
+      "id": 49,
+      "source_id": 48,
+      "name": "New York",
+      "raw_name": "New York",
+      "territory_type": "Water",
+      "region_id": 9,
+      "region": "N. Atlantic",
+      "region_bonus": 2,
+      "x": 25.33,
+      "y": 37.4
+    },
+    {
+      "id": 50,
+      "source_id": 49,
+      "name": "Nova Brasilia",
+      "raw_name": "Nova Brasilia",
+      "territory_type": "Water",
+      "region_id": 9,
+      "region": "N. Atlantic",
+      "region_bonus": 2,
+      "x": 28.72,
+      "y": 50.0
+    },
+    {
+      "id": 51,
+      "source_id": 50,
+      "name": "Neo Paulo",
+      "raw_name": "Neo Paulo",
+      "territory_type": "Water",
+      "region_id": 10,
+      "region": "S. Atlantic",
+      "region_bonus": 1,
+      "x": 31.33,
+      "y": 69.47
+    },
+    {
+      "id": 52,
+      "source_id": 51,
+      "name": "The Ivory Reef",
+      "raw_name": "The Ivory Reef",
+      "territory_type": "Water",
+      "region_id": 10,
+      "region": "S. Atlantic",
+      "region_bonus": 1,
+      "x": 39.95,
+      "y": 66.41
+    },
+    {
+      "id": 53,
+      "source_id": 52,
+      "name": "South Ceylon",
+      "raw_name": "South Ceylon",
+      "territory_type": "Water",
+      "region_id": 11,
+      "region": "Indian",
+      "region_bonus": 2,
+      "x": 69.97,
+      "y": 61.07
+    },
+    {
+      "id": 54,
+      "source_id": 53,
+      "name": "Microcorp",
+      "raw_name": "Microcorp",
+      "territory_type": "Water",
+      "region_id": 11,
+      "region": "Indian",
+      "region_bonus": 2,
+      "x": 68.67,
+      "y": 73.66
+    },
+    {
+      "id": 55,
+      "source_id": 54,
+      "name": "Akara",
+      "raw_name": "Akara",
+      "territory_type": "Water",
+      "region_id": 11,
+      "region": "Indian",
+      "region_bonus": 2,
+      "x": 76.5,
+      "y": 80.92
+    }
+  ],
+  "edges": [
+    {
+      "source": 1,
+      "target": 2,
+      "source_name": "Northwestern Oil Emirate",
+      "target_name": "Nunavut"
+    },
+    {
+      "source": 1,
+      "target": 4,
+      "source_name": "Northwestern Oil Emirate",
+      "target_name": "Alberta"
+    },
+    {
+      "source": 1,
+      "target": 32,
+      "source_name": "Northwestern Oil Emirate",
+      "target_name": "Pevek"
+    },
+    {
+      "source": 2,
+      "target": 3,
+      "source_name": "Nunavut",
+      "target_name": "Exiled States of America"
+    },
+    {
+      "source": 2,
+      "target": 4,
+      "source_name": "Nunavut",
+      "target_name": "Alberta"
+    },
+    {
+      "source": 2,
+      "target": 5,
+      "source_name": "Nunavut",
+      "target_name": "Canada"
+    },
+    {
+      "source": 3,
+      "target": 6,
+      "source_name": "Exiled States of America",
+      "target_name": "Republique du Quebec"
+    },
+    {
+      "source": 3,
+      "target": 14,
+      "source_name": "Exiled States of America",
+      "target_name": "Iceland GRC"
+    },
+    {
+      "source": 4,
+      "target": 5,
+      "source_name": "Alberta",
+      "target_name": "Canada"
+    },
+    {
+      "source": 4,
+      "target": 7,
+      "source_name": "Alberta",
+      "target_name": "Continental Biospheres"
+    },
+    {
+      "source": 5,
+      "target": 6,
+      "source_name": "Canada",
+      "target_name": "Republique du Quebec"
+    },
+    {
+      "source": 5,
+      "target": 7,
+      "source_name": "Canada",
+      "target_name": "Continental Biospheres"
+    },
+    {
+      "source": 5,
+      "target": 8,
+      "source_name": "Canada",
+      "target_name": "American Republic"
+    },
+    {
+      "source": 6,
+      "target": 8,
+      "source_name": "Republique du Quebec",
+      "target_name": "American Republic"
+    },
+    {
+      "source": 7,
+      "target": 8,
+      "source_name": "Continental Biospheres",
+      "target_name": "American Republic"
+    },
+    {
+      "source": 7,
+      "target": 9,
+      "source_name": "Continental Biospheres",
+      "target_name": "Mexico"
+    },
+    {
+      "source": 7,
+      "target": 43,
+      "source_name": "Continental Biospheres",
+      "target_name": "Poseidon"
+    },
+    {
+      "source": 8,
+      "target": 9,
+      "source_name": "American Republic",
+      "target_name": "Mexico"
+    },
+    {
+      "source": 8,
+      "target": 49,
+      "source_name": "American Republic",
+      "target_name": "New York"
+    },
+    {
+      "source": 9,
+      "target": 10,
+      "source_name": "Mexico",
+      "target_name": "Nuevo Timoto"
+    },
+    {
+      "source": 10,
+      "target": 11,
+      "source_name": "Nuevo Timoto",
+      "target_name": "Andean Nations"
+    },
+    {
+      "source": 10,
+      "target": 12,
+      "source_name": "Nuevo Timoto",
+      "target_name": "Amazon Desert"
+    },
+    {
+      "source": 10,
+      "target": 45,
+      "source_name": "Nuevo Timoto",
+      "target_name": "New Atlantis"
+    },
+    {
+      "source": 11,
+      "target": 12,
+      "source_name": "Andean Nations",
+      "target_name": "Amazon Desert"
+    },
+    {
+      "source": 11,
+      "target": 13,
+      "source_name": "Andean Nations",
+      "target_name": "Argentina"
+    },
+    {
+      "source": 12,
+      "target": 13,
+      "source_name": "Amazon Desert",
+      "target_name": "Argentina"
+    },
+    {
+      "source": 12,
+      "target": 21,
+      "source_name": "Amazon Desert",
+      "target_name": "Saharan Empire"
+    },
+    {
+      "source": 12,
+      "target": 50,
+      "source_name": "Amazon Desert",
+      "target_name": "Nova Brasilia"
+    },
+    {
+      "source": 12,
+      "target": 51,
+      "source_name": "Amazon Desert",
+      "target_name": "Neo Paulo"
+    },
+    {
+      "source": 14,
+      "target": 15,
+      "source_name": "Iceland GRC",
+      "target_name": "New Avalon"
+    },
+    {
+      "source": 14,
+      "target": 16,
+      "source_name": "Iceland GRC",
+      "target_name": "Jotenheim"
+    },
+    {
+      "source": 15,
+      "target": 16,
+      "source_name": "New Avalon",
+      "target_name": "Jotenheim"
+    },
+    {
+      "source": 15,
+      "target": 17,
+      "source_name": "New Avalon",
+      "target_name": "Warsaw Republic"
+    },
+    {
+      "source": 15,
+      "target": 19,
+      "source_name": "New Avalon",
+      "target_name": "Andorra"
+    },
+    {
+      "source": 15,
+      "target": 48,
+      "source_name": "New Avalon",
+      "target_name": "Western Ireland"
+    },
+    {
+      "source": 16,
+      "target": 17,
+      "source_name": "Jotenheim",
+      "target_name": "Warsaw Republic"
+    },
+    {
+      "source": 16,
+      "target": 18,
+      "source_name": "Jotenheim",
+      "target_name": "Ukrayina"
+    },
+    {
+      "source": 17,
+      "target": 18,
+      "source_name": "Warsaw Republic",
+      "target_name": "Ukrayina"
+    },
+    {
+      "source": 17,
+      "target": 19,
+      "source_name": "Warsaw Republic",
+      "target_name": "Andorra"
+    },
+    {
+      "source": 17,
+      "target": 20,
+      "source_name": "Warsaw Republic",
+      "target_name": "Imperial Balkania"
+    },
+    {
+      "source": 18,
+      "target": 20,
+      "source_name": "Ukrayina",
+      "target_name": "Imperial Balkania"
+    },
+    {
+      "source": 18,
+      "target": 27,
+      "source_name": "Ukrayina",
+      "target_name": "Middle East"
+    },
+    {
+      "source": 18,
+      "target": 28,
+      "source_name": "Ukrayina",
+      "target_name": "Afghanistan"
+    },
+    {
+      "source": 18,
+      "target": 29,
+      "source_name": "Ukrayina",
+      "target_name": "Enclave of the Bear"
+    },
+    {
+      "source": 19,
+      "target": 20,
+      "source_name": "Andorra",
+      "target_name": "Imperial Balkania"
+    },
+    {
+      "source": 19,
+      "target": 21,
+      "source_name": "Andorra",
+      "target_name": "Saharan Empire"
+    },
+    {
+      "source": 20,
+      "target": 21,
+      "source_name": "Imperial Balkania",
+      "target_name": "Saharan Empire"
+    },
+    {
+      "source": 20,
+      "target": 22,
+      "source_name": "Imperial Balkania",
+      "target_name": "Egypt"
+    },
+    {
+      "source": 20,
+      "target": 27,
+      "source_name": "Imperial Balkania",
+      "target_name": "Middle East"
+    },
+    {
+      "source": 21,
+      "target": 22,
+      "source_name": "Saharan Empire",
+      "target_name": "Egypt"
+    },
+    {
+      "source": 21,
+      "target": 23,
+      "source_name": "Saharan Empire",
+      "target_name": "Ministry of Djibouti"
+    },
+    {
+      "source": 21,
+      "target": 24,
+      "source_name": "Saharan Empire",
+      "target_name": "Zaire Military Zone"
+    },
+    {
+      "source": 21,
+      "target": 52,
+      "source_name": "Saharan Empire",
+      "target_name": "The Ivory Reef"
+    },
+    {
+      "source": 22,
+      "target": 23,
+      "source_name": "Egypt",
+      "target_name": "Ministry of Djibouti"
+    },
+    {
+      "source": 22,
+      "target": 27,
+      "source_name": "Egypt",
+      "target_name": "Middle East"
+    },
+    {
+      "source": 23,
+      "target": 24,
+      "source_name": "Ministry of Djibouti",
+      "target_name": "Zaire Military Zone"
+    },
+    {
+      "source": 23,
+      "target": 25,
+      "source_name": "Ministry of Djibouti",
+      "target_name": "Lesotho"
+    },
+    {
+      "source": 23,
+      "target": 26,
+      "source_name": "Ministry of Djibouti",
+      "target_name": "Madagascar"
+    },
+    {
+      "source": 24,
+      "target": 25,
+      "source_name": "Zaire Military Zone",
+      "target_name": "Lesotho"
+    },
+    {
+      "source": 25,
+      "target": 26,
+      "source_name": "Lesotho",
+      "target_name": "Madagascar"
+    },
+    {
+      "source": 26,
+      "target": 54,
+      "source_name": "Madagascar",
+      "target_name": "Microcorp"
+    },
+    {
+      "source": 27,
+      "target": 28,
+      "source_name": "Middle East",
+      "target_name": "Afghanistan"
+    },
+    {
+      "source": 27,
+      "target": 37,
+      "source_name": "Middle East",
+      "target_name": "United Indiastan"
+    },
+    {
+      "source": 28,
+      "target": 29,
+      "source_name": "Afghanistan",
+      "target_name": "Enclave of the Bear"
+    },
+    {
+      "source": 28,
+      "target": 36,
+      "source_name": "Afghanistan",
+      "target_name": "Hong Kong"
+    },
+    {
+      "source": 28,
+      "target": 37,
+      "source_name": "Afghanistan",
+      "target_name": "United Indiastan"
+    },
+    {
+      "source": 29,
+      "target": 30,
+      "source_name": "Enclave of the Bear",
+      "target_name": "Siberia"
+    },
+    {
+      "source": 29,
+      "target": 36,
+      "source_name": "Enclave of the Bear",
+      "target_name": "Hong Kong"
+    },
+    {
+      "source": 30,
+      "target": 31,
+      "source_name": "Siberia",
+      "target_name": "Sakha"
+    },
+    {
+      "source": 30,
+      "target": 33,
+      "source_name": "Siberia",
+      "target_name": "Alden"
+    },
+    {
+      "source": 30,
+      "target": 34,
+      "source_name": "Siberia",
+      "target_name": "Khan Industrial State"
+    },
+    {
+      "source": 30,
+      "target": 36,
+      "source_name": "Siberia",
+      "target_name": "Hong Kong"
+    },
+    {
+      "source": 31,
+      "target": 32,
+      "source_name": "Sakha",
+      "target_name": "Pevek"
+    },
+    {
+      "source": 31,
+      "target": 33,
+      "source_name": "Sakha",
+      "target_name": "Alden"
+    },
+    {
+      "source": 32,
+      "target": 33,
+      "source_name": "Pevek",
+      "target_name": "Alden"
+    },
+    {
+      "source": 32,
+      "target": 34,
+      "source_name": "Pevek",
+      "target_name": "Khan Industrial State"
+    },
+    {
+      "source": 32,
+      "target": 35,
+      "source_name": "Pevek",
+      "target_name": "Japan"
+    },
+    {
+      "source": 33,
+      "target": 34,
+      "source_name": "Alden",
+      "target_name": "Khan Industrial State"
+    },
+    {
+      "source": 34,
+      "target": 35,
+      "source_name": "Khan Industrial State",
+      "target_name": "Japan"
+    },
+    {
+      "source": 34,
+      "target": 36,
+      "source_name": "Khan Industrial State",
+      "target_name": "Hong Kong"
+    },
+    {
+      "source": 35,
+      "target": 46,
+      "source_name": "Japan",
+      "target_name": "Neo Tokyo"
+    },
+    {
+      "source": 36,
+      "target": 37,
+      "source_name": "Hong Kong",
+      "target_name": "United Indiastan"
+    },
+    {
+      "source": 36,
+      "target": 38,
+      "source_name": "Hong Kong",
+      "target_name": "Angkhor Wat"
+    },
+    {
+      "source": 36,
+      "target": 46,
+      "source_name": "Hong Kong",
+      "target_name": "Neo Tokyo"
+    },
+    {
+      "source": 37,
+      "target": 38,
+      "source_name": "United Indiastan",
+      "target_name": "Angkhor Wat"
+    },
+    {
+      "source": 37,
+      "target": 53,
+      "source_name": "United Indiastan",
+      "target_name": "South Ceylon"
+    },
+    {
+      "source": 38,
+      "target": 39,
+      "source_name": "Angkhor Wat",
+      "target_name": "Java Cartel"
+    },
+    {
+      "source": 39,
+      "target": 40,
+      "source_name": "Java Cartel",
+      "target_name": "New Guinea"
+    },
+    {
+      "source": 39,
+      "target": 41,
+      "source_name": "Java Cartel",
+      "target_name": "Aboriginal League"
+    },
+    {
+      "source": 39,
+      "target": 47,
+      "source_name": "Java Cartel",
+      "target_name": "Sung Tzu"
+    },
+    {
+      "source": 40,
+      "target": 41,
+      "source_name": "New Guinea",
+      "target_name": "Aboriginal League"
+    },
+    {
+      "source": 40,
+      "target": 42,
+      "source_name": "New Guinea",
+      "target_name": "Australian Testing Ground"
+    },
+    {
+      "source": 41,
+      "target": 42,
+      "source_name": "Aboriginal League",
+      "target_name": "Australian Testing Ground"
+    },
+    {
+      "source": 41,
+      "target": 55,
+      "source_name": "Aboriginal League",
+      "target_name": "Akara"
+    },
+    {
+      "source": 43,
+      "target": 44,
+      "source_name": "Poseidon",
+      "target_name": "Hawaiian Preserve"
+    },
+    {
+      "source": 44,
+      "target": 45,
+      "source_name": "Hawaiian Preserve",
+      "target_name": "New Atlantis"
+    },
+    {
+      "source": 45,
+      "target": 46,
+      "source_name": "New Atlantis",
+      "target_name": "Neo Tokyo"
+    },
+    {
+      "source": 46,
+      "target": 47,
+      "source_name": "Neo Tokyo",
+      "target_name": "Sung Tzu"
+    },
+    {
+      "source": 48,
+      "target": 49,
+      "source_name": "Western Ireland",
+      "target_name": "New York"
+    },
+    {
+      "source": 49,
+      "target": 50,
+      "source_name": "New York",
+      "target_name": "Nova Brasilia"
+    },
+    {
+      "source": 51,
+      "target": 52,
+      "source_name": "Neo Paulo",
+      "target_name": "The Ivory Reef"
+    },
+    {
+      "source": 53,
+      "target": 54,
+      "source_name": "South Ceylon",
+      "target_name": "Microcorp"
+    },
+    {
+      "source": 54,
+      "target": 55,
+      "source_name": "Microcorp",
+      "target_name": "Akara"
+    }
+  ]
+}

@@ -1,0 +1,662 @@
+{
+  "regions": [
+    {
+      "id": "northreach",
+      "name": "Northreach",
+      "bonus": 5,
+      "color": "#9cae82",
+      "territoryIds": [
+        "northreach-1",
+        "northreach-2",
+        "northreach-3",
+        "northreach-4",
+        "northreach-5",
+        "northreach-6",
+        "northreach-7",
+        "northreach-8"
+      ]
+    },
+    {
+      "id": "southreach",
+      "name": "Southreach",
+      "bonus": 3,
+      "color": "#b7a86a",
+      "territoryIds": [
+        "southreach-1",
+        "southreach-2",
+        "southreach-3",
+        "southreach-4",
+        "southreach-5",
+        "southreach-6"
+      ]
+    },
+    {
+      "id": "westfold",
+      "name": "Westfold",
+      "bonus": 4,
+      "color": "#b98e65",
+      "territoryIds": [
+        "westfold-1",
+        "westfold-2",
+        "westfold-3",
+        "westfold-4",
+        "westfold-5",
+        "westfold-6",
+        "westfold-7"
+      ]
+    },
+    {
+      "id": "sunlands",
+      "name": "Sunlands",
+      "bonus": 4,
+      "color": "#c29b55",
+      "territoryIds": [
+        "sunlands-1",
+        "sunlands-2",
+        "sunlands-3",
+        "sunlands-4",
+        "sunlands-5",
+        "sunlands-6",
+        "sunlands-7"
+      ]
+    },
+    {
+      "id": "eastreach",
+      "name": "Eastreach",
+      "bonus": 7,
+      "color": "#a98273",
+      "territoryIds": [
+        "eastreach-1",
+        "eastreach-2",
+        "eastreach-3",
+        "eastreach-4",
+        "eastreach-5",
+        "eastreach-6",
+        "eastreach-7",
+        "eastreach-8",
+        "eastreach-9",
+        "eastreach-10",
+        "eastreach-11",
+        "eastreach-12"
+      ]
+    },
+    {
+      "id": "isleward",
+      "name": "Isleward",
+      "bonus": 3,
+      "color": "#7d9d94",
+      "territoryIds": [
+        "isleward-1",
+        "isleward-2",
+        "isleward-3",
+        "isleward-4",
+        "isleward-5",
+        "isleward-6",
+        "isleward-7",
+        "isleward-8"
+      ]
+    }
+  ],
+  "territories": [
+    {
+      "id": "northreach-1",
+      "name": "Aleut Watch",
+      "regionId": "northreach",
+      "adjacent": [
+        "eastreach-6",
+        "northreach-2",
+        "northreach-3"
+      ]
+    },
+    {
+      "id": "northreach-2",
+      "name": "Polar Shield",
+      "regionId": "northreach",
+      "adjacent": [
+        "northreach-1",
+        "northreach-3",
+        "northreach-4",
+        "northreach-5"
+      ]
+    },
+    {
+      "id": "northreach-3",
+      "name": "Rain Coast",
+      "regionId": "northreach",
+      "adjacent": [
+        "northreach-1",
+        "northreach-2",
+        "northreach-4",
+        "northreach-6"
+      ]
+    },
+    {
+      "id": "northreach-4",
+      "name": "Prairie North",
+      "regionId": "northreach",
+      "adjacent": [
+        "northreach-2",
+        "northreach-3",
+        "northreach-5",
+        "northreach-7"
+      ]
+    },
+    {
+      "id": "northreach-5",
+      "name": "Atlantic Crown",
+      "regionId": "northreach",
+      "adjacent": [
+        "northreach-2",
+        "northreach-4",
+        "northreach-7",
+        "westfold-4"
+      ]
+    },
+    {
+      "id": "northreach-6",
+      "name": "Sunset Range",
+      "regionId": "northreach",
+      "adjacent": [
+        "northreach-3",
+        "northreach-7",
+        "northreach-8"
+      ]
+    },
+    {
+      "id": "northreach-7",
+      "name": "Great Divide",
+      "regionId": "northreach",
+      "adjacent": [
+        "northreach-4",
+        "northreach-5",
+        "northreach-6",
+        "northreach-8"
+      ]
+    },
+    {
+      "id": "northreach-8",
+      "name": "Isthmus Road",
+      "regionId": "northreach",
+      "adjacent": [
+        "northreach-6",
+        "northreach-7",
+        "southreach-1"
+      ]
+    },
+    {
+      "id": "southreach-1",
+      "name": "Emerald Gate",
+      "regionId": "southreach",
+      "adjacent": [
+        "northreach-8",
+        "southreach-2",
+        "southreach-3",
+        "southreach-4"
+      ]
+    },
+    {
+      "id": "southreach-2",
+      "name": "Cloud Spine",
+      "regionId": "southreach",
+      "adjacent": [
+        "southreach-1",
+        "southreach-4",
+        "southreach-5"
+      ]
+    },
+    {
+      "id": "southreach-3",
+      "name": "River Crown",
+      "regionId": "southreach",
+      "adjacent": [
+        "southreach-1",
+        "southreach-4",
+        "southreach-6"
+      ]
+    },
+    {
+      "id": "southreach-4",
+      "name": "High Basin",
+      "regionId": "southreach",
+      "adjacent": [
+        "southreach-1",
+        "southreach-2",
+        "southreach-3",
+        "southreach-5",
+        "southreach-6"
+      ]
+    },
+    {
+      "id": "southreach-5",
+      "name": "Long Cape",
+      "regionId": "southreach",
+      "adjacent": [
+        "southreach-2",
+        "southreach-4",
+        "southreach-6"
+      ]
+    },
+    {
+      "id": "southreach-6",
+      "name": "Silver Coast",
+      "regionId": "southreach",
+      "adjacent": [
+        "southreach-3",
+        "southreach-4",
+        "southreach-5"
+      ]
+    },
+    {
+      "id": "westfold-1",
+      "name": "Western Isles",
+      "regionId": "westfold",
+      "adjacent": [
+        "westfold-3",
+        "westfold-4"
+      ]
+    },
+    {
+      "id": "westfold-2",
+      "name": "Iberian Gate",
+      "regionId": "westfold",
+      "adjacent": [
+        "sunlands-1",
+        "westfold-3",
+        "westfold-7"
+      ]
+    },
+    {
+      "id": "westfold-3",
+      "name": "Low Countries",
+      "regionId": "westfold",
+      "adjacent": [
+        "westfold-1",
+        "westfold-2",
+        "westfold-4",
+        "westfold-5",
+        "westfold-7"
+      ]
+    },
+    {
+      "id": "westfold-4",
+      "name": "Northern March",
+      "regionId": "westfold",
+      "adjacent": [
+        "northreach-5",
+        "westfold-1",
+        "westfold-3",
+        "westfold-5",
+        "westfold-6"
+      ]
+    },
+    {
+      "id": "westfold-5",
+      "name": "Amber Plain",
+      "regionId": "westfold",
+      "adjacent": [
+        "eastreach-2",
+        "westfold-3",
+        "westfold-4",
+        "westfold-6",
+        "westfold-7"
+      ]
+    },
+    {
+      "id": "westfold-6",
+      "name": "Fjord Reach",
+      "regionId": "westfold",
+      "adjacent": [
+        "westfold-4",
+        "westfold-5"
+      ]
+    },
+    {
+      "id": "westfold-7",
+      "name": "Sapphire Coast",
+      "regionId": "westfold",
+      "adjacent": [
+        "sunlands-2",
+        "westfold-2",
+        "westfold-3",
+        "westfold-5"
+      ]
+    },
+    {
+      "id": "sunlands-1",
+      "name": "Atlas Shore",
+      "regionId": "sunlands",
+      "adjacent": [
+        "sunlands-2",
+        "sunlands-3",
+        "sunlands-4",
+        "westfold-2"
+      ]
+    },
+    {
+      "id": "sunlands-2",
+      "name": "Nile Gate",
+      "regionId": "sunlands",
+      "adjacent": [
+        "eastreach-4",
+        "sunlands-1",
+        "sunlands-4",
+        "sunlands-5",
+        "westfold-7"
+      ]
+    },
+    {
+      "id": "sunlands-3",
+      "name": "Gold Coast",
+      "regionId": "sunlands",
+      "adjacent": [
+        "sunlands-1",
+        "sunlands-4",
+        "sunlands-6"
+      ]
+    },
+    {
+      "id": "sunlands-4",
+      "name": "Great Basin",
+      "regionId": "sunlands",
+      "adjacent": [
+        "sunlands-1",
+        "sunlands-2",
+        "sunlands-3",
+        "sunlands-5",
+        "sunlands-6",
+        "sunlands-7"
+      ]
+    },
+    {
+      "id": "sunlands-5",
+      "name": "Horn Reach",
+      "regionId": "sunlands",
+      "adjacent": [
+        "isleward-1",
+        "sunlands-2",
+        "sunlands-4",
+        "sunlands-7"
+      ]
+    },
+    {
+      "id": "sunlands-6",
+      "name": "Copper Cape",
+      "regionId": "sunlands",
+      "adjacent": [
+        "sunlands-3",
+        "sunlands-4",
+        "sunlands-7"
+      ]
+    },
+    {
+      "id": "sunlands-7",
+      "name": "Southern Veld",
+      "regionId": "sunlands",
+      "adjacent": [
+        "sunlands-4",
+        "sunlands-5",
+        "sunlands-6"
+      ]
+    },
+    {
+      "id": "eastreach-1",
+      "name": "Tundra Watch",
+      "regionId": "eastreach",
+      "adjacent": [
+        "eastreach-2",
+        "eastreach-6"
+      ]
+    },
+    {
+      "id": "eastreach-2",
+      "name": "Steppe Crown",
+      "regionId": "eastreach",
+      "adjacent": [
+        "eastreach-1",
+        "eastreach-3",
+        "eastreach-5",
+        "eastreach-6",
+        "westfold-5"
+      ]
+    },
+    {
+      "id": "eastreach-3",
+      "name": "Silk Basin",
+      "regionId": "eastreach",
+      "adjacent": [
+        "eastreach-2",
+        "eastreach-4",
+        "eastreach-5"
+      ]
+    },
+    {
+      "id": "eastreach-4",
+      "name": "Monsoon Gate",
+      "regionId": "eastreach",
+      "adjacent": [
+        "eastreach-11",
+        "eastreach-3",
+        "eastreach-5",
+        "sunlands-2"
+      ]
+    },
+    {
+      "id": "eastreach-5",
+      "name": "Plateau Road",
+      "regionId": "eastreach",
+      "adjacent": [
+        "eastreach-10",
+        "eastreach-2",
+        "eastreach-3",
+        "eastreach-4",
+        "eastreach-8"
+      ]
+    },
+    {
+      "id": "eastreach-6",
+      "name": "Taiga West",
+      "regionId": "eastreach",
+      "adjacent": [
+        "eastreach-1",
+        "eastreach-2",
+        "eastreach-7",
+        "eastreach-8",
+        "northreach-1"
+      ]
+    },
+    {
+      "id": "eastreach-7",
+      "name": "Taiga East",
+      "regionId": "eastreach",
+      "adjacent": [
+        "eastreach-6",
+        "eastreach-8",
+        "eastreach-9"
+      ]
+    },
+    {
+      "id": "eastreach-8",
+      "name": "Jade Interior",
+      "regionId": "eastreach",
+      "adjacent": [
+        "eastreach-10",
+        "eastreach-5",
+        "eastreach-6",
+        "eastreach-7",
+        "eastreach-9"
+      ]
+    },
+    {
+      "id": "eastreach-9",
+      "name": "Dawn Coast",
+      "regionId": "eastreach",
+      "adjacent": [
+        "eastreach-10",
+        "eastreach-12",
+        "eastreach-7",
+        "eastreach-8"
+      ]
+    },
+    {
+      "id": "eastreach-10",
+      "name": "Lotus Plain",
+      "regionId": "eastreach",
+      "adjacent": [
+        "eastreach-11",
+        "eastreach-12",
+        "eastreach-5",
+        "eastreach-8",
+        "eastreach-9"
+      ]
+    },
+    {
+      "id": "eastreach-11",
+      "name": "Rain Peninsula",
+      "regionId": "eastreach",
+      "adjacent": [
+        "eastreach-10",
+        "eastreach-12",
+        "eastreach-4",
+        "isleward-1"
+      ]
+    },
+    {
+      "id": "eastreach-12",
+      "name": "Island Arc",
+      "regionId": "eastreach",
+      "adjacent": [
+        "eastreach-10",
+        "eastreach-11",
+        "eastreach-9",
+        "isleward-4"
+      ]
+    },
+    {
+      "id": "isleward-1",
+      "name": "Spice Keys",
+      "regionId": "isleward",
+      "adjacent": [
+        "eastreach-11",
+        "isleward-2",
+        "isleward-3",
+        "sunlands-5"
+      ]
+    },
+    {
+      "id": "isleward-2",
+      "name": "Western Reef",
+      "regionId": "isleward",
+      "adjacent": [
+        "isleward-1",
+        "isleward-3",
+        "isleward-8"
+      ]
+    },
+    {
+      "id": "isleward-3",
+      "name": "Red Centre",
+      "regionId": "isleward",
+      "adjacent": [
+        "isleward-1",
+        "isleward-2",
+        "isleward-4",
+        "isleward-5",
+        "isleward-8"
+      ]
+    },
+    {
+      "id": "isleward-4",
+      "name": "Coral Coast",
+      "regionId": "isleward",
+      "adjacent": [
+        "eastreach-12",
+        "isleward-3",
+        "isleward-5",
+        "isleward-6"
+      ]
+    },
+    {
+      "id": "isleward-5",
+      "name": "South Cape",
+      "regionId": "isleward",
+      "adjacent": [
+        "isleward-3",
+        "isleward-4",
+        "isleward-6",
+        "isleward-7",
+        "isleward-8"
+      ]
+    },
+    {
+      "id": "isleward-6",
+      "name": "Cloud Islands",
+      "regionId": "isleward",
+      "adjacent": [
+        "isleward-4",
+        "isleward-5",
+        "isleward-7"
+      ]
+    },
+    {
+      "id": "isleward-7",
+      "name": "Green Aotearoa",
+      "regionId": "isleward",
+      "adjacent": [
+        "isleward-5",
+        "isleward-6"
+      ]
+    },
+    {
+      "id": "isleward-8",
+      "name": "Ocean Watch",
+      "regionId": "isleward",
+      "adjacent": [
+        "isleward-2",
+        "isleward-3",
+        "isleward-5"
+      ]
+    }
+  ],
+  "routes": [
+    [
+      "northreach-1",
+      "eastreach-6"
+    ],
+    [
+      "northreach-5",
+      "westfold-4"
+    ],
+    [
+      "northreach-8",
+      "southreach-1"
+    ],
+    [
+      "westfold-2",
+      "sunlands-1"
+    ],
+    [
+      "westfold-7",
+      "sunlands-2"
+    ],
+    [
+      "westfold-5",
+      "eastreach-2"
+    ],
+    [
+      "sunlands-2",
+      "eastreach-4"
+    ],
+    [
+      "sunlands-5",
+      "isleward-1"
+    ],
+    [
+      "eastreach-11",
+      "isleward-1"
+    ],
+    [
+      "eastreach-12",
+      "isleward-4"
+    ]
+  ]
+}

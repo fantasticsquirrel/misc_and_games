@@ -1,0 +1,5 @@
+
+> @little-game-hub/server@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.json
+
+exit=0 elapsed=70.89 seconds

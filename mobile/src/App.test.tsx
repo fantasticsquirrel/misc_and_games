@@ -23,8 +23,8 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); jest.runOnlyPendingTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });
 
-test('registry contains six uniquely identified real modular games', () => {
-  expect(gameModules.map(g => g.id)).toEqual(['2048','snake','breakout','kaleidrift','chess','checkers']);
+test('registry contains seven uniquely identified real modular games', () => {
+  expect(gameModules.map(g => g.id)).toEqual(['2048','snake','breakout','kaleidrift','chess','checkers','capture-globe']);
   gameModules.forEach(g => { expect(typeof g.Screen).toBe('function'); expect(typeof g.Preview).toBe('function'); expect(g.session.id).toBe(g.id); expect(g.session.version).toBeGreaterThan(0); expect(typeof g.session.decode).toBe('function'); });
 });
 test.each([['Chess','chess','e2','e4'],['Checkers','checkers','c3','d4']])('hub opens %s, keeps its move on exit without changing unrelated saves', async (title,id,from,to) => {

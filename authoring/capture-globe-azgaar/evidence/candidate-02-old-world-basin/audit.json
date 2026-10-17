@@ -1,0 +1,111 @@
+{
+  "candidate": {
+    "id": "candidate-02-old-world-basin",
+    "seed": "604218937",
+    "template": "oldWorld"
+  },
+  "settings": {
+    "graphWidth": 1400,
+    "graphHeight": 700,
+    "desiredCells": 50000,
+    "pointsSlider": 8,
+    "seaLevel": 20,
+    "lakeElevationLimit": 20,
+    "mapSizePercent": 52,
+    "latitudePercent": 42,
+    "longitudePercent": 50,
+    "mapCoordinates": {
+      "latT": 93.6,
+      "latN": 53.7,
+      "latS": -39.9,
+      "lonT": 187.2,
+      "lonW": -93.6,
+      "lonE": 93.6
+    },
+    "precipitation": 92,
+    "heightExponent": 2
+  },
+  "summary": {
+    "gridPointCount": 49928,
+    "packedCellCount": 28198,
+    "packedVertexCount": 56868,
+    "packedBoundaryPointCount": 474,
+    "landCellCount": 22061,
+    "waterCellCount": 6137,
+    "featureCount": 71,
+    "islandCount": 37,
+    "lakeCount": 30,
+    "holeRingCount": 30,
+    "coastRingCount": 67,
+    "coastVertexCount": 8105
+  },
+  "geometrySha256": "73cb6de9c43a4c29f42d4bc9a8c2a27e692bb52fd582129931b4baf8a6dcb073",
+  "geographyFileSha256": "6a2ed9aed810d1165c7844051d692184f96712b189f7d03000427d8a1674cce0",
+  "deterministicReplay": {
+    "geometrySha256": "73cb6de9c43a4c29f42d4bc9a8c2a27e692bb52fd582129931b4baf8a6dcb073",
+    "matches": true
+  },
+  "topologyValidation": {
+    "passed": true,
+    "issues": [],
+    "warnings": [],
+    "counters": {
+      "invalidCellNeighborIndices": 0,
+      "asymmetricNeighborEdges": 0,
+      "invalidCellVertexIndices": 0,
+      "invalidVertexReferences": 0,
+      "invalidVertexCellIndices": 0,
+      "invalidVertexCellReferences": 0,
+      "boundaryPointReferences": 1240,
+      "invalidFeatureVertexIndices": 0,
+      "disconnectedCoastSteps": 0,
+      "shortCoastChains": 0,
+      "nonFiniteCoastPoints": 0
+    }
+  },
+  "runtimeNetwork": {
+    "firstPass": {
+      "blockedExternalUrls": [
+        "https://www.googletagmanager.com/gtag/js?id=G-VJL3J26W7R"
+      ],
+      "ignoredBlockedExternalConsoleErrors": [
+        {
+          "kind": "console",
+          "text": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector",
+          "url": "https://www.googletagmanager.com/gtag/js?id=G-VJL3J26W7R"
+        }
+      ]
+    },
+    "replay": {
+      "blockedExternalUrls": [
+        "https://www.googletagmanager.com/gtag/js?id=G-VJL3J26W7R"
+      ],
+      "ignoredBlockedExternalConsoleErrors": [
+        {
+          "kind": "console",
+          "text": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector",
+          "url": "https://www.googletagmanager.com/gtag/js?id=G-VJL3J26W7R"
+        }
+      ]
+    }
+  },
+  "images": {
+    "fullworld-highres.png": {
+      "width": 3200,
+      "height": 1600
+    },
+    "thumbnail-normal-fit.png": {
+      "width": 1200,
+      "height": 600
+    },
+    "focus.png": {
+      "width": 2000,
+      "height": 1400,
+      "featureId": 3
+    },
+    "terrain-reference.png": {
+      "width": 2400,
+      "height": 1200
+    }
+  }
+}
