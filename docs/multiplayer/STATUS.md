@@ -4,7 +4,7 @@
 
 ## Current recovery/usability work (2026-10-17)
 
-The Capture feature, approved Shattered geography and Regions UI were merged into main at `bc5896f4f0b6b5f9aa75ff4991061b4c3437c635`. The new recovery/usability work is on a separate local implementation branch and is not a published release. See [the detailed plan](../plans/2026-10-17-capture-recovery-usability.md) and [first-run/recovery guide](QUICKSTART.md).
+The Capture feature, approved Shattered geography and Regions UI were merged into main at `bc5896f4f0b6b5f9aa75ff4991061b4c3437c635`. The reviewed recovery/usability source is now on [`fix/capture-globe-recovery-usability`](https://github.com/fantasticsquirrel/misc_and_games/tree/fix/capture-globe-recovery-usability), initially published as `e28758eb7d38a3bfd98c858e7ea945e074a1bc13` with the user’s approval. It is not a published release. Follow the [release checklist](RELEASE-CHECKLIST.md) for remaining environment, native, dependency, device and signing gates. See [the detailed plan](../plans/2026-10-17-capture-recovery-usability.md) and [first-run/recovery guide](QUICKSTART.md).
 
 This pass adds retrying foreground reconciliation, saved trusted-server metadata and unfinished-lobby discovery, active-seat departure/host handoff, unanimous multi-human lifecycle consent, paginated discovery, and viewer-private HTTP-to-socket fanout. Capture gains handoff privacy restoration, visible network notices, redundant seat labels, larger labels/details/help, battle feedback, direct trusted server randomness, and numerical invariant guards. Focused and aggregate results and remaining gates are recorded in [the current verification report](RECOVERY-VERIFICATION-2026-10-17.md).
 

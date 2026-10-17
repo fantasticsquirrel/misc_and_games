@@ -25,6 +25,12 @@ The following commands apply only to **Little Game Hub**.
 
 Signing credentials are stored with EAS for this app, separate from sibling applications. Never commit a keystore, token, credentials.json or a password. The `.gitignore` excludes the standard local secret/build files.
 
+## Pinned native prebuild
+
+Run `npm run prebuild:android --workspace mobile` from the repository root to generate the ignored Android project without installing dependencies. The script and both EAS profiles explicitly select `expo-template-bare-minimum@56.0.37`, which matches the current Expo 56 / React Native 0.85 dependencies. This pins template selection without changing app versions, dependencies, signing, or distribution settings. EAS adds the platform and runs prebuild in its noninteractive build environment. Both paths retain `--no-install`.
+
+The [release-build checklist](multiplayer/RELEASE-BUILD-GATES.md) records the template's verified integrity and exact current proof. A successful prebuild or JavaScript export is not Android compilation, signed-APK provenance, or installed-device proof.
+
 ## Preview APK
 
 Run the full README gates and use a clean, reviewed source revision. From `mobile/`, with your authorized EAS identity available:

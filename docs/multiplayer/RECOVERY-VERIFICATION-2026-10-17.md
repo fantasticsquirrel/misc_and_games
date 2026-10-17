@@ -1,7 +1,7 @@
 # Capture recovery/usability: implementation and verification
 
 Date: 2026-10-17. Remote main rechecked unchanged at 02:24 UTC. Reviewed baseline: `bc5896f4f0b6b5f9aa75ff4991061b4c3437c635`.
-Local implementation branch: `fix/capture-globe-recovery-usability`. This is a source/test candidate, not a published or installed release.
+Implementation branch: [`fix/capture-globe-recovery-usability`](https://github.com/fantasticsquirrel/misc_and_games/tree/fix/capture-globe-recovery-usability). The user subsequently authorized separate-branch publication: initial reviewed source commit `e28758eb7d38a3bfd98c858e7ea945e074a1bc13` is verified on GitHub. This remains a source/test candidate, not a signed, published or installed release. See the current [release checklist](RELEASE-CHECKLIST.md).
 
 ## Compatibility and upgrade
 
@@ -29,7 +29,7 @@ A new server must not be presented as a drop-in update for an older installed ap
 | Extreme troop/counter overflow | Atomic capacity/turn/trade/random-draw bounds, filtered legal hints, bounded dialogs, and all five AI levels choosing capacity-safe trades/deploy/fortification/attacks. Rejected actions leave canonical state unchanged. |
 | Download lacks Capture | Historical Chess/Checkers-only archive labeled clearly. Current runtime assembly validates all three games, protocol 2 and complete migration ledger; release metadata is cross-checked against those manifests. Status prints games and wire protocol. |
 | Pairing / fixed IP / reinstall confusion | New quickstart distinguishes address, certificate PIN and single-use pairing code, saved resume, DHCP stability and failure recovery. Existing fail-closed network/machine/reinstall guards remain. Automatic network migration and preserved-data reinstall are not implemented; the guide requires an administrator-reviewed recovery plan and matching backups/identities. Re-pairing does not reclaim an old player seat. |
-| Stale evidence / release claims | Historical status is labeled historical. Current source/export, local bundle, signed native app, clean host and physical two-device proof are separate. No Actions, push, merge, signing, security-setting change or production deployment occurred. |
+| Stale evidence / release claims | Historical status is labeled historical. Current source/export, local bundle, signed native app, clean host and physical two-device proof are separate. The subsequently authorized separate-branch publication was verified; no Actions, PR, merge, signing, security-setting change or production deployment occurred. |
 
 ## Automated results
 
@@ -40,7 +40,7 @@ Final serialized checks below ran after the source freeze and independent review
 | Locked installation | `npm ci --ignore-scripts`: passed, 832 packages. |
 | All-workspace typecheck | `npm run typecheck`: all eight workspaces passed after the final source freeze. |
 | Full mobile + shared-package Jest | `npm test --workspace mobile -- --silent`: **82/82 suites, 1,400/1,400 tests passed** after final protocol, privacy and map-control changes. |
-| Root regressions | `node --test tests/*.test.cjs`: 23/23 passed, including two nonprivileged tests of the actual installer metadata validator. |
+| Root regressions | `node --test tests/*.test.cjs`: 27/27 passed after the release template pin, including four build-config checks and two nonprivileged tests of the actual installer metadata validator. |
 | Server compilation + pure units | Final protocol-2 build passed; 13/13 adapter, transaction-error, discovery, upgrade-admission and resource-cleanup tests passed. |
 | Expo alignment | Online `expo install --check`: dependencies up to date; initial proxy timeout was retried successfully without changing dependencies. |
 | Android Hermes / web export | `npm run export:android` and `npm run export:web`: both passed after the final source freeze. Exports are not APK assembly or device proof. |
@@ -65,7 +65,7 @@ Final serialized checks below ran after the source freeze and independent review
 - **Installer fake-host / clean host:** the full harness requires root and is not run here. Nonprivileged metadata validation is narrower evidence. Real systemd/PostgreSQL install, update, rollback, preserved data recovery and host/network/firewall inspection remain operator/hardware gates.
 - **Android focus/overlay device gate:** source now removes offline Capture native-dialog focus blind spots using Android-only in-window dialogs and bounded compact map controls. Tests model delivered blur/background events, hidden descendants, focus, scrolling, stale callbacks and real app-shell Back ordering; actual notification-shade event delivery, TalkBack focus, keyboard/insets and task-switcher images still require installed-device checks.
 - **Physical Android:** two installed devices on the intended subnet; background, notification shade, kill/relaunch, pin/expiry/SAN denial, offline-internet LAN play, guest/VPN/routed denial, gestures, minimum sizes, font scaling, screen readers and task-switcher privacy remain unverified. Source tests cannot prove these.
-- **Dependency advisories:** fresh npm audit still reports 47 high dependent-package records representing two unresolved upstream leaves, `braces` (GHSA-vfj7-8cjw-p6xm) and `node-forge` (GHSA-86w9-cpqp-85rv); zero critical/moderate/low. Registry latest versions checked were the affected 3.0.3 and 1.4.0. The suggested forced Expo downgrade is not an acceptable fix. Require patched compatible releases or an aligned toolchain upgrade and full revalidation before release.
+- **Dependency advisories:** fresh npm audit still reports 47 high dependent-package records representing two unresolved upstream leaves, `braces` (GHSA-vfj7-8cjw-p6xm) and `node-forge` (GHSA-86w9-cpqp-85rv); zero critical/moderate/low. Registry latest versions checked were the affected 3.0.3 and 1.4.0. The suggested forced Expo downgrade is not an acceptable fix. The [current dependency investigation](DEPENDENCY-RELEASE-GATES.md) verifies these leaves are absent from the emitted app and assembled server runtime inventories, but still present in build/signing tooling. Current SDK 58 also retains affected forge, so an SDK upgrade alone is not a fix. The release gate remains unwaived pending a verified remediation or separate explicit risk decision.
 - **Distribution:** no new signed native APK or publisher-signed server release is produced/published. Checksums prove content consistency, not publisher identity. Paid services, account access, persistent credential creation and production deployment were not used.
 
 ## Repeatable commands
@@ -78,4 +78,4 @@ The blocked commands remain `PG16_BIN=/tmp/capture-pg16/bin npm test --workspace
 
 The local working tree was materialized from individually hash-verified source/config/test blobs because a full authenticated clone was unavailable. Historical authoring/evidence images and an old large distribution tarball were deliberately omitted; runtime source and imported generated geography were complete. Its synthetic local baseline must **not** replace remote Git history or the full remote tree.
 
-Apply the changed-file patch over the pinned full remote main tree, preserving all unmentioned files. Recheck main for concurrent changes and reconcile before publication. A later authorized feature-branch push without opening a PR avoids the currently inspected Actions triggers (`push` on main and `pull_request`); inspect workflows again first. Do not push the synthetic partial tree, merge, or open a PR as part of this handoff. No CI/security workflow was changed to save minutes.
+The approved publication used the canonical full remote base tree, not the synthetic local history: 64 reviewed paths were applied and all 630 untouched existing files were verified preserved. The resulting 694-file tree is `7a9cf6fa5270d18699cd20ee3452e81c4ffe59f0`, with canonical parent main and commit `e28758eb7d38a3bfd98c858e7ea945e074a1bc13`. The exact branch/commit had zero Actions runs when checked. Use the full remote branch for future work. If applying the downloadable patch elsewhere, preserve all unmentioned files, recheck current main and reconcile changes. No PR, merge or deployment is authorized by the patch, and no CI/security workflow was changed to save minutes.

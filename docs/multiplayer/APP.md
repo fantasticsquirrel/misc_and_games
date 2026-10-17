@@ -88,12 +88,14 @@ npm run typecheck
 npm run export:android
 
 # Generate the ignored Android project, preserving any existing generated changes
-(cd mobile && npx expo prebuild --platform android --no-install)
+npm run prebuild:android --workspace mobile
 
 # Native validation/build from the generated project; Java 17 and Android SDK required
 (cd mobile/android && ./gradlew :expo-lan-client:lintDebug \
   :expo-lan-client:testDebugUnitTest :app:assembleDebug)
 ```
+
+The local prebuild script and both EAS profiles pin `expo-template-bare-minimum@56.0.37`, matching the current Expo 56 / React Native 0.85 dependencies. See [release-build gates](RELEASE-BUILD-GATES.md) for verified template integrity, the embedded-template metadata discrepancy, current native-toolchain limits, and separate artifact/device requirements.
 
 The server runner must use its own fresh `lgh-phase-b-pg-*` cluster, Unix socket with TCP disabled, one-day loopback certificate, credential hash key, accounts, and database. Cleanup stops that owned cluster and deletes its database and secrets; never point the harness at a shared service.
 

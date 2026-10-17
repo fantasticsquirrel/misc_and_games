@@ -4,7 +4,7 @@ Date: 2026-10-17. Baseline: merged main `bc5896f4f0b6b5f9aa75ff4991061b4c3437c63
 
 ## Scope and constraints
 
-Implement the outstanding audit fixes against the newly merged source, preserving the approved Shattered Reaches geography, Regions view, old save/map compatibility, private hands, exact server identity and certificate pinning, authenticated commands, transaction locks, atomic command receipts, and authoritative revisions. Work on a separate local branch. Run local checks only: do not trigger GitHub Actions, alter CI/security settings, merge, publish artifacts, or deploy a production server. Physical Android/LAN and clean-machine results must remain separate from automated evidence.
+Implement the outstanding audit fixes against the newly merged source, preserving the approved Shattered Reaches geography, Regions view, old save/map compatibility, private hands, exact server identity and certificate pinning, authenticated commands, transaction locks, atomic command receipts, and authoritative revisions. The initial implementation was prepared on a separate local branch. The user subsequently authorized publication to a separate GitHub branch and continued release-readiness work. Run local checks only: do not trigger GitHub Actions, alter CI/security settings, open a PR, merge, publish release artifacts, or deploy a production server. Physical Android/LAN and clean-machine results must remain separate from automated evidence.
 
 ## Ordered work and acceptance criteria
 
@@ -74,3 +74,7 @@ Record each concern as fixed with a test, preserved intentional behavior with cl
 ## Implementation status (2026-10-17)
 
 All seven source workstreams are implemented and independently reviewed. No P1/P2 source finding remains open in that scoped review. Final regression/export and artifact evidence, intentional untimed/migration boundaries, and blocked PostgreSQL/browser/native/clean-host/distribution gates are recorded in [the verification report](../multiplayer/RECOVERY-VERIFICATION-2026-10-17.md). This completion status concerns source implementation, not approval to publish or deploy.
+
+## Authorized publication and release continuation
+
+The initial reviewed 64-file implementation was published with the user’s approval at `e28758eb7d38a3bfd98c858e7ea945e074a1bc13` on `fix/capture-globe-recovery-usability`, preserving the full canonical remote tree and all untouched assets. No Actions run, PR, merge or deployment was created. Continued readiness work and true external gates are tracked in [the release checklist](../multiplayer/RELEASE-CHECKLIST.md); branch publication is not release approval.

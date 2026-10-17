@@ -1,7 +1,7 @@
 {
   "cli": { "version": "21.4.0", "appVersionSource": "local" },
   "build": {
-    "preview": { "distribution": "internal", "environment": "preview", "android": { "buildType": "apk" } },
-    "production": { "environment": "production", "android": { "buildType": "app-bundle" } }
+    "preview": { "distribution": "internal", "environment": "preview", "prebuildCommand": "prebuild --no-install --template expo-template-bare-minimum@56.0.37", "android": { "buildType": "apk" } },
+    "production": { "environment": "production", "prebuildCommand": "prebuild --no-install --template expo-template-bare-minimum@56.0.37", "android": { "buildType": "app-bundle" } }
   }
 }

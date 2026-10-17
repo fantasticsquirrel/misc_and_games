@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test": "jest --runInBand",
     "check:expo": "expo install --check",
+    "prebuild:android": "expo prebuild --platform android --no-install --template expo-template-bare-minimum@56.0.37",
     "export:android": "expo export --platform android --max-workers 2 --output-dir dist-android",
     "export:web": "expo export --platform web --max-workers 2 --output-dir dist-web"
   },
