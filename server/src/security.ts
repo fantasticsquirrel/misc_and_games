@@ -57,6 +57,7 @@ export function stableJson(value: unknown): string {
 
 /** Inclusive-zero, exclusive-upper-bound cryptographic randomness for trusted modules. */
 export const secureRandom = {
+  cryptographic: true as const,
   integer(maxExclusive: number): number {
     if (!Number.isSafeInteger(maxExclusive) || maxExclusive <= 0 || maxExclusive > 2 ** 48) {
       throw new Error('Invalid random bound');

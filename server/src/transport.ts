@@ -14,6 +14,7 @@ import type { GameModuleManifest, JsonValue } from '@little-game-hub/game-core';
 import { WebSocket, WebSocketServer } from 'ws';
 import { MatchCoordinator } from './coordinator.js';
 import { DomainError, isDomainError } from './errors.js';
+import { parseDiscoveryQuery } from './discovery.js';
 import { IdentityService } from './identity.js';
 import { LobbyService } from './lobby.js';
 import { ProductionNetworkPolicy } from './network-policy.js';
@@ -106,6 +107,7 @@ interface LiveConnection {
   readonly subscriptions: Map<string, number>;
   readonly messageLimiter: SlidingWindowLimiter;
   pendingMessages: number;
+  pendingDeliveries: number;
   lastPongAt: number;
   authCheckInFlight: boolean;
   messageChain: Promise<void>;
@@ -488,8 +490,9 @@ class TlsTransportCore {
           throw new DomainError('origin-forbidden', 403);
         }
         if (url.search) {
-          if (!matchView) throw new DomainError('invalid-request', 400);
-          parseSinceRevisionQuery(url);
+          if (matchView) parseSinceRevisionQuery(url);
+          else if (url.pathname === '/v1/matches' || url.pathname === '/v1/rooms') parseDiscoveryQuery(url);
+          else throw new DomainError('invalid-request', 400);
           if (requestedMethods[0] !== 'GET') throw new DomainError('origin-forbidden', 403);
         }
         securityHeaders(response);
@@ -590,8 +593,12 @@ class TlsTransportCore {
         sendJson(response, 200, await this.options.lobby.leaveRoom(token, leaveRoom[1]!, parsed.command.commandId));
         return;
       }
-      if (method === 'GET' && url.pathname === '/v1/matches' && !url.search) {
-        sendJson(response, 200, { matches: await this.options.coordinator.listResumableMatches(token) });
+      if (method === 'GET' && url.pathname === '/v1/rooms') {
+        sendJson(response, 200, await this.options.lobby.listRooms(token, parseDiscoveryQuery(url)));
+        return;
+      }
+      if (method === 'GET' && url.pathname === '/v1/matches') {
+        sendJson(response, 200, await this.options.coordinator.listResumableMatchPage(token, parseDiscoveryQuery(url)));
         return;
       }
       if (method === 'GET' && matchView) {
@@ -606,7 +613,11 @@ class TlsTransportCore {
         if (!parsed.accepted || parsed.command.type !== 'game.action' || parsed.command.matchId !== matchAction[1]) {
           throw new DomainError('invalid-request', 400);
         }
-        sendJson(response, 200, await this.options.coordinator.executeAction(token, parsed.command));
+        const result = await this.options.coordinator.executeAction(token, parsed.command);
+        sendJson(response, 200, result);
+        if (result.status === 'accepted' && !result.duplicate) {
+          await this.#broadcastCommittedRevision(parsed.command.matchId, result.revision);
+        }
         return;
       }
       const computerAdvance = /^\/v1\/matches\/([0-9a-f-]{36})\/computers\/advance$/.exec(url.pathname);
@@ -616,7 +627,11 @@ class TlsTransportCore {
         if (!parsed.accepted || parsed.command.matchId !== computerAdvance[1]) {
           throw new DomainError('invalid-request', 400);
         }
-        sendJson(response, 200, await this.options.coordinator.advanceComputers(token, parsed.command));
+        const result = await this.options.coordinator.advanceComputers(token, parsed.command);
+        sendJson(response, 200, result);
+        if (result.status === 'accepted' && !result.duplicate) {
+          await this.#broadcastCommittedRevision(parsed.command.matchId, result.revision);
+        }
         return;
       }
       const matchCommand = /^\/v1\/matches\/([0-9a-f-]{36})\/commands$/.exec(url.pathname);
@@ -626,7 +641,11 @@ class TlsTransportCore {
         if (!parsed.accepted || parsed.command.type !== 'match.lifecycle' || parsed.command.matchId !== matchCommand[1]) {
           throw new DomainError('invalid-request', 400);
         }
-        sendJson(response, 200, await this.options.coordinator.executeAction(token, parsed.command));
+        const result = await this.options.coordinator.executeAction(token, parsed.command);
+        sendJson(response, 200, result);
+        if (result.status === 'accepted' && !result.duplicate) {
+          await this.#broadcastCommittedRevision(parsed.command.matchId, result.revision);
+        }
         return;
       }
       sendJson(response, 404, { error: { code: 'not-found' } });
@@ -676,6 +695,7 @@ class TlsTransportCore {
           subscriptions: new Map(),
           messageLimiter: new SlidingWindowLimiter(this.#limits.liveMessagesPerMinute),
           pendingMessages: 0,
+          pendingDeliveries: 0,
           lastPongAt: Date.now(),
           authCheckInFlight: false,
           messageChain: Promise.resolve(),
@@ -790,6 +810,11 @@ class TlsTransportCore {
     const deliveries: Promise<void>[] = [];
     for (const connection of this.#connections) {
       if (!connection.subscriptions.has(matchId) || connection.socket.readyState !== WebSocket.OPEN) continue;
+      if (connection.pendingDeliveries >= this.#limits.maxQueuedMessages) {
+        connection.socket.close(1013, 'delivery queue full');
+        continue;
+      }
+      connection.pendingDeliveries += 1;
       const delivery = connection.deliveryChain.then(async () => {
         const knownRevision = connection.subscriptions.get(matchId);
         if (knownRevision === undefined || knownRevision >= revision || connection.socket.readyState !== WebSocket.OPEN) return;
@@ -802,7 +827,7 @@ class TlsTransportCore {
           if (isDomainError(error) && [401, 403].includes(error.status)) connection.subscriptions.delete(matchId);
         }
       });
-      connection.deliveryChain = delivery.catch(() => undefined);
+      connection.deliveryChain = delivery.catch(() => undefined).finally(() => { connection.pendingDeliveries -= 1; });
       deliveries.push(delivery);
     }
     await Promise.allSettled(deliveries);

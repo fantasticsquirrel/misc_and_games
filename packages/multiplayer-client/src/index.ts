@@ -1,4 +1,4 @@
-export const APP_PROTOCOL_VERSION = 1 as const;
+export const APP_PROTOCOL_VERSION = 2 as const;
 const MAX_REVISION = 2_147_483_647;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ACTOR = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -21,17 +21,19 @@ export interface RequestTransport {
 export interface StoredCredentials { readonly deviceCredential: string; readonly sessionToken: string; readonly sessionExpiresAt: string; readonly playerId: string; readonly displayName: string }
 export interface CredentialVault { load(key: string): Promise<StoredCredentials | null>; save(key: string, credentials: StoredCredentials): Promise<void>; remove(key: string): Promise<void> }
 export interface ServerGameManifest { readonly gameId: string; readonly moduleVersion: string; readonly rulesVersion: string; readonly stateSchemaVersion: string; readonly playerCount: { readonly min: number; readonly max: number }; readonly spectatorPolicy: string; readonly clientCapabilities: readonly string[] }
-export interface ServerIdentity { readonly protocolVersion: 1; readonly serverId: string; readonly serverName: string; readonly certificatePin: string; readonly games: readonly ServerGameManifest[] }
+export interface ServerIdentity { readonly protocolVersion: typeof APP_PROTOCOL_VERSION; readonly serverId: string; readonly serverName: string; readonly certificatePin: string; readonly games: readonly ServerGameManifest[] }
 export interface RoomMember { readonly playerId: string; readonly displayName: string; readonly role: 'host' | 'member'; readonly ready: boolean; readonly seatIndex: number | null; readonly actorId: string | null }
 export interface RoomSeat { readonly seatIndex:number; readonly actorId:string; readonly kind:'human'|'computer'; readonly playerId:string|null; readonly displayName:string; readonly ready:boolean; readonly aiLevel:1|2|3|4|5|null }
 export interface RoomView { readonly id: string; readonly gameId: string; readonly status: 'lobby' | 'started' | 'closed'; readonly hostPlayerId: string; readonly members: readonly RoomMember[]; readonly seats:readonly RoomSeat[]; readonly minSeats: number; readonly maxSeats: number; readonly matchId?: string }
+export interface DiscoveryCursor { readonly createdAt: string; readonly id: string }
+export interface ResumableRoom { readonly roomId: string; readonly gameId: string; readonly status: 'lobby' | 'started'; readonly createdAt: string; readonly matchId?: string }
 export interface ResumableMatch { readonly matchId: string; readonly roomId: string; readonly gameId: string; readonly revision: number; readonly lifecycle: 'active' | 'completed' | 'abandoned'; readonly actorId: string; readonly createdAt: string }
 export interface MatchView {
   readonly matchId: string; readonly roomId: string; readonly gameId: SupportedGameId; readonly revision: number; readonly lifecycle: 'active' | 'completed' | 'abandoned';
   readonly viewer: { readonly kind: 'actor'; readonly actorId: string } | { readonly kind: 'spectator' };
   readonly state: Json; readonly phase: { readonly id: string; readonly eligibleActors: readonly string[]; readonly pendingActors: readonly string[] };
   readonly availableActions: readonly Json[]; readonly outcome: Json; readonly computerTurn?:null|{readonly actorId:string;readonly level:1|2|3|4|5};
-  readonly controls: { readonly drawOffer: null | { readonly actorId: string }; readonly rematchOffer: null | { readonly actorId: string; readonly swapSeats: boolean }; readonly rematchMatchId: string | null; readonly available: readonly LifecycleActionType[] };
+  readonly controls: { readonly drawOffer: null | { readonly actorId: string; readonly acceptedActorIds?: readonly string[]; readonly requiredActorIds?: readonly string[] }; readonly rematchOffer: null | { readonly actorId: string; readonly swapSeats: boolean; readonly acceptedActorIds?: readonly string[]; readonly requiredActorIds?: readonly string[] }; readonly drawUnavailableReason?: 'computer-participants'; readonly rematchUnavailableReason?: 'participant-unavailable'; readonly rematchCanSwapSeats?: boolean; readonly rematchMatchId: string | null; readonly available: readonly LifecycleActionType[] };
   readonly events: readonly { readonly revision: number; readonly ordinal: number; readonly event: Json }[];
   readonly reconciliation: { readonly requestedRevision: number; readonly currentRevision: number; readonly completeEventWindow: boolean };
 }
@@ -40,16 +42,17 @@ export type LifecycleAction = { readonly type: Exclude<LifecycleActionType, 'rem
 export interface PendingCommand { readonly commandId: string; readonly commandType: 'game.action' | 'match.lifecycle' | 'match.computers.advance'; readonly matchId: string; readonly expectedRevision: number; readonly action: { readonly type: string; readonly [key: string]: Json }; readonly state: 'sending' | 'uncertain' | 'reconciling' }
 export interface ClientSnapshot {
   readonly stage: 'setup' | 'connecting' | 'pairing-required' | 'home' | 'lobby' | 'match'; readonly connectivity: 'offline' | 'connecting' | 'connected' | 'reconnecting' | 'paused';
-  readonly gameId: SupportedGameId | null; readonly server: ServerIdentity | null; readonly identity: { readonly playerId: string; readonly displayName: string } | null;
-  readonly matches: readonly ResumableMatch[]; readonly room: RoomView | null; readonly roomCode: string | null; readonly match: MatchView | null;
+  readonly connection: ServerConnection | null; readonly gameId: SupportedGameId | null; readonly server: ServerIdentity | null; readonly identity: { readonly playerId: string; readonly displayName: string } | null;
+  readonly matches: readonly ResumableMatch[]; readonly matchesNextCursor: DiscoveryCursor | null; readonly rooms: readonly ResumableRoom[]; readonly roomsNextCursor: DiscoveryCursor | null; readonly room: RoomView | null; readonly roomCode: string | null; readonly match: MatchView | null;
   readonly pending: PendingCommand | null; readonly notice: string | null; readonly error: string | null;
 }
 export class ClientError extends Error { constructor(readonly code: string, readonly status = 0) { super(code); this.name = 'ClientError'; } }
 
-const INITIAL: ClientSnapshot = { stage: 'setup', connectivity: 'offline', gameId: null, server: null, identity: null, matches: [], room: null, roomCode: null, match: null, pending: null, notice: null, error: null };
+const INITIAL: ClientSnapshot = { stage: 'setup', connectivity: 'offline', connection: null, gameId: null, server: null, identity: null, matches: [], matchesNextCursor: null, rooms: [], roomsNextCursor: null, room: null, roomCode: null, match: null, pending: null, notice: null, error: null };
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 function exact(value: Record<string, unknown>, keys: readonly string[]): boolean { return Object.keys(value).every(key => keys.includes(key)); }
 function strings(value: unknown): value is string[] { return Array.isArray(value) && value.length <= 16 && value.every(item => typeof item === 'string' && ACTOR.test(item)); }
+function boundedInteger(value: unknown, minimum: number, maximum: number): boolean { return Number.isSafeInteger(value) && Number(value) >= minimum && Number(value) <= maximum; }
 function revision(value: unknown): value is number { return Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= MAX_REVISION; }
 function isJson(value: unknown, depth = 0, count = { value: 0 }): value is Json {
   if (++count.value > 2048 || depth > 16) return false;
@@ -76,7 +79,8 @@ function checkedConnection(value: ServerConnection): ServerConnection {
   return { host, port: value.port, certificatePin: normalizedPin(value.certificatePin) };
 }
 function parseServerIdentity(body: unknown, expectedPin: string): ServerIdentity {
-  if (!record(body) || body.protocolVersion !== APP_PROTOCOL_VERSION || typeof body.serverId !== 'string' || !/^lgh_[A-Za-z0-9_-]{43}$/.test(body.serverId)
+  if (record(body) && body.protocolVersion !== APP_PROTOCOL_VERSION) throw new ClientError('server-update-required');
+  if (!record(body) || typeof body.serverId !== 'string' || !/^lgh_[A-Za-z0-9_-]{43}$/.test(body.serverId)
     || typeof body.serverName !== 'string' || !body.serverName.trim() || body.serverName.length > 64 || typeof body.certificatePin !== 'string'
     || normalizedPin(body.certificatePin) !== expectedPin || !Array.isArray(body.games) || body.games.length > 32) throw new ClientError('server-identity-mismatch');
   const games: ServerGameManifest[] = body.games.map(value => {
@@ -87,7 +91,7 @@ function parseServerIdentity(body: unknown, expectedPin: string): ServerIdentity
       || !Array.isArray(value.clientCapabilities) || value.clientCapabilities.some(item => typeof item !== 'string' || item.length > 64)) throw new ClientError('invalid-server-capabilities');
     return value as unknown as ServerGameManifest;
   });
-  return { protocolVersion: 1, serverId: body.serverId, serverName: body.serverName, certificatePin: expectedPin, games };
+  return { protocolVersion: APP_PROTOCOL_VERSION, serverId: body.serverId, serverName: body.serverName, certificatePin: expectedPin, games };
 }
 function requireSupported(identity: ServerIdentity, gameId: SupportedGameId): void {
   const expected = SUPPORTED_GAMES[gameId], actual = identity.games.find(game => game.gameId === gameId);
@@ -142,6 +146,24 @@ function parseMatches(value: unknown): ResumableMatch[] {
     return match as unknown as ResumableMatch;
   });
 }
+function parseCursor(value: unknown): DiscoveryCursor | null {
+  if (value === undefined || value === null) return null;
+  if (!record(value) || !exact(value, ['createdAt', 'id']) || typeof value.createdAt !== 'string'
+    || !Number.isFinite(Date.parse(value.createdAt)) || typeof value.id !== 'string' || !UUID.test(value.id)) throw new ClientError('invalid-discovery-cursor');
+  return { createdAt: value.createdAt, id: value.id };
+}
+function cursorPath(path: string, cursor: DiscoveryCursor | null): string {
+  return cursor ? `${path}?beforeCreatedAt=${encodeURIComponent(cursor.createdAt)}&beforeId=${encodeURIComponent(cursor.id)}` : path;
+}
+function parseRooms(value: unknown): ResumableRoom[] {
+  if (!record(value) || !Array.isArray(value.rooms) || value.rooms.length > 100) throw new ClientError('invalid-room-list');
+  return value.rooms.map(room => {
+    if (!record(room) || typeof room.roomId !== 'string' || !UUID.test(room.roomId) || typeof room.gameId !== 'string'
+      || !['lobby', 'started'].includes(String(room.status)) || typeof room.createdAt !== 'string' || !Number.isFinite(Date.parse(room.createdAt))
+      || !(room.matchId === undefined || (typeof room.matchId === 'string' && UUID.test(room.matchId)))) throw new ClientError('invalid-room-list');
+    return room as unknown as ResumableRoom;
+  });
+}
 function validProjectedMove(action: unknown): boolean {
   return record(action) && exact(action, ['from', 'to', 'capture']) && Number.isInteger(action.from) && Number(action.from) >= 0 && Number(action.from) < 64
     && Number.isInteger(action.to) && Number(action.to) >= 0 && Number(action.to) < 64
@@ -188,8 +210,8 @@ function captureActionHint(value:unknown,ids:Set<string>):boolean{
   const territoryIds=(items:unknown)=>Array.isArray(items)&&items.length<=48&&new Set(items).size===items.length&&items.every(id=>typeof id==='string'&&ids.has(id));
   if(value.type==='trade')return exact(value,['type','required','cardIds'])&&typeof value.required==='boolean'&&Array.isArray(value.cardIds)&&value.cardIds.length<=50&&new Set(value.cardIds).size===value.cardIds.length&&value.cardIds.every(id=>Number.isInteger(id)&&Number(id)>=0&&Number(id)<50);
   if(value.type==='begin-deploy'||value.type==='finish-deploy'||value.type==='end-attack'||value.type==='end-turn')return exact(value,['type']);
-  if(value.type==='deploy')return exact(value,['type','territoryIds','remaining'])&&territoryIds(value.territoryIds)&&revision(value.remaining);
-  if(value.type==='occupy')return exact(value,['type','minimum','maximum'])&&Number.isInteger(value.minimum)&&Number(value.minimum)>=1&&Number.isInteger(value.maximum)&&Number(value.maximum)>=Number(value.minimum);
+  if(value.type==='deploy')return exact(value,['type','territoryIds','remaining'])&&territoryIds(value.territoryIds)&&boundedInteger(value.remaining,0,1_000_000);
+  if(value.type==='occupy')return exact(value,['type','minimum','maximum'])&&boundedInteger(value.minimum,1,1_000_000)&&boundedInteger(value.maximum,Number(value.minimum),1_000_000);
   if(value.type==='fortify')return exact(value,['type','territoryIds'])&&territoryIds(value.territoryIds);
   if(value.type!=='attack'||!exact(value,['type','sources'])||!Array.isArray(value.sources)||value.sources.length>48)return false;
   return value.sources.every(source=>record(source)&&exact(source,['id','targets','maxDice'])&&typeof source.id==='string'&&ids.has(source.id)&&territoryIds(source.targets)
@@ -198,23 +220,23 @@ function captureActionHint(value:unknown,ids:Set<string>):boolean{
 function captureProjection(state:Record<string,unknown>,actions:unknown[],viewerActor:string|null):boolean{
   if(!exact(state,['mapId','turnActorId','phase','reinforcements','pendingOccupation','territories','players','hand','tradeCount','turnNumber','winner','conqueredThisTurn','cardBonusAvailable'])
     ||!['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1'].includes(String(state.mapId))||!(state.turnActorId===null||(typeof state.turnActorId==='string'&&ACTOR.test(state.turnActorId)))
-    ||!['trade','deploy','attack','occupy','fortify','completed'].includes(String(state.phase))||!revision(state.reinforcements)||!revision(state.tradeCount)||!revision(state.turnNumber)
+    ||!['trade','deploy','attack','occupy','fortify','completed'].includes(String(state.phase))||!boundedInteger(state.reinforcements,0,1_000_000)||!boundedInteger(state.tradeCount,0,1_000_000)||!boundedInteger(state.turnNumber,1,Number.MAX_SAFE_INTEGER)
     ||typeof state.conqueredThisTurn!=='boolean'||typeof state.cardBonusAvailable!=='boolean'||!(state.winner===null||(typeof state.winner==='string'&&ACTOR.test(state.winner)))||!record(state.territories)
     ||Object.keys(state.territories).length!==48||!Array.isArray(state.players)||state.players.length<2||state.players.length>8||!Array.isArray(state.hand)||state.hand.length>50)return false;
   const mapId=state.mapId as keyof typeof CAPTURE_REGION_IDS,ids=captureIds(mapId);
   if(new Set(Object.keys(state.territories)).size!==ids.size||Object.keys(state.territories).some(id=>!ids.has(id)))return false;
   if(!(state.pendingOccupation===null||(record(state.pendingOccupation)&&exact(state.pendingOccupation,['from','to','minimum','maximum'])
     &&typeof state.pendingOccupation.from==='string'&&ids.has(state.pendingOccupation.from)&&typeof state.pendingOccupation.to==='string'&&ids.has(state.pendingOccupation.to)
-    &&Number.isInteger(state.pendingOccupation.minimum)&&Number(state.pendingOccupation.minimum)>=1&&Number.isInteger(state.pendingOccupation.maximum)
-    &&Number(state.pendingOccupation.maximum)>=Number(state.pendingOccupation.minimum))))return false;
+    &&boundedInteger(state.pendingOccupation.minimum,1,1_000_000)
+    &&boundedInteger(state.pendingOccupation.maximum,Number(state.pendingOccupation.minimum),1_000_000))))return false;
   const actors=new Set<string>(),stats=new Map<string,{territoryCount:number;troopCount:number;cardCount:number}>();
   for(const player of state.players){if(!record(player)||!exact(player,['actorId','eliminated','territoryCount','troopCount','cardCount'])||typeof player.actorId!=='string'||!ACTOR.test(player.actorId)||actors.has(player.actorId)
-    ||typeof player.eliminated!=='boolean'||![player.territoryCount,player.troopCount,player.cardCount].every(value=>Number.isInteger(value)&&Number(value)>=0))return false;
+    ||typeof player.eliminated!=='boolean'||!boundedInteger(player.territoryCount,0,48)||!boundedInteger(player.troopCount,0,48_000_000)||!boundedInteger(player.cardCount,0,50))return false;
     actors.add(player.actorId);stats.set(player.actorId,{territoryCount:Number(player.territoryCount),troopCount:Number(player.troopCount),cardCount:Number(player.cardCount)});}
   const observed=new Map([...actors].map(actor=>[actor,{territoryCount:0,troopCount:0}]));
   for(const [id,territory] of Object.entries(state.territories)){const pendingDestination=state.phase==='occupy'&&record(state.pendingOccupation)&&state.pendingOccupation.to===id;
     if(!ids.has(id)||!record(territory)||!exact(territory,['owner','troops'])||typeof territory.owner!=='string'
-    ||(!actors.has(territory.owner)&&territory.owner!=='neutral-buffer')||!Number.isInteger(territory.troops)||Number(territory.troops)<(pendingDestination?0:1)||(Number(territory.troops)===0&&!pendingDestination))return false;
+    ||(!actors.has(territory.owner)&&territory.owner!=='neutral-buffer')||!boundedInteger(territory.troops,pendingDestination?0:1,1_000_000)||(Number(territory.troops)===0&&!pendingDestination))return false;
     const current=observed.get(territory.owner);if(current){current.territoryCount+=1;current.troopCount+=Number(territory.troops);}}
   for(const actor of actors){const publicStats=stats.get(actor)!,actual=observed.get(actor)!;if(publicStats.territoryCount!==actual.territoryCount||publicStats.troopCount!==actual.troopCount)return false;}
   if((state.turnActorId!==null&&!actors.has(String(state.turnActorId)))||(state.winner!==null&&!actors.has(String(state.winner))))return false;
@@ -232,29 +254,48 @@ function parseMatch(value: unknown, expectedMatchId: string, expectedGame: Suppo
     || typeof value.reconciliation.completeEventWindow !== 'boolean' || !isJson(value.outcome) || !validControls(value.controls, value.viewer, value.lifecycle)) throw new ClientError('invalid-match-response');
   if(!(value.computerTurn===undefined||value.computerTurn===null||(record(value.computerTurn)&&exact(value.computerTurn,['actorId','level'])&&typeof value.computerTurn.actorId==='string'
     &&ACTOR.test(value.computerTurn.actorId)&&Number.isInteger(value.computerTurn.level)&&Number(value.computerTurn.level)>=1&&Number(value.computerTurn.level)<=5)))throw new ClientError('invalid-match-response');
-  if (expectedGame === 'chess.casual.v1') { if (value.phase.id !== 'move' || !chessProjection(value.state, value.availableActions)) throw new ClientError('invalid-match-response'); }
-  else if(expectedGame==='checkers.american.v1'){if (!['move', 'forced-continuation'].includes(value.phase.id) || !checkersProjection(value.state, value.availableActions)) throw new ClientError('invalid-match-response');}
-  else if(value.phase.id!==(value.state as Record<string,unknown>).phase||!captureProjection(value.state,value.availableActions,value.viewer.kind==='actor'?String(value.viewer.actorId):null))throw new ClientError('invalid-match-response');
+  const gamePhase = expectedGame === 'chess.casual.v1' ? value.phase.id === 'move'
+    : expectedGame === 'checkers.american.v1' ? ['move', 'forced-continuation'].includes(value.phase.id) : value.phase.id === value.state.phase;
+  const terminal = value.lifecycle !== 'active';
+  // New servers separate terminal coordinator state from the frozen game state.
+  // Older servers exposed the last game phase: accept it, then normalize below.
+  if ((!terminal && !gamePhase) || (terminal && (value.phase.id === value.lifecycle
+    ? value.phase.eligibleActors.length > 0 || value.phase.pendingActors.length > 0 : !gamePhase))) throw new ClientError('invalid-match-response');
+  if (expectedGame === 'chess.casual.v1') { if (!chessProjection(value.state, value.availableActions)) throw new ClientError('invalid-match-response'); }
+  else if(expectedGame==='checkers.american.v1'){if (!checkersProjection(value.state, value.availableActions)) throw new ClientError('invalid-match-response');}
+  else if(!captureProjection(value.state,value.availableActions,value.viewer.kind==='actor'?String(value.viewer.actorId):null))throw new ClientError('invalid-match-response');
   if ((value.viewer.kind === 'spectator' || value.lifecycle !== 'active') && value.availableActions.length) throw new ClientError('invalid-match-response');
   for (const item of value.events) if (!record(item) || !revision(item.revision) || Number(item.revision) > Number(value.revision) || !Number.isInteger(item.ordinal) || Number(item.ordinal) < 0 || !isJson(item.event)) throw new ClientError('invalid-match-response');
   const actorId = value.viewer.kind === 'actor' ? String(value.viewer.actorId) : null, turnActor = value.state.turnActorId;
   if (value.availableActions.length && (actorId === null || actorId !== turnActor || !value.phase.eligibleActors.includes(actorId))) throw new ClientError('invalid-match-response');
-  return value as unknown as MatchView;
+  const parsed = value as unknown as MatchView;
+  return terminal ? { ...parsed, phase: { id: parsed.lifecycle, eligibleActors: [], pendingActors: [] }, computerTurn: null } : parsed;
 }
 
 const LIFECYCLE_ACTIONS: readonly LifecycleActionType[] = [
   'resign', 'draw.offer', 'draw.accept', 'draw.decline',
   'rematch.offer', 'rematch.accept', 'rematch.decline',
 ];
+function validOfferActors(offer: Record<string, unknown>): boolean {
+  for (const field of ['acceptedActorIds', 'requiredActorIds']) {
+    const ids = offer[field];
+    if (ids !== undefined && (!strings(ids) || ids.length === 0 || new Set(ids).size !== ids.length || !ids.includes(String(offer.actorId)))) return false;
+  }
+  return !Array.isArray(offer.acceptedActorIds) || !Array.isArray(offer.requiredActorIds)
+    || offer.acceptedActorIds.every(id => (offer.requiredActorIds as string[]).includes(id));
+}
 function validControls(value: unknown, viewer: Record<string, unknown>, lifecycle: unknown): boolean {
-  if (!record(value) || Object.keys(value).length !== 4 || !exact(value, ['drawOffer', 'rematchOffer', 'rematchMatchId', 'available'])
+  if (!record(value) || !exact(value, ['drawOffer', 'rematchOffer', 'rematchMatchId', 'available', 'drawUnavailableReason', 'rematchUnavailableReason', 'rematchCanSwapSeats'])
+    || !(value.drawUnavailableReason === undefined || value.drawUnavailableReason === 'computer-participants')
+    || !(value.rematchUnavailableReason === undefined || value.rematchUnavailableReason === 'participant-unavailable')
+    || !(value.rematchCanSwapSeats === undefined || typeof value.rematchCanSwapSeats === 'boolean')
     || !(value.rematchMatchId === null || (typeof value.rematchMatchId === 'string' && UUID.test(value.rematchMatchId)))
     || !Array.isArray(value.available) || value.available.length > LIFECYCLE_ACTIONS.length
     || value.available.some(item => typeof item !== 'string' || !LIFECYCLE_ACTIONS.includes(item as LifecycleActionType))
     || new Set(value.available).size !== value.available.length) return false;
-  if (!(value.drawOffer === null || (record(value.drawOffer) && exact(value.drawOffer, ['actorId'])
+  if (!(value.drawOffer === null || (record(value.drawOffer) && exact(value.drawOffer, ['actorId', 'acceptedActorIds', 'requiredActorIds']) && validOfferActors(value.drawOffer)
     && typeof value.drawOffer.actorId === 'string' && ACTOR.test(value.drawOffer.actorId)))) return false;
-  if (!(value.rematchOffer === null || (record(value.rematchOffer) && exact(value.rematchOffer, ['actorId', 'swapSeats'])
+  if (!(value.rematchOffer === null || (record(value.rematchOffer) && exact(value.rematchOffer, ['actorId', 'swapSeats', 'acceptedActorIds', 'requiredActorIds']) && validOfferActors(value.rematchOffer)
     && typeof value.rematchOffer.actorId === 'string' && ACTOR.test(value.rematchOffer.actorId) && typeof value.rematchOffer.swapSeats === 'boolean'))) return false;
   if (viewer.kind !== 'actor' && value.available.length) return false;
   const available = value.available as LifecycleActionType[];
@@ -267,12 +308,17 @@ function validControls(value: unknown, viewer: Record<string, unknown>, lifecycl
 function publicMessage(error: unknown): string {
   const code = error instanceof ClientError ? error.code : 'network-unavailable';
   return ({ 'invalid-server-address': 'Enter a valid local server address and port.', 'invalid-certificate-pin': 'The server certificate PIN is not valid.',
+    'saved-server-identity-mismatch': 'This address now reports a different server identity. No saved credential was sent. Check with the operator; choose Enter another server only after confirming the replacement identity and certificate PIN.',
     'server-identity-mismatch': 'This server does not match the certificate identity you entered.', 'game-not-supported': 'This server does not offer this game.',
-    'game-update-required': 'This server uses a game version this app cannot safely play.', 'pairing-required': 'Enter the one-time pairing code shown by the server operator.',
-    'authentication-required': 'Pair this device again.', 'invalid-pairing-code': 'That pairing code was not accepted.',
+    'game-update-required': 'This server uses a game version this app cannot safely play.',
+    'server-update-required': 'This app and server use different network protocol versions. Update both the app and household server to the matching release before connecting. Your saved credentials and matches have not been changed.',
+    'device-revoked': 'The operator revoked this device’s pairing. Choose the server again and ask for a fresh one-time pairing code.',
+    'session-revoked': 'This session was revoked. Choose the server again; ask its operator for a fresh pairing code if needed.',
+    'session-expired': 'This session expired and could not be renewed. Choose the server again to reconnect securely.', 'pairing-required': 'Enter the one-time pairing code shown by the server operator.',
+    'authentication-required': 'This device is no longer paired at this address. Choose the server and ask its operator for a fresh pairing code.', 'invalid-pairing-code': 'That pairing code was not accepted.',
     'origin-forbidden': 'This app origin is not allowed by the server.', 'rate-limited': 'Too many requests. Wait a moment and try again.',
     'invalid-match-response': 'The server returned an unsafe game position. This match was not opened.' } as Record<string, string>)[code]
-    ?? 'The local server is unavailable. Your offline games are safe.';
+    ?? 'The local server is unavailable. Check the server is running and both devices are on the same Wi-Fi or LAN, then retry. If its address changed, choose the saved server and update its address.';
 }
 
 interface OperationContext { readonly generation: number; readonly transport: RequestTransport; readonly connection: ServerConnection; vaultKey: string | null; credentials: StoredCredentials | null }
@@ -284,8 +330,11 @@ export class LanMultiplayerClient {
   #generation = 0;
   #navigation = 0;
   #pollTimer: ReturnType<typeof setTimeout> | null = null;
-  #pollInFlight = false;
+  #pollOwner: symbol | null = null;
+  #roomRead = 0;
+  #recovery: { context: OperationContext; navigation: number; promise: Promise<void> } | null = null;
   #paused = false;
+  #authenticationRequired = false;
   #pendingByMatch = new Map<string, PendingCommand>();
   #pendingLeaveByRoom = new Map<string, string>();
   #deliveryOwners = new Map<string, symbol>();
@@ -293,12 +342,17 @@ export class LanMultiplayerClient {
     readonly commandId: () => string = () => { const randomUUID = globalThis.crypto?.randomUUID?.bind(globalThis.crypto); return `cmd_${randomUUID ? randomUUID().replaceAll('-', '_') : `${Date.now()}_${Math.random().toString(36).slice(2)}`}`; }, readonly pollMs = 2_500) {}
   getSnapshot = (): ClientSnapshot => this.#snapshot;
   subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => this.#listeners.delete(listener); };
+  #nextNavigation(): number { this.#pollOwner = null; this.#recovery = null; this.#roomRead += 1; this.#stopPolling(); return ++this.#navigation; }
   #publish(patch: Partial<ClientSnapshot>): void { this.#snapshot = { ...this.#snapshot, ...patch }; this.#listeners.forEach(listener => listener()); }
   #assert(context: OperationContext, allowPaused = false): void { if (this.#context !== context || context.generation !== this.#generation || (!allowPaused && this.#paused)) throw new ClientError('stale-operation'); }
   #assertView(context: OperationContext, navigation: number, stage?: ClientSnapshot['stage'], id?: string): void {
     this.#assert(context);
     if (navigation !== this.#navigation || (stage && this.#snapshot.stage !== stage) || (stage === 'match' && id && this.#snapshot.match?.matchId !== id)
       || (stage === 'lobby' && id && this.#snapshot.room?.id !== id)) throw new ClientError('stale-operation');
+  }
+  #reportFailure(context: OperationContext, navigation: number, error: unknown): boolean {
+    if (error instanceof ClientError && error.code === 'stale-operation') return false;
+    try { this.#assertView(context, navigation); this.#publish({ connectivity: 'reconnecting', error: publicMessage(error) }); return true; } catch { return false; }
   }
   async #requestOnce(context: OperationContext, method: 'GET' | 'POST' | 'PUT', path: string, body: unknown, token?: string): Promise<TransportResponse> {
     this.#assert(context);
@@ -314,10 +368,13 @@ export class LanMultiplayerClient {
   }
   async #resumeCredentials(context: OperationContext, previous: StoredCredentials): Promise<StoredCredentials> {
     this.#assert(context); const vaultKey = context.vaultKey; if (!vaultKey) throw new ClientError('authentication-required', 401);
-    const next = parseCredentials(this.#body(await this.#requestOnce(context, 'POST', '/v1/sessions/resume', { deviceCredential: previous.deviceCredential })));
+    let response: TransportResponse;
+    try { response = await this.#requestOnce(context, 'POST', '/v1/sessions/resume', { deviceCredential: previous.deviceCredential }); this.#body(response); }
+    catch (error) { if (this.#context === context && error instanceof ClientError && error.status === 401) this.#authenticationRequired = true; throw error; }
+    const next = parseCredentials(response.body);
     if (next.deviceCredential !== previous.deviceCredential || next.playerId !== previous.playerId) throw new ClientError('invalid-identity-response');
     this.#assert(context); await this.vault.save(vaultKey, next); this.#assert(context);
-    context.credentials = next; this.#publish({ identity: { playerId: next.playerId, displayName: next.displayName } }); return next;
+    context.credentials = next; this.#authenticationRequired = false; this.#publish({ identity: { playerId: next.playerId, displayName: next.displayName } }); return next;
   }
   async #raw(context: OperationContext, method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, authenticated = true): Promise<unknown> {
     this.#assert(context); const credentials = authenticated ? context.credentials : null;
@@ -330,17 +387,19 @@ export class LanMultiplayerClient {
     this.#assert(context); const vaultKey = context.vaultKey; if (!vaultKey) throw new ClientError('network-unavailable');
     const next = parseCredentials(await this.#raw(context, 'POST', '/v1/pairings/redeem', { pairingCode, deviceLabel }, false));
     this.#assert(context); await this.vault.save(vaultKey, next); this.#assert(context);
-    context.credentials = next; this.#publish({ identity: { playerId: next.playerId, displayName: next.displayName }, error: null });
+    context.credentials = next; this.#authenticationRequired = false; this.#publish({ identity: { playerId: next.playerId, displayName: next.displayName }, error: null });
   }
-  async connect(connection: ServerConnection, gameId: SupportedGameId, pairingCode?: string, deviceLabel = 'Android device'): Promise<void> {
-    this.#stopPolling(); this.#context?.transport.cancelAll(); this.#context = null; this.#pendingByMatch.clear(); this.#pendingLeaveByRoom.clear(); this.#paused = false;
-    const generation = ++this.#generation, navigation = ++this.#navigation;
+  async connect(connection: ServerConnection, gameId: SupportedGameId, pairingCode?: string, deviceLabel = 'Android device', expectedServerId?: string): Promise<void> {
+    this.#stopPolling(); this.#context?.transport.cancelAll(); this.#context = null; this.#pendingByMatch.clear(); this.#pendingLeaveByRoom.clear(); this.#deliveryOwners.clear(); this.#recovery = null; this.#authenticationRequired = false; this.#paused = false;
+    const generation = ++this.#generation, navigation = this.#nextNavigation();
     this.#publish({ ...INITIAL, stage: 'connecting', connectivity: 'connecting', gameId });
     let context: OperationContext | null = null;
     try {
       const selected = checkedConnection(connection);
-      context = { generation, transport: this.createTransport(selected), connection: selected, vaultKey: null, credentials: null }; this.#context = context;
-      const identity = parseServerIdentity(await this.#raw(context, 'GET', '/v1/server', undefined, false), selected.certificatePin); requireSupported(identity, gameId);
+      context = { generation, transport: this.createTransport(selected), connection: selected, vaultKey: null, credentials: null }; this.#context = context; this.#publish({ connection: selected });
+      const identity = parseServerIdentity(await this.#raw(context, 'GET', '/v1/server', undefined, false), selected.certificatePin);
+      if (expectedServerId && identity.serverId !== expectedServerId) throw new ClientError('saved-server-identity-mismatch');
+      requireSupported(identity, gameId);
       this.#assertView(context, navigation, 'connecting');
       const vaultKey = `${selected.host}:${selected.port}|${identity.serverId}|${identity.certificatePin}`; context.vaultKey = vaultKey;
       const storedValue = await this.vault.load(vaultKey); this.#assertView(context, navigation, 'connecting');
@@ -350,7 +409,7 @@ export class LanMultiplayerClient {
         try { await this.#resumeCredentials(context, stored); }
         catch (error) {
           if (!(error instanceof ClientError) || error.status !== 401) throw error;
-          this.#assert(context); await this.vault.remove(vaultKey); this.#assert(context); context.credentials = null;
+          this.#assert(context); await this.vault.remove(vaultKey); this.#assert(context); context.credentials = null; this.#authenticationRequired = false;
         }
       }
       this.#assertView(context, navigation, 'connecting'); this.#publish({ server: identity });
@@ -370,46 +429,100 @@ export class LanMultiplayerClient {
     try { await this.#pair(context, pairingCode, deviceLabel); this.#assertView(context, navigation, 'pairing-required'); await this.#refreshMatches(context, navigation, 'pairing-required'); }
     catch (error) { if (this.#context === context && navigation === this.#navigation) this.#publish({ error: publicMessage(error) }); if (!(error instanceof ClientError && error.code === 'stale-operation')) throw error; }
   }
-  async #refreshMatches(context: OperationContext, navigation: number, stage: ClientSnapshot['stage']): Promise<void> {
-    const matches = parseMatches(await this.#raw(context, 'GET', '/v1/matches')); this.#assertView(context, navigation, stage); const gameId = this.#snapshot.gameId;
-    this.#publish({ stage: 'home', connectivity: 'connected', matches: gameId ? matches.filter(match => match.gameId === gameId) : matches, room: null, roomCode: null, match: null, pending: null, notice: null, error: null });
+  async #discovery(context: OperationContext, path: '/v1/matches' | '/v1/rooms', cursor: DiscoveryCursor | null = null): Promise<{ items: ResumableMatch[] | ResumableRoom[]; cursor: DiscoveryCursor | null; unavailable?: boolean }> {
+    let value: unknown;
+    try { value = await this.#raw(context, 'GET', cursorPath(path, cursor)); }
+    catch (error) {
+      if (path === '/v1/rooms' && error instanceof ClientError && error.status === 404) return { items: [], cursor: null, unavailable: true };
+      throw error;
+    }
+    const next = parseCursor(record(value) ? value.nextCursor : undefined);
+    if (cursor && next?.createdAt === cursor.createdAt && next.id === cursor.id) throw new ClientError('invalid-discovery-cursor');
+    return { items: path === '/v1/matches' ? parseMatches(value) : parseRooms(value), cursor: next };
   }
-  async refreshMatches(): Promise<void> { const context = this.#context; if (!context) return; const navigation = ++this.#navigation; await this.#refreshMatches(context, navigation, this.#snapshot.stage); }
+  async #refreshMatches(context: OperationContext, navigation: number, stage: ClientSnapshot['stage']): Promise<void> {
+    const matches = await this.#discovery(context, '/v1/matches'); this.#assertView(context, navigation, stage);
+    const rooms = await this.#discovery(context, '/v1/rooms'); this.#assertView(context, navigation, stage); const gameId = this.#snapshot.gameId;
+    this.#publish({ stage: 'home', connectivity: 'connected', matches: (matches.items as ResumableMatch[]).filter(match => !gameId || match.gameId === gameId), matchesNextCursor: matches.cursor,
+      rooms: (rooms.items as ResumableRoom[]).filter(room => !gameId || room.gameId === gameId), roomsNextCursor: rooms.cursor,
+      room: null, roomCode: null, match: null, pending: null, notice: rooms.unavailable ? 'This server needs an update to find unfinished lobbies. You can still rejoin with the room code.' : null, error: null });
+  }
+  async refreshMatches(): Promise<void> {
+    if (this.#paused) { await this.reconnect(); return; }
+    const context = this.#context; if (!context) return; const navigation = this.#nextNavigation();
+    try { await this.#refreshMatches(context, navigation, this.#snapshot.stage); }
+    catch (error) { try { this.#assertView(context, navigation); this.#publish({ connectivity: 'reconnecting', error: publicMessage(error) }); } catch { return; } throw error; }
+    finally { if (this.#context === context && this.#navigation === navigation) this.#schedulePoll(); }
+  }
+  async #loadMore(kind: 'matches' | 'rooms'): Promise<void> {
+    const context = this.#context, cursor = kind === 'matches' ? this.#snapshot.matchesNextCursor : this.#snapshot.roomsNextCursor;
+    if (!context || !cursor || this.#snapshot.stage !== 'home' || this.#paused) return;
+    const navigation = this.#nextNavigation();
+    try {
+      const page = await this.#discovery(context, kind === 'matches' ? '/v1/matches' : '/v1/rooms', cursor);
+      this.#assertView(context, navigation, 'home'); const gameId = this.#snapshot.gameId;
+      if (kind === 'matches') {
+        const values = [...this.#snapshot.matches, ...(page.items as ResumableMatch[]).filter(item => !gameId || item.gameId === gameId)];
+        this.#publish({ matches: [...new Map(values.map(item => [item.matchId, item])).values()], matchesNextCursor: page.cursor, connectivity: 'connected', error: null });
+      } else {
+        const values = [...this.#snapshot.rooms, ...(page.items as ResumableRoom[]).filter(item => !gameId || item.gameId === gameId)];
+        this.#publish({ rooms: [...new Map(values.map(item => [item.roomId, item])).values()], roomsNextCursor: page.cursor, connectivity: 'connected', error: null });
+      }
+    } catch (error) {
+      try { this.#assertView(context, navigation, 'home'); this.#publish({ connectivity: 'reconnecting', error: publicMessage(error) }); } catch { return; }
+      throw error;
+    } finally { if (this.#context === context && this.#navigation === navigation) this.#schedulePoll(); }
+  }
+  async loadMoreMatches(): Promise<void> { await this.#loadMore('matches'); }
+  async loadMoreRooms(): Promise<void> { await this.#loadMore('rooms'); }
+  async openRoom(roomId: string): Promise<void> {
+    const context = this.#context, gameId = this.#snapshot.gameId; if (!context || !gameId || this.#paused) return;
+    if (!UUID.test(roomId)) throw new ClientError('invalid-room-response');
+    const navigation = this.#nextNavigation(), stage = this.#snapshot.stage;
+    try {
+      const room = parseRoom(await this.#raw(context, 'GET', `/v1/rooms/${roomId}`), gameId);
+      this.#assertView(context, navigation, stage);
+      if (room.id !== roomId || room.status === 'closed') throw new ClientError('invalid-room-response');
+      this.#publish({ stage: 'lobby', room, roomCode: null, match: null, pending: null, connectivity: 'connected', error: null, notice: 'Your room membership was restored. Check your seat and readiness before starting.' });
+      if (room.matchId) await this.#openMatch(context, navigation, room.matchId, 'lobby');
+    } catch (error) { if (this.#reportFailure(context, navigation, error)) throw error; }
+    finally { if (this.#context === context && this.#navigation === navigation) this.#schedulePoll(); }
+  }
   async createRoom(settings:Json={}): Promise<void> {
-    const context = this.#context, gameId = this.#snapshot.gameId; if (!context || !gameId) return; const navigation = ++this.#navigation;
+    const context = this.#context, gameId = this.#snapshot.gameId; if (!context || !gameId) return; const navigation = this.#nextNavigation();
     if(!isJson(settings))throw new ClientError('invalid-room-response');
     const value = await this.#raw(context, 'POST', '/v1/rooms', { gameId, settings }); this.#assertView(context, navigation, 'home');
     if (!record(value) || typeof value.roomCode !== 'string' || !/^[A-HJ-NP-Z2-9]{10}$/.test(value.roomCode)) throw new ClientError('invalid-room-response');
     const room = parseRoom(value.room, gameId); this.#publish({ stage: 'lobby', room, roomCode: value.roomCode, error: null, notice: 'Room created. Share the room code with the other player.' }); this.#schedulePoll();
   }
   async joinRoom(roomCode: string): Promise<void> {
-    const context = this.#context, gameId = this.#snapshot.gameId; if (!context || !gameId) return; const navigation = ++this.#navigation;
+    const context = this.#context, gameId = this.#snapshot.gameId; if (!context || !gameId) return; const navigation = this.#nextNavigation();
     const room = parseRoom(await this.#raw(context, 'POST', '/v1/rooms/join', { roomCode }), gameId); this.#assertView(context, navigation, 'home');
     this.#pendingLeaveByRoom.delete(room.id);
     this.#publish({ stage: 'lobby', room, roomCode: null, error: null, notice: 'Joined the room. Choose a seat when you are ready.' }); this.#schedulePoll();
   }
   async #updateRoom(context: OperationContext, navigation: number, roomId: string, method: 'GET' | 'PUT', path: string, body?: unknown): Promise<void> {
-    const gameId = this.#snapshot.gameId; if (!gameId) return; const room = parseRoom(await this.#raw(context, method, path, body), gameId);
-    this.#assertView(context, navigation, 'lobby', roomId); this.#publish({ room, connectivity: 'connected', error: null });
+    const gameId = this.#snapshot.gameId; if (!gameId) return; const read = ++this.#roomRead; const room = parseRoom(await this.#raw(context, method, path, body), gameId);
+    this.#assertView(context, navigation, 'lobby', roomId); if (room.id !== roomId) throw new ClientError('invalid-room-response'); if (read !== this.#roomRead) throw new ClientError('stale-operation'); this.#publish({ room, connectivity: 'connected', error: null });
     if (room.matchId) await this.#openMatch(context, navigation, room.matchId, 'lobby');
   }
   async claimSeat(index: number): Promise<void> {
-    const context = this.#context, room = this.#snapshot.room; if (!context || !room) return; const navigation = ++this.#navigation;
+    const context = this.#context, room = this.#snapshot.room; if (!context || !room) return; const navigation = this.#nextNavigation();
     try { await this.#updateRoom(context, navigation, room.id, 'PUT', `/v1/rooms/${room.id}/seats/${index}`); }
     finally { if (this.#context === context && this.#navigation === navigation && this.#snapshot.stage === 'lobby') this.#schedulePoll(); }
   }
   async setReady(ready: boolean): Promise<void> {
-    const context = this.#context, room = this.#snapshot.room; if (!context || !room) return; const navigation = ++this.#navigation;
+    const context = this.#context, room = this.#snapshot.room; if (!context || !room) return; const navigation = this.#nextNavigation();
     try { await this.#updateRoom(context, navigation, room.id, 'PUT', `/v1/rooms/${room.id}/readiness`, { ready }); }
     finally { if (this.#context === context && this.#navigation === navigation && this.#snapshot.stage === 'lobby') this.#schedulePoll(); }
   }
   async setComputerSeat(index:number,level:1|2|3|4|5|null):Promise<void>{
-    const context=this.#context,room=this.#snapshot.room;if(!context||!room)return;const navigation=++this.#navigation;
+    const context=this.#context,room=this.#snapshot.room;if(!context||!room)return;const navigation=this.#nextNavigation();
     try{await this.#updateRoom(context,navigation,room.id,'PUT',`/v1/rooms/${room.id}/computers/${index}`,{level});}
     finally{if(this.#context===context&&this.#navigation===navigation&&this.#snapshot.stage==='lobby')this.#schedulePoll();}
   }
   async startMatch(): Promise<void> {
-    const context = this.#context, room = this.#snapshot.room; if (!context || !room) return; const navigation = ++this.#navigation;
+    const context = this.#context, room = this.#snapshot.room; if (!context || !room) return; const navigation = this.#nextNavigation();
     try {
       const value = await this.#raw(context, 'POST', `/v1/rooms/${room.id}/start`); this.#assertView(context, navigation, 'lobby', room.id);
       if (!record(value) || typeof value.matchId !== 'string' || !UUID.test(value.matchId)) throw new ClientError('invalid-match-response');
@@ -420,9 +533,10 @@ export class LanMultiplayerClient {
     const context = this.#context, stage = this.#snapshot.stage;
     const roomId = stage === 'lobby' ? this.#snapshot.room?.id : stage === 'match' ? this.#snapshot.match?.roomId : null;
     if (!context || !roomId || (stage !== 'lobby' && stage !== 'match') || this.#snapshot.pending) return;
-    const navigation = ++this.#navigation;
+    const navigation = this.#nextNavigation();
     const commandId = this.#pendingLeaveByRoom.get(roomId) ?? this.commandId();
     this.#pendingLeaveByRoom.set(roomId, commandId);
+    try {
     const value = await this.#raw(context, 'POST', `/v1/rooms/${roomId}/leave`, {
       protocolVersion: APP_PROTOCOL_VERSION, type: 'room.leave', roomId, commandId,
     });
@@ -434,6 +548,8 @@ export class LanMultiplayerClient {
     }
     if (this.#pendingLeaveByRoom.get(roomId) === commandId) this.#pendingLeaveByRoom.delete(roomId);
     await this.#refreshMatches(context, navigation, stage);
+    } catch (error) { if (this.#reportFailure(context, navigation, error)) throw error; }
+    finally { if (this.#context === context && this.#navigation === navigation) this.#schedulePoll(); }
   }
   async #openMatch(context: OperationContext, navigation: number, matchId: string, fromStage: ClientSnapshot['stage']): Promise<void> {
     const gameId = this.#snapshot.gameId; if (!gameId) return;
@@ -442,8 +558,13 @@ export class LanMultiplayerClient {
     const pending = this.#pendingByMatch.get(matchId) ?? null;
     this.#publish({ stage: 'match', match, room: null, roomCode: null, connectivity: 'connected', pending, notice: pending ? 'An earlier request still needs confirmation. Retry it safely.' : null, error: null }); this.#schedulePoll();
   }
-  async openMatch(matchId: string): Promise<void> { const context = this.#context; if (!context) return; const navigation = ++this.#navigation; await this.#openMatch(context, navigation, matchId, this.#snapshot.stage); }
-  async #reconcile(context: OperationContext, navigation: number, matchId: string, resolution?: { commandId: string; minimumRevision: number }): Promise<void> {
+  async openMatch(matchId: string): Promise<void> {
+    const context = this.#context; if (!context) return; const navigation = this.#nextNavigation();
+    try { await this.#openMatch(context, navigation, matchId, this.#snapshot.stage); }
+    catch (error) { if (this.#reportFailure(context, navigation, error)) throw error; }
+    finally { if (this.#context === context && this.#navigation === navigation) this.#schedulePoll(); }
+  }
+  async #reconcile(context: OperationContext, navigation: number, matchId: string, resolution?: { commandId: string; minimumRevision: number; notice?: string }): Promise<void> {
     const current = this.#snapshot.match, gameId = this.#snapshot.gameId; if (!current || current.matchId !== matchId || !gameId) return;
     const match = parseMatch(await this.#raw(context, 'GET', `/v1/matches/${matchId}?sinceRevision=${current.revision}`), matchId, gameId);
     this.#assertView(context, navigation, 'match', matchId);
@@ -451,17 +572,20 @@ export class LanMultiplayerClient {
     let pending = this.#snapshot.pending;
     if (resolution && pending?.commandId === resolution.commandId && latestRevision >= resolution.minimumRevision) { this.#pendingByMatch.delete(matchId); pending = null; }
     if (match.revision < latestRevision) {
-      if (pending !== this.#snapshot.pending) this.#publish({ pending, connectivity: 'connected', error: null, notice: 'Confirmation received. The server-confirmed match is current.' });
+      if (pending !== this.#snapshot.pending) this.#publish({ pending, connectivity: 'connected', error: null, notice: resolution?.notice ?? 'Confirmation received. The server-confirmed match is current.' });
       return;
     }
     const gap = match.revision > current.revision + 1 || !match.reconciliation.completeEventWindow;
     if (resolution && pending?.commandId === resolution.commandId && match.revision >= resolution.minimumRevision) { this.#pendingByMatch.delete(matchId); pending = null; }
-    this.#publish({ match, pending, connectivity: 'connected', error: null, notice: gap ? 'The latest authoritative position was restored after missed updates.' : pending ? this.#snapshot.notice : resolution ? 'The authoritative position is up to date.' : null });
+    this.#publish({ match, pending, connectivity: 'connected', error: null, notice: resolution?.notice ?? (gap ? 'The latest authoritative position was restored after missed updates.' : pending ? this.#snapshot.notice : resolution ? 'The authoritative position is up to date.' : null) });
   }
   async reconcile(): Promise<void> {
+    if (this.#paused) { await this.reconnect(); return; }
+    this.#stopPolling();
     const context = this.#context, match = this.#snapshot.match; if (!context || !match) return; const navigation = this.#navigation;
     try { await this.#reconcile(context, navigation, match.matchId); }
     catch (error) { try { this.#assertView(context, navigation, 'match', match.matchId); this.#publish({ connectivity: 'reconnecting', error: publicMessage(error) }); } catch { return; } throw error; }
+    finally { if (this.#context === context && this.#navigation === navigation) this.#schedulePoll(); }
   }
   async sendAction(action: PendingCommand['action']): Promise<void> {
     const context = this.#context, match = this.#snapshot.match; if (!context || !match || this.#snapshot.pending || match.lifecycle !== 'active') return;
@@ -506,72 +630,99 @@ export class LanMultiplayerClient {
       if (minimumRevision === null) throw new ClientError('invalid-command-response');
       const reconciling = { ...pending, state: 'reconciling' as const }; this.#pendingByMatch.set(pending.matchId, reconciling);
       this.#publish({ pending: reconciling, notice: body.status === 'accepted' ? (pending.commandType === 'game.action' ? 'Move confirmed.' : pending.commandType==='match.lifecycle'?'Match decision confirmed.':'Computer work confirmed.') : 'The server refused that request. Restoring the current match.' });
-      await this.#reconcile(context, navigation, pending.matchId, { commandId: pending.commandId, minimumRevision });
-    } catch {
+      const rejectionNotice = body.status !== 'rejected' ? undefined : body.gameCode === 'state-limit-reached' || body.reason === 'state-limit-reached'
+        ? 'This move exceeds the game’s safe troop or turn limit. Try a smaller move or start a new game.'
+        : 'The server refused that request. The current match has been restored.';
+      await this.#reconcile(context, navigation, pending.matchId, { commandId: pending.commandId, minimumRevision, notice: rejectionNotice });
+    } catch (error) {
       try { this.#assertView(context, navigation, 'match', pending.matchId); } catch { return; }
       const current = this.#snapshot.pending; if (this.#deliveryOwners.get(pending.matchId) !== owner || current?.commandId !== pending.commandId) return;
       const uncertain = { ...pending, state: 'uncertain' as const }; this.#pendingByMatch.set(pending.matchId, uncertain);
-      this.#publish({ pending: uncertain, connectivity: 'reconnecting', error: 'The result is uncertain. Reconnect or retry the same request safely.' });
+      this.#publish({ pending: uncertain, connectivity: 'reconnecting', error: this.#authenticationRequired ? `${publicMessage(error)} The pending request has not been confirmed.` : 'The result is uncertain. Reconnect or retry the same request safely.' });
     } finally { if (this.#deliveryOwners.get(pending.matchId) === owner) this.#deliveryOwners.delete(pending.matchId); }
   }
   pause(): void {
-    if (this.#paused) return; this.#paused = true; this.#generation += 1; if (this.#context) this.#context = { ...this.#context, generation: this.#generation };
+    if (this.#paused) return; this.#paused = true; this.#pollOwner = null; this.#roomRead += 1; this.#recovery = null; this.#generation += 1; if (this.#context) this.#context = { ...this.#context, generation: this.#generation };
     this.#context?.transport.cancelAll(); this.#deliveryOwners.clear(); this.#stopPolling(); const pending = this.#snapshot.pending ? { ...this.#snapshot.pending, state: 'uncertain' as const } : null;
-    if (pending) this.#pendingByMatch.set(pending.matchId, pending); this.#publish({ connectivity: 'paused', pending, notice: 'Local network play is paused. The match stays on the server.' });
+    if (pending) this.#pendingByMatch.set(pending.matchId, pending); this.#publish({ stage: this.#snapshot.stage === 'connecting' ? 'setup' : this.#snapshot.stage, connectivity: 'paused', pending, notice: 'Local network play is paused. The match stays on the server.' });
   }
   async resume(): Promise<void> {
-    if (!this.#paused || !this.#context) return; this.#paused = false; const context = this.#context, navigation = this.#navigation; this.#publish({ connectivity: 'reconnecting', error: null });
-    try {
-      if (this.#snapshot.stage === 'match' && this.#snapshot.match) { const matchId = this.#snapshot.match.matchId; await this.#reconcile(context, navigation, matchId); this.#assertView(context, navigation, 'match', matchId); if (this.#snapshot.pending) await this.retryPending(); }
-      else if (this.#snapshot.stage === 'lobby' && this.#snapshot.room) await this.#updateRoom(context, navigation, this.#snapshot.room.id, 'GET', `/v1/rooms/${this.#snapshot.room.id}`);
-      else if (context.credentials) await this.#refreshMatches(context, navigation, this.#snapshot.stage);
-      this.#schedulePoll();
-    } catch { /* visible reconnect state retains explicit retry */ }
+    if (!this.#paused && this.#snapshot.connectivity !== 'reconnecting') return;
+    await this.reconnect();
   }
   async reconnect(): Promise<void> {
-    if (this.#paused) { await this.resume(); return; }
     const context = this.#context, navigation = this.#navigation; if (!context) return;
+    if (this.#recovery?.context === context && this.#recovery.navigation === navigation) return this.#recovery.promise;
+    this.#paused = false; this.#stopPolling();
+    if (this.#snapshot.stage === 'setup') { this.#publish({ connectivity: 'offline', notice: 'Connection was interrupted. Check the server details and choose Connect securely when ready.' }); return; }
     this.#publish({ connectivity: 'reconnecting', error: null });
-    try {
-      if (this.#snapshot.stage === 'match' && this.#snapshot.match) {
-        const matchId = this.#snapshot.match.matchId; await this.#reconcile(context, navigation, matchId);
-        this.#assertView(context, navigation, 'match', matchId); if (this.#snapshot.pending?.state === 'uncertain') await this.retryPending();
-      } else if (this.#snapshot.stage === 'lobby' && this.#snapshot.room) {
-        await this.#updateRoom(context, navigation, this.#snapshot.room.id, 'GET', `/v1/rooms/${this.#snapshot.room.id}`);
-      } else if (context.credentials) await this.#refreshMatches(context, navigation, this.#snapshot.stage);
-      this.#schedulePoll();
-    } catch (error) {
-      try { this.#assert(context); this.#publish({ connectivity: 'reconnecting', error: publicMessage(error) }); } catch { /* stale reconnect */ }
-    }
+    const promise = (async () => {
+      try {
+        if (this.#snapshot.stage === 'match' && this.#snapshot.match) {
+          const matchId = this.#snapshot.match.matchId; await this.#reconcile(context, navigation, matchId);
+          this.#assertView(context, navigation, 'match', matchId); if (this.#snapshot.pending?.state === 'uncertain') await this.retryPending();
+        } else if (this.#snapshot.stage === 'lobby' && this.#snapshot.room) {
+          await this.#updateRoom(context, navigation, this.#snapshot.room.id, 'GET', `/v1/rooms/${this.#snapshot.room.id}`);
+        } else if (context.credentials) await this.#refreshMatches(context, navigation, this.#snapshot.stage);
+        else this.#publish({ connectivity: 'connected' });
+      } catch (error) {
+        if (error instanceof ClientError && error.code === 'stale-operation') return;
+        try { this.#assertView(context, navigation); this.#publish({ connectivity: 'reconnecting', error: publicMessage(error) }); } catch { /* stale reconnect */ }
+      } finally {
+        if (this.#context === context && this.#navigation === navigation) this.#schedulePoll();
+      }
+    })();
+    const recovery = { context, navigation, promise }; this.#recovery = recovery;
+    try { await promise; } finally { if (this.#recovery === recovery) this.#recovery = null; }
   }
   async selectGame(gameId: SupportedGameId): Promise<void> {
     if (this.#snapshot.gameId === gameId) return;
     const context = this.#context, identity = this.#snapshot.server;
     if (identity) requireSupported(identity, gameId);
-    this.#stopPolling(); this.#navigation += 1; context?.transport.cancelAll(); this.#deliveryOwners.clear();
+    this.#nextNavigation(); context?.transport.cancelAll(); this.#deliveryOwners.clear();
     for (const [matchId, pending] of this.#pendingByMatch) if (pending.state !== 'uncertain') this.#pendingByMatch.set(matchId, { ...pending, state: 'uncertain' });
     const navigation = this.#navigation;
-    this.#publish({ gameId, stage: context?.credentials ? 'home' : identity ? 'pairing-required' : 'setup', room: null, roomCode: null, match: null, pending: null, matches: [], notice: null, error: null });
-    if (context?.credentials) await this.#refreshMatches(context, navigation, 'home');
+    this.#publish({ gameId, stage: context?.credentials ? 'home' : identity ? 'pairing-required' : 'setup', room: null, roomCode: null, match: null, pending: null, matches: [], matchesNextCursor: null, rooms: [], roomsNextCursor: null, notice: null, error: null });
+    if (context?.credentials) {
+      try { await this.#refreshMatches(context, navigation, 'home'); }
+      catch (error) { if (this.#reportFailure(context, navigation, error)) throw error; }
+      finally { if (this.#context === context && this.#navigation === navigation) this.#schedulePoll(); }
+    }
   }
   leaveScreen(): void {
-    this.#stopPolling(); this.#navigation += 1; this.#deliveryOwners.clear(); this.#context?.transport.cancelAll();
+    this.#nextNavigation(); this.#deliveryOwners.clear(); this.#context?.transport.cancelAll();
     for (const [matchId, pending] of this.#pendingByMatch) if (pending.state !== 'uncertain') this.#pendingByMatch.set(matchId, { ...pending, state: 'uncertain' });
     this.#publish({ stage: this.#context?.credentials ? 'home' : 'setup', room: null, roomCode: null, match: null, pending: null, notice: 'You left the screen without resigning. The server keeps the match available.', error: null });
   }
   changeServer(): void {
-    this.#stopPolling(); this.#navigation += 1; this.#generation += 1; const old = this.#context; this.#context = null; old?.transport.cancelAll();
-    this.#pendingByMatch.clear(); this.#pendingLeaveByRoom.clear(); this.#deliveryOwners.clear(); this.#paused = false; this.#snapshot = INITIAL; this.#listeners.forEach(listener => listener());
+    this.#nextNavigation(); this.#generation += 1; const old = this.#context; this.#context = null; old?.transport.cancelAll();
+    this.#pendingByMatch.clear(); this.#pendingLeaveByRoom.clear(); this.#deliveryOwners.clear(); this.#authenticationRequired = false; this.#paused = false; this.#snapshot = INITIAL; this.#listeners.forEach(listener => listener());
   }
-  #schedulePoll(): void { this.#stopPolling(); if (!this.#paused) this.#pollTimer = setTimeout(() => void this.#runPoll(), this.pollMs); }
+  #schedulePoll(): void {
+    this.#stopPolling();
+    const stage = this.#snapshot.stage;
+    if (!this.#paused && !this.#authenticationRequired && this.#context && (stage === 'match' || stage === 'lobby' || (stage === 'home' && this.#snapshot.connectivity === 'reconnecting'))) {
+      this.#pollTimer = setTimeout(() => void this.#runPoll(), this.pollMs);
+    }
+  }
   async #runPoll(): Promise<void> {
-    this.#pollTimer = null; if (this.#pollInFlight || this.#paused) { this.#schedulePoll(); return; }
+    this.#pollTimer = null; if (this.#paused) return;
+    if (this.#pollOwner || this.#recovery) { this.#schedulePoll(); return; }
     const context = this.#context; if (!context) return; const navigation = this.#navigation, stage = this.#snapshot.stage;
-    const id = stage === 'match' ? this.#snapshot.match?.matchId : stage === 'lobby' ? this.#snapshot.room?.id : null; if (!id) return;
-    this.#pollInFlight = true;
-    try { if (stage === 'match') await this.#reconcile(context, navigation, id); else await this.#updateRoom(context, navigation, id, 'GET', `/v1/rooms/${id}`); }
-    catch (error) { try { this.#assertView(context, navigation, stage, id); this.#publish({ connectivity: 'reconnecting', error: publicMessage(error) }); } catch { /* stale poll */ } }
-    finally { this.#pollInFlight = false; if (this.#context === context && this.#navigation === navigation && !this.#paused && this.#snapshot.stage === stage) this.#schedulePoll(); }
+    const id = stage === 'match' ? this.#snapshot.match?.matchId : stage === 'lobby' ? this.#snapshot.room?.id : null;
+    if (!id && stage !== 'home') return;
+    const owner = Symbol('poll'); this.#pollOwner = owner;
+    try {
+      if (stage === 'match' && id) await this.#reconcile(context, navigation, id);
+      else if (stage === 'lobby' && id) await this.#updateRoom(context, navigation, id, 'GET', `/v1/rooms/${id}`);
+      else await this.#refreshMatches(context, navigation, stage);
+    } catch (error) { if (error instanceof ClientError && error.code === 'stale-operation') return; try { this.#assertView(context, navigation, stage, id ?? undefined); this.#publish({ connectivity: 'reconnecting', error: publicMessage(error) }); } catch { /* stale poll */ } }
+    finally {
+      if (this.#pollOwner === owner) {
+        this.#pollOwner = null;
+        if (this.#context === context && this.#navigation === navigation && !this.#paused) this.#schedulePoll();
+      }
+    }
   }
   #stopPolling(): void { if (this.#pollTimer) clearTimeout(this.#pollTimer); this.#pollTimer = null; }
 }

@@ -33,6 +33,7 @@ export type ErrorCode =
   | 'invalid-revision'
   | 'rate-limited'
   | 'invalid-request'
+  | 'unsupported-protocol-version'
   | 'origin-forbidden'
   | 'database-unavailable';
 

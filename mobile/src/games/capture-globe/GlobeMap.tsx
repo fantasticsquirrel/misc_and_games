@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { captureGeometryPath, captureTerritoryAtPoint, getCaptureMap, type CaptureMapId, type CaptureTerritoryDefinition, type CaptureTerritoryState } from '@little-game-hub/game-capture-globe';
-import { Copy } from '../../components/ui';
+import { Button, Copy, styles as uiStyles } from '../../components/ui';
+import { BoardGameDialog } from '../../components/board-games/BoardGameDialog';
+import { CaptureInWindowDialog } from './CaptureInWindowDialog';
 import { clampMapTransform, updateMapGesture, type GestureStart, type MapSize, type MapTransform, type TouchPoint } from './gestures';
 import { deriveRegionPerimeters, deriveRegionView, regionPerimeterPath, type RegionView } from './regionView';
 
@@ -28,12 +30,12 @@ function routePaths(left:CaptureTerritoryDefinition,right:CaptureTerritoryDefini
   const leftPoint=x1<x2?left:right,rightPoint=x1<x2?right:left,wrappedRight=rightPoint.center.x-width,fraction=leftPoint.center.x/(leftPoint.center.x-wrappedRight),edgeY=leftPoint.center.y+(rightPoint.center.y-leftPoint.center.y)*fraction;
   return`M${leftPoint.center.x} ${leftPoint.center.y}L0 ${edgeY}M${width} ${edgeY}L${rightPoint.center.x} ${rightPoint.center.y}`;
 }
-function labelIds(definitions:readonly CaptureTerritoryDefinition[],scale:number,fitScale:number,selected:string|null,legalTargets:readonly string[]):Set<string>{
-  if(scale<LABEL_ZOOM)return new Set();
+function labelIds(definitions:readonly CaptureTerritoryDefinition[],scale:number,fitScale:number,selected:string|null,legalTargets:readonly string[],largeLabels=false):Set<string>{
+  if(scale<LABEL_ZOOM&&!largeLabels)return new Set();
   const byId=new Map(definitions.map(definition=>[definition.id,definition])),ordered:CaptureTerritoryDefinition[]=[],seen=new Set<string>();
   for(const id of [selected,...legalTargets,...definitions.map(definition=>definition.id)])if(id&&!seen.has(id)&&byId.has(id)){seen.add(id);ordered.push(byId.get(id)!);}
   const shown:CaptureTerritoryDefinition[]=[];
-  for(const definition of ordered){const isSelected=definition.id===selected,collides=shown.some(other=>Math.abs(other.center.x-definition.center.x)*fitScale*scale<82&&Math.abs(other.center.y-definition.center.y)*fitScale*scale<25);
+  for(const definition of ordered){const isSelected=definition.id===selected,collides=shown.some(other=>Math.abs(other.center.x-definition.center.x)*fitScale*scale<(largeLabels?116:96)&&Math.abs(other.center.y-definition.center.y)*fitScale*scale<(largeLabels?42:30));
     if(isSelected||!collides)shown.push(definition);}
   return new Set(shown.map(definition=>definition.id));
 }
@@ -52,12 +54,17 @@ function ownershipLabel(region:RegionView,players:readonly string[],viewerActorI
   return counts.length?counts.join(' · '):'No controller owns territory';
 }
 
-export function GlobeMap({mapId,territories,players,viewerActorId=null,selected,legalTargets=[],disabled=false,onTerritory,onResetSelection,testID='capture-map'}:{
-  mapId:CaptureMapId;territories:Readonly<Record<string,CaptureTerritoryState>>;players:readonly string[];selected:string|null;legalTargets?:readonly string[];disabled?:boolean;
-  viewerActorId?:string|null;onTerritory:(id:string)=>void;onResetSelection?:()=>void;testID?:string;
+export function GlobeMap({mapId,territories,players,viewerActorId=null,selected,legalTargets=[],disabled=false,compact=false,inWindowControls=false,controlsOpen:controlledControlsOpen,controlsTriggerRef,onTerritory,onResetSelection,onControlsOpenChange,testID='capture-map'}:{
+  mapId:CaptureMapId;territories:Readonly<Record<string,CaptureTerritoryState>>;players:readonly string[];selected:string|null;legalTargets?:readonly string[];disabled?:boolean;compact?:boolean;
+  viewerActorId?:string|null;inWindowControls?:boolean;controlsOpen?:boolean;controlsTriggerRef?:React.Ref<View>;onTerritory:(id:string)=>void;onResetSelection?:()=>void;onControlsOpenChange?:(open:boolean,restoreFocus?:boolean)=>void;testID?:string;
 }){
   const map=getCaptureMap(mapId),[viewport,setViewport]=useState({width:1,height:1}),[transform,setTransform]=useState({scale:1,x:0,y:0});
-  const [viewMode,setViewMode]=useState<'owners'|'regions'>('owners'),[selectedRegionId,setSelectedRegionId]=useState<string|null>(null);
+  const [viewMode,setViewMode]=useState<'owners'|'regions'>('owners'),[selectedRegionId,setSelectedRegionId]=useState<string|null>(null),[largeLabels,setLargeLabels]=useState(false),[localControlsOpen,setControlsOpen]=useState(false);
+  const controlsOpen=controlledControlsOpen??localControlsOpen,inlineOpen=inWindowControls&&compact&&controlsOpen;
+  const controlsObserver=useRef(onControlsOpenChange);controlsObserver.current=onControlsOpenChange;
+  const priorDisabled=useRef(disabled);
+  // Notify synchronously: Android may transfer focus before the Modal render commits.
+  const changeControlsOpen=(open:boolean,restoreFocus=false)=>{controlsObserver.current?.(open,restoreFocus);setControlsOpen(open);};
   const viewportNode=useRef<View|null>(null),viewportRef=useRef(viewport),transformRef=useRef(transform);viewportRef.current=viewport;transformRef.current=transform;const gesture=useRef<GestureStart|null>(null),moved=useRef(false);
   const regionViews=useMemo(()=>deriveRegionView(map,territories,players,viewerActorId),[map,territories,players,viewerActorId]);
   const regionById=useMemo(()=>new Map(regionViews.map(region=>[region.id,region])),[regionViews]);
@@ -67,7 +74,10 @@ export function GlobeMap({mapId,territories,players,viewerActorId=null,selected,
     const node=viewportNode.current as unknown as WheelEventTarget|null;if(!node?.addEventListener)return;
     return installMapWheelZoom(node,()=>viewportRef.current,setTransform);
   },[]);
-  useEffect(()=>{setViewMode('owners');setSelectedRegionId(null);},[mapId]);
+  useEffect(()=>{setViewMode('owners');setSelectedRegionId(null);changeControlsOpen(false);},[mapId]);
+  useEffect(()=>{if(!compact)changeControlsOpen(false);},[compact]);
+  useEffect(()=>{if(disabled&&!priorDisabled.current)changeControlsOpen(false);priorDisabled.current=disabled;},[disabled]);
+  useEffect(()=>()=>{controlsObserver.current?.(false);},[]);
   const responder=useMemo(()=>PanResponder.create({
     onStartShouldSetPanResponder:event=>(event?.nativeEvent?.touches?.length??0)>=2,
     onMoveShouldSetPanResponder:(event,state)=>(event?.nativeEvent?.touches?.length??0)>=2||Math.max(Math.abs(state.dx),Math.abs(state.dy))>7,
@@ -82,9 +92,29 @@ export function GlobeMap({mapId,territories,players,viewerActorId=null,selected,
   const fit=()=>setTransform({scale:1,x:0,y:0});
   const reset=()=>{fit();setSelectedRegionId(null);onResetSelection?.();};
   const canvasWidth=viewport.width,canvasHeight=viewport.height,fitScale=Math.min(canvasWidth/map.width,canvasHeight/map.height),mapWidth=map.width*fitScale,mapHeight=map.height*fitScale,mapLeft=(canvasWidth-mapWidth)/2,mapTop=(canvasHeight-mapHeight)/2;
-  const visibleLabels=labelIds(map.territories,transform.scale,fitScale,selected,legalTargets),hitSize=TOUCH_SIZE/transform.scale,markerSize=(mapId==='ringlands-v2'||mapId==='ringlands-v3'||mapId==='meridian-reach-v1'||mapId==='shattered-reaches-v1'?12:18)/transform.scale,labelWidth=84/transform.scale;
+  const visibleLabels=labelIds(map.territories,transform.scale,fitScale,selected,legalTargets,largeLabels),hitSize=TOUCH_SIZE/transform.scale,markerSize=(largeLabels?34:24)/transform.scale,labelWidth=(largeLabels?116:96)/transform.scale;
   const markerPriority=(id:string)=>id===selected?2:legalTargets.includes(id)?1:0,definitions=[...map.territories].sort((left,right)=>markerPriority(left.id)-markerPriority(right.id));
+  const controls=<>
+    <View accessibilityRole="toolbar" accessibilityLabel="Map color view" testID="map-view-toggle" style={[styles.viewToggle,inlineOpen&&{alignSelf:'stretch'}]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Owners view" accessibilityState={{selected:viewMode==='owners'}} onPress={()=>{setViewMode('owners');setSelectedRegionId(null);}} style={[styles.viewChoice,inlineOpen&&styles.inlineViewChoice,viewMode==='owners'&&styles.viewChoiceSelected]}><Copy style={[styles.viewChoiceText,viewMode==='owners'&&styles.viewChoiceTextSelected]}>OWNERS</Copy></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Regions view" accessibilityState={{selected:viewMode==='regions'}} onPress={()=>setViewMode('regions')} style={[styles.viewChoice,inlineOpen&&styles.inlineViewChoice,viewMode==='regions'&&styles.viewChoiceSelected]}><Copy style={[styles.viewChoiceText,viewMode==='regions'&&styles.viewChoiceTextSelected]}>REGIONS</Copy></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Larger map labels" accessibilityHint="Enlarge seat, troop and territory labels. S means seat; N means neutral." accessibilityState={{selected:largeLabels}} onPress={()=>setLargeLabels(value=>!value)} style={[styles.labelChoice,largeLabels&&styles.viewChoiceSelected]}><Copy style={[styles.viewChoiceText,{fontSize:17,lineHeight:22},largeLabels&&styles.viewChoiceTextSelected]}>Aa</Copy></Pressable>
+    </View>
+    {viewMode==='regions'&&<ScrollView testID="region-legend" horizontal showsHorizontalScrollIndicator accessibilityLabel="Region legend" style={styles.regionLegend} contentContainerStyle={styles.regionLegendContent}>
+      {regionViews.map(region=>{const selectedRegion=selectedRegionId===region.id,ownership=ownershipLabel(region,players,viewerActorId),controller=controllerLabel(region,players,viewerActorId);return <Pressable key={region.id} testID={`region-legend-${region.id}`} accessibilityRole="button" accessibilityState={{selected:selectedRegion}} accessibilityLabel={`${region.name}, +${region.bonus} troops per turn, ${ownership}, ${controller}`} onPress={()=>setSelectedRegionId(current=>current===region.id?null:region.id)} style={[styles.regionCard,{borderColor:region.color},selectedRegion&&styles.regionCardSelected]}>
+        <View style={[styles.regionSwatch,{backgroundColor:region.color}]}/><View style={styles.regionCardCopy}><Copy numberOfLines={1} style={styles.regionName}>{region.name}</Copy><Copy numberOfLines={1} style={styles.regionBonus}>+{region.bonus} troops/turn</Copy><Copy numberOfLines={1} style={styles.regionOwnership}>{ownership} · {controller}</Copy></View>
+      </Pressable>;})}
+    </ScrollView>}
+    <View testID="map-command-rail" style={[styles.commandRail,inlineOpen&&{paddingLeft:0,justifyContent:'space-between',gap:0}]}>
+      {!inlineOpen&&<View style={styles.readout}><Copy numberOfLines={1} style={styles.readoutTitle}>{map.name.toUpperCase()}</Copy><Copy style={styles.readoutScale}>{transform.scale.toFixed(1)}× // MAP</Copy></View>}
+      <Pressable accessibilityRole="button" accessibilityLabel="Zoom in" onPress={()=>adjust(1.2)} style={styles.commandButton}><Copy style={styles.zoomText}>+</Copy></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Zoom out" onPress={()=>adjust(0.84)} style={styles.commandButton}><Copy style={styles.zoomText}>−</Copy></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Fit map" onPress={fit} style={styles.commandButton}><Copy style={styles.commandText}>FIT</Copy></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Reset map and selection" onPress={reset} style={styles.commandButton}><Copy style={styles.commandText}>RESET</Copy></Pressable>
+    </View>
+  </>;
   return <View testID={`${testID}-shell`} style={styles.shell}>
+    <View testID={`${testID}-content`} pointerEvents={inlineOpen?'none':'auto'} accessibilityElementsHidden={inlineOpen} importantForAccessibility={inlineOpen?'no-hide-descendants':'auto'} style={{flex:1,minHeight:0,gap:5}}>
     <View ref={viewportNode} testID={testID} onLayout={({nativeEvent:{layout}})=>{const next={width:Math.max(1,layout.width),height:Math.max(1,layout.height)};setViewport(next);setTransform(current=>clampMapTransform(current,next));}}
       {...responder} style={[styles.viewport,Platform.OS==='web'?({touchAction:'none'} as never):undefined]} accessibilityLabel={`${map.name} map. Pinch or use zoom controls, drag to pan, and tap a territory.`}>
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>{[1,2,3,4,5,6,7].map(index=><View key={`v-${index}`} style={[styles.gridVertical,{left:viewport.width*index/8}]}/>)}{[1,2,3,4].map(index=><View key={`h-${index}`} style={[styles.gridHorizontal,{top:viewport.height*index/5}]}/>)}</View>
@@ -104,28 +134,15 @@ export function GlobeMap({mapId,territories,players,viewerActorId=null,selected,
             accessibilityState={{selected:isSelected,disabled}} disabled={disabled} onPress={()=>{if(!moved.current)onTerritory(definition.id);}}
             style={({pressed})=>[styles.territory,{left,top,width:hitSize,height:hitSize,opacity:pressed?.7:1}]}>
             {(isSelected||legal)&&<View pointerEvents="none" style={[styles.markerHalo,{width:28/transform.scale,height:28/transform.scale,borderRadius:14/transform.scale,borderWidth:(isSelected?3:2)/transform.scale,borderColor:isSelected?'#fff3c4':'#ffd666'},markerOffset]}/>}
-            <View testID={`capture-marker-${definition.id}`} pointerEvents="none" style={[styles.marker,{width:markerSize,height:markerSize,borderRadius:markerSize/2,borderWidth:1.4/transform.scale,backgroundColor:neutral?'#68736c':seatColors[seat]},markerOffset]}><Copy allowFontScaling={false} style={[styles.troops,{fontSize:10/transform.scale,lineHeight:12/transform.scale}]}>{territory.troops}</Copy></View>
-            {visibleLabels.has(definition.id)&&<Copy testID={`territory-label-${definition.id}`} allowFontScaling={false} numberOfLines={2} pointerEvents="none" style={[styles.name,{width:labelWidth,left:(hitSize-labelWidth)/2,top:hitSize/2+12/transform.scale,paddingHorizontal:3/transform.scale,paddingVertical:1/transform.scale,borderRadius:3/transform.scale,fontSize:9/transform.scale,lineHeight:10/transform.scale},markerOffset]}>{definition.name}</Copy>}
+            <View testID={`capture-marker-${definition.id}`} pointerEvents="none" style={[styles.marker,{minWidth:markerSize,height:markerSize,borderRadius:5/transform.scale,paddingHorizontal:2/transform.scale,borderWidth:1.4/transform.scale,backgroundColor:neutral?'#68736c':seatColors[seat]},markerOffset]}><Copy testID={`capture-owner-${definition.id}`} allowFontScaling={false} style={[styles.troops,{fontSize:(largeLabels?11:8)/transform.scale,lineHeight:(largeLabels?12:9)/transform.scale}]}>{neutral?'N':`S${seat+1}`}</Copy><Copy testID={`capture-troops-${definition.id}`} allowFontScaling={false} style={[styles.troops,{fontSize:(largeLabels?15:11)/transform.scale,lineHeight:(largeLabels?16:12)/transform.scale}]}>{territory.troops}</Copy></View>
+            {visibleLabels.has(definition.id)&&<Copy testID={`territory-label-${definition.id}`} allowFontScaling={false} numberOfLines={2} pointerEvents="none" style={[styles.name,{width:labelWidth,left:(hitSize-labelWidth)/2,top:hitSize/2+markerSize/2+2/transform.scale,paddingHorizontal:3/transform.scale,paddingVertical:1/transform.scale,borderRadius:3/transform.scale,fontSize:(largeLabels?14:12)/transform.scale,lineHeight:(largeLabels?16:14)/transform.scale},markerOffset]}>{definition.name}</Copy>}
           </Pressable>;
         })}
       </View>
     </View>
-    <View accessibilityRole="toolbar" accessibilityLabel="Map color view" testID="map-view-toggle" style={styles.viewToggle}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Owners view" accessibilityState={{selected:viewMode==='owners'}} onPress={()=>{setViewMode('owners');setSelectedRegionId(null);}} style={[styles.viewChoice,viewMode==='owners'&&styles.viewChoiceSelected]}><Copy style={[styles.viewChoiceText,viewMode==='owners'&&styles.viewChoiceTextSelected]}>OWNERS</Copy></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Regions view" accessibilityState={{selected:viewMode==='regions'}} onPress={()=>setViewMode('regions')} style={[styles.viewChoice,viewMode==='regions'&&styles.viewChoiceSelected]}><Copy style={[styles.viewChoiceText,viewMode==='regions'&&styles.viewChoiceTextSelected]}>REGIONS</Copy></Pressable>
+    {compact?(inWindowControls?<Pressable ref={controlsTriggerRef} testID="capture-map-controls-trigger" accessibilityRole="button" accessibilityLabel="Map controls" onPress={()=>changeControlsOpen(true)} style={[uiStyles.button,uiStyles.secondary]}><Copy style={[uiStyles.buttonText,{color:'#243b44'}]}>Map controls</Copy></Pressable>:<Button label="Map controls" secondary onPress={()=>changeControlsOpen(true)}/>):controls}
     </View>
-    {viewMode==='regions'&&<ScrollView testID="region-legend" horizontal showsHorizontalScrollIndicator accessibilityLabel="Region legend" style={styles.regionLegend} contentContainerStyle={styles.regionLegendContent}>
-      {regionViews.map(region=>{const selectedRegion=selectedRegionId===region.id,ownership=ownershipLabel(region,players,viewerActorId),controller=controllerLabel(region,players,viewerActorId);return <Pressable key={region.id} testID={`region-legend-${region.id}`} accessibilityRole="button" accessibilityState={{selected:selectedRegion}} accessibilityLabel={`${region.name}, +${region.bonus} troops per turn, ${ownership}, ${controller}`} onPress={()=>setSelectedRegionId(current=>current===region.id?null:region.id)} style={[styles.regionCard,{borderColor:region.color},selectedRegion&&styles.regionCardSelected]}>
-        <View style={[styles.regionSwatch,{backgroundColor:region.color}]}/><View style={styles.regionCardCopy}><Copy numberOfLines={1} style={styles.regionName}>{region.name}</Copy><Copy numberOfLines={1} style={styles.regionBonus}>+{region.bonus} troops/turn</Copy><Copy numberOfLines={1} style={styles.regionOwnership}>{ownership} · {controller}</Copy></View>
-      </Pressable>;})}
-    </ScrollView>}
-    <View testID="map-command-rail" style={styles.commandRail}>
-      <View style={styles.readout}><Copy numberOfLines={1} style={styles.readoutTitle}>{map.name.toUpperCase()}</Copy><Copy style={styles.readoutScale}>{transform.scale.toFixed(1)}× // MAP</Copy></View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Zoom in" onPress={()=>adjust(1.2)} style={styles.commandButton}><Copy style={styles.zoomText}>+</Copy></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Zoom out" onPress={()=>adjust(0.84)} style={styles.commandButton}><Copy style={styles.zoomText}>−</Copy></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Fit map" onPress={fit} style={styles.commandButton}><Copy style={styles.commandText}>FIT</Copy></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Reset map and selection" onPress={reset} style={styles.commandButton}><Copy style={styles.commandText}>RESET</Copy></Pressable>
-    </View>
+    {compact&&controlsOpen&&(inWindowControls?<CaptureInWindowDialog compact title="Map controls" onClose={()=>changeControlsOpen(false,true)}>{controls}</CaptureInWindowDialog>:<BoardGameDialog title="Map controls" onClose={()=>changeControlsOpen(false)}>{controls}</BoardGameDialog>)}
   </View>;
 }
 
@@ -135,8 +152,9 @@ const styles=StyleSheet.create({
   gridVertical:{position:'absolute',top:0,bottom:0,width:1,backgroundColor:'#6d8c8330'},gridHorizontal:{position:'absolute',left:0,right:0,height:1,backgroundColor:'#6d8c8330'},
   territory:{position:'absolute',alignItems:'center',justifyContent:'center'},markerHalo:{position:'absolute',borderStyle:'solid'},marker:{alignItems:'center',justifyContent:'center',borderColor:'#fff4d1'},troops:{color:'#fffdf0',fontWeight:'900',textAlign:'center',textShadowColor:'#101a18',textShadowRadius:2},
   name:{position:'absolute',textAlign:'center',fontWeight:'900',color:'#fff6d9',backgroundColor:'#162723ed',borderWidth:1,borderColor:'#c7b982',letterSpacing:.15},
-  viewToggle:{height:48,minHeight:48,flexDirection:'row',alignSelf:'center',borderRadius:8,borderWidth:1,borderColor:'#344b45',backgroundColor:'#1a2d29',overflow:'hidden'},viewChoice:{minWidth:104,minHeight:48,paddingHorizontal:16,alignItems:'center',justifyContent:'center'},viewChoiceSelected:{backgroundColor:'#ded5b7'},viewChoiceText:{fontSize:11,lineHeight:14,fontWeight:'900',letterSpacing:.8,color:'#bfcfc7'},viewChoiceTextSelected:{color:'#172824'},
-  regionLegend:{flexGrow:0,maxHeight:78,width:'100%'},regionLegendContent:{gap:6,paddingHorizontal:2},regionCard:{width:178,minHeight:72,flexDirection:'row',alignItems:'stretch',borderRadius:8,borderWidth:2,backgroundColor:'#1a2d29',overflow:'hidden'},regionCardSelected:{borderColor:'#ffffff',borderWidth:3},regionSwatch:{width:12},regionCardCopy:{flex:1,minWidth:0,justifyContent:'center',paddingHorizontal:8,paddingVertical:4},regionName:{fontSize:11,lineHeight:13,fontWeight:'900',color:'#fff6d9'},regionBonus:{fontSize:10,lineHeight:12,fontWeight:'900',color:'#f0d27f'},regionOwnership:{fontSize:9,lineHeight:11,fontWeight:'700',color:'#bdcec6'},
+  viewToggle:{height:48,minHeight:48,flexDirection:'row',alignSelf:'center',borderRadius:8,borderWidth:1,borderColor:'#344b45',backgroundColor:'#1a2d29',overflow:'hidden'},labelChoice:{minWidth:64,minHeight:48,alignItems:'center',justifyContent:'center',borderLeftWidth:1,borderColor:'#344b45'},viewChoice:{minWidth:100,minHeight:48,paddingHorizontal:16,alignItems:'center',justifyContent:'center'},viewChoiceSelected:{backgroundColor:'#ded5b7'},viewChoiceText:{fontSize:11,lineHeight:14,fontWeight:'900',letterSpacing:.8,color:'#bfcfc7'},viewChoiceTextSelected:{color:'#172824'},
+  inlineViewChoice:{minWidth:64,paddingHorizontal:6,flex:1},
+  regionLegend:{flexGrow:0,maxHeight:78,width:'100%'},regionLegendContent:{gap:6,paddingHorizontal:2},regionCard:{width:178,minHeight:72,flexDirection:'row',alignItems:'stretch',borderRadius:8,borderWidth:2,backgroundColor:'#1a2d29',overflow:'hidden'},regionCardSelected:{borderColor:'#ffffff',borderWidth:3},regionSwatch:{width:12},regionCardCopy:{flex:1,minWidth:0,justifyContent:'center',paddingHorizontal:8,paddingVertical:4},regionName:{fontSize:12,lineHeight:14,fontWeight:'900',color:'#fff6d9'},regionBonus:{fontSize:12,lineHeight:14,fontWeight:'900',color:'#f0d27f'},regionOwnership:{fontSize:11,lineHeight:14,fontWeight:'700',color:'#bdcec6'},
   commandRail:{height:48,width:'100%',flexDirection:'row',gap:4,alignItems:'stretch',paddingLeft:8,borderRadius:8,backgroundColor:'#1a2d29',borderWidth:1,borderColor:'#344b45',overflow:'hidden'},readout:{flex:1,minWidth:0,justifyContent:'center'},readoutTitle:{fontSize:9,lineHeight:11,fontWeight:'900',letterSpacing:.8,color:'#e9dcad'},readoutScale:{fontSize:9,lineHeight:11,fontWeight:'800',color:'#86aa9d'},
   commandButton:{width:48,minHeight:48,alignItems:'center',justifyContent:'center',backgroundColor:'#ded5b7',borderLeftWidth:1,borderColor:'#42544c'},zoomText:{fontSize:25,lineHeight:28,fontWeight:'900',color:'#172824'},commandText:{fontSize:10,lineHeight:12,fontWeight:'900',letterSpacing:.3,color:'#172824'},
 });

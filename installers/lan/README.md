@@ -1,10 +1,20 @@
 # Little Game Hub household LAN installer
 
+**Paired upgrade required:** this recovery/usability source uses wire protocol 2. Install matching reviewed app and server builds together; a protocol-1 app/server is rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
+
 This is a reviewable **developer prerelease**, not a production release. It optionally enables Chess and Checkers between devices on one private household LAN; it does not provide internet matchmaking, a cloud relay, or a public server.
 
-## Download
+## Capture the Globe: build a current bundle
 
-These raw links become available on `main` only after an authorized merge:
+**The historical download below contains Chess and Checkers only. It cannot host Capture the Globe and does not contain the recovery/usability work.** The merged source includes Capture; a source merge does not update an existing tarball or APK.
+
+Build the current reviewed checkout with `./deploy/lan-server/make-bundle.sh ./artifacts`, then verify the generated checksum. The builder validates all three production game modules and the exact migration ledger; the extracted `payload/runtime/runtime-games.json` must include `capture-globe.conquest.v1`. Current bundles also include `payload/docs/QUICKSTART.md` and list their games/migrations in `payload/release.json`. The archive is a developer prerelease, not a signed production release. See [first-run and recovery help](../../docs/multiplayer/QUICKSTART.md).
+
+No current signed Capture Android APK or replacement published LAN archive is claimed by this source change. Retain the previous archive for historical provenance; do not rename it as a Capture release.
+
+## Historical Chess/Checkers download
+
+These historical files are on `main`:
 
 - [little-game-hub-lan-0.1.14-926a301e4981a871.tar.gz](https://raw.githubusercontent.com/fantasticsquirrel/misc_and_games/main/installers/lan/little-game-hub-lan-0.1.14-926a301e4981a871.tar.gz)
 - [little-game-hub-lan-0.1.14-926a301e4981a871.tar.gz.sha256](https://raw.githubusercontent.com/fantasticsquirrel/misc_and_games/main/installers/lan/little-game-hub-lan-0.1.14-926a301e4981a871.tar.gz.sha256)

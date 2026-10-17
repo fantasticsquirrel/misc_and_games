@@ -1,4 +1,4 @@
-import type { ApplyActionContext, CreateGameContext, GameOutcome, StateValidation } from '@little-game-hub/game-core';
+import type { ApplyActionContext, CreateGameContext, GameOutcome, RandomSource, StateValidation } from '@little-game-hub/game-core';
 import { getCaptureMap } from './maps.js';
 import type {
   CaptureAction,
@@ -14,6 +14,8 @@ import type {
 } from './types.js';
 
 export const CAPTURE_NEUTRAL_ACTOR = 'neutral-buffer';
+export const CAPTURE_MAX_TROOPS = 1_000_000;
+export const CAPTURE_MAX_TRADE_COUNT = 1_000_000;
 export const CAPTURE_TRADE_REWARDS = [4,6,8,10,12,15] as const;
 export const CAPTURE_INITIAL_TROOPS: Readonly<Record<number,number>> = {
   2:40, 3:35, 4:30, 5:25, 6:20, 7:20, 8:18,
@@ -32,13 +34,20 @@ function nextWord(value:number):number{
   let x=value>>>0;if(x===0)x=0x9e3779b9;
   x^=x<<13;x^=x>>>17;x^=x<<5;return x>>>0;
 }
-function drawInt(state:CaptureState,maxExclusive:number):[CaptureState,number]{
-  const word=nextWord(state.rngState);
-  return [{...state,rngState:word,rngDraws:state.rngDraws+1},word%maxExclusive];
+/** Offline seeds remain reproducible; authoritative LAN draws never reduce secure entropy to a 32-bit stream. */
+function trustedRandom(context:{readonly random:RandomSource}):RandomSource|undefined{return context.random.cryptographic===true?context.random:undefined;}
+function randomIndex(random:RandomSource|undefined,maxExclusive:number,fallback:number):number{
+  const value=random?random.integer(maxExclusive):fallback%maxExclusive;
+  if(!integer(value,0,maxExclusive-1))throw new Error('Invalid Capture random result');
+  return value;
 }
-function shuffle<T>(items:readonly T[],seed:number):{items:T[];seed:number;draws:number}{
+function drawInt(state:CaptureState,maxExclusive:number,random?:RandomSource):[CaptureState,number]{
+  const word=nextWord(state.rngState);
+  return [{...state,rngState:word,rngDraws:state.rngDraws+1},randomIndex(random,maxExclusive,word)];
+}
+function shuffle<T>(items:readonly T[],seed:number,random?:RandomSource):{items:T[];seed:number;draws:number}{
   const result=[...items];let word=seed>>>0||0x9e3779b9,draws=0;
-  for(let index=result.length-1;index>0;index-=1){word=nextWord(word);draws+=1;const chosen=word%(index+1);[result[index],result[chosen]]=[result[chosen]!,result[index]!];}
+  for(let index=result.length-1;index>0;index-=1){word=nextWord(word);draws+=1;const chosen=randomIndex(random,index+1,word);[result[index],result[chosen]]=[result[chosen]!,result[index]!];}
   return {items:result,seed:word,draws};
 }
 
@@ -80,10 +89,10 @@ function beginTurn(state:CaptureState,index:number,turnNumber=state.turnNumber):
 
 export function createCaptureGame(settings:CaptureSettings,seats:readonly string[],context:CreateGameContext):CaptureState{
   if(!settingsValid(settings)||seats.length<2||seats.length>8||new Set(seats).size!==seats.length||seats.some(seat=>!ACTOR.test(seat)||seat===CAPTURE_NEUTRAL_ACTOR))throw new Error('Invalid Capture the Globe setup');
-  const mapId=settings.mapId??'globe',map=getCaptureMap(mapId);
+  const mapId=settings.mapId??'globe',map=getCaptureMap(mapId),random=trustedRandom(context);
   const seed=(settings.seed??(context.random.integer(0xffffffff)+1))>>>0;
   const first=(settings.firstSeatIndex??0)%seats.length;
-  const shuffled=shuffle(map.territories.map(territory=>territory.id),seed);
+  const shuffled=shuffle(map.territories.map(territory=>territory.id),seed,random);
   const owners:string[]=[];
   if(seats.length===2){
     for(let index=0;index<48;index+=1)owners.push(index%3===2?CAPTURE_NEUTRAL_ACTOR:seats[(Math.floor(index/3)+first)%2]!);
@@ -96,9 +105,9 @@ export function createCaptureGame(settings:CaptureSettings,seats:readonly string
   for(const actorId of seats){
     const owned=Object.keys(territories).filter(id=>territories[id]!.owner===actorId);
     const extra=CAPTURE_INITIAL_TROOPS[seats.length]!-owned.length;
-    for(let troop=0;troop<extra;troop+=1){rngState=nextWord(rngState);rngDraws+=1;const id=owned[rngState%owned.length]!;const current=territories[id]!;territories[id]={owner:actorId,troops:current.troops+1};}
+    for(let troop=0;troop<extra;troop+=1){rngState=nextWord(rngState);rngDraws+=1;const id=owned[randomIndex(random,owned.length,rngState)]!;const current=territories[id]!;territories[id]={owner:actorId,troops:current.troops+1};}
   }
-  const cardShuffle=shuffle(captureCards(mapId),rngState);rngState=cardShuffle.seed;rngDraws+=cardShuffle.draws;
+  const cardShuffle=shuffle(captureCards(mapId),rngState,random);rngState=cardShuffle.seed;rngDraws+=cardShuffle.draws;
   const base:CaptureState={mapId,players:seats.map(actorId=>({actorId,eliminated:false,cards:[]})),territories,turnIndex:first,phase:'trade',resumePhase:null,
     reinforcements:0,pendingOccupation:null,conqueredThisTurn:false,fortifiedThisTurn:false,tradeCount:0,cardBonusesThisTurn:0,deck:cardShuffle.items,discard:[],rngState,rngDraws,turnNumber:1,winner:null,resignedActors:[]};
   return beginTurn(base,first,1);
@@ -186,6 +195,17 @@ export function captureTradeSets(cards:readonly CaptureCard[]):readonly number[]
   return result;
 }
 
+/** Trade choices which can be applied without exceeding the persisted numerical limits. */
+export function availableCaptureTradeSets(state:CaptureState,actorId:string):readonly number[][]{
+  const cards=state.players.find(player=>player.actorId===actorId)?.cards??[];
+  if(state.tradeCount>=CAPTURE_MAX_TRADE_COUNT||state.reinforcements>CAPTURE_MAX_TROOPS-tradeReward(state.tradeCount))return[];
+  return captureTradeSets(cards).filter(ids=>{
+    if(state.cardBonusesThisTurn>0)return true;
+    const matches=cards.filter(card=>ids.includes(card.id)&&card.territoryId!==null&&state.territories[card.territoryId]?.owner===actorId);
+    return matches.length===0||matches.some(card=>state.territories[card.territoryId!]!.troops<=CAPTURE_MAX_TROOPS-2);
+  });
+}
+
 function connectedFriendly(state:CaptureState,actorId:string,from:string,to:string):boolean{
   const map=getCaptureMap(state.mapId),byId=new Map(map.territories.map(territory=>[territory.id,territory]));
   const seen=new Set([from]),queue=[from];
@@ -202,14 +222,19 @@ function winnerIfAny(state:CaptureState):string|null{
 }
 function withPlayers(state:CaptureState,players:readonly CapturePlayer[]):CaptureState{return{...state,players};}
 
-function refillDeck(state:CaptureState):CaptureState{
+function refillDeck(state:CaptureState,random?:RandomSource):CaptureState{
   if(state.deck.length||!state.discard.length)return state;
-  const shuffled=shuffle(state.discard,state.rngState);
+  const shuffled=shuffle(state.discard,state.rngState,random);
   return{...state,deck:shuffled.items,discard:[],rngState:shuffled.seed,rngDraws:state.rngDraws+shuffled.draws};
 }
-function finishTurn(state:CaptureState):{state:CaptureState;events:CaptureEvent[]}{
+function finishTurn(state:CaptureState,random?:RandomSource):{state:CaptureState;events:CaptureEvent[]}{
   let next=state;const events:CaptureEvent[]=[];const actor=currentCaptureActor(state)!;
-  if(state.conqueredThisTurn){next=refillDeck(next);const card=next.deck[0];if(card){next=withPlayers({...next,deck:next.deck.slice(1)},next.players.map(player=>player.actorId===actor?{...player,cards:[...player.cards,card]}:player));events.push({type:'card.drawn',actorId:actor,card});}}
+  if(state.conqueredThisTurn){
+    next=refillDeck(next,random);
+    // Random selection also protects remaining cards in matches created by older seeded-only servers.
+    let index=0;if(random&&next.deck.length)[next,index]=drawInt(next,next.deck.length,random);
+    const card=next.deck[index];if(card){next=withPlayers({...next,deck:next.deck.filter((_,i)=>i!==index)},next.players.map(player=>player.actorId===actor?{...player,cards:[...player.cards,card]}:player));events.push({type:'card.drawn',actorId:actor,card});}
+  }
   const index=nextSurvivor(next,next.turnIndex);next=beginTurn(next,index,next.turnNumber+1);
   events.push({type:'turn.started',actorId:next.players[index]!.actorId,turnNumber:next.turnNumber,reinforcements:next.reinforcements});
   return{state:next,events};
@@ -218,8 +243,14 @@ function finishTurn(state:CaptureState):{state:CaptureState;events:CaptureEvent[
 function reject(code:string){return{accepted:false as const,rejection:{code}};}
 function accept(state:CaptureState,events:readonly CaptureEvent[]){return{accepted:true as const,state,events,scheduled:[] as never[]};}
 
-export function applyCaptureAction(state:CaptureState,actorId:string,action:CaptureAction,_context:ApplyActionContext){
-  const current=currentCaptureActor(state);
+function canFinishTurn(state:CaptureState,secure=false):boolean{
+  const refillDraws=state.conqueredThisTurn&&!state.deck.length?Math.max(0,state.discard.length-1):0;
+  const secureCardDraw=state.conqueredThisTurn&&secure&&(state.deck.length||state.discard.length)?1:0;
+  return state.turnNumber<Number.MAX_SAFE_INTEGER&&state.rngDraws<=Number.MAX_SAFE_INTEGER-refillDraws-secureCardDraw;
+}
+
+export function applyCaptureAction(state:CaptureState,actorId:string,action:CaptureAction,context:ApplyActionContext){
+  const current=currentCaptureActor(state),random=trustedRandom(context);
   if(state.phase==='completed')return reject('game-over');
   if(actorId!==current)return reject('not-eligible');
   if(!object(action)||typeof action.type!=='string')return reject('invalid-action');
@@ -232,6 +263,8 @@ export function applyCaptureAction(state:CaptureState,actorId:string,action:Capt
     const matches=cards.map(card=>card.territoryId).filter((id):id is string=>!!id&&state.territories[id]?.owner===actorId);
     const bonusAvailable=state.cardBonusesThisTurn===0&&matches.length>0;
     if((bonusAvailable&&!action.bonusTerritoryId)||(!bonusAvailable&&action.bonusTerritoryId!==null)||(action.bonusTerritoryId!==null&&!matches.includes(action.bonusTerritoryId)))return reject('invalid-territory-bonus');
+    if(state.tradeCount>=CAPTURE_MAX_TRADE_COUNT||state.reinforcements>CAPTURE_MAX_TROOPS-reward
+      ||(action.bonusTerritoryId!==null&&state.territories[action.bonusTerritoryId]!.troops>CAPTURE_MAX_TROOPS-2))return reject('state-limit-reached');
     const bonuses=action.bonusTerritoryId?[action.bonusTerritoryId]:[];
     const territories={...state.territories};if(action.bonusTerritoryId){const territory=territories[action.bonusTerritoryId]!;territories[action.bonusTerritoryId]={...territory,troops:territory.troops+2};}
     const players=state.players.map(p=>p.actorId===actorId?{...p,cards:p.cards.filter(card=>!ids.has(card.id))}:p);
@@ -247,6 +280,7 @@ export function applyCaptureAction(state:CaptureState,actorId:string,action:Capt
   if(action.type==='deploy'){
     if(state.phase!=='deploy'||!exact(action as unknown as Record<string,unknown>,['type','territoryId','troops'])||typeof action.territoryId!=='string'||!integer(action.troops,1,state.reinforcements)||state.territories[action.territoryId]?.owner!==actorId)return reject('invalid-deployment');
     const territory=state.territories[action.territoryId]!;
+    if(territory.troops>CAPTURE_MAX_TROOPS-action.troops)return reject('state-limit-reached');
     return accept({...state,territories:{...state.territories,[action.territoryId]:{...territory,troops:territory.troops+action.troops}},reinforcements:state.reinforcements-action.troops},
       [{type:'troops.deployed',actorId,territoryId:action.territoryId,troops:action.troops}]);
   }
@@ -258,9 +292,10 @@ export function applyCaptureAction(state:CaptureState,actorId:string,action:Capt
     if(state.phase!=='attack'||!exact(action as unknown as Record<string,unknown>,['type','from','to','dice'])||typeof action.from!=='string'||typeof action.to!=='string'||!integer(action.dice,1,3))return reject('invalid-attack');
     const map=getCaptureMap(state.mapId),from=state.territories[action.from],to=state.territories[action.to];
     if(!from||!to||from.owner!==actorId||to.owner===actorId||from.troops<=1||action.dice>Math.min(3,from.troops-1)||!map.territories.find(territory=>territory.id===action.from)?.adjacent.includes(action.to))return reject('invalid-attack');
+    if(state.rngDraws>Number.MAX_SAFE_INTEGER-action.dice-Math.min(2,to.troops))return reject('state-limit-reached');
     let next=state;const attackDice:number[]=[],defenseDice:number[]=[];
-    for(let index=0;index<action.dice;index+=1){let roll;[next,roll]=drawInt(next,6);attackDice.push(roll+1);}
-    for(let index=0;index<Math.min(2,to.troops);index+=1){let roll;[next,roll]=drawInt(next,6);defenseDice.push(roll+1);}
+    for(let index=0;index<action.dice;index+=1){let roll;[next,roll]=drawInt(next,6,random);attackDice.push(roll+1);}
+    for(let index=0;index<Math.min(2,to.troops);index+=1){let roll;[next,roll]=drawInt(next,6,random);defenseDice.push(roll+1);}
     attackDice.sort((a,b)=>b-a);defenseDice.sort((a,b)=>b-a);let attackerLosses=0,defenderLosses=0;
     for(let index=0;index<Math.min(attackDice.length,defenseDice.length);index+=1)if(attackDice[index]!>defenseDice[index]!)defenderLosses+=1;else attackerLosses+=1;
     const updatedFrom={...from,troops:from.troops-attackerLosses},updatedTo={...to,troops:to.troops-defenderLosses};
@@ -293,12 +328,14 @@ export function applyCaptureAction(state:CaptureState,actorId:string,action:Capt
       ||!integer(action.troops,1,1_000_000)||action.from===action.to)return reject('invalid-fortification');
     const from=state.territories[action.from],to=state.territories[action.to];
     if(!from||!to||from.owner!==actorId||to.owner!==actorId||action.troops>=from.troops||!connectedFriendly(state,actorId,action.from,action.to))return reject('invalid-fortification');
+    if(to.troops>CAPTURE_MAX_TROOPS-action.troops||!canFinishTurn(state,!!random))return reject('state-limit-reached');
     const moved:CaptureState={...state,fortifiedThisTurn:true,territories:{...state.territories,[action.from]:{...from,troops:from.troops-action.troops},[action.to]:{...to,troops:to.troops+action.troops}}};
-    const finished=finishTurn(moved);return accept(finished.state,[{type:'fortified',actorId,from:action.from,to:action.to,troops:action.troops},...finished.events]);
+    const finished=finishTurn(moved,random);return accept(finished.state,[{type:'fortified',actorId,from:action.from,to:action.to,troops:action.troops},...finished.events]);
   }
   if(action.type==='end-turn'){
     if(state.phase!=='fortify'||!exact(action as unknown as Record<string,unknown>,['type']))return reject('invalid-action');
-    const finished=finishTurn(state);return accept(finished.state,finished.events);
+    if(!canFinishTurn(state,!!random))return reject('state-limit-reached');
+    const finished=finishTurn(state,random);return accept(finished.state,finished.events);
   }
   return reject('invalid-action');
 }
@@ -306,6 +343,7 @@ export function applyCaptureAction(state:CaptureState,actorId:string,action:Capt
 export function resignCapturePlayer(state:CaptureState,actorId:string,context:ApplyActionContext){
   const index=playerIndex(state,actorId);if(index<0||state.players[index]!.eliminated||state.phase==='completed')return reject('invalid-resignation');
   if(state.phase==='occupy')return reject('occupation-required');
+  if(index===state.turnIndex&&state.turnNumber===Number.MAX_SAFE_INTEGER&&state.players.filter(player=>!player.eliminated).length>2)return reject('state-limit-reached');
   const player=state.players[index]!,territories={...state.territories};let neutralized=0;
   for(const [id,territory] of Object.entries(territories))if(territory.owner===actorId){territories[id]={owner:CAPTURE_NEUTRAL_ACTOR,troops:territory.troops};neutralized+=1;}
   let next:CaptureState={...state,territories,discard:[...state.discard,...player.cards],resignedActors:[...state.resignedActors,actorId],players:state.players.map((value,i)=>i===index?{...value,eliminated:true,cards:[]}:value)};
@@ -319,18 +357,30 @@ export function availableCaptureActions(state:CaptureState,actorId:string):reado
   if(state.phase==='completed'||actorId!==currentCaptureActor(state))return[];
   const player=state.players[state.turnIndex]!,map=getCaptureMap(state.mapId);
   if(state.phase==='trade'){
-    const hints:CaptureActionHint[]=[];if(captureTradeSets(player.cards).length)hints.push({type:'trade',required:player.cards.length>=5,cardIds:player.cards.map(card=>card.id)});
+    const hints:CaptureActionHint[]=[];if(availableCaptureTradeSets(state,actorId).length)hints.push({type:'trade',required:player.cards.length>=5,cardIds:player.cards.map(card=>card.id)});
     if(player.cards.length<5)hints.push({type:'begin-deploy'});return hints;
   }
-  if(state.phase==='deploy')return state.reinforcements>0?[{type:'deploy',territoryIds:Object.keys(state.territories).filter(id=>state.territories[id]!.owner===actorId),remaining:state.reinforcements}]:[{type:'finish-deploy'}];
+  if(state.phase==='deploy'){
+    if(state.reinforcements===0)return[{type:'finish-deploy'}];
+    const territoryIds=Object.keys(state.territories).filter(id=>state.territories[id]!.owner===actorId&&state.territories[id]!.troops<CAPTURE_MAX_TROOPS);
+    return territoryIds.length?[{type:'deploy',territoryIds,remaining:state.reinforcements}]:[];
+  }
   if(state.phase==='attack'){
+    const drawBudget=Number.MAX_SAFE_INTEGER-state.rngDraws;
     const sources=map.territories.flatMap(territory=>{const current=state.territories[territory.id]!;if(current.owner!==actorId||current.troops<=1)return[];
-      const targets=territory.adjacent.filter(id=>state.territories[id]!.owner!==actorId);return targets.length?[{id:territory.id,targets,maxDice:Math.min(3,current.troops-1)}]:[];});
-    return [{type:'attack',sources},{type:'end-attack'}];
+      const targets=territory.adjacent.filter(id=>state.territories[id]!.owner!==actorId&&drawBudget>Math.min(2,state.territories[id]!.troops));
+      const defenseDice=Math.max(0,...targets.map(id=>Math.min(2,state.territories[id]!.troops)));
+      return targets.length?[{id:territory.id,targets,maxDice:Math.min(3,current.troops-1,drawBudget-defenseDice)}]:[];});
+    return sources.length?[{type:'attack',sources},{type:'end-attack'}]:[{type:'end-attack'}];
   }
   if(state.phase==='occupy')return[{type:'occupy',minimum:state.pendingOccupation!.minimum,maximum:state.pendingOccupation!.maximum}];
+  // Hints have no execution context, so reserve the secure card draw used on LAN.
+  if(!canFinishTurn(state,true))return[];
   const owned=Object.keys(state.territories).filter(id=>state.territories[id]!.owner===actorId);
-  return[{type:'fortify',territoryIds:owned},{type:'end-turn'}];
+  const territoryIds=state.fortifiedThisTurn?[]:owned.filter(id=>owned.some(other=>id!==other&&connectedFriendly(state,actorId,id,other)
+    &&((state.territories[id]!.troops>1&&state.territories[other]!.troops<CAPTURE_MAX_TROOPS)
+      ||(state.territories[other]!.troops>1&&state.territories[id]!.troops<CAPTURE_MAX_TROOPS))));
+  return territoryIds.length?[{type:'fortify',territoryIds},{type:'end-turn'}]:[{type:'end-turn'}];
 }
 
 export function captureOutcome(state:CaptureState):GameOutcome<string>{

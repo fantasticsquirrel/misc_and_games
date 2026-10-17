@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { after, before, beforeEach, test } from 'node:test';
 import { captureGlobeGameModule, createCaptureGame, currentCaptureActor, type CaptureMapId, type CaptureState } from '@little-game-hub/game-capture-globe';
 import type { ComputerAdvanceCommand, GameActionCommand, MatchLifecycleCommand } from '@little-game-hub/protocol';
-import { LobbyService, MatchCoordinator, createProductionRegistry } from '../src/index.js';
-import { createServices, pair, resetDatabase, type Services } from './helpers.js';
+import { LobbyService, MatchCoordinator, LoopbackTlsTransport, createProductionRegistry } from '../src/index.js';
+import { createServices, httpsJson, openWebSocket, pair, resetDatabase, tlsMaterial, type Services } from './helpers.js';
 
 let services:Services;
 before(async()=>{services=await createServices();});
@@ -18,13 +19,13 @@ function captureServices(){
   };
 }
 function gameAction(matchId:string,commandId:string,expectedRevision:number,action:GameActionCommand['action']):GameActionCommand{
-  return{protocolVersion:1,type:'game.action',matchId,commandId,expectedRevision,action};
+  return{protocolVersion:2,type:'game.action',matchId,commandId,expectedRevision,action};
 }
 function advance(matchId:string,commandId:string,expectedRevision:number):ComputerAdvanceCommand{
-  return{protocolVersion:1,type:'match.computers.advance',matchId,commandId,expectedRevision};
+  return{protocolVersion:2,type:'match.computers.advance',matchId,commandId,expectedRevision};
 }
 function resign(matchId:string,commandId:string,expectedRevision:number):MatchLifecycleCommand{
-  return{protocolVersion:1,type:'match.lifecycle',matchId,commandId,expectedRevision,action:{type:'resign'}};
+  return{protocolVersion:2,type:'match.lifecycle',matchId,commandId,expectedRevision,action:{type:'resign'}};
 }
 
 async function startMixed(count:number,level:1|2|3|4|5=3,withSpectator=false,mapId?:CaptureMapId){
@@ -185,7 +186,7 @@ test('module-owned resignation neutralizes territories consistently and complete
   assert.equal(view.lifecycle,'completed');assert.deepEqual((view.outcome as {winners:string[]}).winners,['seat_2']);
   const state=view.state as {winner:string;territories:Record<string,{owner:string}>};
   assert.equal(state.winner,'seat_2');assert(Object.values(state.territories).some(territory=>territory.owner==='neutral-buffer'));
-  assert.equal(view.controls.available.length,0);
+  assert.deepEqual(view.controls.available,['rematch.offer']);
 });
 
 test('authored server seed and current actor survive coordinator reconstruction before any command',async()=>{
@@ -208,4 +209,206 @@ test('LAN room creation strips a client-selected deterministic seed before stora
   const created=await lobby.createRoom(host.sessionToken,'capture-globe.conquest.v1',{mapId:'globe',seed:123456});
   const row=await services.pool.query<{settings:Record<string,unknown>}>('SELECT settings FROM rooms WHERE id=$1',[created.room.id]);
   assert.deepEqual(row.rows[0]!.settings,{mapId:'globe'});
+});
+
+async function startHumans(count: number, computers: readonly (1 | 2 | 3 | 4 | 5)[] = []) {
+  const { lobby, coordinator } = captureServices();
+  const humans = await Promise.all(Array.from({ length: count }, (_, index) => pair(services, `Human ${index + 1}`)));
+  const host = humans[0]!;
+  const created = await lobby.createRoom(host.sessionToken, 'capture-globe.conquest.v1', { mapId: 'archipelago' });
+  for (const [index, human] of humans.entries()) {
+    if (index) await lobby.joinRoom(human.sessionToken, created.roomCode);
+    await lobby.claimSeat(human.sessionToken, created.room.id, index);
+    await lobby.setReady(human.sessionToken, created.room.id, true);
+  }
+  for (const [index, level] of computers.entries()) await lobby.setComputerSeat(host.sessionToken, created.room.id, count + index, level);
+  const started = await lobby.startMatch(host.sessionToken, created.room.id);
+  return { lobby, coordinator, humans, roomId: created.room.id, matchId: started.matchId };
+}
+function lifecycleCommand(matchId: string, commandId: string, expectedRevision: number, action: MatchLifecycleCommand['action']): MatchLifecycleCommand {
+  return { protocolVersion: 2, type: 'match.lifecycle', matchId, commandId, expectedRevision, action };
+}
+
+test('resigned Capture host can leave an ongoing match idempotently and hands host to a current member; off-turn actors cannot leave', async () => {
+  const match = await startHumans(3), [host, guest] = match.humans;
+  await assert.rejects(match.lobby.leaveRoom(guest!.sessionToken, match.roomId, 'offturn_leave'),
+    (error: unknown) => (error as { code?: string }).code === 'active-match-requires-resign');
+  const resignation = await match.coordinator.executeAction(host!.sessionToken, resign(match.matchId, 'leave_resign', 0));
+  assert.equal(resignation.status, 'accepted');
+  const beforeLeave = await match.coordinator.getMatchView(host!.sessionToken, match.matchId);
+  assert.equal(beforeLeave.lifecycle, 'active');
+  assert.deepEqual(beforeLeave.controls.available, []);
+  const result = await match.lobby.leaveRoom(host!.sessionToken, match.roomId, 'resigned_leave');
+  assert.equal(result.hostPlayerId, guest!.playerId);
+  assert.equal(result.roomStatus, 'started');
+  assert.deepEqual(await match.lobby.leaveRoom(host!.sessionToken, match.roomId, 'resigned_leave'), result);
+  assert.equal((await match.lobby.getRoom(guest!.sessionToken, match.roomId)).hostPlayerId, guest!.playerId);
+  await assert.rejects(match.coordinator.getMatchView(host!.sessionToken, match.matchId),
+    (error: unknown) => (error as { code?: string }).code === 'match-membership-revoked');
+  assert.equal((await match.coordinator.getMatchView(guest!.sessionToken, match.matchId)).lifecycle, 'active');
+});
+
+test('two through eight humans must unanimously agree to durable draws and rematches; retries never create a second rematch', async () => {
+  for (let count = 2; count <= 8; count += 1) {
+    const match = await startHumans(count), host = match.humans[0]!;
+    let revision = 0;
+    const execute = async (index: number, id: string, action: MatchLifecycleCommand['action']) => {
+      const response = await match.coordinator.executeAction(match.humans[index]!.sessionToken,
+        lifecycleCommand(match.matchId, `${count}_${id}`, revision, action));
+      assert.equal(response.status, 'accepted');
+      if (response.status === 'accepted') revision = response.revision;
+      return response;
+    };
+    await execute(0, 'draw_offer', { type: 'draw.offer' });
+    for (let index = 1; index < count; index += 1) {
+      const before = await match.coordinator.getMatchView(match.humans[index]!.sessionToken, match.matchId);
+      assert.equal(before.lifecycle, 'active');
+      assert.equal(before.controls.drawOffer?.acceptedActorIds?.length, index);
+      await execute(index, `draw_${index}`, { type: 'draw.accept' });
+    }
+    const reconstructed = new MatchCoordinator(services.pool, services.identities, createProductionRegistry(), services.identities.hasher);
+    const complete = await reconstructed.getMatchView(host.sessionToken, match.matchId);
+    assert.equal(complete.lifecycle, 'completed');
+    assert.equal((complete.outcome as { result: string }).result, 'draw');
+    assert.deepEqual(complete.availableActions, []);
+    assert.deepEqual(complete.phase, { id: 'completed', eligibleActors: [], pendingActors: [] });
+    assert.equal(complete.computerTurn, null);
+    assert.deepEqual(complete.controls.available, ['rematch.offer']);
+    assert.equal(complete.controls.rematchCanSwapSeats, count === 2);
+    if (count > 2) {
+      const swap = await reconstructed.executeAction(host.sessionToken,
+        lifecycleCommand(match.matchId, `${count}_bad_swap`, revision, { type: 'rematch.offer', swapSeats: true }));
+      assert.equal(swap.status, 'rejected');
+    }
+    await execute(0, 'rematch_offer', { type: 'rematch.offer', swapSeats: false });
+    let newMatchId: string | undefined;
+    for (let index = 1; index < count; index += 1) {
+      const response = await execute(index, `rematch_${index}`, { type: 'rematch.accept' });
+      if (response.status === 'accepted') {
+        newMatchId = response.rematchMatchId;
+        if (index < count - 1) assert.equal(newMatchId, undefined);
+      }
+    }
+    assert(newMatchId);
+    const fresh = await reconstructed.getMatchView(host.sessionToken, newMatchId);
+    assert.equal(fresh.lifecycle, 'active'); assert.equal(fresh.revision, 0);
+    assert.equal((fresh.state as { players: unknown[] }).players.length, count);
+    assert.equal((fresh.state as { mapId: string }).mapId, 'archipelago');
+    const retry = await reconstructed.executeAction(match.humans[count - 1]!.sessionToken,
+      lifecycleCommand(match.matchId, `${count}_rematch_${count - 1}`, revision - 1, { type: 'rematch.accept' }));
+    assert.equal(retry.duplicate, true);
+    assert.equal(retry.status === 'accepted' ? retry.rematchMatchId : undefined, newMatchId);
+    const links = await services.pool.query('SELECT 1 FROM rematch_links WHERE original_match_id=$1', [match.matchId]);
+    assert.equal(links.rowCount, 1);
+  }
+});
+
+test('mixed draws require human participants, while rematches preserve computer levels and require all original humans', async () => {
+  const match = await startHumans(2, [5]);
+  const view = await match.coordinator.getMatchView(match.humans[0]!.sessionToken, match.matchId);
+  assert.equal(view.controls.drawUnavailableReason, 'computer-participants');
+  assert.equal(view.controls.available.includes('draw.offer'), false);
+  const blocked = await match.coordinator.executeAction(match.humans[0]!.sessionToken,
+    lifecycleCommand(match.matchId, 'mixed_draw', 0, { type: 'draw.offer' }));
+  assert.equal(blocked.status === 'rejected' ? blocked.gameCode : '', 'draw-requires-human-participants');
+  for (const [index, human] of match.humans.entries()) {
+    assert.equal((await match.coordinator.executeAction(human.sessionToken, resign(match.matchId, `mixed_resign_${index}`, index))).status, 'accepted');
+  }
+  const offered = await match.coordinator.executeAction(match.humans[0]!.sessionToken,
+    lifecycleCommand(match.matchId, 'mixed_rematch_offer', 2, { type: 'rematch.offer', swapSeats: false }));
+  assert.equal(offered.status, 'accepted'); assert.equal(offered.status === 'accepted' ? offered.rematchMatchId : '', undefined);
+  const accepted = await match.coordinator.executeAction(match.humans[1]!.sessionToken,
+    lifecycleCommand(match.matchId, 'mixed_rematch_accept', 3, { type: 'rematch.accept' }));
+  assert.equal(accepted.status, 'accepted'); if (accepted.status !== 'accepted' || !accepted.rematchMatchId) return;
+  const fresh = await match.coordinator.getMatchView(match.humans[0]!.sessionToken, accepted.rematchMatchId);
+  const room = await match.lobby.getRoom(match.humans[0]!.sessionToken, fresh.roomId);
+  assert.deepEqual(room.seats.map(seat => [seat.actorId, seat.kind, seat.aiLevel]),
+    [['seat_1', 'human', null], ['seat_2', 'human', null], ['seat_3', 'computer', 5]]);
+  assert.equal((fresh.state as { mapId: string }).mapId, 'archipelago');
+});
+
+test('one human can explicitly rematch computers; departed original humans cannot be silently enrolled', async () => {
+  const solo = await startHumans(1, [4]);
+  await solo.coordinator.executeAction(solo.humans[0]!.sessionToken, resign(solo.matchId, 'solo_resign', 0));
+  assert.equal((await solo.coordinator.getMatchView(solo.humans[0]!.sessionToken, solo.matchId)).controls.rematchCanSwapSeats, false);
+  const replay = await solo.coordinator.executeAction(solo.humans[0]!.sessionToken,
+    lifecycleCommand(solo.matchId, 'solo_rematch', 1, { type: 'rematch.offer', swapSeats: false }));
+  assert.equal(replay.status, 'accepted'); assert(replay.status === 'accepted' && replay.rematchMatchId);
+  const multi = await startHumans(3);
+  for (let index = 0; index < 2; index += 1) await multi.coordinator.executeAction(multi.humans[index]!.sessionToken,
+    resign(multi.matchId, `depart_resign_${index}`, index));
+  await multi.coordinator.executeAction(multi.humans[0]!.sessionToken,
+    lifecycleCommand(multi.matchId, 'offer_before_departure', 2, { type: 'rematch.offer', swapSeats: false }));
+  await multi.lobby.leaveRoom(multi.humans[1]!.sessionToken, multi.roomId, 'depart_before_rematch');
+  const view = await multi.coordinator.getMatchView(multi.humans[0]!.sessionToken, multi.matchId);
+  assert.equal(view.controls.available.includes('rematch.offer'), false);
+  assert.equal(view.controls.rematchUnavailableReason, 'participant-unavailable');
+  assert.equal(view.controls.rematchOffer, null, 'an impossible offer must not look like a pending invitation');
+  const blocked = await multi.coordinator.executeAction(multi.humans[0]!.sessionToken,
+    lifecycleCommand(multi.matchId, 'unavailable_rematch', 3, { type: 'rematch.offer', swapSeats: false }));
+  assert.equal(blocked.status === 'rejected' ? blocked.gameCode : '', 'opponent-unavailable');
+});
+
+test('resignation invalidates pending draw consent instead of reusing consent for a changed player set', async () => {
+  const match = await startHumans(4);
+  for (const [index, action] of [{ type: 'draw.offer' }, { type: 'draw.accept' }] .entries()) {
+    await match.coordinator.executeAction(match.humans[index]!.sessionToken,
+      lifecycleCommand(match.matchId, `consent_${index}`, index, action as MatchLifecycleCommand['action']));
+  }
+  await match.coordinator.executeAction(match.humans[2]!.sessionToken, resign(match.matchId, 'consent_resign', 2));
+  const view = await match.coordinator.getMatchView(match.humans[0]!.sessionToken, match.matchId);
+  assert.equal(view.lifecycle, 'active'); assert.equal(view.controls.drawOffer, null);
+  assert.equal(view.controls.available.includes('draw.offer'), true);
+});
+
+test('HTTP computer advancement pushes an authorized spectator update after committing its receipt', async () => {
+  const match = await startMixed(2, 1, true);
+  const initial = await match.coordinator.getMatchView(match.host.sessionToken, match.matchId);
+  const state = initial.state as { reinforcements: number; territories: Record<string, { owner: string }> };
+  const territoryId = Object.entries(state.territories).find(([, territory]) => territory.owner === 'seat_1')![0];
+  const actions: GameActionCommand['action'][] = [{ type: 'begin-deploy' }, { type: 'deploy', territoryId, troops: state.reinforcements },
+    { type: 'finish-deploy' }, { type: 'end-attack' }, { type: 'end-turn' }];
+  for (const [index, action] of actions.entries()) {
+    const result = await match.coordinator.executeAction(match.host.sessionToken,
+      gameAction(match.matchId, `bot_fanout_human_${index}`, index, action));
+    assert.equal(result.status, 'accepted');
+  }
+  const tls = await tlsMaterial();
+  const transport = new LoopbackTlsTransport({ tls, allowedOrigin: 'https://app.test', identities: services.identities,
+    lobby: match.lobby, coordinator: match.coordinator });
+  const listener = await transport.listen();
+  let socket: Awaited<ReturnType<typeof openWebSocket>> | undefined;
+  try {
+    socket = await openWebSocket(listener.origin, tls.cert, match.spectator.sessionToken);
+    const snapshot = once(socket, 'message', { signal: AbortSignal.timeout(3000) });
+    socket.send(JSON.stringify({ protocolVersion: 2, type: 'match.reconcile', matchId: match.matchId, knownRevision: 5 }));
+    await snapshot;
+    const update = once(socket, 'message', { signal: AbortSignal.timeout(3000) });
+    const result = await httpsJson({ origin: listener.origin, method: 'POST', path: `/v1/matches/${match.matchId}/computers/advance`,
+      ca: tls.cert, token: match.host.sessionToken, body: advance(match.matchId, 'bot_http_fanout', 5) });
+    assert.equal(result.status, 200); assert.equal((result.body as { status: string }).status, 'accepted');
+    const [raw] = await update;
+    const view = JSON.parse(raw.toString());
+    assert.equal(view.type, 'match.update'); assert.equal(view.revision, 6); assert.deepEqual(view.state.hand, []);
+    assert.equal(JSON.stringify(view).includes('rngState'), false);
+    const receipt = await services.pool.query('SELECT 1 FROM bot_advance_receipts WHERE match_id=$1 AND command_id=$2',
+      [match.matchId, 'bot_http_fanout']);
+    assert.equal(receipt.rowCount, 1);
+  } finally { socket?.close(); await transport.close(); }
+});
+
+test('draw consent rolls back together with its revision and receipt if the event insert fails', async () => {
+  const match = await startHumans(3);
+  await match.coordinator.executeAction(match.humans[0]!.sessionToken,
+    lifecycleCommand(match.matchId, 'atomic_offer', 0, { type: 'draw.offer' }));
+  await services.pool.query("ALTER TABLE match_events ADD CONSTRAINT test_reject_consent CHECK (revision <> 2) NOT VALID");
+  try {
+    await assert.rejects(match.coordinator.executeAction(match.humans[1]!.sessionToken,
+      lifecycleCommand(match.matchId, 'atomic_consent', 1, { type: 'draw.accept' })));
+    const view = await match.coordinator.getMatchView(match.humans[0]!.sessionToken, match.matchId);
+    assert.equal(view.revision, 1); assert.deepEqual(view.controls.drawOffer?.acceptedActorIds, ['seat_1']);
+    const receipts = await services.pool.query('SELECT 1 FROM command_receipts WHERE match_id=$1 AND command_id=$2',
+      [match.matchId, 'atomic_consent']);
+    assert.equal(receipts.rowCount, 0);
+  } finally { await services.pool.query('ALTER TABLE match_events DROP CONSTRAINT test_reject_consent'); }
 });

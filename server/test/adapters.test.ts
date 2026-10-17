@@ -87,3 +87,17 @@ test('Checkers adapter derives actor authority and persists an accepted hop', ()
   malformed.data.game.forcedFrom = 0;
   assert.equal(checkersGameModule.deserializeState(malformed).valid, false);
 });
+
+test('Capture active-seat adapter distinguishes off-turn participants from resigned or unknown historical seats', () => {
+  const module = createProductionRegistry().get('capture-globe.conquest.v1');
+  const state = module.createGame({ mapId: 'archipelago', seed: 9 }, ['seat_1', 'seat_2', 'seat_3'], { random: noRandom });
+  assert.equal(module.isActorActive?.(state, 'seat_1'), true);
+  assert.equal(module.isActorActive?.(state, 'seat_2'), true, 'off-turn is not inactive');
+  assert.equal(module.isActorActive?.(state, 'unknown'), false);
+  const resigned = module.applyResignation!(state, 'seat_1', { commandId: 'adapter_resign', nowMs: 0, random: noRandom });
+  assert.equal(resigned.accepted, true);
+  if (!resigned.accepted) return;
+  assert.equal(module.getOutcome(resigned.state).status, 'ongoing');
+  assert.equal(module.isActorActive?.(resigned.state, 'seat_1'), false);
+  assert.equal(module.isActorActive?.(resigned.state, 'seat_2'), true);
+});

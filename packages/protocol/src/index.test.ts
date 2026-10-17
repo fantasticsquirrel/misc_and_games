@@ -48,7 +48,7 @@ test.each([
 
 test.each([
   ['client actor claim', {...JSON.parse(valid()), actorId: 'white'}, 'unknown-field'],
-  ['unsupported protocol', {...JSON.parse(valid()), protocolVersion: 2}, 'unsupported-version'],
+  ['unsupported protocol', {...JSON.parse(valid()), protocolVersion: PROTOCOL_VERSION + 1}, 'unsupported-version'],
   ['negative revision', {...JSON.parse(valid()), expectedRevision: -1}, 'invalid-revision'],
   ['unbounded revision', {...JSON.parse(valid()), expectedRevision: 2_147_483_648}, 'invalid-revision'],
   ['unknown command', {...JSON.parse(valid()), type: 'room.delete'}, 'invalid-shape'],
@@ -88,7 +88,7 @@ test('bounds action depth, value count, strings and prototype-sensitive keys', (
 });
 
 test('validates a bounded actor-free room leave command', () => {
-  const command = { protocolVersion: 1, type: 'room.leave', roomId: 'room_01', commandId: 'leave_01' };
+  const command = { protocolVersion: PROTOCOL_VERSION, type: 'room.leave', roomId: 'room_01', commandId: 'leave_01' };
   expect(parseRoomLeaveCommand(JSON.stringify(command))).toEqual({ accepted: true, command });
   expect(parseRoomLeaveCommand(JSON.stringify({ ...command, playerId: 'forged' }))).toEqual({
     accepted: false, error: { code: 'unknown-field' },
@@ -100,7 +100,7 @@ test('validates a bounded actor-free room leave command', () => {
 
 test('validates receipt-scoped explicit computer advancement without accepting extra authority', () => {
   const command = {
-    protocolVersion: 1, type: 'match.computers.advance', matchId: 'match_01',
+    protocolVersion: PROTOCOL_VERSION, type: 'match.computers.advance', matchId: 'match_01',
     commandId: 'computer_01', expectedRevision: 7,
   };
   expect(parseComputerAdvanceCommand(JSON.stringify(command))).toEqual({ accepted: true, command });
@@ -110,4 +110,15 @@ test('validates receipt-scoped explicit computer advancement without accepting e
   expect(parseComputerAdvanceCommand(JSON.stringify({ ...command, expectedRevision: -1 }))).toEqual({
     accepted: false, error: { code: 'invalid-revision' },
   });
+});
+
+test('rejects every protocol1 mutation envelope at the paired-upgrade boundary', () => {
+  const legacy = { ...JSON.parse(valid()), protocolVersion: 1 };
+  const unsupported = { accepted: false, error: { code: 'unsupported-version' } };
+  expect(parseClientCommand(JSON.stringify(legacy))).toEqual(unsupported);
+  expect(parseClientCommand(JSON.stringify({ ...legacy, type: 'match.lifecycle', action: { type: 'draw.offer' } }))).toEqual(unsupported);
+  expect(parseComputerAdvanceCommand(JSON.stringify({ protocolVersion: 1, type: 'match.computers.advance',
+    matchId: 'match_01', commandId: 'computer_01', expectedRevision: 0 }))).toEqual(unsupported);
+  expect(parseRoomLeaveCommand(JSON.stringify({ protocolVersion: 1, type: 'room.leave',
+    roomId: 'room_01', commandId: 'leave_01' }))).toEqual(unsupported);
 });

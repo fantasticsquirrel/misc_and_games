@@ -43,3 +43,5 @@ export type { LoopbackTransportOptions, SecurityLogRecord, ServerIdentityView, T
  * its strict config/acknowledgement boundary; automated tests do not invoke it.
  * Host firewall and installed-device trust remain deployment gates.
  */
+
+export type { DiscoveryCursor } from './discovery.js';

@@ -1,10 +1,14 @@
 # Guided LAN server installer (developer prerelease)
 
+**Paired upgrade required:** this recovery/usability source uses wire protocol 2. Install matching reviewed app and server builds together; a protocol-1 app/server is rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
+
 This directory builds and installs a reviewable **developer prerelease** for a private household LAN. It is not a universal GUI installer and does not clear the installed-phone, physical-network, firewall/router, or dependency-advisory release gates.
 
 The supported target is x86_64/amd64 Ubuntu or Debian with systemd, one unambiguous hardware-backed interface with one RFC1918 IPv4/default route, PostgreSQL server tools 15–18, OpenSSL, curl, iproute2, jq, util-linux, and systemd-sysusers. Node is not a target-host prerequisite: every artifact contains a pinned official Node 22 Linux x64 runtime fetched as the unprivileged builder and checked against Node's official `SHASUMS256.txt` before packaging.
 
 Missing prerequisites fail with a precise manual instruction. An optional guided provisioning path is intentionally narrower: **Ubuntu 24.04 amd64 only**, and only after a separate explicit confirmation. It uses an isolated APT source list containing the official Ubuntu noble, noble-updates, and noble-security archives, so configured third-party repositories are neither added nor consulted. It temporarily installs a PostgreSQL-specific `policy-rc.d` denial (chaining any existing policy for unrelated services) and sets `create_main_cluster=false` while installing PostgreSQL 16, preserving and restoring either existing file exactly. It verifies the global PostgreSQL cluster list is unchanged. Other Ubuntu/Debian versions must be prepared through the operator's normal OS process without creating a global cluster.
+
+For a short pairing, reconnect, and recovery checklist, see [Household LAN quickstart](../../docs/multiplayer/QUICKSTART.md). It covers the preserved-data reinstall and fixed-address/network-move limits without bypassing safety checks.
 
 ## Build one reproducible bundle
 

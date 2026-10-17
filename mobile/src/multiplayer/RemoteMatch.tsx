@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Json, LanMultiplayerClient, LifecycleActionType, MatchView, PendingCommand } from '@little-game-hub/multiplayer-client';
-import { captureTradeSets, getCaptureMap, isCaptureTradeSet, type CaptureCard, type CaptureMapId, type CaptureTerritoryState } from '@little-game-hub/game-capture-globe';
+import { CAPTURE_MAX_TROOPS, captureTradeSets, getCaptureMap, isCaptureTradeSet, type CaptureCard, type CaptureMapId, type CaptureTerritoryState } from '@little-game-hub/game-capture-globe';
 import { Board, type BoardCell } from '../components/board-games/Board';
 import { BoardGameDialog } from '../components/board-games/BoardGameDialog';
 import { Button, Copy, GameStage } from '../components/ui';
 import { GlobeMap } from '../games/capture-globe/GlobeMap';
 import { CaptureCardChoice } from '../games/capture-globe/CaptureCardChoice';
+import { CaptureDetails, CaptureHelp } from '../games/capture-globe/CaptureHelp';
+import { captureBattleFeedback, captureNextAction } from '../games/capture-globe/feedback';
 
 type ChessPiece = { square: string; type: 'p'|'n'|'b'|'r'|'q'|'k'; color: 'w'|'b' };
 type ChessAction = { from: string; to: string; promotion?: 'q'|'r'|'b'|'n' };
@@ -25,8 +27,12 @@ function CheckersToken({piece,size}:{piece:CheckersPiece;size:number}) {
   </View>;
 }
 
-export function RemoteMatch(props:{match:MatchView;pending:PendingCommand|null;connectivity:string;client:LanMultiplayerClient;onLeave:()=>void}) {
-  return props.match.gameId==='capture-globe.conquest.v1'?<RemoteCaptureMatch {...props}/>:<SquareRemoteMatch {...props}/>;
+export function RemoteMatch(props:{match:MatchView;pending:PendingCommand|null;connectivity:string;client:LanMultiplayerClient;onLeave:()=>void;error?:string|null;notice?:string|null}) {
+  return <View style={{flex:1,minHeight:0,gap:4}}>
+    {props.error&&<Copy testID="remote-match-error" accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{fontSize:14,lineHeight:18,color:'#8a2e22'}}>{props.error}</Copy>}
+    {props.notice&&<Copy testID="remote-match-notice" accessibilityLiveRegion="polite" style={{fontSize:14,lineHeight:18}}>{props.notice}</Copy>}
+    {props.match.gameId==='capture-globe.conquest.v1'?<RemoteCaptureMatch {...props}/>:<SquareRemoteMatch {...props}/>}
+  </View>;
 }
 
 function SquareRemoteMatch({match,pending,connectivity,client,onLeave}:{
@@ -120,7 +126,7 @@ function SquareRemoteMatch({match,pending,connectivity,client,onLeave}:{
         {controlAvailable('draw.offer')&&<Button label="Offer draw" secondary disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'draw.offer'})}/>}
         {controlAvailable('resign')&&<Button label="Resign match" secondary disabled={!canControl} onPress={()=>setDialog('resign')}/>}
         {controls.rematchOffer&&<View testID="rematch-offer" style={{gap:8,padding:10,borderRadius:12,backgroundColor:'#dceee4'}}><Copy style={{fontWeight:'800'}}>{controls.rematchOffer.actorId===actor?'Rematch offered · waiting for the other player':`Rematch offered${controls.rematchOffer.swapSeats?' · swap sides':''}`}</Copy>
-          {controlAvailable('rematch.accept')&&<View style={{flexDirection:'row',gap:8}}><View style={{flex:1}}><Button label="Accept rematch" disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.accept'})}/></View><View style={{flex:1}}><Button label="Decline" secondary disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.decline'})}/></View></View>}
+          {(controlAvailable('rematch.accept')||controlAvailable('rematch.decline'))&&<View style={{flexDirection:'row',gap:8}}>{controlAvailable('rematch.accept')&&<View style={{flex:1}}><Button label="Accept rematch" disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.accept'})}/></View>}{controlAvailable('rematch.decline')&&<View style={{flex:1}}><Button label="Decline" secondary disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.decline'})}/></View>}</View>}
         </View>}
         {controlAvailable('rematch.offer')&&<><Button label="Offer rematch" disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.offer',swapSeats:false})}/><Button label="Offer rematch · swap sides" secondary disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.offer',swapSeats:true})}/></>}
         {operationError&&<Copy accessibilityLiveRegion="polite" style={{fontSize:14,lineHeight:19,color:'#8a2e22'}}>{operationError.message}</Copy>}
@@ -138,15 +144,16 @@ function SquareRemoteMatch({match,pending,connectivity,client,onLeave}:{
 type CaptureRemoteState={mapId:CaptureMapId;turnActorId:string|null;phase:'trade'|'deploy'|'attack'|'occupy'|'fortify'|'completed';reinforcements:number;
   pendingOccupation:null|{from:string;to:string;minimum:number;maximum:number};territories:Record<string,CaptureTerritoryState>;
   players:Array<{actorId:string;eliminated:boolean;territoryCount:number;troopCount:number;cardCount:number}>;hand:CaptureCard[];tradeCount:number;turnNumber:number;winner:string|null;conqueredThisTurn:boolean;cardBonusAvailable:boolean};
-type CaptureDialog='cards'|'resign'|'leave'|{type:'deploy';territoryId:string;amount:number}|{type:'attack';from:string;to:string;amount:number}|{type:'occupy';amount:number}|{type:'fortify';from:string;to:string;amount:number}|null;
+type CaptureDialog='actions'|'help'|'details'|'draw'|'cards'|'resign'|'leave'|{type:'deploy';territoryId:string;amount:number}|{type:'attack';from:string;to:string;amount:number}|{type:'occupy';amount:number}|{type:'fortify';from:string;to:string;amount:number}|null;
 function captureConnected(state:CaptureRemoteState,actor:string,from:string):string[]{const map=getCaptureMap(state.mapId),byId=new Map(map.territories.map(territory=>[territory.id,territory]));const seen=new Set([from]),queue=[from];
-  while(queue.length){const current=queue.shift()!;for(const next of byId.get(current)?.adjacent??[])if(!seen.has(next)&&state.territories[next]?.owner===actor){seen.add(next);queue.push(next);}}return[...seen].filter(id=>id!==from);}
+  while(queue.length){const current=queue.shift()!;for(const next of byId.get(current)?.adjacent??[])if(!seen.has(next)&&state.territories[next]?.owner===actor){seen.add(next);queue.push(next);}}return[...seen].filter(id=>id!==from&&state.territories[id]!.troops<CAPTURE_MAX_TROOPS);}
 function CaptureAmount({label,min,max,value,setValue,onConfirm}:{label:string;min:number;max:number;value:number;setValue:(value:number)=>void;onConfirm:()=>void}){const change=(next:number)=>setValue(Math.max(min,Math.min(max,next)));return <><Copy>Choose {label}: {value} · allowed {min}–{max}</Copy>
   <TextInput accessibilityLabel={`${label} amount`} keyboardType="number-pad" inputMode="numeric" value={String(value)} onChangeText={text=>{if(/^\d+$/.test(text))change(Number(text));}} style={captureStyles.amountInput}/>
   <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}><View style={{flex:1,minWidth:85}}><Button label="Minimum" secondary disabled={value===min} onPress={()=>change(min)}/></View><View style={{flex:1,minWidth:85}}><Button label="Fewer" secondary disabled={value<=min} onPress={()=>change(value-1)}/></View><View style={{flex:1,minWidth:85}}><Button label="More" secondary disabled={value>=max} onPress={()=>change(value+1)}/></View><View style={{flex:1,minWidth:85}}><Button label="Maximum" secondary disabled={value===max} onPress={()=>change(max)}/></View></View><Button label={`Confirm ${value} ${label}`} onPress={onConfirm}/></>}
 
 function RemoteCaptureMatch({match,pending,connectivity,client,onLeave}:{match:MatchView;pending:PendingCommand|null;connectivity:string;client:LanMultiplayerClient;onLeave:()=>void}){
   const state=match.state as unknown as CaptureRemoteState,actor=match.viewer.kind==='actor'?match.viewer.actorId:null;
+  const [screenSize,setScreenSize]=useState({width:0,height:0});
   const [selected,setSelected]=useState<string|null>(null),[dialog,setDialog]=useState<CaptureDialog>(null),[selectedCards,setSelectedCards]=useState<number[]>([]),[bonusTerritory,setBonusTerritory]=useState<string|null>(null),[operation,setOperation]=useState<'open-rematch'|null>(null),[operationError,setOperationError]=useState<string|null>(null);
   const matchIdRef=useRef(match.matchId);matchIdRef.current=match.matchId;
   useEffect(()=>{setSelected(null);setDialog(null);setSelectedCards([]);setBonusTerritory(null);},[match.matchId,match.revision]);
@@ -154,58 +161,88 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave}:{match:M
   const canAct=match.lifecycle==='active'&&actor===state.turnActorId&&!pending&&connectivity==='connected'&&!match.computerTurn;
   const targets=selected&&actor?(state.phase==='attack'?[...(getCaptureMap(state.mapId).territories.find(territory=>territory.id===selected)?.adjacent.filter(id=>state.territories[id]!.owner!==actor)??[])]
     :state.phase==='fortify'?captureConnected(state,actor,selected):[]):[];
-  const send=(action:{type:string;[key:string]:Json})=>{setSelected(null);setDialog(null);void client.sendAction(action);};
+  const send=(action:{type:string;[key:string]:Json})=>{if(!canAct)return;const owner=match.matchId;setSelected(null);setDialog(null);setOperationError(null);void client.sendAction(action).catch(()=>{if(matchIdRef.current===owner)setOperationError('The move was not confirmed. Check the connection and use Retry same request if shown.');});};
   const press=(id:string)=>{if(!canAct||!actor)return;const territory=state.territories[id]!;
-    if(state.phase==='deploy'){if(territory.owner===actor)setSelected(value=>value===id?null:id);return;}
+    if(state.phase==='deploy'){if(territory.owner===actor&&territory.troops<CAPTURE_MAX_TROOPS)setSelected(value=>value===id?null:id);return;}
     if(state.phase==='attack'){if(selected&&targets.includes(id)){setDialog({type:'attack',from:selected,to:id,amount:Math.min(3,state.territories[selected]!.troops-1)});return;}setSelected(territory.owner===actor&&territory.troops>1&&selected!==id?id:null);return;}
     if(state.phase==='fortify'){if(selected&&targets.includes(id)){setDialog({type:'fortify',from:selected,to:id,amount:1});return;}setSelected(territory.owner===actor&&territory.troops>1&&selected!==id?id:null);}
   };
   const winnerIndex=state.players.findIndex(player=>player.actorId===state.winner),turnIndex=state.players.findIndex(player=>player.actorId===state.turnActorId);
   const computerIndex=match.computerTurn?state.players.findIndex(player=>player.actorId===match.computerTurn!.actorId):-1;
   const phaseNames={trade:'Cards',deploy:'Deploy',attack:'Attack',occupy:'Move troops',fortify:'Fortify',completed:'Complete'} as const;
-  const status=match.lifecycle!=='active'?`Victory · Seat ${winnerIndex+1}`:match.computerTurn?`Seat ${computerIndex+1} computer · level ${match.computerTurn.level}`
+  const outcome=match.outcome&&typeof match.outcome==='object'&&!Array.isArray(match.outcome)?match.outcome as Record<string,Json>:{},completedStatus=outcome.result==='draw'?'Draw':winnerIndex>=0?`Victory · Seat ${winnerIndex+1}`:'Match complete';
+  const status=match.lifecycle!=='active'?completedStatus:match.computerTurn?`Seat ${computerIndex+1} computer · level ${match.computerTurn.level}`
     :actor===state.turnActorId?`Your turn · ${phaseNames[state.phase]}${state.phase==='deploy'?` · ${state.reinforcements} troops`:''}`:match.viewer.kind==='spectator'?`Watching seat ${turnIndex+1}`:`Seat ${turnIndex+1}’s turn`;
   const tradeSets=captureTradeSets(state.hand),chosen=state.hand.filter(card=>selectedCards.includes(card.id));
-  const bonusMatches=state.cardBonusAvailable&&actor&&isCaptureTradeSet(chosen)?chosen.map(card=>card.territoryId).filter((id):id is string=>!!id&&state.territories[id]?.owner===actor):[];
-  const chosenBonus=bonusMatches.length===1?bonusMatches[0]!:bonusTerritory,validTrade=isCaptureTradeSet(chosen)&&(!bonusMatches.length||!!chosenBonus&&bonusMatches.includes(chosenBonus));
+  const ownedBonusMatches=state.cardBonusAvailable&&actor&&isCaptureTradeSet(chosen)?chosen.map(card=>card.territoryId).filter((id):id is string=>!!id&&state.territories[id]?.owner===actor):[];
+  const bonusMatches=ownedBonusMatches.filter(id=>state.territories[id]!.troops<=CAPTURE_MAX_TROOPS-2),chosenBonus=bonusMatches.length===1?bonusMatches[0]!:bonusTerritory;
+  const tradeAdvertised=match.availableActions.some(action=>action!==null&&typeof action==='object'&&!Array.isArray(action)&&action.type==='trade');
+  const validTrade=isCaptureTradeSet(chosen)&&tradeAdvertised&&(!ownedBonusMatches.length||!!chosenBonus&&bonusMatches.includes(chosenBonus));
   const controls=match.controls,controlAvailable=(type:LifecycleActionType)=>controls.available.includes(type),resignAvailable=controlAvailable('resign'),connected=connectivity==='connected',canControl=connected&&!pending;
   const openRematch=()=>{if(operation||pending||!controls.rematchMatchId)return;const owner=match.matchId;setOperation('open-rematch');setOperationError(null);
     void client.openMatch(controls.rematchMatchId).catch(()=>{if(matchIdRef.current===owner)setOperationError('The rematch did not open. Retry when the server is reachable.');}).finally(()=>{if(matchIdRef.current===owner)setOperation(null);});};
-  return <View testID="remote-capture-match" style={captureStyles.screen}>
-    <View style={captureStyles.header}><View style={{flex:1,minWidth:0}}><Copy accessibilityRole="header" style={captureStyles.title}>Capture the Globe · LAN</Copy><Copy testID="remote-match-status" accessibilityLiveRegion="polite" style={captureStyles.status}>{connected?status:'Reconnecting…'}</Copy></View>
-      <Button label="Refresh" secondary onPress={()=>void client.reconcile().catch(()=>undefined)}/></View>
-    <GlobeMap mapId={state.mapId} territories={state.territories} players={state.players.map(player=>player.actorId)} viewerActorId={actor} selected={selected} legalTargets={targets} disabled={!canAct||!!dialog} onTerritory={press} onResetSelection={()=>setSelected(null)} testID="remote-capture-map"/>
-    <View style={captureStyles.panel}>
+  const selectedDefinition=getCaptureMap(state.mapId).territories.find(territory=>territory.id===selected),selectedState=selected?state.territories[selected]:undefined,selectedOwner=state.players.findIndex(player=>player.actorId===selectedState?.owner);
+  const battle=[...match.events].reverse().map(item=>captureBattleFeedback(item.event,state.mapId)).find(Boolean);
+  const guidance=match.lifecycle!=='active'?'This match has ended. Review details or arrange a rematch.':pending?'Waiting for server confirmation.':!connected?'Reconnect before making another move.':canAct?captureNextAction(state.phase,state.reinforcements,!!selected,state.hand.length):match.computerTurn?(actor?'Computer turn ready. Continue when everyone is ready.':'Watching the computer turn.'):actor?`Waiting for Seat ${turnIndex+1}. You can review your cards and match details.`:'Watch the map or open Match details for seat totals.';
+  const deploymentCapacity=Math.max(0,Math.min(state.reinforcements,CAPTURE_MAX_TROOPS-(selectedState?.troops??CAPTURE_MAX_TROOPS)));
+  const selectionSummary=selectedDefinition&&selectedState?`${selectedDefinition.name} · ${selectedOwner<0?'Neutral':`Seat ${selectedOwner+1}`} · ${selectedState.troops} troops`:guidance;
+  const sendLifecycle=(type:'draw.offer'|'draw.accept'|'draw.decline')=>{if(!canControl||!controlAvailable(type))return;const owner=match.matchId;setDialog(null);setOperationError(null);void client.sendLifecycle({type}).catch(()=>{if(matchIdRef.current===owner)setOperationError('The request was not confirmed. Check the connection and retry the same request if shown.');});};
+  const drawOffer=controls.drawOffer;
+  const drawProgress=drawOffer?.requiredActorIds?`${drawOffer.acceptedActorIds?.length??1}/${drawOffer.requiredActorIds.length} seats accepted`:'Waiting for all active players';
+  const rematchOffer=controls.rematchOffer;
+  const rematchProgress=rematchOffer?.requiredActorIds?` · ${rematchOffer.acceptedActorIds?.length??1}/${rematchOffer.requiredActorIds.length} seats accepted`:'';
+  const actionControls=<>
       {pending?.state==='uncertain'&&<Button label="Retry same request" onPress={()=>void client.retryPending()}/>}
       {!connected&&<Button label="Reconnect" onPress={()=>void client.reconnect().catch(()=>undefined)}/>}
       {match.computerTurn&&match.lifecycle==='active'&&match.viewer.kind==='actor'&&<Button label="Continue computer turn" disabled={!connected||!!pending} onPress={()=>void client.advanceComputers()}/>}
       {canAct&&state.phase==='trade'&&<><Button label={state.hand.length>=5?'Trade required':'Cards'} disabled={!tradeSets.length} onPress={()=>setDialog('cards')}/>{state.hand.length<5&&<Button label="Deploy troops" secondary onPress={()=>send({type:'begin-deploy'})}/>}</>}
-      {canAct&&state.phase==='deploy'&&<><Button label="Choose amount" disabled={!selected||state.territories[selected]?.owner!==actor||state.reinforcements===0} onPress={()=>selected&&setDialog({type:'deploy',territoryId:selected,amount:state.reinforcements})}/><Button label="Deploy all here" disabled={!selected||state.territories[selected]?.owner!==actor||state.reinforcements===0} onPress={()=>selected&&send({type:'deploy',territoryId:selected,troops:state.reinforcements})}/><Button label="Begin attacks" secondary disabled={state.reinforcements!==0} onPress={()=>send({type:'finish-deploy'})}/></>}
+      {canAct&&state.phase==='deploy'&&<><Button label="Choose amount" disabled={!selected||state.territories[selected]?.owner!==actor||deploymentCapacity===0} onPress={()=>selected&&setDialog({type:'deploy',territoryId:selected,amount:deploymentCapacity})}/><Button label="Deploy all here" disabled={!selected||state.territories[selected]?.owner!==actor||state.reinforcements===0||deploymentCapacity<state.reinforcements} onPress={()=>selected&&send({type:'deploy',territoryId:selected,troops:state.reinforcements})}/><Button label="Begin attacks" secondary disabled={state.reinforcements!==0} onPress={()=>send({type:'finish-deploy'})}/></>}
       {canAct&&state.phase==='attack'&&<Button label="Finish attacks" secondary onPress={()=>send({type:'end-attack'})}/>}
       {canAct&&state.phase==='occupy'&&state.pendingOccupation&&<Button label={`Choose occupation · ${state.pendingOccupation.minimum}–${state.pendingOccupation.maximum}`} onPress={()=>setDialog({type:'occupy',amount:state.pendingOccupation!.minimum})}/>}
       {canAct&&state.phase==='fortify'&&<Button label="End turn" secondary onPress={()=>send({type:'end-turn'})}/>}
       <Button label={`Cards · ${state.hand.length}`} secondary onPress={()=>setDialog('cards')}/>
       {resignAvailable&&state.phase!=='occupy'&&<Button label="Resign seat" secondary disabled={!connected||!!pending} onPress={()=>setDialog('resign')}/>}
-      {controls.rematchOffer&&<View testID="capture-rematch-offer" style={{width:'100%',gap:8,padding:10,borderRadius:12,backgroundColor:'#dceee4'}}><Copy style={{fontWeight:'800'}}>{controls.rematchOffer.actorId===actor?'Rematch offered · waiting for the other player':`Rematch offered${controls.rematchOffer.swapSeats?' · swap seats':''}`}</Copy>
-        {controlAvailable('rematch.accept')&&<View style={{flexDirection:'row',gap:8}}><View style={{flex:1}}><Button label="Accept rematch" disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.accept'})}/></View><View style={{flex:1}}><Button label="Decline" secondary disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.decline'})}/></View></View>}
+      {match.lifecycle==='active'&&drawOffer&&<Button label={`Draw offer · ${drawProgress}`} secondary onPress={()=>setDialog('draw')}/>}
+      {controlAvailable('draw.offer')&&<Button label="Offer draw" secondary disabled={!canControl} onPress={()=>setDialog('draw')}/>}
+      {controls.rematchOffer&&<View testID="capture-rematch-offer" style={{width:'100%',gap:8,padding:10,borderRadius:12,backgroundColor:'#dceee4'}}><Copy style={{fontWeight:'800'}}>{`${controls.rematchOffer.actorId===actor?'Rematch offered · waiting for players':`Rematch offered${controls.rematchOffer.swapSeats?' · swap seats':''}`}${rematchProgress}`}</Copy>
+        {(controlAvailable('rematch.accept')||controlAvailable('rematch.decline'))&&<View style={{flexDirection:'row',gap:8}}>{controlAvailable('rematch.accept')&&<View style={{flex:1}}><Button label="Accept rematch" disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.accept'})}/></View>}{controlAvailable('rematch.decline')&&<View style={{flex:1}}><Button label="Decline" secondary disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.decline'})}/></View>}</View>}
       </View>}
-      {controlAvailable('rematch.offer')&&<><Button label="Offer rematch" disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.offer',swapSeats:false})}/><Button label="Offer rematch · swap seats" secondary disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.offer',swapSeats:true})}/></>}
+      {controlAvailable('rematch.offer')&&<><Button label="Offer rematch" disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.offer',swapSeats:false})}/>{'rematchCanSwapSeats' in controls&&controls.rematchCanSwapSeats===true&&<Button label="Offer rematch · swap seats" secondary disabled={!canControl} onPress={()=>void client.sendLifecycle({type:'rematch.offer',swapSeats:true})}/>}</>}
       {controls.rematchMatchId&&<Button label={operationError?'Retry open rematch':operation?'Opening rematch…':'Open rematch'} disabled={!!pending||!!operation} onPress={openRematch}/>}
-      {(match.lifecycle!=='active'||match.viewer.kind==='spectator')&&<Button label="Leave room" secondary disabled={!!pending} onPress={()=>setDialog('leave')}/>}
+      {(match.lifecycle!=='active'||match.viewer.kind==='spectator'||state.players.some(player=>player.actorId===actor&&player.eliminated))&&<Button label="Leave room" secondary disabled={!!pending} onPress={()=>setDialog('leave')}/>}
       <Button label="Leave match screen" secondary onPress={onLeave}/>{operationError&&<Copy accessibilityLiveRegion="polite" style={{color:'#8a2e22'}}>{operationError}</Copy>}
-    </View>
-    {dialog&&<BoardGameDialog title={dialog==='cards'?'Territory cards':dialog==='resign'?'Resign this seat?':dialog==='leave'?'Leave this room?':dialog.type==='deploy'?'Deploy troops':dialog.type==='attack'?'Attack dice':dialog.type==='occupy'?'Occupation troops':'Fortification troops'} onClose={()=>setDialog(null)}>
-      {dialog==='cards'?<><Copy>{state.hand.length} private cards.</Copy>{state.hand.map(card=>{const name=card.territoryId?getCaptureMap(state.mapId).territories.find(territory=>territory.id===card.territoryId)?.name:null;return <CaptureCardChoice key={card.id} symbol={card.symbol} name={name??'Wild'} selected={selectedCards.includes(card.id)} onPress={()=>{setBonusTerritory(null);setSelectedCards(value=>value.includes(card.id)?value.filter(id=>id!==card.id):value.length<3?[...value,card.id]:value);}}/>;})}
+      {'rematchUnavailableReason' in controls&&controls.rematchUnavailableReason==='participant-unavailable'&&<Copy>The original participants are no longer available. Create a new room to play again.</Copy>}
+  </>;
+  const compact=screenSize.width>=480&&screenSize.height<360;
+  return <View testID="remote-capture-match" onLayout={({nativeEvent:{layout}})=>setScreenSize({width:layout.width,height:layout.height})} style={captureStyles.screen}>
+    <View style={captureStyles.header}><View style={{flex:1,minWidth:0}}><Copy accessibilityRole="header" style={captureStyles.title}>Capture the Globe · LAN</Copy><Copy testID="remote-match-status" accessibilityLiveRegion="polite" style={captureStyles.status}>{connected?status:'Reconnecting…'}</Copy></View>
+      <Button label="Help" secondary onPress={()=>setDialog('help')}/><Button label="Refresh" secondary onPress={()=>void client.reconcile().catch(()=>undefined)}/></View>
+    <View testID="remote-capture-body" style={[captureStyles.body,compact&&captureStyles.bodyCompact]}><GlobeMap compact={compact} mapId={state.mapId} territories={state.territories} players={state.players.map(player=>player.actorId)} viewerActorId={actor} selected={selected} legalTargets={targets} disabled={!canAct||!!dialog} onTerritory={press} onResetSelection={()=>setSelected(null)} testID="remote-capture-map"/>
+    <View style={[captureStyles.panel,compact&&captureStyles.panelCompact]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Match details" accessibilityHint="Read full selected territory information, next action and last battle." onPress={()=>setDialog('details')} style={{width:'100%',minHeight:48,justifyContent:'center'}}><Copy testID="remote-selection-summary" accessibilityLiveRegion="polite" numberOfLines={2} style={captureStyles.detail}>{selectionSummary}</Copy><Copy testID="capture-battle-feedback" accessibilityLabel={battle?.detail} accessibilityLiveRegion="polite" numberOfLines={2} style={captureStyles.hint}>{battle?.summary??'Match details ›'}</Copy></Pressable>
+      {compact?<Button label="Turn actions" onPress={()=>setDialog('actions')}/>:actionControls}
+    </View></View>
+    {dialog&&<BoardGameDialog title={dialog==='actions'?'Turn actions':dialog==='help'?'How to play Capture the Globe':dialog==='details'?'Match details':dialog==='draw'?'Draw agreement':dialog==='cards'?'Territory cards':dialog==='resign'?'Resign this seat?':dialog==='leave'?'Leave this room?':dialog.type==='deploy'?'Deploy troops':dialog.type==='attack'?'Attack dice':dialog.type==='occupy'?'Occupation troops':'Fortification troops'} onClose={()=>setDialog(null)}>
+      {dialog==='actions'?actionControls
+      :dialog==='help'?<CaptureHelp/>
+      :dialog==='details'?<><CaptureDetails mapId={state.mapId} territories={state.territories} players={state.players} selected={selected} guidance={guidance} battle={battle?.detail}/>{controls.drawUnavailableReason==='computer-participants'&&<Copy>Draw agreements are available only when every active seat is human. Computer seats cannot consent.</Copy>}</>
+      :dialog==='draw'?<><Copy>{drawOffer?`Seat ${state.players.findIndex(player=>player.actorId===drawOffer.actorId)+1} offered a draw. ${drawProgress}.`:'Offer to end this match as a draw. Every active human seat must accept; any decline keeps the match going.'}</Copy>
+        {controlAvailable('draw.offer')&&<Button label="Confirm draw offer" disabled={!canControl} onPress={()=>sendLifecycle('draw.offer')}/>}
+        {controlAvailable('draw.accept')&&<Button label="Accept draw" disabled={!canControl} onPress={()=>sendLifecycle('draw.accept')}/>}
+        {controlAvailable('draw.decline')&&<Button label="Decline draw" secondary disabled={!canControl} onPress={()=>sendLifecycle('draw.decline')}/>}
+      </>
+      :dialog==='cards'?<><Copy>{state.hand.length} private cards.</Copy>{state.hand.map(card=>{const name=card.territoryId?getCaptureMap(state.mapId).territories.find(territory=>territory.id===card.territoryId)?.name:null;return <CaptureCardChoice key={card.id} symbol={card.symbol} name={name??'Wild'} selected={selectedCards.includes(card.id)} onPress={()=>{setBonusTerritory(null);setSelectedCards(value=>value.includes(card.id)?value.filter(id=>id!==card.id):value.length<3?[...value,card.id]:value);}}/>;})}
         {bonusMatches.length>1&&<><Copy>Choose one territory for the +2 bonus.</Copy>{bonusMatches.map(id=><Button key={id} label={`${bonusTerritory===id?'✓ ':''}${getCaptureMap(state.mapId).territories.find(territory=>territory.id===id)?.name??'Territory'}`} secondary={bonusTerritory!==id} onPress={()=>setBonusTerritory(id)}/>)}</>}
+        {isCaptureTradeSet(chosen)&&!validTrade&&<Copy accessibilityLiveRegion="polite">This set is not available for trade now. Check the phase, or choose a set whose required territory bonus fits.</Copy>}
         <Button label="Trade selected" disabled={!canAct||state.phase!=='trade'||!validTrade} onPress={()=>send({type:'trade',cardIds:selectedCards,bonusTerritoryId:chosenBonus??null})}/></>
       :dialog==='resign'?<><Copy>Your territories become neutral and this seat is eliminated. Leaving the screen does not resign.</Copy><Button label="Confirm resignation" disabled={!connected||!!pending} onPress={()=>{setDialog(null);void client.sendLifecycle({type:'resign'});}}/></>
       :dialog==='leave'?<><Copy>This removes your room membership. It is separate from closing this screen.</Copy><Button label="Confirm leave room" onPress={()=>{setOperationError(null);setDialog(null);void client.leaveRoom().catch(()=>setOperationError('Leaving was not confirmed. Please try again.'));}}/></>
-      :dialog.type==='deploy'?<CaptureAmount label="troops" min={1} max={state.reinforcements} value={dialog.amount} setValue={amount=>setDialog({...dialog,amount})} onConfirm={()=>send({type:'deploy',territoryId:dialog.territoryId,troops:dialog.amount})}/>
+      :dialog.type==='deploy'?<CaptureAmount label="troops" min={1} max={Math.min(state.reinforcements,CAPTURE_MAX_TROOPS-state.territories[dialog.territoryId]!.troops)} value={dialog.amount} setValue={amount=>setDialog({...dialog,amount})} onConfirm={()=>send({type:'deploy',territoryId:dialog.territoryId,troops:dialog.amount})}/>
       :dialog.type==='occupy'?(state.pendingOccupation?<CaptureAmount label="troops" min={state.pendingOccupation.minimum} max={state.pendingOccupation.maximum} value={dialog.amount} setValue={amount=>setDialog({...dialog,amount})} onConfirm={()=>send({type:'occupy',troops:dialog.amount})}/>:<Copy>The occupation is no longer pending. Close this dialog to refresh the controls.</Copy>)
       :dialog.type==='attack'?<CaptureAmount label="dice" min={1} max={Math.min(3,state.territories[dialog.from]!.troops-1)} value={dialog.amount} setValue={amount=>setDialog({...dialog,amount})} onConfirm={()=>send({type:'attack',from:dialog.from,to:dialog.to,dice:dialog.amount})}/>
-      :<CaptureAmount label="troops" min={1} max={state.territories[dialog.from]!.troops-1} value={dialog.amount} setValue={amount=>setDialog({...dialog,amount})} onConfirm={()=>send({type:'fortify',from:dialog.from,to:dialog.to,troops:dialog.amount})}/>}
+      :<CaptureAmount label="troops" min={1} max={Math.min(state.territories[dialog.from]!.troops-1,CAPTURE_MAX_TROOPS-state.territories[dialog.to]!.troops)} value={dialog.amount} setValue={amount=>setDialog({...dialog,amount})} onConfirm={()=>send({type:'fortify',from:dialog.from,to:dialog.to,troops:dialog.amount})}/>}
     </BoardGameDialog>}
   </View>;
 }
 
-const captureStyles=StyleSheet.create({screen:{flex:1,minHeight:0,gap:8,backgroundColor:'#e8dfc7'},header:{flexDirection:'row',alignItems:'center',gap:8},title:{fontSize:22,lineHeight:27,fontWeight:'900',color:'#24302b'},status:{fontSize:13,lineHeight:17,fontWeight:'700',color:'#44524d'},panel:{flexDirection:'row',flexWrap:'wrap',gap:6,padding:7,borderWidth:1,borderColor:'#24302b',borderRadius:12,backgroundColor:'#e8dfc7'},amountInput:{minHeight:48,borderWidth:2,borderColor:'#24302b',borderRadius:10,paddingHorizontal:12,fontSize:20,fontWeight:'800',color:'#24302b',backgroundColor:'#fffaf0'}});
+const captureStyles=StyleSheet.create({screen:{flex:1,minHeight:0,gap:8,backgroundColor:'#e8dfc7'},body:{flex:1,minHeight:0,gap:8},bodyCompact:{flexDirection:'row'},panelCompact:{width:240,maxWidth:'42%',alignSelf:'stretch'},header:{flexDirection:'row',alignItems:'center',gap:8},title:{fontSize:20,lineHeight:25,fontWeight:'900',color:'#24302b'},detail:{fontSize:14,lineHeight:18,fontWeight:'800',color:'#24302b'},hint:{fontSize:12,lineHeight:16,color:'#44524d'},status:{fontSize:13,lineHeight:17,fontWeight:'700',color:'#44524d'},panel:{flexDirection:'row',flexWrap:'wrap',gap:6,padding:7,borderWidth:1,borderColor:'#24302b',borderRadius:12,backgroundColor:'#e8dfc7'},amountInput:{minHeight:48,borderWidth:2,borderColor:'#24302b',borderRadius:10,paddingHorizontal:12,fontSize:20,fontWeight:'800',color:'#24302b',backgroundColor:'#fffaf0'}});

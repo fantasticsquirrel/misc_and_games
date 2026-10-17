@@ -183,6 +183,9 @@ if (JSON.stringify(gameIds) !== JSON.stringify(['capture-globe.conquest.v1', 'ch
   throw new Error('Production game registry differs from the reviewed LAN release set');
 }
 await writeFile(join(runtime, 'runtime-games.json'), `${JSON.stringify(gameIds, null, 2)}\n`, 'utf8');
+const { PROTOCOL_VERSION } = await import(`file://${join(runtime, 'node_modules', '@little-game-hub', 'protocol', 'dist', 'index.js')}`);
+if (PROTOCOL_VERSION !== 2) throw new Error('Runtime wire protocol differs from the reviewed paired app/server release');
+await writeFile(join(runtime, 'runtime-protocol.json'), `${JSON.stringify({ protocolVersion: PROTOCOL_VERSION })}\n`, 'utf8');
 await writeFile(
   join(runtime, 'runtime-dependencies.json'),
   `${JSON.stringify([...assembled.values()].sort((left, right) => left.name.localeCompare(right.name)), null, 2)}\n`,

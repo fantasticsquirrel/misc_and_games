@@ -23,7 +23,7 @@ const credentials = (playerId = HOST_ID): StoredCredentials => ({
   deviceCredential: `dev_${'D'.repeat(43)}`, sessionToken: `sess_${'S'.repeat(43)}`,
   sessionExpiresAt: new Date(Date.now() + 60_000).toISOString(), playerId, displayName: 'Player',
 });
-const identity = { protocolVersion: 1, serverId: SERVER_ID, serverName: 'Family server', certificatePin: PIN, games: [
+const identity = { protocolVersion: 2, serverId: SERVER_ID, serverName: 'Family server', certificatePin: PIN, games: [
   { gameId:'chess.casual.v1',moduleVersion:'1.0.0',rulesVersion:'casual-1',stateSchemaVersion:'1',playerCount:{min:2,max:2},spectatorPolicy:'allowed',clientCapabilities:['square-board','chess-casual-v1'] },
   { gameId:'checkers.american.v1',moduleVersion:'1.0.0',rulesVersion:'american-english-1',stateSchemaVersion:'1',playerCount:{min:2,max:2},spectatorPolicy:'allowed',clientCapabilities:['square-board','checkers-american-v1'] },
   { gameId:'capture-globe.conquest.v1',moduleVersion:'1.0.0',rulesVersion:'conquest-1',stateSchemaVersion:'1',playerCount:{min:2,max:8},spectatorPolicy:'allowed',clientCapabilities:['capture-map','capture-conquest-v1','private-hands','computer-seats','module-resignation','server-seeded-rng'] },
@@ -59,7 +59,7 @@ test('client preserves an uncertain command through polls and retries exactly on
   const transport=new FakeTransport(async request=>{
     if(request.path==='/v1/server')return ok(identity);
     if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);
-    if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});
     if(request.path.startsWith(`/v1/matches/${MATCH_ID}?`))return ok(chessView(revision));
     if(request.path.endsWith('/actions')){bodies.push(request.body);actionCalls+=1;if(actionCalls===1){await gate;revision=1;throw new Error('ack lost');}return ok({status:'accepted',commandId:'cmd_stable',revision:1,duplicate:true});}
     throw new Error(`unexpected ${request.path}`);
@@ -90,7 +90,7 @@ test('client generation guards delayed vault work and stale server callbacks', a
   const client=new LanMultiplayerClient(connection=>{const selected=connection.port;const transport=new FakeTransport(request=>{
     if(request.path==='/v1/server')return ok({...identity,serverName:`Server ${selected}`,serverId:`lgh_${selected===8443?'C':'E'.repeat(43)}`.padEnd(47,selected===8443?'C':'E').slice(0,47)});
     if(request.path==='/v1/pairings/redeem')return ok(credentials(selected===8443?HOST_ID:'44444444-4444-4444-8444-444444444444'),201);
-    if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});
     if(request.path==='/v1/sessions/resume')throw new Error('old credentials reached a server');
     throw new Error(`unexpected ${request.path}`);
   });transports.push(transport);return transport;},vault);
@@ -108,7 +108,7 @@ test('client generation guards delayed vault work and stale server callbacks', a
 test('an older ACK snapshot clears its command without rolling back a newer polled position', async t=>{
   let ack!:()=>void,getRevision=0;const gate=new Promise<void>(resolve=>{ack=resolve;});
   const transport=new FakeTransport(async request=>{
-    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});
     if(request.path.endsWith('/actions')){await gate;return ok({status:'accepted',commandId:'cmd_race',revision:1});}
     if(request.path.startsWith(`/v1/matches/${MATCH_ID}?`))return ok(chessView(getRevision));throw new Error(`unexpected ${request.path}`);
   });
@@ -121,7 +121,7 @@ test('an older ACK snapshot clears its command without rolling back a newer poll
 test('leaving an in-flight delivery makes it retryable when the match is reopened', async t=>{
   let release!:()=>void,actions=0;const gate=new Promise<void>(resolve=>{release=resolve;});const sent:unknown[]=[];
   const transport=new FakeTransport(async request=>{
-    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});
     if(request.path.startsWith(`/v1/matches/${MATCH_ID}?`))return ok(chessView(actions?1:0));
     if(request.path.endsWith('/actions')){sent.push(request.body);actions+=1;if(actions===1){await gate;throw new Error('cancelled delivery');}return ok({status:'accepted',commandId:'cmd_leave',revision:1});}
     throw new Error(`unexpected ${request.path}`);
@@ -137,7 +137,7 @@ test('navigation epochs reject delayed match views and lobby polling survives ov
   const matchGate=new Promise<void>(resolve=>{releaseMatch=resolve;}),pollGate=new Promise<void>(resolve=>{releasePoll=resolve;});
   const room={id:ROOM_ID,gameId:'chess.casual.v1',status:'lobby',hostPlayerId:HOST_ID,members:[{playerId:HOST_ID,displayName:'Player',role:'host',ready:false,seatIndex:0,actorId:'seat_1'}],minSeats:2,maxSeats:2};
   const transport=new FakeTransport(async request=>{
-    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});
     if(request.path.includes(MATCH_ID)){await matchGate;return ok(chessView(0,MATCH_ID));}if(request.path.includes(SECOND))return ok(chessView(0,SECOND));
     if(request.path==='/v1/rooms')return ok({room,roomCode:'ABCDEFGH23'},201);
     if(request.method==='GET'&&request.path===`/v1/rooms/${ROOM_ID}`){roomGets+=1;if(roomGets===1)await pollGate;return ok(room);}
@@ -157,13 +157,13 @@ test('unsafe projections and unsupported module versions are refused before rend
   const versionClient=new LanMultiplayerClient(()=>wrong,createMemoryVault());t.after(()=>versionClient.changeServer());
   await assert.rejects(versionClient.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'chess.casual.v1'));
   assert.match(versionClient.getSnapshot().error??'',/game version/);
-  const malformed=new FakeTransport(request=>{if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/matches')return ok({matches:[]});if(request.path.includes(MATCH_ID))return ok({...chessView(),state:{...chessView().state,board:[null]}});return Promise.reject(new Error('unexpected'));});
+  const malformed=new FakeTransport(request=>{if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});if(request.path.includes(MATCH_ID))return ok({...chessView(),state:{...chessView().state,board:[null]}});return Promise.reject(new Error('unexpected'));});
   const projectionClient=new LanMultiplayerClient(()=>malformed,createMemoryVault());t.after(()=>projectionClient.changeServer());await projectionClient.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'chess.casual.v1','PAIR');
   await assert.rejects(projectionClient.openMatch(MATCH_ID));assert.equal(projectionClient.getSnapshot().stage,'home');
   const invalidClient=new LanMultiplayerClient(()=>{throw new Error('transport must not be created');},createMemoryVault());t.after(()=>invalidClient.changeServer());
   await assert.rejects(invalidClient.connect({host:'example.com',port:443,certificatePin:PIN},'chess.casual.v1'));assert.equal(invalidClient.getSnapshot().stage,'setup');assert.match(invalidClient.getSnapshot().error??'',/local server address/);
   await assert.rejects(invalidClient.connect({host:'127.0.0.1',port:8443,certificatePin:'not-a-pin'},'chess.casual.v1'));assert.equal(invalidClient.getSnapshot().stage,'setup');assert.match(invalidClient.getSnapshot().error??'',/certificate PIN/);
-  const chessOnly=new FakeTransport(request=>{if(request.path==='/v1/server')return ok({...identity,games:[identity.games[0]]});if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/matches')return ok({matches:[]});return Promise.reject(new Error('unexpected'));});
+  const chessOnly=new FakeTransport(request=>{if(request.path==='/v1/server')return ok({...identity,games:[identity.games[0]]});if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});return Promise.reject(new Error('unexpected'));});
   const selectionClient=new LanMultiplayerClient(()=>chessOnly,createMemoryVault());t.after(()=>selectionClient.changeServer());await selectionClient.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'chess.casual.v1','PAIR');
   await assert.rejects(selectionClient.selectGame('checkers.american.v1'));assert.equal(selectionClient.getSnapshot().gameId,'chess.casual.v1');assert.equal(selectionClient.getSnapshot().stage,'home');
 });
@@ -173,7 +173,7 @@ test('delayed resume and pairing callbacks cannot write credentials after a serv
   const stored=credentials(),vault:CredentialVault={async load(key){return key.includes(':8443|')?stored:null;},async save(key){saved.push(key);},async remove(){}};
   const client=new LanMultiplayerClient(connection=>new FakeTransport(async request=>{
     if(request.path==='/v1/server')return ok({...identity,serverName:`Server ${connection.port}`});if(request.path==='/v1/sessions/resume'){await resumeGate;return ok(stored,201);}
-    if(request.path==='/v1/pairings/redeem'){await pairGate;return ok({...stored,playerId:'66666666-6666-4666-8666-666666666666'},201);}if(request.path==='/v1/matches')return ok({matches:[]});throw new Error('unexpected');
+    if(request.path==='/v1/pairings/redeem'){await pairGate;return ok({...stored,playerId:'66666666-6666-4666-8666-666666666666'},201);}if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});throw new Error('unexpected');
   }),vault);t.after(()=>client.changeServer());
   const oldResume=client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'chess.casual.v1');await delay(10);client.changeServer();releaseResume();await oldResume;assert.deepEqual(saved,[]);
   const oldPair=client.connect({host:'127.0.0.1',port:8444,certificatePin:PIN},'chess.casual.v1','PAIR');await delay(10);client.changeServer();releasePair();await oldPair;assert.deepEqual(saved,[]);assert.equal(client.getSnapshot().stage,'setup');
@@ -183,7 +183,7 @@ test('pause during delivery retries the original command and game selection cann
   let release!:()=>void,calls=0;const gate=new Promise<void>(resolve=>{release=resolve;});const bodies:unknown[]=[],createdGames:string[]=[];
   const roomFor=(gameId:string)=>({id:ROOM_ID,gameId,status:'lobby',hostPlayerId:HOST_ID,members:[{playerId:HOST_ID,displayName:'Player',role:'host',ready:false,seatIndex:null,actorId:null}],minSeats:2,maxSeats:2});
   const transport=new FakeTransport(async request=>{
-    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/matches')return ok({matches:[]});if(request.path.startsWith(`/v1/matches/${MATCH_ID}?`))return ok(chessView(calls?1:0));
+    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});if(request.path.startsWith(`/v1/matches/${MATCH_ID}?`))return ok(chessView(calls?1:0));
     if(request.path.endsWith('/actions')){bodies.push(request.body);calls+=1;if(calls===1){await gate;throw new Error('paused');}return ok({status:'accepted',commandId:'cmd_pause',revision:1});}
     if(request.path==='/v1/rooms'){const gameId=(request.body as {gameId:string}).gameId;createdGames.push(gameId);return ok({room:roomFor(gameId),roomCode:'ABCDEFGH23'},201);}throw new Error(`unexpected ${request.path}`);
   });
@@ -201,7 +201,7 @@ test('Capture client validates eight-seat rooms and projections, and owns a lost
   const transport=new FakeTransport(async request=>{
     if(request.path==='/v1/server')return ok(identity);
     if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);
-    if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});
     if(request.path==='/v1/rooms')return ok({room,roomCode:'ABCDEFGH23'},201);
     if(request.path===`/v1/rooms/${ROOM_ID}/computers/7`)return ok(room);
     if(request.path.startsWith(`/v1/matches/${MATCH_ID}?`))return ok(captureView(revision));
@@ -218,7 +218,7 @@ test('Capture client validates eight-seat rooms and projections, and owns a lost
   assert.equal(botCalls,2,'concurrent explicit retry is single-flight');assert.deepEqual(botBodies[1],botBodies[0]);assert.equal(client.getSnapshot().pending,null);
 
   const unsafe=new FakeTransport(request=>{
-    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});
     if(request.path.includes(MATCH_ID)){const view=captureView();const state={...(view.state as unknown as Record<string,unknown>),deck:[]};return ok({...view,state});}
     return Promise.reject(new Error('unexpected'));
   });
@@ -236,7 +236,7 @@ test('Capture client forwards the additive Shattered Reaches identity when creat
   const transport=new FakeTransport(async request=>{
     if(request.path==='/v1/server')return ok(identity);
     if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);
-    if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});
     if(request.path==='/v1/rooms'){created=request.body;return ok({room,roomCode:'ABCDEFGH23'},201);}
     throw new Error(`unexpected ${request.path}`);
   });
@@ -371,4 +371,37 @@ test('exact-loopback TLS client starts every two-to-eight-seat Capture mix and s
       captureClient.leaveScreen();
     }
   }finally{client?.changeServer();await server.close();}
+});
+
+test('restarted clients discover unfinished lobbies and all board games reconcile terminal draw and resignation phases', {timeout:45_000}, async()=>{
+  const tls=await tlsMaterial(),registry=createProductionRegistry();
+  const lobby=new LobbyService(services.pool,services.identities,registry,services.identities.hasher);
+  const coordinator=new MatchCoordinator(services.pool,services.identities,registry,services.identities.hasher);
+  const server=new LoopbackTlsTransport({tls,allowedOrigin:'http://127.0.0.1:18081',serverName:'Resume and terminal integration',identities:services.identities,lobby,coordinator,limits:{rateLimitPerMinute:10_000}});
+  const listener=await server.listen(),vault=createMemoryVault();let host:LanMultiplayerClient|undefined,guest:LanMultiplayerClient|undefined,hostCommand=0,guestCommand=0;
+  try{
+    const leaf=new X509Certificate(tls.cert),pin=`sha256/${createHash('sha256').update(leaf.publicKey.export({type:'spki',format:'der'})).digest('base64')}`;
+    const connection:ServerConnection={host:'127.0.0.1',port:listener.port,certificatePin:pin};
+    const hostTransport=new HttpsClientTransport(listener.origin,tls.cert),guestTransport=new HttpsClientTransport(listener.origin,tls.cert);
+    const makeHost=()=>new LanMultiplayerClient(()=>hostTransport,vault,()=>`resume_host_${++hostCommand}`,60_000);
+    host=makeHost();guest=new LanMultiplayerClient(()=>guestTransport,createMemoryVault(),()=>`resume_guest_${++guestCommand}`,60_000);
+    const hostCode=await services.identities.issuePairingCode('Resume host'),guestCode=await services.identities.issuePairingCode('Resume guest');
+    await host.connect(connection,'chess.casual.v1',hostCode.pairingCode);await guest.connect(connection,'chess.casual.v1',guestCode.pairingCode);
+    for(const gameId of ['chess.casual.v1','checkers.american.v1','capture-globe.conquest.v1'] as const){
+      await host.selectGame(gameId);await guest.selectGame(gameId);await host.createRoom();
+      const roomId=host.getSnapshot().room!.id,roomCode=host.getSnapshot().roomCode!,expectedServerId=host.getSnapshot().server!.serverId;
+      host.changeServer();host=makeHost();assert.equal(host.getSnapshot().stage,'setup');
+      await host.connect(connection,gameId,undefined,'Resume host',expectedServerId);
+      assert.equal(host.getSnapshot().stage,'home');assert.equal(host.getSnapshot().room,null);assert.ok(host.getSnapshot().rooms.some(room=>room.roomId===roomId));
+      await host.openRoom(roomId);assert.equal(host.getSnapshot().stage,'lobby');await guest.joinRoom(roomCode);
+      await host.claimSeat(0);await guest.claimSeat(1);await host.setReady(true);await guest.setReady(true);await host.startMatch();await guest.reconnect();
+      assert.equal(guest.getSnapshot().stage,'match');await host.sendLifecycle({type:'draw.offer'});await guest.reconcile();await guest.sendLifecycle({type:'draw.accept'});await host.reconcile();
+      for(const client of [host,guest]){assert.equal(client.getSnapshot().pending,null);assert.equal(client.getSnapshot().match?.lifecycle,'completed');assert.deepEqual(client.getSnapshot().match?.phase,{id:'completed',eligibleActors:[],pendingActors:[]});assert.deepEqual(client.getSnapshot().match?.availableActions,[]);}
+      if(gameId==='capture-globe.conquest.v1')assert.equal((host.getSnapshot().match!.state as {phase:string}).phase,'trade','agreed draw keeps canonical game state frozen');
+      await host.sendLifecycle({type:'rematch.offer',swapSeats:false});await guest.reconcile();await guest.sendLifecycle({type:'rematch.accept'});await host.reconcile();
+      const rematchId=host.getSnapshot().match!.controls.rematchMatchId!;assert.ok(rematchId);await host.openMatch(rematchId);await guest.openMatch(rematchId);
+      await host.sendLifecycle({type:'resign'});await guest.reconcile();
+      assert.equal(host.getSnapshot().match?.lifecycle,'completed');assert.equal(guest.getSnapshot().match?.lifecycle,'completed');assert.equal(host.getSnapshot().pending,null);
+    }
+  }finally{host?.changeServer();guest?.changeServer();await server.close();}
 });

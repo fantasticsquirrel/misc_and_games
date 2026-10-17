@@ -1,6 +1,7 @@
 import type { JsonValue } from '@little-game-hub/game-core';
 import type { Pool, PoolClient } from 'pg';
 import { transaction } from './database.js';
+import { DISCOVERY_PAGE_SIZE, validateDiscoveryCursor, type DiscoveryCursor } from './discovery.js';
 import { DomainError } from './errors.js';
 import { IdentityService, type AuthenticatedSession } from './identity.js';
 import { authoritativeGameSettings, GameRegistry } from './modules.js';
@@ -317,8 +318,8 @@ export class LobbyService {
       if (!room) throw new DomainError('room-not-found', 404);
       // Room-first serialization makes this recheck observe a concurrently started match.
       // Rematch acceptance never locks the original room, avoiding a room/match inversion.
-      const matches = await client.query<{ id: string; lifecycle: 'active' | 'completed' | 'abandoned' }>(
-        'SELECT id, lifecycle FROM matches WHERE room_id = $1 FOR UPDATE', [roomId],
+      const matches = await client.query<{ id: string; lifecycle: 'active' | 'completed' | 'abandoned'; game_id: string; canonical_state: unknown; module_version: string; rules_version: string; state_schema_version: string }>(
+        'SELECT id, lifecycle, game_id, canonical_state, module_version, rules_version, state_schema_version FROM matches WHERE room_id = $1 FOR UPDATE', [roomId],
       );
       const membership = await client.query<{
         active: boolean; leave_result: LeaveRoomResult | null; membership_generation: number;
@@ -344,15 +345,23 @@ export class LobbyService {
         return member.leave_result;
       }
 
-      const activeMatchIds = matches.rows.filter(match => match.lifecycle === 'active').map(match => match.id);
-      if (activeMatchIds.length) {
-        const actor = await client.query(
-          `SELECT 1 FROM match_seats
-            WHERE match_id = ANY($1::uuid[]) AND player_id = $2 AND revoked_at IS NULL
-            LIMIT 1 FOR SHARE`,
-          [activeMatchIds, session.playerId],
+      for (const match of matches.rows.filter(candidate => candidate.lifecycle === 'active')) {
+        const actor = await client.query<{ actor_id: string }>(
+          `SELECT actor_id FROM match_seats
+            WHERE match_id = $1 AND player_id = $2 AND revoked_at IS NULL FOR SHARE`,
+          [match.id, session.playerId],
         );
-        if (actor.rowCount) throw new DomainError('active-match-requires-resign', 409);
+        if (!actor.rows[0]) continue;
+        const module = this.registry.get(match.game_id);
+        if (module.manifest.moduleVersion !== match.module_version || module.manifest.rulesVersion !== match.rules_version
+          || module.manifest.stateSchemaVersion !== match.state_schema_version) throw new Error('Pinned match module version is unavailable');
+        const decoded = module.deserializeState(match.canonical_state);
+        if (!decoded.valid) throw new Error('Persisted match state failed module validation');
+        // Off-turn actors still participate. Only the module can establish that a
+        // historical seat is eliminated/resigned and safe to revoke.
+        if (module.isActorActive?.(decoded.state, actor.rows[0].actor_id) ?? true) {
+          throw new DomainError('active-match-requires-resign', 409);
+        }
       }
 
       await client.query('DELETE FROM room_seats WHERE room_id = $1 AND player_id = $2', [roomId, session.playerId]);
@@ -414,6 +423,35 @@ export class LobbyService {
        VALUES ($1, $2, $3, $4, $5::jsonb)`,
       [roomId, playerId, commandId, membershipGeneration, JSON.stringify(result)],
     );
+  }
+
+  async listRooms(sessionToken: string, cursor?: DiscoveryCursor): Promise<{
+    readonly rooms: readonly { readonly roomId: string; readonly gameId: string; readonly status: 'lobby' | 'started'; readonly createdAt: string; readonly matchId?: string }[];
+    readonly nextCursor: DiscoveryCursor | null;
+  }> {
+    validateDiscoveryCursor(cursor);
+    return transaction(this.pool, async client => {
+      const session = await this.identities.lockSession(client, sessionToken);
+      const result = await client.query<{
+        id: string; game_id: string; status: 'lobby' | 'started'; created_at: Date; cursor_time: string; match_id: string | null;
+      }>(
+        `SELECT r.id, r.game_id, r.status, r.created_at, mt.id AS match_id,
+                to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
+           FROM rooms r JOIN room_members rm ON rm.room_id = r.id
+           LEFT JOIN matches mt ON mt.room_id = r.id
+          WHERE rm.player_id = $1 AND rm.active AND r.status IN ('lobby', 'started')
+            AND ($2::timestamptz IS NULL OR (r.created_at, r.id) < ($2::timestamptz, $3::uuid))
+          ORDER BY r.created_at DESC, r.id DESC LIMIT $4 FOR SHARE OF r, rm`,
+        [session.playerId, cursor?.createdAt ?? null, cursor?.id ?? null, DISCOVERY_PAGE_SIZE + 1],
+      );
+      await this.identities.assertSessionCurrent(client, session.sessionId);
+      const rows = result.rows.slice(0, DISCOVERY_PAGE_SIZE), last = rows.at(-1);
+      return {
+        rooms: rows.map(row => ({ roomId: row.id, gameId: row.game_id, status: row.status,
+          createdAt: row.created_at.toISOString(), ...(row.match_id ? { matchId: row.match_id } : {}) })),
+        nextCursor: result.rows.length > DISCOVERY_PAGE_SIZE && last ? { createdAt: last.cursor_time, id: last.id } : null,
+      };
+    });
   }
 
   async getRoom(sessionToken: string, roomId: string): Promise<RoomView> {
