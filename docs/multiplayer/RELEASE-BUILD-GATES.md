@@ -1,11 +1,24 @@
 # Android and household-LAN release gates
 
+> **Historical recovery checkpoint, not the current release summary.** The proof
+> and environment limits below were recorded on October 17, 2026 and are retained
+> as dated evidence. For the later viewer/native validation, read the
+> [October 18 view-mode verification](VIEW-MODE-VERIFICATION-2026-10-18.md) and
+> [current release checklist](RELEASE-CHECKLIST.md). The current server uses
+> **protocol 3 and migrations 001–006**, including viewer membership; its
+> [Ubuntu host guide](../../deploy/lan-server/desktop/README.md) records the
+> Node 22.23.3 runtime checkpoint and remaining real-host/device/security gates.
+> The Ubuntu launcher source is preserved at
+> [commit b158264b](https://github.com/fantasticsquirrel/misc_and_games/commit/b158264befc307416ab58fbe388ba22a995f6cea).
+> These later checks do not establish signed-app or household deployment readiness,
+> and do not change the provenance or test results of this historical checkpoint.
+
 Checked on 2026-10-17 against the frozen recovery candidate. This supplements
 [the recovery verification record](RECOVERY-VERIFICATION-2026-10-17.md),
 [Android distribution instructions](../android-build.md), and
 [the operations runbook](OPERATIONS.md). It does not declare a release ready.
 
-## Current proof and limits
+## Historical proof and limits (October 17, 2026)
 
 - The recorded recovery candidate passed eight workspace typechecks, 82 mobile
   Jest suites / 1,400 tests, 23 root checks, server compilation and 13 pure server
@@ -175,11 +188,14 @@ Hermes application code, no fixture/development flags or embedded secrets, and
 no forbidden permissions/backup/orientation restriction. Require separate
 per-ABI ELF alignment/16-KiB runtime checks; ZIP alignment alone is insufficient.
 
-The prepared local server archive is an unsigned protocol-2 candidate with all
-three production games and migrations 001–005. Its checksum/provenance is in
-the recovery record. A checksum is not a publisher signature. Deliver the
-protocol-2 app and server together only after the release gates; a server-only
-household upgrade can strand the previous app.
+The recovery checkpoint recorded here prepared an unsigned protocol-2 server
+candidate with all three production games and migrations 001–005; its historical
+checksum/provenance remains in the recovery record. That candidate is superseded
+for prospective use by the protocol-3 viewer/server work linked above. Do not use
+these historical protocol-2 pairing instructions for the current server. A
+checksum is not a publisher signature. A current, matching protocol-3 app and
+server must pass their release gates together; a server-only household upgrade
+can strand the previous app.
 
 ## Service, browser, host and physical-device gates
 
