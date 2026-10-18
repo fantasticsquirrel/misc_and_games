@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { transaction } from './database.js';
 import { DISCOVERY_PAGE_SIZE, validateDiscoveryCursor, type DiscoveryCursor } from './discovery.js';
 import { DomainError } from './errors.js';
-import { IdentityService, type AuthenticatedSession } from './identity.js';
+import { IdentityService } from './identity.js';
 import { authoritativeGameSettings, GameRegistry } from './modules.js';
 import {
   createRoomCode,
@@ -13,6 +13,9 @@ import {
   type SecretHasher,
 } from './security.js';
 
+export type RoomRole = 'host' | 'member' | 'viewer';
+export type RoomJoinMode = 'player' | 'viewer';
+
 export interface RoomView {
   readonly id: string;
   readonly gameId: string;
@@ -21,7 +24,7 @@ export interface RoomView {
   readonly members: readonly {
     readonly playerId: string;
     readonly displayName: string;
-    readonly role: 'host' | 'member';
+    readonly role: RoomRole;
     readonly ready: boolean;
     readonly seatIndex: number | null;
     readonly actorId: string | null;
@@ -96,39 +99,111 @@ export class LobbyService {
     return { roomCode, room: await this.getRoom(sessionToken, roomId) };
   }
 
-  async joinRoom(sessionToken: string, roomCode: string): Promise<RoomView> {
+  async joinRoom(sessionToken: string, roomCode: string, mode: RoomJoinMode = 'player'): Promise<RoomView> {
+    if (mode !== 'player' && mode !== 'viewer') throw new DomainError('invalid-request', 400);
     if (!validRoomCode(roomCode)) throw new DomainError('invalid-room-code', 404);
     const roomId = await transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
       const result = await client.query<{
-        id: string; status: string; expired: boolean; max_members: number;
+        id: string; status: string; expired: boolean; max_members: number; max_seats: number; game_id: string;
       }>(
-        `SELECT id, status, max_members, code_expires_at <= clock_timestamp() AS expired
+        `SELECT id, status, max_members, max_seats, game_id, code_expires_at <= clock_timestamp() AS expired
            FROM rooms WHERE code_hash = $1 FOR UPDATE`,
         [this.hasher.hash('room', roomCode)],
       );
       const room = result.rows[0];
       if (!room) throw new DomainError('invalid-room-code', 404);
       if (room.expired) throw new DomainError('room-code-expired', 410);
-      if (room.status !== 'lobby') throw new DomainError('room-not-joinable', 409);
-      const existing = await client.query<{ active: boolean }>(
-        'SELECT active FROM room_members WHERE room_id = $1 AND player_id = $2 FOR UPDATE',
+      if (room.status === 'closed') throw new DomainError('room-not-joinable', 409);
+      if (mode === 'viewer' && this.registry.get(room.game_id).manifest.spectatorPolicy !== 'allowed') {
+        throw new DomainError('spectating-forbidden', 403);
+      }
+      const existing = await client.query<{ active: boolean; role: RoomRole }>(
+        'SELECT active, role FROM room_members WHERE room_id = $1 AND player_id = $2 FOR UPDATE',
         [room.id, session.playerId],
       );
       if (existing.rows[0]?.active) {
+        if ((existing.rows[0].role === 'viewer') !== (mode === 'viewer')) {
+          throw new DomainError('membership-mode-conflict', 409);
+        }
+        if (mode === 'player' && room.status !== 'lobby') throw new DomainError('room-not-joinable', 409);
         await this.identities.assertSessionCurrent(client, session.sessionId);
         return room.id;
       }
-      const count = await client.query<{ count: string }>(
-        'SELECT count(*)::text AS count FROM room_members WHERE room_id = $1 AND active',
+      if (mode === 'player' && room.status !== 'lobby') throw new DomainError('room-not-joinable', 409);
+      const count = await client.query<{ count: string; viewers: string }>(
+        "SELECT count(*)::text AS count, count(*) FILTER (WHERE role = 'viewer')::text AS viewers FROM room_members WHERE room_id = $1 AND active",
         [room.id],
       );
       if (Number(count.rows[0]?.count ?? 0) >= room.max_members) throw new DomainError('room-capacity-reached', 409);
+      if (mode === 'viewer' && Number(count.rows[0]?.viewers ?? 0) >= room.max_members - room.max_seats) {
+        throw new DomainError('room-capacity-reached', 409);
+      }
       await client.query(
         `INSERT INTO room_members (room_id, player_id, role, active, ready)
-         VALUES ($1, $2, 'member', true, false)
+         VALUES ($1, $2, $3, true, false)
          ON CONFLICT (room_id, player_id) DO UPDATE
-           SET active = true, ready = false, role = 'member', left_at = NULL, leave_result = NULL,
+           SET active = true, ready = false, role = EXCLUDED.role, left_at = NULL, leave_result = NULL,
+               membership_generation = room_members.membership_generation + 1`,
+        [room.id, session.playerId, mode === 'viewer' ? 'viewer' : 'member'],
+      );
+      await this.identities.assertSessionCurrent(client, session.sessionId);
+      return room.id;
+    });
+    return this.getRoom(sessionToken, roomId);
+  }
+
+  /** Explicitly continue watching a committed rematch; this never transfers a player seat. */
+  async watchRematch(sessionToken: string, sourceMatchId: string): Promise<RoomView> {
+    const roomId = await transaction(this.pool, async client => {
+      const session = await this.identities.lockSession(client, sessionToken);
+      const source = await client.query<{ room_id: string }>('SELECT room_id FROM matches WHERE id = $1', [sourceMatchId]);
+      if (!source.rows[0]) throw new DomainError('match-not-found', 404);
+      // Match room identity is immutable. Follow leave's room -> match -> membership
+      // order, then lock the later rematch room. SHARE on the source blocks leave
+      // without conflicting with discovery's reverse-chronological SHARE locks.
+      // Rematch creation never locks the original room.
+      await client.query('SELECT id FROM rooms WHERE id = $1 FOR SHARE', [source.rows[0].room_id]);
+      const linked = await client.query<{ rematch_match_id: string | null }>(
+        `SELECT rl.rematch_match_id FROM matches m LEFT JOIN rematch_links rl ON rl.original_match_id = m.id
+          WHERE m.id = $1 FOR SHARE OF m`, [sourceMatchId],
+      );
+      const member = await client.query<{ active: boolean; role: RoomRole }>(
+        'SELECT active, role FROM room_members WHERE room_id = $1 AND player_id = $2 FOR SHARE',
+        [source.rows[0].room_id, session.playerId],
+      );
+      if (!member.rows[0]?.active) throw new DomainError('membership-required', 403);
+      if (member.rows[0].role !== 'viewer') throw new DomainError('membership-mode-conflict', 409);
+      const rematchId = linked.rows[0]?.rematch_match_id;
+      if (!rematchId) throw new DomainError('rematch-unavailable', 409);
+      const target = await client.query<{ id: string; status: string; game_id: string; max_members: number; max_seats: number }>(
+        `SELECT r.id, r.status, r.game_id, r.max_members, r.max_seats FROM rooms r JOIN matches m ON m.room_id = r.id
+          WHERE m.id = $1 FOR UPDATE OF r`, [rematchId],
+      );
+      const room = target.rows[0];
+      if (!room || room.status === 'closed') throw new DomainError('room-not-joinable', 409);
+      if (this.registry.get(room.game_id).manifest.spectatorPolicy !== 'allowed') throw new DomainError('spectating-forbidden', 403);
+      const existing = await client.query<{ active: boolean; role: RoomRole }>(
+        'SELECT active, role FROM room_members WHERE room_id = $1 AND player_id = $2 FOR UPDATE',
+        [room.id, session.playerId],
+      );
+      if (existing.rows[0]?.active) {
+        if (existing.rows[0].role !== 'viewer') throw new DomainError('membership-mode-conflict', 409);
+        await this.identities.assertSessionCurrent(client, session.sessionId);
+        return room.id;
+      }
+      const count = await client.query<{ count: string; viewers: string }>(
+        "SELECT count(*)::text AS count, count(*) FILTER (WHERE role = 'viewer')::text AS viewers FROM room_members WHERE room_id = $1 AND active", [room.id],
+      );
+      if (Number(count.rows[0]?.count ?? 0) >= room.max_members) throw new DomainError('room-capacity-reached', 409);
+      if (Number(count.rows[0]?.viewers ?? 0) >= room.max_members - room.max_seats) {
+        throw new DomainError('room-capacity-reached', 409);
+      }
+      await client.query(
+        `INSERT INTO room_members (room_id, player_id, role, active, ready)
+         VALUES ($1, $2, 'viewer', true, false)
+         ON CONFLICT (room_id, player_id) DO UPDATE
+           SET active = true, ready = false, role = 'viewer', left_at = NULL, leave_result = NULL,
                membership_generation = room_members.membership_generation + 1`,
         [room.id, session.playerId],
       );
@@ -185,6 +260,7 @@ export class LobbyService {
     await transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
       const room = await this.#lockLobby(client, roomId);
+      await this.#lockMembership(client, roomId, session.playerId);
       if (room.host_player_id !== session.playerId) throw new DomainError('host-required', 403);
       if (seatIndex >= room.max_seats) throw new DomainError('seat-out-of-range', 400);
       const module = this.registry.get(room.game_id);
@@ -238,19 +314,20 @@ export class LobbyService {
     return transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
       const room = await this.#lockLobby(client, roomId);
+      await this.#lockMembership(client, roomId, session.playerId);
       if (room.host_player_id !== session.playerId) throw new DomainError('host-required', 403);
       const seats = await client.query<{
         seat_index: number; actor_id: string; player_id: string | null; seat_kind: 'human' | 'computer';
-        ai_level: 1 | 2 | 3 | 4 | 5 | null; ready: boolean | null; active: boolean | null;
+        ai_level: 1 | 2 | 3 | 4 | 5 | null; ready: boolean | null; active: boolean | null; role: RoomRole | null;
       }>(
-        `SELECT s.seat_index, s.actor_id, s.player_id, s.seat_kind, s.ai_level, m.ready, m.active
+        `SELECT s.seat_index, s.actor_id, s.player_id, s.seat_kind, s.ai_level, m.ready, m.active, m.role
            FROM room_seats s LEFT JOIN room_members m ON m.room_id = s.room_id AND m.player_id = s.player_id
           WHERE s.room_id = $1 ORDER BY s.seat_index FOR UPDATE OF s`,
         [roomId],
       );
       if (seats.rowCount === null || seats.rowCount < room.min_seats || seats.rowCount > room.max_seats
         || !seats.rows.some(seat => seat.seat_kind === 'human')
-        || seats.rows.some(seat => seat.seat_kind === 'human' ? !seat.active || !seat.ready || !seat.player_id : seat.ai_level === null)) {
+        || seats.rows.some(seat => seat.seat_kind === 'human' ? !seat.active || !seat.ready || !seat.player_id || seat.role === 'viewer' : seat.ai_level === null)) {
         throw new DomainError('players-not-ready', 409);
       }
 
@@ -322,9 +399,9 @@ export class LobbyService {
         'SELECT id, lifecycle, game_id, canonical_state, module_version, rules_version, state_schema_version FROM matches WHERE room_id = $1 FOR UPDATE', [roomId],
       );
       const membership = await client.query<{
-        active: boolean; leave_result: LeaveRoomResult | null; membership_generation: number;
+        active: boolean; role: RoomRole; leave_result: LeaveRoomResult | null; membership_generation: number;
       }>(
-        'SELECT active, leave_result, membership_generation FROM room_members WHERE room_id = $1 AND player_id = $2 FOR UPDATE',
+        'SELECT active, role, leave_result, membership_generation FROM room_members WHERE room_id = $1 AND player_id = $2 FOR UPDATE',
         [roomId, session.playerId],
       );
       const member = membership.rows[0];
@@ -343,6 +420,23 @@ export class LobbyService {
         await this.#insertLeaveReceipt(client, roomId, session.playerId, commandId, member.membership_generation, member.leave_result);
         await this.identities.assertSessionCurrent(client, session.sessionId);
         return member.leave_result;
+      }
+
+      // A viewer departure only changes that viewing membership and its receipt.
+      // Historical seats must never make a rejoined viewer resign or affect a game.
+      if (member.role === 'viewer') {
+        const result: LeaveRoomResult = {
+          left: true, roomId, roomStatus: room.status,
+          hostPlayerId: room.status === 'closed' ? null : room.host_player_id,
+        };
+        await client.query(
+          `UPDATE room_members SET active = false, ready = false, left_at = clock_timestamp(), leave_result = $3::jsonb
+            WHERE room_id = $1 AND player_id = $2`,
+          [roomId, session.playerId, JSON.stringify(result)],
+        );
+        await this.#insertLeaveReceipt(client, roomId, session.playerId, commandId, member.membership_generation, result);
+        await this.identities.assertSessionCurrent(client, session.sessionId);
+        return result;
       }
 
       for (const match of matches.rows.filter(candidate => candidate.lifecycle === 'active')) {
@@ -378,7 +472,7 @@ export class LobbyService {
       );
       const remaining = await client.query<{ player_id: string }>(
         `SELECT player_id FROM room_members
-          WHERE room_id = $1 AND active
+          WHERE room_id = $1 AND active AND role <> 'viewer'
           ORDER BY joined_at, player_id
           LIMIT 1 FOR UPDATE`,
         [roomId],
@@ -389,12 +483,20 @@ export class LobbyService {
         status = 'closed';
         hostPlayerId = null;
         await client.query("UPDATE rooms SET status = 'closed' WHERE id = $1", [roomId]);
+        // Closing the last participant's room also ends every viewing membership.
+        // Keep a closed leave result so a viewer's later explicit Stop watching is
+        // safe and idempotent rather than changing the room or host again.
+        await client.query(
+          `UPDATE room_members SET active = false, ready = false, left_at = clock_timestamp(), leave_result = $2::jsonb
+            WHERE room_id = $1 AND active AND role = 'viewer'`,
+          [roomId, JSON.stringify({ left: true, roomId, roomStatus: 'closed', hostPlayerId: null })],
+        );
       } else if (room.host_player_id === session.playerId) {
         hostPlayerId = remaining.rows[0].player_id;
         await client.query('UPDATE rooms SET host_player_id = $2 WHERE id = $1', [roomId, hostPlayerId]);
         await client.query(
           `UPDATE room_members SET role = CASE WHEN player_id = $2 THEN 'host' ELSE 'member' END
-            WHERE room_id = $1 AND active`,
+            WHERE room_id = $1 AND active AND role <> 'viewer'`,
           [roomId, hostPlayerId],
         );
       }
@@ -426,16 +528,16 @@ export class LobbyService {
   }
 
   async listRooms(sessionToken: string, cursor?: DiscoveryCursor): Promise<{
-    readonly rooms: readonly { readonly roomId: string; readonly gameId: string; readonly status: 'lobby' | 'started'; readonly createdAt: string; readonly matchId?: string }[];
+    readonly rooms: readonly { readonly roomId: string; readonly gameId: string; readonly status: 'lobby' | 'started'; readonly role: RoomRole; readonly createdAt: string; readonly matchId?: string }[];
     readonly nextCursor: DiscoveryCursor | null;
   }> {
     validateDiscoveryCursor(cursor);
     return transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
       const result = await client.query<{
-        id: string; game_id: string; status: 'lobby' | 'started'; created_at: Date; cursor_time: string; match_id: string | null;
+        id: string; game_id: string; status: 'lobby' | 'started'; role: RoomRole; created_at: Date; cursor_time: string; match_id: string | null;
       }>(
-        `SELECT r.id, r.game_id, r.status, r.created_at, mt.id AS match_id,
+        `SELECT r.id, r.game_id, r.status, rm.role, r.created_at, mt.id AS match_id,
                 to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
            FROM rooms r JOIN room_members rm ON rm.room_id = r.id
            LEFT JOIN matches mt ON mt.room_id = r.id
@@ -447,7 +549,7 @@ export class LobbyService {
       await this.identities.assertSessionCurrent(client, session.sessionId);
       const rows = result.rows.slice(0, DISCOVERY_PAGE_SIZE), last = rows.at(-1);
       return {
-        rooms: rows.map(row => ({ roomId: row.id, gameId: row.game_id, status: row.status,
+        rooms: rows.map(row => ({ roomId: row.id, gameId: row.game_id, status: row.status, role: row.role,
           createdAt: row.created_at.toISOString(), ...(row.match_id ? { matchId: row.match_id } : {}) })),
         nextCursor: result.rows.length > DISCOVERY_PAGE_SIZE && last ? { createdAt: last.cursor_time, id: last.id } : null,
       };
@@ -487,11 +589,12 @@ export class LobbyService {
   }
 
   async #lockMembership(client: PoolClient, roomId: string, playerId: string): Promise<void> {
-    const result = await client.query<{ active: boolean }>(
-      'SELECT active FROM room_members WHERE room_id = $1 AND player_id = $2 FOR SHARE',
+    const result = await client.query<{ active: boolean; role: RoomRole }>(
+      'SELECT active, role FROM room_members WHERE room_id = $1 AND player_id = $2 FOR SHARE',
       [roomId, playerId],
     );
     if (!result.rows[0]?.active) throw new DomainError('membership-required', 403);
+    if (result.rows[0].role === 'viewer') throw new DomainError('viewer-read-only', 403);
   }
 
   async #roomView(client: PoolClient, roomId: string): Promise<RoomView> {
@@ -506,13 +609,13 @@ export class LobbyService {
     const room = roomResult.rows[0];
     if (!room) throw new DomainError('room-not-found', 404);
     const members = await client.query<{
-      player_id: string; display_name: string; role: 'host' | 'member'; ready: boolean;
+      player_id: string; display_name: string; role: RoomRole; ready: boolean;
       seat_index: number | null; actor_id: string | null;
     }>(
       `SELECT m.player_id, p.display_name, m.role, m.ready, s.seat_index, s.actor_id
          FROM room_members m
          JOIN players p ON p.id = m.player_id
-         LEFT JOIN room_seats s ON s.room_id = m.room_id AND s.player_id = m.player_id
+         LEFT JOIN room_seats s ON s.room_id = m.room_id AND s.player_id = m.player_id AND m.role <> 'viewer'
         WHERE m.room_id = $1 AND m.active
         ORDER BY s.seat_index NULLS LAST, m.joined_at`,
       [roomId],

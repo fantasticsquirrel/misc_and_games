@@ -5,7 +5,7 @@ import { analyzeChess, createChess } from '../games/chess/engine';
 const PIN = `sha256/${'A'.repeat(43)}=`, PLAYER = '11111111-1111-4111-8111-111111111111', ROOM = '22222222-2222-4222-8222-222222222222', MATCH = '33333333-3333-4333-8333-333333333333';
 const connection = { host: '192.168.1.10', port: 8443, certificatePin: PIN };
 const credentials = { deviceCredential: `dev_${'D'.repeat(43)}`, sessionToken: `sess_${'S'.repeat(43)}`, sessionExpiresAt: new Date(Date.now() + 600_000).toISOString(), playerId: PLAYER, displayName: 'Alex' };
-const identity = { protocolVersion: 2, serverId: `lgh_${'B'.repeat(43)}`, serverName: 'Family server', certificatePin: PIN, games: Object.entries(SUPPORTED_GAMES).map(([gameId, value]) => ({ ...value, gameId, spectatorPolicy: 'allowed', clientCapabilities: [...value.capabilities] })) };
+const identity = { protocolVersion: 3, serverId: `lgh_${'B'.repeat(43)}`, serverName: 'Family server', certificatePin: PIN, games: Object.entries(SUPPORTED_GAMES).map(([gameId, value]) => ({ ...value, gameId, spectatorPolicy: 'allowed', clientCapabilities: [...value.capabilities] })) };
 const lobby: RoomView = { id: ROOM, gameId: 'chess.casual.v1', status: 'lobby', hostPlayerId: PLAYER, minSeats: 2, maxSeats: 2,
   members: [{ playerId: PLAYER, displayName: 'Alex', role: 'host', ready: false, seatIndex: 0, actorId: 'seat_1' }],
   seats: [{ seatIndex: 0, actorId: 'seat_1', kind: 'human', playerId: PLAYER, displayName: 'Alex', ready: false, aiLevel: null }] };
@@ -79,7 +79,7 @@ test('leaving and pausing rejects a delayed lobby result and leaves no timer own
 
 test('a restarted process restores authenticated room discovery but resumes a lobby only after explicit Open', async () => {
   const vault = createMemoryVault(), first = harness(vault); await first.client.connect(connection, 'chess.casual.v1', 'PAIR'); first.client.changeServer();
-  const next = harness(vault); next.state.rooms = [{ roomId: ROOM, gameId: 'chess.casual.v1', status: 'lobby', createdAt: '2026-10-17T00:00:00Z' }];
+  const next = harness(vault); next.state.rooms = [{ roomId: ROOM, gameId: 'chess.casual.v1', status: 'lobby', role: 'host', createdAt: '2026-10-17T00:00:00Z' }];
   expect(next.request).not.toHaveBeenCalled(); await next.client.connect(connection, 'chess.casual.v1');
   expect(next.request.mock.calls.filter(([input]) => input.path === '/v1/pairings/redeem')).toHaveLength(0);
   expect(next.client.getSnapshot().rooms).toHaveLength(1); expect(next.client.getSnapshot().stage).toBe('home'); expect(next.client.getSnapshot().room).toBeNull();

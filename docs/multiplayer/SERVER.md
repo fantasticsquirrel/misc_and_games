@@ -1,5 +1,34 @@
 # Authoritative server, app HTTP integration, and operations boundary
 
+## Current viewer authorization (18 October 2026)
+
+Protocol 3 and migration `006_viewer_membership.sql` introduce the explicit
+`viewer` room role. `POST /v1/rooms/join` accepts optional
+`mode: "player" | "viewer"` (omitted means player). Viewer admission works for a
+lobby or started room with the valid room code. Active membership cannot silently
+change modes. The bounded viewer quota reserves capacity for normal players.
+
+Every match read and mutation checks current membership before historical seats.
+A viewer always receives the spectator projection, no actions or lifecycle voting
+authority, and no private Capture cards. HTTP and socket commands share the same
+coordinator guard. Viewer-only departure changes their membership and departure
+receipt, never seats, game state, host, or room closure. Host succession ignores
+viewers; the last participant can close the room even while viewers remain.
+
+`POST /v1/matches/:sourceMatchId/watch-rematch` is a separate, explicit viewing
+operation. It derives the committed target from the server, rechecks active source
+viewer authorization, and admits only a viewer to the linked room. No supplied
+target, automatic transfer, seat, host role, or consent is accepted. Watched rooms
+are rediscovered through authenticated `GET /v1/rooms`, whose rows include role.
+
+The [view-mode plan](../plans/multiplayer-view-mode.md) defines the adversarial
+and concurrency acceptance matrix. Database-backed tests remain a release gate
+until run on a supported executor. The following dated milestone is historical;
+its earlier test counts and two-human lifecycle limits do not describe current
+multi-human Capture consent or prove the viewer extension.
+
+## Historical server milestone
+
 Date: 2026-10-12
 
 Status: **server/app integration plus operations-readiness software proof, not a release**. Phase A installed-device LAN tests remain **PENDING**. Nothing here claims that Android hardware, physical permitted/denied LAN, firewall, wrong-pin, background/resume, or internet-disconnected gates passed.

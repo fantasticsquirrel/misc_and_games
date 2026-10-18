@@ -67,7 +67,7 @@ test('HTTP actions and lifecycle commits immediately fan out viewer-specific upd
     spectator = await openWebSocket(listener.origin, tls.cert, match.spectator.sessionToken);
     actor.on('message', raw => actorMessages.push(JSON.parse(raw.toString())));
     spectator.on('message', raw => spectatorMessages.push(JSON.parse(raw.toString())));
-    for (const socket of [actor, spectator]) socket.send(JSON.stringify({ protocolVersion: 2, type: 'match.reconcile', matchId: match.matchId, knownRevision: 0 }));
+    for (const socket of [actor, spectator]) socket.send(JSON.stringify({ protocolVersion: 3, type: 'match.reconcile', matchId: match.matchId, knownRevision: 0 }));
     await waitFor(() => actorMessages.length === 1 && spectatorMessages.length === 1);
     const command = action(match.matchId, 'http_broadcast', 0);
     const committed = await httpsJson({ origin: listener.origin, method: 'POST', path: `/v1/matches/${match.matchId}/actions`,
@@ -94,14 +94,14 @@ test('HTTP actions and lifecycle commits immediately fan out viewer-specific upd
   } finally { actor?.close(); spectator?.close(); await transport.close(); }
 });
 
-test('the paired-upgrade handshake advertises protocol2 and protocol1 HTTP mutations create no receipts or state changes', async () => {
+test('the paired-upgrade handshake advertises protocol3 and old-protocol HTTP mutations create no receipts or state changes', async () => {
   const match = await setupMatch(services), tls = await tlsMaterial();
   const transport = new LoopbackTlsTransport({ tls, allowedOrigin: 'https://app.test', identities: services.identities,
     lobby: services.lobby, coordinator: services.coordinator });
   const listener = await transport.listen();
   try {
     const identity = await httpsJson({ origin: listener.origin, method: 'GET', path: '/v1/server', ca: tls.cert });
-    assert.equal((identity.body as { protocolVersion: number }).protocolVersion, 2);
+    assert.equal((identity.body as { protocolVersion: number }).protocolVersion, 3);
     const oldAction = { ...action(match.matchId, 'old_http_action', 0), protocolVersion: 1 };
     const oldLifecycle = { ...lifecycle(match.matchId, 'old_http_lifecycle', 0, { type: 'draw.offer' }), protocolVersion: 1 };
     const attempts = [
@@ -110,8 +110,8 @@ test('the paired-upgrade handshake advertises protocol2 and protocol1 HTTP mutat
       { path: `/v1/matches/${match.matchId}/computers/advance`, body: { protocolVersion: 1, type: 'match.computers.advance', matchId: match.matchId, commandId: 'old_http_bot', expectedRevision: 0 } },
       { path: `/v1/rooms/${match.roomId}/leave`, body: { protocolVersion: 1, type: 'room.leave', roomId: match.roomId, commandId: 'old_http_leave' } },
     ];
-    for (const attempt of attempts) {
-      const result = await httpsJson({ origin: listener.origin, method: 'POST', ca: tls.cert, token: match.host.sessionToken, ...attempt });
+    for (const protocolVersion of [1, 2]) for (const attempt of attempts) {
+      const result = await httpsJson({ origin: listener.origin, method: 'POST', ca: tls.cert, token: match.host.sessionToken, ...attempt, body: { ...attempt.body, protocolVersion } });
       assert.equal(result.status, 400);
     }
     const view = await services.coordinator.getMatchView(match.host.sessionToken, match.matchId);

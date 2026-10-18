@@ -23,7 +23,7 @@ const credentials = (playerId = HOST_ID): StoredCredentials => ({
   deviceCredential: `dev_${'D'.repeat(43)}`, sessionToken: `sess_${'S'.repeat(43)}`,
   sessionExpiresAt: new Date(Date.now() + 60_000).toISOString(), playerId, displayName: 'Player',
 });
-const identity = { protocolVersion: 2, serverId: SERVER_ID, serverName: 'Family server', certificatePin: PIN, games: [
+const identity = { protocolVersion: 3, serverId: SERVER_ID, serverName: 'Family server', certificatePin: PIN, games: [
   { gameId:'chess.casual.v1',moduleVersion:'1.0.0',rulesVersion:'casual-1',stateSchemaVersion:'1',playerCount:{min:2,max:2},spectatorPolicy:'allowed',clientCapabilities:['square-board','chess-casual-v1'] },
   { gameId:'checkers.american.v1',moduleVersion:'1.0.0',rulesVersion:'american-english-1',stateSchemaVersion:'1',playerCount:{min:2,max:2},spectatorPolicy:'allowed',clientCapabilities:['square-board','checkers-american-v1'] },
   { gameId:'capture-globe.conquest.v1',moduleVersion:'1.0.0',rulesVersion:'conquest-1',stateSchemaVersion:'1',playerCount:{min:2,max:8},spectatorPolicy:'allowed',clientCapabilities:['capture-map','capture-conquest-v1','private-hands','computer-seats','module-resignation','server-seeded-rng'] },

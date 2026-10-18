@@ -5,6 +5,7 @@ import { transaction } from './database.js';
 import { DISCOVERY_PAGE_SIZE, validateDiscoveryCursor, type DiscoveryCursor } from './discovery.js';
 import { DomainError } from './errors.js';
 import { IdentityService, type AuthenticatedSession } from './identity.js';
+import type { RoomRole } from './lobby.js';
 import { authoritativeGameSettings, GameRegistry, type RegisteredGameModule } from './modules.js';
 import { createRoomCode, randomId, secureRandom, stableJson, type SecretHasher } from './security.js';
 
@@ -370,6 +371,8 @@ export class MatchCoordinator {
       const phase = match.lifecycle === 'active' ? module.getPhase(decoded.state)
         : { id: match.lifecycle, eligibleActors: [], pendingActors: [] };
       const eventWindow = await this.#projectEvents(client, module, viewer, match.id, sinceRevision);
+      const computerTurn = await this.#computerTurn(client, match.id, phase.eligibleActors[0]);
+      const controls = await this.#controlsFor(client, match, viewer, session.playerId);
       await this.identities.assertSessionCurrent(client, session.sessionId);
       return {
         matchId: match.id,
@@ -387,8 +390,8 @@ export class MatchCoordinator {
         availableActions: viewer.kind === 'actor' && match.lifecycle === 'active'
           ? module.availableActions(decoded.state, viewer.actorId) : [],
         outcome: match.outcome,
-        computerTurn: await this.#computerTurn(client, match.id, phase.eligibleActors[0]),
-        controls: await this.#controlsFor(client, match, viewer),
+        computerTurn,
+        controls,
         events: eventWindow.complete ? eventWindow.events : [],
         reconciliation: {
           requestedRevision: sinceRevision,
@@ -417,10 +420,11 @@ export class MatchCoordinator {
                 ms.actor_id, m.created_at,
                 to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
            FROM match_seats ms JOIN matches m ON m.id = ms.match_id
-          WHERE ms.player_id = $1 AND ms.revoked_at IS NULL
+           JOIN room_members rm ON rm.room_id = m.room_id AND rm.player_id = ms.player_id
+          WHERE ms.player_id = $1 AND ms.revoked_at IS NULL AND rm.active AND rm.role <> 'viewer'
             AND ($2::timestamptz IS NULL OR (m.created_at, m.id) < ($2::timestamptz, $3::uuid))
           ORDER BY m.created_at DESC, m.id DESC LIMIT $4
-          FOR SHARE OF m, ms`,
+          FOR SHARE OF m, ms, rm`,
         [session.playerId, cursor?.createdAt ?? null, cursor?.id ?? null, DISCOVERY_PAGE_SIZE + 1],
       );
       await this.identities.assertSessionCurrent(client, session.sessionId);
@@ -625,9 +629,9 @@ export class MatchCoordinator {
     | { readonly valid: true; readonly seats: RematchSeat[] }
     | { readonly valid: false; readonly code: string }
   > {
-    const result = await client.query<RematchSeat & { revoked_at: Date | null; active: boolean | null }>(
+    const result = await client.query<RematchSeat & { revoked_at: Date | null; active: boolean | null; role: RoomRole | null }>(
       `SELECT ms.actor_id, ms.player_id, ms.seat_index, ms.seat_kind, ms.ai_level,
-              ms.revoked_at, rm.active, rm.joined_at
+              ms.revoked_at, rm.active, rm.role, rm.joined_at
          FROM match_seats ms
          LEFT JOIN room_members rm ON rm.room_id = $2 AND rm.player_id = ms.player_id
         WHERE ms.match_id = $1 ORDER BY ms.seat_index`, [match.id, match.room_id],
@@ -636,7 +640,7 @@ export class MatchCoordinator {
     if (result.rows.length < bounds.min || result.rows.length > bounds.max
       || !result.rows.some(row => row.seat_kind === 'human')
       || result.rows.some(row => row.revoked_at !== null
-        || (row.seat_kind === 'human' && (!row.active || !row.player_id || !row.joined_at)))) {
+        || (row.seat_kind === 'human' && (!row.active || row.role === 'viewer' || !row.player_id || !row.joined_at)))) {
       return { valid: false, code: 'opponent-unavailable' };
     }
     return { valid: true, seats: result.rows };
@@ -771,8 +775,12 @@ export class MatchCoordinator {
     return module;
   }
 
-  async #controlsFor(client: PoolClient, match: LockedMatch, viewer: GameViewer): Promise<MatchView['controls']> {
+  async #controlsFor(client: PoolClient, match: LockedMatch, viewer: GameViewer, playerId: string): Promise<MatchView['controls']> {
     const available: MatchLifecycleCommand['action']['type'][] = [];
+    const explicitViewer = viewer.kind === 'spectator' ? await client.query<{ role: RoomRole }>(
+      'SELECT role FROM room_members WHERE room_id = $1 AND player_id = $2 AND active FOR SHARE',
+      [match.room_id, playerId],
+    ) : null;
     const seats = await this.#activeSeats(client, match.id);
     const module = this.#moduleForMatch(match);
     const decoded = module.deserializeState(match.canonical_state);
@@ -815,7 +823,7 @@ export class MatchCoordinator {
       },
       rematchCanSwapSeats: available.includes('rematch.offer') && participants?.valid === true
         && participants.seats.length === 2 && participants.seats.every(seat => seat.seat_kind === 'human'),
-      rematchMatchId: match.rematch_match_id, available,
+      rematchMatchId: viewer.kind === 'actor' || explicitViewer?.rows[0]?.role === 'viewer' ? match.rematch_match_id : null, available,
     };
   }
 
@@ -836,6 +844,22 @@ export class MatchCoordinator {
     session: AuthenticatedSession,
     requireActor: boolean,
   ): Promise<GameViewer> {
+    // Membership is checked before historical seats. A player who leaves and
+    // explicitly rejoins as a viewer never regains an actor's private projection.
+    const roomMember = await client.query<{ active: boolean; role: RoomRole }>(
+      `SELECT active, role FROM room_members WHERE room_id = $1 AND player_id = $2 FOR SHARE`,
+      [match.room_id, session.playerId],
+    );
+    const member = roomMember.rows[0];
+    if (!member) throw new DomainError('match-membership-required', 403);
+    if (!member.active) throw new DomainError('match-membership-revoked', 403);
+    if (member.role === 'viewer') {
+      if (requireActor) throw new DomainError('viewer-read-only', 403);
+      if (this.#moduleForMatch(match).manifest.spectatorPolicy !== 'allowed') {
+        throw new DomainError('spectating-forbidden', 403);
+      }
+      return { kind: 'spectator' };
+    }
     const seat = await client.query<{ actor_id: string; revoked_at: Date | null }>(
       `SELECT actor_id, revoked_at FROM match_seats
         WHERE match_id = $1 AND player_id = $2 FOR SHARE`,
@@ -847,13 +871,7 @@ export class MatchCoordinator {
       return { kind: 'actor', actorId: seatRow.actor_id };
     }
     if (requireActor) throw new DomainError('match-membership-required', 403);
-    const roomMember = await client.query<{ active: boolean }>(
-      `SELECT active FROM room_members WHERE room_id = $1 AND player_id = $2 FOR SHARE`,
-      [match.room_id, session.playerId],
-    );
-    if (!roomMember.rows[0]?.active) throw new DomainError('match-membership-required', 403);
-    const module = this.#moduleForMatch(match);
-    if (module.manifest.spectatorPolicy !== 'allowed') throw new DomainError('spectating-forbidden', 403);
+    if (this.#moduleForMatch(match).manifest.spectatorPolicy !== 'allowed') throw new DomainError('spectating-forbidden', 403);
     return { kind: 'spectator' };
   }
 

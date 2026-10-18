@@ -19,13 +19,13 @@ function captureServices(){
   };
 }
 function gameAction(matchId:string,commandId:string,expectedRevision:number,action:GameActionCommand['action']):GameActionCommand{
-  return{protocolVersion:2,type:'game.action',matchId,commandId,expectedRevision,action};
+  return{protocolVersion:3,type:'game.action',matchId,commandId,expectedRevision,action};
 }
 function advance(matchId:string,commandId:string,expectedRevision:number):ComputerAdvanceCommand{
-  return{protocolVersion:2,type:'match.computers.advance',matchId,commandId,expectedRevision};
+  return{protocolVersion:3,type:'match.computers.advance',matchId,commandId,expectedRevision};
 }
 function resign(matchId:string,commandId:string,expectedRevision:number):MatchLifecycleCommand{
-  return{protocolVersion:2,type:'match.lifecycle',matchId,commandId,expectedRevision,action:{type:'resign'}};
+  return{protocolVersion:3,type:'match.lifecycle',matchId,commandId,expectedRevision,action:{type:'resign'}};
 }
 
 async function startMixed(count:number,level:1|2|3|4|5=3,withSpectator=false,mapId?:CaptureMapId){
@@ -226,7 +226,7 @@ async function startHumans(count: number, computers: readonly (1 | 2 | 3 | 4 | 5
   return { lobby, coordinator, humans, roomId: created.room.id, matchId: started.matchId };
 }
 function lifecycleCommand(matchId: string, commandId: string, expectedRevision: number, action: MatchLifecycleCommand['action']): MatchLifecycleCommand {
-  return { protocolVersion: 2, type: 'match.lifecycle', matchId, commandId, expectedRevision, action };
+  return { protocolVersion: 3, type: 'match.lifecycle', matchId, commandId, expectedRevision, action };
 }
 
 test('resigned Capture host can leave an ongoing match idempotently and hands host to a current member; off-turn actors cannot leave', async () => {
@@ -381,7 +381,7 @@ test('HTTP computer advancement pushes an authorized spectator update after comm
   try {
     socket = await openWebSocket(listener.origin, tls.cert, match.spectator.sessionToken);
     const snapshot = once(socket, 'message', { signal: AbortSignal.timeout(3000) });
-    socket.send(JSON.stringify({ protocolVersion: 2, type: 'match.reconcile', matchId: match.matchId, knownRevision: 5 }));
+    socket.send(JSON.stringify({ protocolVersion: 3, type: 'match.reconcile', matchId: match.matchId, knownRevision: 5 }));
     await snapshot;
     const update = once(socket, 'message', { signal: AbortSignal.timeout(3000) });
     const result = await httpsJson({ origin: listener.origin, method: 'POST', path: `/v1/matches/${match.matchId}/computers/advance`,

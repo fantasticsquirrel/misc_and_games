@@ -1,6 +1,6 @@
 # Household LAN: first game and recovery
 
-**Paired upgrade required:** this recovery/usability source uses wire protocol 2. Install matching reviewed app and server builds together; a protocol-1 app/server is rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
+**Paired upgrade required:** this recovery/usability and view-mode source uses wire protocol 3. Install matching reviewed app and server builds together; protocol-1 and protocol-2 app/server peers are rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
 
 Capture the Globe, Chess and Checkers can use a separate household server. Offline and same-device games still work without one. The server and phones must be on the same permitted private IPv4 network; there is no internet matchmaking, relay, or account service.
 
@@ -37,6 +37,41 @@ Native credentials stay in SecureStore. Saved server details are separate from o
 - To withdraw deliberately, use the confirmed **Resign** action. In Capture, your territories become neutral and you leave active play. Eliminated/resigned participants can leave the room; the remaining eligible member becomes host when needed. An active player must resign before leaving an active match.
 - A rematch keeps the agreed map, difficulty settings and computer seats. Every original human must still be present and accept; a decline cancels the proposal. Seat swapping applies only to two-human-seat matches. A draw requires the supported human-consent flow; mixed-computer draws are not silently accepted on anyone's behalf.
 
+## Watch without playing
+
+Chess, Checkers, and Capture the Globe support a separate **Watch room** choice.
+Pair the viewing device with the trusted server normally, enter the host's room
+code, and choose Watch instead of Join. You can watch a lobby or a match that has
+already started, even when all player seats are occupied. The existing room code
+expires after its configured admission period (eight hours by default). The
+creating host can reopen **Share room code** during that same match session; keep
+the code before leaving the screen. The server stores only its hash, so reconnect
+does not recover a forgotten code. Watching is not anonymous access to arbitrary
+matches.
+
+**View mode** never takes a player seat or becomes host. It cannot ready, start,
+move, change computer seats, advance a computer turn, resign anyone, or vote on
+draws/rematches. Its public view hides every private Capture hand and the hidden
+deck/random state. Player card counts and public game events can still be shown.
+
+In Capture, zoom, pan, select territories, open Match details, and read Help freely.
+These change only this device's view. Chess and Checkers retain local board flip
+and inspection. Refresh, retry and reconnect keep the same read-only role. Saved
+watching rooms appear with your other resumable rooms after reconnecting to the
+same server and identity.
+
+Going back keeps your viewing membership. **Stop watching** explicitly removes
+only that membership and does not affect the players or game. An existing active
+player cannot silently switch role by pressing Watch, and a viewer cannot turn
+into a player by taking a seat. Leave the viewing room first, then join normally
+while its lobby is still open if you want to play.
+
+Up to eight viewers can watch a room, within its bounded total membership.
+Viewer admission reserves capacity for the normal player seats.
+When the final participant leaves and the room closes, viewing access ends too.
+If the players agree to a rematch, choose **Watch rematch** to join its public view.
+This is an explicit viewing choice, not a rematch vote or automatic seat transfer.
+
 ## Read the map and protect private cards
 
 Territory markers include a seat number (`S1`…`S8`) or `N` for neutral, as well as troops. Color is a second cue. **Aa** enlarges labels; zoom and **Fit** help with dense areas. **Match details** provides readable territory/region/owner information, and **Help** explains deployment, dice, occupation, cards, fortification, and LAN behavior. The latest battle displays both dice and troop losses.
@@ -47,7 +82,7 @@ On a shared device, pass the device before pressing **Reveal**. Backgrounding re
 
 | What you see | Next step |
 | --- | --- |
-| App/server update required | Install matching reviewed protocol-2 app and server builds together. Do not re-pair to bypass a version mismatch. |
+| App/server update required | Install matching reviewed protocol-3 app and server builds together. Do not re-pair to bypass a version mismatch. |
 | Server unreachable | Confirm host power and Wi-Fi/subnet, then run local `status` and `doctor`. Retry in the app. A browser internet connection does not prove LAN access. |
 | Certificate/pin mismatch | Stop and compare the PIN with trusted host output. Do not bypass verification or accept an unexplained replacement. |
 | Certificate expired or wrong IP SAN | Have the host administrator inspect the certificate/config. Do not disable certificate checks. A renewed identity requires a deliberate trust/re-pair plan. |

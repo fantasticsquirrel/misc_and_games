@@ -1,6 +1,6 @@
 # Guided LAN server installer (developer prerelease)
 
-**Paired upgrade required:** this recovery/usability source uses wire protocol 2. Install matching reviewed app and server builds together; a protocol-1 app/server is rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
+**Paired upgrade required:** this recovery/usability and view-mode source uses wire protocol 3. Install matching reviewed app and server builds together; protocol-1 and protocol-2 app/server peers are rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
 
 This directory builds and installs a reviewable **developer prerelease** for a private household LAN. It is not a universal GUI installer and does not clear the installed-phone, physical-network, firewall/router, or dependency-advisory release gates.
 

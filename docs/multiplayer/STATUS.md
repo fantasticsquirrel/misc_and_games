@@ -1,6 +1,16 @@
 # LAN multiplayer implementation status
 
-**Paired upgrade required:** this recovery/usability source uses wire protocol 2. Install matching reviewed app and server builds together; a protocol-1 app/server is rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
+**Paired upgrade required:** this recovery/usability and view-mode source uses wire protocol 3. Install matching reviewed app and server builds together; protocol-1 and protocol-2 app/server peers are rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
+
+## View-mode extension (2026-10-18)
+
+Read-only viewing is being implemented locally for Chess, Checkers, and Capture
+the Globe. It adds explicit viewer membership, late/full-room watch admission,
+public-only projections, viewer-safe reconnect, local map/board inspection, and
+explicit Watch rematch. The plan and acceptance matrix are in
+[the view-mode plan](../plans/multiplayer-view-mode.md). This source requires paired
+protocol-3 app/server builds and migration 006. Earlier protocol-2 test counts and
+artifacts below do not verify this new extension.
 
 ## Current recovery/usability work (2026-10-17)
 

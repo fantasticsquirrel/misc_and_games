@@ -543,10 +543,11 @@ class TlsTransportCore {
       }
       if (method === 'POST' && url.pathname === '/v1/rooms/join' && !url.search) {
         const body = await readJson(request);
-        if (!isObject(body) || !exactKeys(body, ['roomCode']) || typeof body.roomCode !== 'string') {
+        if (!isObject(body) || !(exactKeys(body, ['roomCode']) || exactKeys(body, ['roomCode', 'mode']))
+          || typeof body.roomCode !== 'string' || (body.mode !== undefined && body.mode !== 'player' && body.mode !== 'viewer')) {
           throw new DomainError('invalid-request', 400);
         }
-        sendJson(response, 200, await this.options.lobby.joinRoom(token, body.roomCode));
+        sendJson(response, 200, await this.options.lobby.joinRoom(token, body.roomCode, body.mode as 'player' | 'viewer' | undefined));
         return;
       }
       const roomView = /^\/v1\/rooms\/([0-9a-f-]{36})$/.exec(url.pathname);
@@ -604,6 +605,11 @@ class TlsTransportCore {
       if (method === 'GET' && matchView) {
         const sinceRevision = parseSinceRevisionQuery(url);
         sendJson(response, 200, await this.options.coordinator.getMatchView(token, matchView[1]!, sinceRevision));
+        return;
+      }
+      const watchRematch = /^\/v1\/matches\/([0-9a-f-]{36})\/watch-rematch$/.exec(url.pathname);
+      if (method === 'POST' && watchRematch && !url.search) {
+        sendJson(response, 200, await this.options.lobby.watchRematch(token, watchRematch[1]!));
         return;
       }
       const matchAction = /^\/v1\/matches\/([0-9a-f-]{36})\/actions$/.exec(url.pathname);

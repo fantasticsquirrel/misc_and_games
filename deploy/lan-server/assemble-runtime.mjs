@@ -184,7 +184,7 @@ if (JSON.stringify(gameIds) !== JSON.stringify(['capture-globe.conquest.v1', 'ch
 }
 await writeFile(join(runtime, 'runtime-games.json'), `${JSON.stringify(gameIds, null, 2)}\n`, 'utf8');
 const { PROTOCOL_VERSION } = await import(`file://${join(runtime, 'node_modules', '@little-game-hub', 'protocol', 'dist', 'index.js')}`);
-if (PROTOCOL_VERSION !== 2) throw new Error('Runtime wire protocol differs from the reviewed paired app/server release');
+if (PROTOCOL_VERSION !== 3) throw new Error('Runtime wire protocol differs from the reviewed paired app/server release');
 await writeFile(join(runtime, 'runtime-protocol.json'), `${JSON.stringify({ protocolVersion: PROTOCOL_VERSION })}\n`, 'utf8');
 await writeFile(
   join(runtime, 'runtime-dependencies.json'),

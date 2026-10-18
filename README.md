@@ -1,6 +1,6 @@
 # Little Game Hub
 
-**Paired upgrade required:** this recovery/usability source uses wire protocol 2. Install matching reviewed app and server builds together; a protocol-1 app/server is rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
+**Paired upgrade required:** this recovery/usability and view-mode source uses wire protocol 3. Install matching reviewed app and server builds together; protocol-1 and protocol-2 app/server peers are rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
 
 An offline-first, tablet-first Android game shelf. Seven games: **2048**, **Snake**, **Breakout**, **Polygon Panic**, **Chess**, **Checkers** and **Capture the Globe**. Original simple artwork, large controls, no accounts, no ads, and no purchases. Chess, Checkers and Capture the Globe also have optional private-household-LAN play; there is no internet matchmaking or cloud relay.
 
@@ -24,7 +24,7 @@ Built with native React Native views through Expo SDK 56 — not a WebView. Both
 
 ## Optional household LAN server
 
-For first-run pairing, saved-server resume, map help, and recovery, see the [household LAN quickstart](docs/multiplayer/QUICKSTART.md). The historical checked-in server archive is Chess/Checkers-only; Capture requires a freshly reviewed Capture-capable bundle and app build. Source updates do not update installed artifacts.
+For first-run pairing, read-only viewing, saved-server resume, map help, and recovery, see the [household LAN quickstart](docs/multiplayer/QUICKSTART.md). The historical checked-in server archive is Chess/Checkers-only; Capture requires a freshly reviewed Capture-capable bundle and app build. Source updates do not update installed artifacts.
 
 The [guided LAN installer and checksum](installers/lan/README.md) are published for review as a developer prerelease. The documented automatic-prerequisite path is Ubuntu 24.04 amd64 with systemd; publication does not clear the physical-device, network/firewall, dependency-advisory, deployment, or production-release gates.
 
