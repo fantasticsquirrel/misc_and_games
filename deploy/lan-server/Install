@@ -75,7 +75,7 @@ CREATECLUSTER_GUARD_ACTIVE=0
 COMMAND=${1:-help}
 shift || true
 case "$COMMAND" in
-  install|update|status|doctor|pair|uninstall|help|--help|-h) ;;
+  install|update|start|stop|restart|status|doctor|pair|logs|uninstall|help|--help|-h) ;;
   *) die "unknown command '$COMMAND' (use help)" ;;
 esac
 
@@ -106,12 +106,12 @@ validate_bundle_transport() {
   manifest_paths=$(mktemp)
   actual_paths=$(mktemp)
   while IFS= read -r line; do
-    [[ $line =~ ^[0-9a-f]{64}[[:space:]][[:space:]](Install|payload/[A-Za-z0-9@._/+:-]+)$ ]] \
+    [[ $line =~ ^[0-9a-f]{64}[[:space:]][[:space:]](Install|Host|payload/[A-Za-z0-9@._/+:-]+)$ ]] \
       || { rm -f -- "$manifest_paths" "$actual_paths"; die 'bundle manifest contains an unsafe record'; }
     printf '%s\n' "${BASH_REMATCH[1]}" >>"$manifest_paths"
   done <"$BUNDLE_ROOT/MANIFEST.sha256"
   LC_ALL=C sort -u "$manifest_paths" -o "$manifest_paths"
-  (cd "$BUNDLE_ROOT" && find Install payload -type f -print | LC_ALL=C sort) >"$actual_paths"
+  (cd "$BUNDLE_ROOT" && find Install Host payload -type f -print | LC_ALL=C sort) >"$actual_paths"
   cmp -s "$manifest_paths" "$actual_paths" || { rm -f -- "$manifest_paths" "$actual_paths"; die 'bundle manifest does not exactly enumerate its files'; }
   rm -f -- "$manifest_paths" "$actual_paths"
   (cd "$BUNDLE_ROOT" && sha256sum --check --strict MANIFEST.sha256 >/dev/null) || die 'bundle checksum verification failed'
@@ -122,9 +122,9 @@ validate_bundle() {
   jq -e 'type=="object" and keys==["applicationVersion","buildSafety","builtWithNode","bundledNodeArchive","bundledNodeSha256","bundledNodeVersion","nodeRange","protocolVersion","releaseId","schemaMigrations","schemaVersion","sourceDateEpoch","sourceRevision","sourceTreeState","supportedGames"]
     and .schemaVersion==1 and .protocolVersion==3 and (.releaseId|test("^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9a-f]{16}$"))
     and .nodeRange==">=22.22.0 <23" and (.sourceRevision|test("^[0-9a-f]{40}$"))
-    and .bundledNodeVersion=="22.22.0"
+    and .bundledNodeVersion=="22.23.3"
     and .bundledNodeArchive==("node-v"+.bundledNodeVersion+"-linux-x64.tar.gz")
-    and (.bundledNodeSha256|test("^[0-9a-f]{64}$"))
+    and .bundledNodeSha256=="1084aa36196bba4c3a5e69a1ee388a6e4ff729dad09445fbcd434b28fe3c24af"
     and (.buildSafety|startswith("official Node SHASUMS256 verified;"))
     and (.sourceDateEpoch|type)=="number" and .sourceDateEpoch>=0 and .sourceDateEpoch==(.sourceDateEpoch|floor)
     and (.sourceTreeState=="clean" or .sourceTreeState=="modified")' "$RELEASE_JSON" >/dev/null \
@@ -220,8 +220,8 @@ acquire_installer_lock() {
   local lock_directory mode
   lock_directory=$(dirname -- "$LOCK_FILE")
   case "$COMMAND" in
-    status|doctor)
-      [[ -e $LOCK_FILE || -L $LOCK_FILE ]] || die 'installer lock is missing; status and doctor are read-only'
+    status|doctor|logs)
+      [[ -e $LOCK_FILE || -L $LOCK_FILE ]] || die 'installer lock is missing; status, doctor and logs are read-only'
       assert_no_symlink_ancestors "$LOCK_FILE" 'installer lock'
       ;;
     *)
@@ -240,8 +240,8 @@ acquire_installer_lock() {
   [[ $(<"$LOCK_FILE") == "$OWNER_MARKER" ]] || die 'installer lock belongs to another application'
   exec {LOCK_FD}<>"$LOCK_FILE"
   case "$COMMAND" in
-    status|doctor) flock -n -s "$LOCK_FD" || die 'another installer operation is in progress' ;;
-    install|update|pair|uninstall) flock -n -x "$LOCK_FD" || die 'another installer operation is in progress' ;;
+    status|doctor|logs) flock -n -s "$LOCK_FD" || die 'another installer operation is in progress' ;;
+    install|update|start|stop|restart|pair|uninstall) flock -n -x "$LOCK_FD" || die 'another installer operation is in progress' ;;
   esac
 }
 
@@ -299,7 +299,7 @@ validate_distro() {
 
 require_bootstrap_tools() {
   local missing=() tool
-  for tool in realpath dirname basename stat find sort awk sed grep head tr cut cmp cat date sleep env rm sha256sum mktemp cp mv chmod chown mkdir ln readlink flock uname; do
+  for tool in realpath dirname basename stat find sort awk sed grep head tr cut cmp cat date sleep env rm sha256sum mktemp cp mv chmod chown mkdir ln readlink flock uname timeout; do
     command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
   done
   ((${#missing[@]} == 0)) || die "minimal operating-system tools are missing: ${missing[*]}. Restore the Ubuntu/Debian base utilities before running this installer"
@@ -624,7 +624,7 @@ detect_deploy_prerequisites() {
   "$BOOTSTRAP_NODE_BIN" -e 'const [a,b]=process.versions.node.split(".").map(Number);if(a!==22||b<22)process.exit(1)' \
     || { (( TEST_MODE == 1 )) || die "bundled Node $actual_version is unsupported; artifact requires Node 22.22.0 or newer Node 22"; }
   if (( TEST_MODE == 0 )); then
-    [[ $actual_version == "$bundled_version" ]] || die 'bundled Node executable version differs from signed release metadata'
+    [[ $actual_version == "$bundled_version" ]] || die 'bundled Node executable version differs from bundled release metadata'
   fi
   detect_postgresql_prerequisite
 }
@@ -859,10 +859,15 @@ run_as_db() {
 }
 
 service_command() {
-  if (( TEST_MODE == 0 )); then systemctl "$@"; return; fi
+  # A timed-out systemd request is an error, never proof that a unit stopped.
+  if (( TEST_MODE == 0 )); then timeout --signal=TERM --kill-after=5s 120s systemctl "$@"; return; fi
   local action=$1 unit=${*: -1}
   if [[ $action == is-active ]]; then
     [[ -f $FAKE_SERVICE_DIR/$unit.active ]]
+    return
+  fi
+  if [[ $action == show ]]; then
+    if [[ -f $FAKE_SERVICE_DIR/$unit.active ]]; then printf 'active\n'; else printf 'inactive\n'; fi
     return
   fi
   mkdir -p -- "$FAKE_SERVICE_DIR"
@@ -1148,7 +1153,7 @@ wait_for_database() {
   if (( TEST_MODE == 1 )); then mkdir -p -- "$SOCKET_DIR"; chmod 0770 "$SOCKET_DIR"; return 0; fi
   local attempt
   for attempt in {1..50}; do
-    if run_as_db "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$DB_USER" --dbname=postgres -Atqc 'SELECT 1' >/dev/null 2>&1; then return; fi
+    if run_as_db timeout --signal=TERM --kill-after=2s 2s "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$DB_USER" --dbname=postgres -Atqc 'SELECT 1' >/dev/null 2>&1; then return; fi
     sleep 0.2
   done
   return 1
@@ -1188,14 +1193,14 @@ apply_migrations() {
 
 database_ledger() {
   if (( TEST_MODE == 1 )); then cat "$DATA_ROOT/fake-migration-ledger" 2>/dev/null || true; return; fi
-  run_as_app "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$APP_USER" --dbname="$DB_NAME" \
+  run_as_app timeout --signal=TERM --kill-after=2s 10s "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$APP_USER" --dbname="$DB_NAME" \
     -Atqc 'SELECT name FROM server_schema_migrations ORDER BY name'
 }
 
 verify_database_ledger() {
   local release=$1 expected actual
   expected=$(jq -r '.[]' "$release/schema-migrations.json")
-  actual=$(database_ledger)
+  actual=$(database_ledger) || return 1
   if [[ $actual != "$expected" ]]; then
     warn 'database migration ledger does not exactly match the release schema'
     return 1
@@ -1298,7 +1303,9 @@ TRANSACTION_COMPLETE=0
 EXIT_SIGNAL=''
 
 service_is_inactive() {
-  ! service_command is-active "$1" >/dev/null 2>&1
+  local state
+  state=$(service_command show --property=ActiveState --value "$1") || return 1
+  [[ $state == inactive ]]
 }
 
 stop_and_verify_owned_services() {
@@ -1609,6 +1616,62 @@ load_installed_context() {
   validate_existing_install
 }
 
+
+# No creation, migration, provisioning, enable/disable, config write, or TLS rotation
+# is allowed in these desktop lifecycle operations. Installed ownership is rechecked
+# before every action; physical identity is rechecked before anything can start.
+validate_start_context() {
+  validate_distro
+  detect_host_identity
+  [[ $HOST_ID_SHA256 == $(state_value hostIdSha256) ]] || die 'installed state belongs to a different machine-id'
+  detect_installed_prerequisites
+  [[ $NODE_BIN == $(state_value nodeBinary) && $PG_BIN == $(state_value postgresBin) ]] \
+    || die 'installed runtime paths differ from supported system prerequisites'
+  select_network
+  [[ $INTERFACE_NAME == $(state_value interfaceName) && $BIND_ADDRESS == $(state_value bindAddress) && $LAN_PORT == $(state_value port) ]] \
+    || die 'current physical LAN identity differs from installed state; restore the recorded address or follow the recovery runbook. Do not reinstall or delete state'
+  validate_preserved_config
+  [[ $(release_migration_hash "$RELEASES_DIR/$(state_value releaseId)") == $(state_value migrationManifestSha256) ]] \
+    || die 'installed migration manifest changed'
+}
+
+lifecycle_command() {
+  local action=$1
+  shift
+  (($# == 0)) || die "$action accepts no options"
+  load_installed_context
+  [[ $(state_value installed) == true ]] || die 'installation was removed; preserved data/identity require the recovery runbook, not automatic reinstall'
+  if [[ $action == start || $action == restart ]]; then validate_start_context; fi
+  if [[ $action == stop || $action == restart ]]; then
+    stop_and_verify_owned_services || die 'could not prove both owned services stopped; no data/config were changed. Run diagnostics before retrying'
+    if [[ $action == stop ]]; then
+      note 'Server stopped. Saved games, pairing sessions, data, and TLS identity are preserved.'
+      note 'The installed services remain enabled at boot; Stop applies until the next start or reboot.'
+      return
+    fi
+  fi
+  service_command start little-game-hub-db.service || die 'database start failed; run doctor/logs. No reinstall was attempted'
+  wait_for_database || die 'database did not become ready; run doctor/logs. No reinstall was attempted'
+  verify_database_ledger "$RELEASES_DIR/$(state_value releaseId)" || die 'database ledger does not match this release; application start refused'
+  service_command start little-game-hub.service || die 'application start failed; run doctor/logs. No reinstall was attempted'
+  readiness_check || die 'HTTPS readiness failed; service state may be partial. Run doctor/logs; data and identities were left in place'
+  note "Verified physical LAN: $INTERFACE_NAME  $BIND_ADDRESS  ($ALLOWED_SUBNET; gateway $GATEWAY)"
+  status_command
+  note 'Host ready. Closing this panel leaves the server running. Use Stop server to stop it.'
+  note 'Local checks do not prove the phone or firewall/router path; use a matching protocol-3 app on your trusted LAN.'
+}
+
+logs_command() {
+  (($# == 0)) || die 'logs accepts no options'
+  load_installed_context
+  [[ $(state_value installed) == true ]] || die 'installation is removed; preserved data/config remain'
+  if (( TEST_MODE == 1 )); then note 'Fake-host journal is unavailable.'; return; fi
+  require_tool journalctl
+  timeout --signal=TERM --kill-after=5s 20s journalctl \
+    --unit=little-game-hub.service --unit=little-game-hub-db.service \
+    --lines=80 --no-pager --output=short-iso
+}
+
 status_command() {
   (($# == 0)) || die 'status accepts no options'
   load_installed_context
@@ -1648,7 +1711,8 @@ doctor_command() {
   verify_database_ledger "$RELEASES_DIR/$(state_value releaseId)"
   if (( TEST_MODE == 0 )); then
     local listen
-    listen=$(run_as_app "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$APP_USER" --dbname="$DB_NAME" -Atqc 'SHOW listen_addresses')
+    listen=$(run_as_app timeout --signal=TERM --kill-after=2s 10s "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$APP_USER" --dbname="$DB_NAME" -Atqc 'SHOW listen_addresses') \
+      || die 'could not verify PostgreSQL listen_addresses within the diagnostic timeout'
     [[ -z $listen ]] || die 'isolated PostgreSQL unexpectedly has a TCP listen address'
     run_as_app "$NODE_BIN" --input-type=module - "$CURRENT_LINK/server/dist/src/production-config.js" "$CONFIG_FILE" <<'NODE'
 const [{loadProductionConfig}]=await Promise.all([import(`file://${process.argv[2]}`)]);const loaded=await loadProductionConfig(process.argv[3]);loaded.credentialHashKey.fill(0);
@@ -1730,8 +1794,12 @@ Optional Ubuntu 24.04 amd64 official-repository prerequisites (separate confirma
   noninteractive acknowledgement: $PROVISION_ACK
 
 After installation:
+  sudo $INSTALLED_LAUNCHER start
+  sudo $INSTALLED_LAUNCHER stop
+  sudo $INSTALLED_LAUNCHER restart
   sudo $INSTALLED_LAUNCHER status
   sudo $INSTALLED_LAUNCHER doctor
+  sudo $INSTALLED_LAUNCHER logs
   sudo $INSTALLED_LAUNCHER pair 'Player name'
   sudo $INSTALLED_LAUNCHER uninstall [--yes]
 
@@ -1750,15 +1818,17 @@ trap 'handle_signal HUP 129' HUP
 
 require_bootstrap_tools
 case "$COMMAND" in
-  status|doctor|pair|uninstall) require_runtime_tools ;;
+  start|stop|restart|status|doctor|pair|logs|uninstall) require_runtime_tools ;;
 esac
 
 case "$COMMAND" in
-  install|update|status|doctor|pair|uninstall) acquire_installer_lock ;;
+  install|update|start|stop|restart|status|doctor|pair|logs|uninstall) acquire_installer_lock ;;
 esac
 
 case "$COMMAND" in
   install|update) deploy_command "$@" ;;
+  start|stop|restart) lifecycle_command "$COMMAND" "$@" ;;
+  logs) logs_command "$@" ;;
   status) status_command "$@" ;;
   doctor) doctor_command "$@" ;;
   pair) pair_command "$@" ;;

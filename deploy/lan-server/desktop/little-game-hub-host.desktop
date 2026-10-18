@@ -1,0 +1,31 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Little Game Hub Host
+Comment=Start your private LAN game server and show connection details
+Exec=/usr/bin/python3 -I /opt/little-game-hub/current/desktop/host.py --action start
+Icon=network-server
+Terminal=true
+Categories=Game;
+Keywords=LAN;server;host;chess;checkers;Capture;
+Actions=Panel;Stop;Restart;Pair;Doctor;
+
+[Desktop Action Panel]
+Name=Show controls
+Exec=/usr/bin/python3 -I /opt/little-game-hub/current/desktop/host.py --action panel
+
+[Desktop Action Stop]
+Name=Stop server
+Exec=/usr/bin/python3 -I /opt/little-game-hub/current/desktop/host.py --action stop
+
+[Desktop Action Restart]
+Name=Restart server
+Exec=/usr/bin/python3 -I /opt/little-game-hub/current/desktop/host.py --action restart
+
+[Desktop Action Pair]
+Name=Pair a phone
+Exec=/usr/bin/python3 -I /opt/little-game-hub/current/desktop/host.py --action pair
+
+[Desktop Action Doctor]
+Name=Check diagnostics
+Exec=/usr/bin/python3 -I /opt/little-game-hub/current/desktop/host.py --action doctor

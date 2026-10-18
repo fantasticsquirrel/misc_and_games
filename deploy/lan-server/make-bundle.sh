@@ -70,13 +70,17 @@ chmod 0755 "$root/payload/runtime/node/bin/node"
 [[ $("$root/payload/runtime/node/bin/node" -p 'process.versions.node') == "$bundled_node_version" ]] \
   || die 'extracted official Node runtime reports an unexpected version'
 cp -- "$script_dir/Install" "$root/Install"
+cp -- "$script_dir/Host" "$root/Host"
+mkdir -p -- "$root/payload/runtime/desktop"
+cp -- "$script_dir/desktop/host.py" "$script_dir/desktop/little-game-hub-host.desktop" "$root/payload/runtime/desktop/"
+cp -- "$script_dir/desktop/README.md" "$root/payload/docs/UBUNTU-HOST.md"
 cp -- "$repository/docs/multiplayer/OPERATIONS.md" "$root/payload/docs/OPERATIONS.md"
 cp -- "$repository/docs/multiplayer/QUICKSTART.md" "$root/payload/docs/QUICKSTART.md"
 cp -- "$repository/THIRD_PARTY_NOTICES.md" "$root/payload/THIRD_PARTY_NOTICES.md"
 
 content_manifest="$temporary/content.sha256"
 # The privileged launcher is part of release identity, not merely the outer transfer manifest.
-(cd "$root" && find Install payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$content_manifest"
+(cd "$root" && find Install Host payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$content_manifest"
 version=$(node -p "require('$repository/package.json').version")
 if [[ -n ${SOURCE_DATE_EPOCH:-} ]]; then
   source_epoch=$SOURCE_DATE_EPOCH
@@ -107,9 +111,9 @@ jq -n \
 
 find "$root" -type d -exec chmod 0755 {} +
 find "$root" -type f -exec chmod 0644 {} +
-chmod 0755 "$root/Install"
+chmod 0755 "$root/Install" "$root/Host"
 chmod 0755 "$root/payload/runtime/node/bin/node"
-(cd "$root" && find Install payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$root/MANIFEST.sha256"
+(cd "$root" && find Install Host payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$root/MANIFEST.sha256"
 chmod 0644 "$root/MANIFEST.sha256"
 
 archive="$output_directory/little-game-hub-lan-${release_id}.tar.gz"

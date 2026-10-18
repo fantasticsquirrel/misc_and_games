@@ -26,9 +26,9 @@ setup_fake_host() {
 setup_fake_host "$fake_host"
 
 # The bundle builder's content identity includes the privileged launcher.
-grep -F 'find Install payload -type f' "$repository/deploy/lan-server/make-bundle.sh" >/dev/null
+grep -F 'find Install Host payload -type f' "$repository/deploy/lan-server/make-bundle.sh" >/dev/null
 grep -F 'SHASUMS256.txt' "$repository/deploy/lan-server/fetch-node-runtime.mjs" >/dev/null
-grep -F 'node:22.22.0-bookworm-slim' "$repository/deploy/lan-server/Dockerfile.build" >/dev/null
+grep -F 'node:22.23.3-bookworm-slim' "$repository/deploy/lan-server/Dockerfile.build" >/dev/null
 grep -F 'USER ${BUILDER_UID}:${BUILDER_GID}' "$repository/deploy/lan-server/Dockerfile.build" >/dev/null
 grep -F 'git -C "$repository" archive' "$repository/deploy/lan-server/build-in-docker.sh" >/dev/null
 grep -F 'Dir::Etc::sourceparts=-' "$repository/deploy/lan-server/Install" >/dev/null
@@ -37,16 +37,18 @@ grep -F 'create_main_cluster = false' "$repository/deploy/lan-server/Install" >/
 identity_probe="$work/identity-probe"
 mkdir -p -- "$identity_probe/payload"
 printf 'launcher-one\n' >"$identity_probe/Install"
+printf 'host fixture\n' >"$identity_probe/Host"
 printf 'payload\n' >"$identity_probe/payload/file"
-identity_before=$(cd "$identity_probe" && find Install payload -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')
+identity_before=$(cd "$identity_probe" && find Install Host payload -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')
 printf 'launcher-two\n' >"$identity_probe/Install"
-identity_after=$(cd "$identity_probe" && find Install payload -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')
+identity_after=$(cd "$identity_probe" && find Install Host payload -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')
 [[ $identity_before != "$identity_after" ]]
 
 make_bundle() {
   local destination=$1 release_id=$2 games=${3:-'["capture-globe.conquest.v1","checkers.american.v1","chess.casual.v1"]'} launcher_tag=${4:-}
   mkdir -p -- "$destination/payload/runtime/server/dist/src" "$destination/payload/runtime/server/migrations" "$destination/payload/runtime/node/bin" "$destination/payload/docs"
   cp -- "$repository/deploy/lan-server/Install" "$destination/Install"
+  cp -- "$repository/deploy/lan-server/Host" "$destination/Host"
   [[ -z $launcher_tag ]] || printf '\n# test launcher variant: %s\n' "$launcher_tag" >>"$destination/Install"
   chmod 0755 "$destination/Install"
   printf '#!/usr/bin/env node\n' >"$destination/payload/runtime/server/dist/src/cli.js"
@@ -62,11 +64,11 @@ make_bundle() {
   cp -- "$(command -v node)" "$destination/payload/runtime/node/bin/node"
   chmod 0755 "$destination/payload/runtime/node/bin/node"
   printf 'Node.js test fixture license placeholder\n' >"$destination/payload/runtime/node/LICENSE"
-  printf '%s\n' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v22.22.0-linux-x64.tar.gz' >"$destination/payload/runtime/node/SHASUMS256.txt"
+  printf '%s\n' '1084aa36196bba4c3a5e69a1ee388a6e4ff729dad09445fbcd434b28fe3c24af  node-v22.23.3-linux-x64.tar.gz' >"$destination/payload/runtime/node/SHASUMS256.txt"
   cp -- "$destination/payload/runtime/node/SHASUMS256.txt" "$destination/payload/runtime/node/archive.sha256"
   printf 'operations fixture\n' >"$destination/payload/docs/OPERATIONS.md"
-  jq -n --arg releaseId "$release_id" --argjson games "$games" --argjson migrations "$(cat "$destination/payload/runtime/schema-migrations.json")" '{schemaVersion:1,protocolVersion:3,supportedGames:$games,schemaMigrations:$migrations,releaseId:$releaseId,applicationVersion:"0.1.14",sourceRevision:"0000000000000000000000000000000000000000",sourceTreeState:"modified",sourceDateEpoch:1,builtWithNode:"24.21.0",nodeRange:">=22.22.0 <23",bundledNodeVersion:"22.22.0",bundledNodeArchive:"node-v22.22.0-linux-x64.tar.gz",bundledNodeSha256:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",buildSafety:"official Node SHASUMS256 verified; test fixture"}' >"$destination/payload/release.json"
-  (cd "$destination" && find Install payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$destination/MANIFEST.sha256"
+  jq -n --arg releaseId "$release_id" --argjson games "$games" --argjson migrations "$(cat "$destination/payload/runtime/schema-migrations.json")" '{schemaVersion:1,protocolVersion:3,supportedGames:$games,schemaMigrations:$migrations,releaseId:$releaseId,applicationVersion:"0.1.14",sourceRevision:"0000000000000000000000000000000000000000",sourceTreeState:"modified",sourceDateEpoch:1,builtWithNode:"24.21.0",nodeRange:">=22.22.0 <23",bundledNodeVersion:"22.23.3",bundledNodeArchive:"node-v22.23.3-linux-x64.tar.gz",bundledNodeSha256:"1084aa36196bba4c3a5e69a1ee388a6e4ff729dad09445fbcd434b28fe3c24af",buildSafety:"official Node SHASUMS256 verified; test fixture"}' >"$destination/payload/release.json"
+  (cd "$destination" && find Install Host payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$destination/MANIFEST.sha256"
   chmod -R go-w "$destination"
 }
 
@@ -93,7 +95,7 @@ make_bundle "$bundle_unsupported_node" '0.1.14-aaaaaaaaaaaaaaaa'
 jq '.bundledNodeVersion="23.0.0" | .bundledNodeArchive="node-v23.0.0-linux-x64.tar.gz"' \
   "$bundle_unsupported_node/payload/release.json" >"$bundle_unsupported_node/payload/release.json.new"
 mv -- "$bundle_unsupported_node/payload/release.json.new" "$bundle_unsupported_node/payload/release.json"
-(cd "$bundle_unsupported_node" && find Install payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$bundle_unsupported_node/MANIFEST.sha256"
+(cd "$bundle_unsupported_node" && find Install Host payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$bundle_unsupported_node/MANIFEST.sha256"
 
 run_installer() {
   env LGH_INSTALLER_TEST_MODE=I_ACKNOWLEDGE_DISPOSABLE_FAKE_HOST LGH_TEST_ROOT="$fake_host" "$@"
@@ -306,7 +308,7 @@ run_installer "$bundle_one/Install" install --yes >/dev/null
 bundle_same_id_tampered="$work/bundle-same-id-tampered"
 cp -a -- "$bundle_one" "$bundle_same_id_tampered"
 printf 'same-id-content-tamper\n' >>"$bundle_same_id_tampered/payload/runtime/server/dist/src/cli.js"
-(cd "$bundle_same_id_tampered" && find Install payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$bundle_same_id_tampered/MANIFEST.sha256"
+(cd "$bundle_same_id_tampered" && find Install Host payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$bundle_same_id_tampered/MANIFEST.sha256"
 if run_installer "$bundle_same_id_tampered/Install" update --yes >/dev/null 2>&1; then
   printf 'expected same-release content-collision refusal\n' >&2
   exit 1
