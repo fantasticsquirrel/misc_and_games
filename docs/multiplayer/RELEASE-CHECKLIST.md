@@ -1,8 +1,13 @@
 # Capture the Globe release checklist
 
-Updated 2026-10-18. **Release held.** Recovery/usability source is published for
+Updated 2026-10-21. **Release held.** Recovery/usability source is published for
 review. The optional-camera fix and view-mode extension have completed available
 local checks and use that same review branch; neither is release-approved.
+
+The [October 21 runtime refresh](RUNTIME-VERIFICATION-2026-10-21.md) updates the
+prospective server runtime pin to Node 22.23.4 following the official security
+release. Published 22.23.3 prerelease assets are unchanged. This refresh does not
+clear any remaining release gate or establish application-specific exploitability.
 
 The [view-mode acceptance matrix](../plans/multiplayer-view-mode.md) now applies to
 all three multiplayer games. Protocol 3 and migration 006 require matched app and

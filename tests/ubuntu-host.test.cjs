@@ -224,10 +224,10 @@ test('database readiness checks use bounded client probes and stop after fifty a
 });
 test('incoming Node runtime and official checksum are pinned without changing compatibility range', () => {
   const fetcher = fs.readFileSync(path.join(root, 'deploy/lan-server/fetch-node-runtime.mjs'), 'utf8');
-  assert.match(fetcher, /const NODE_VERSION = '22\.23\.3'/);
-  assert.match(fetcher, /1084aa36196bba4c3a5e69a1ee388a6e4ff729dad09445fbcd434b28fe3c24af/);
+  assert.match(fetcher, /const NODE_VERSION = '22\.23\.4'/);
+  assert.match(fetcher, /b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406/);
   assert.match(fetcher, /expectedHex !== NODE_ARCHIVE_SHA256/);
-  assert.match(installer, /\.bundledNodeVersion=="22\.23\.3"/);
+  assert.match(installer, /\.bundledNodeVersion=="22\.23\.4"/);
   assert.match(installer, /\.nodeRange==">=22\.22\.0 <23"/);
   assert.doesNotMatch(installer, /signed release metadata/);
 });

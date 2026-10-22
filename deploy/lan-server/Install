@@ -122,9 +122,9 @@ validate_bundle() {
   jq -e 'type=="object" and keys==["applicationVersion","buildSafety","builtWithNode","bundledNodeArchive","bundledNodeSha256","bundledNodeVersion","nodeRange","protocolVersion","releaseId","schemaMigrations","schemaVersion","sourceDateEpoch","sourceRevision","sourceTreeState","supportedGames"]
     and .schemaVersion==1 and .protocolVersion==3 and (.releaseId|test("^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9a-f]{16}$"))
     and .nodeRange==">=22.22.0 <23" and (.sourceRevision|test("^[0-9a-f]{40}$"))
-    and .bundledNodeVersion=="22.23.3"
+    and .bundledNodeVersion=="22.23.4"
     and .bundledNodeArchive==("node-v"+.bundledNodeVersion+"-linux-x64.tar.gz")
-    and .bundledNodeSha256=="1084aa36196bba4c3a5e69a1ee388a6e4ff729dad09445fbcd434b28fe3c24af"
+    and .bundledNodeSha256=="b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406"
     and (.buildSafety|startswith("official Node SHASUMS256 verified;"))
     and (.sourceDateEpoch|type)=="number" and .sourceDateEpoch>=0 and .sourceDateEpoch==(.sourceDateEpoch|floor)
     and (.sourceTreeState=="clean" or .sourceTreeState=="modified")' "$RELEASE_JSON" >/dev/null \

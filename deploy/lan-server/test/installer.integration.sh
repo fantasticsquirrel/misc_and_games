@@ -28,7 +28,7 @@ setup_fake_host "$fake_host"
 # The bundle builder's content identity includes the privileged launcher.
 grep -F 'find Install Host payload -type f' "$repository/deploy/lan-server/make-bundle.sh" >/dev/null
 grep -F 'SHASUMS256.txt' "$repository/deploy/lan-server/fetch-node-runtime.mjs" >/dev/null
-grep -F 'node:22.23.3-bookworm-slim' "$repository/deploy/lan-server/Dockerfile.build" >/dev/null
+grep -F 'node:22.23.4-bookworm-slim' "$repository/deploy/lan-server/Dockerfile.build" >/dev/null
 grep -F 'USER ${BUILDER_UID}:${BUILDER_GID}' "$repository/deploy/lan-server/Dockerfile.build" >/dev/null
 grep -F 'git -C "$repository" archive' "$repository/deploy/lan-server/build-in-docker.sh" >/dev/null
 grep -F 'Dir::Etc::sourceparts=-' "$repository/deploy/lan-server/Install" >/dev/null
@@ -64,10 +64,10 @@ make_bundle() {
   cp -- "$(command -v node)" "$destination/payload/runtime/node/bin/node"
   chmod 0755 "$destination/payload/runtime/node/bin/node"
   printf 'Node.js test fixture license placeholder\n' >"$destination/payload/runtime/node/LICENSE"
-  printf '%s\n' '1084aa36196bba4c3a5e69a1ee388a6e4ff729dad09445fbcd434b28fe3c24af  node-v22.23.3-linux-x64.tar.gz' >"$destination/payload/runtime/node/SHASUMS256.txt"
+  printf '%s\n' 'b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406  node-v22.23.4-linux-x64.tar.gz' >"$destination/payload/runtime/node/SHASUMS256.txt"
   cp -- "$destination/payload/runtime/node/SHASUMS256.txt" "$destination/payload/runtime/node/archive.sha256"
   printf 'operations fixture\n' >"$destination/payload/docs/OPERATIONS.md"
-  jq -n --arg releaseId "$release_id" --argjson games "$games" --argjson migrations "$(cat "$destination/payload/runtime/schema-migrations.json")" '{schemaVersion:1,protocolVersion:3,supportedGames:$games,schemaMigrations:$migrations,releaseId:$releaseId,applicationVersion:"0.1.14",sourceRevision:"0000000000000000000000000000000000000000",sourceTreeState:"modified",sourceDateEpoch:1,builtWithNode:"24.21.0",nodeRange:">=22.22.0 <23",bundledNodeVersion:"22.23.3",bundledNodeArchive:"node-v22.23.3-linux-x64.tar.gz",bundledNodeSha256:"1084aa36196bba4c3a5e69a1ee388a6e4ff729dad09445fbcd434b28fe3c24af",buildSafety:"official Node SHASUMS256 verified; test fixture"}' >"$destination/payload/release.json"
+  jq -n --arg releaseId "$release_id" --argjson games "$games" --argjson migrations "$(cat "$destination/payload/runtime/schema-migrations.json")" '{schemaVersion:1,protocolVersion:3,supportedGames:$games,schemaMigrations:$migrations,releaseId:$releaseId,applicationVersion:"0.1.14",sourceRevision:"0000000000000000000000000000000000000000",sourceTreeState:"modified",sourceDateEpoch:1,builtWithNode:"24.21.0",nodeRange:">=22.22.0 <23",bundledNodeVersion:"22.23.4",bundledNodeArchive:"node-v22.23.4-linux-x64.tar.gz",bundledNodeSha256:"b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406",buildSafety:"official Node SHASUMS256 verified; test fixture"}' >"$destination/payload/release.json"
   (cd "$destination" && find Install Host payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$destination/MANIFEST.sha256"
   chmod -R go-w "$destination"
 }

@@ -19,8 +19,8 @@ function fixture(run) {
   }
   const release = { schemaVersion: 1, protocolVersion: 3, supportedGames: games, schemaMigrations: migrations,
     releaseId: '0.1.14-1111111111111111', applicationVersion: '0.1.14', sourceRevision: '0'.repeat(40), sourceTreeState: 'modified', sourceDateEpoch: 1,
-    builtWithNode: '24.19.0', nodeRange: '>=22.22.0 <23', bundledNodeVersion: '22.23.3', bundledNodeArchive: 'node-v22.23.3-linux-x64.tar.gz',
-    bundledNodeSha256: '1084aa36196bba4c3a5e69a1ee388a6e4ff729dad09445fbcd434b28fe3c24af', buildSafety: 'official Node SHASUMS256 verified; metadata fixture' };
+    builtWithNode: '24.19.0', nodeRange: '>=22.22.0 <23', bundledNodeVersion: '22.23.4', bundledNodeArchive: 'node-v22.23.4-linux-x64.tar.gz',
+    bundledNodeSha256: 'b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406', buildSafety: 'official Node SHASUMS256 verified; metadata fixture' };
   const json = (name, value) => write(name, JSON.stringify(value));
   json('release.json', release); json('runtime/runtime-games.json', games); json('runtime/schema-migrations.json', migrations); json('runtime/runtime-protocol.json', { protocolVersion: 3 });
   for (const file of ['server/dist/src/cli.js', 'server/dist/src/admin-cli.js', 'server/dist/src/operations-cli.js', 'server/dist/src/schema.js', 'server/package.json', 'node/bin/node', 'node/LICENSE']) write(`runtime/${file}`, 'fixture\n');
@@ -38,6 +38,7 @@ test('bundle metadata rejects old protocol and mismatched games or migration led
   for (const mutation of [
     { ...release, protocolVersion: 1 },
     { ...release, bundledNodeVersion: '22.22.0', bundledNodeArchive: 'node-v22.22.0-linux-x64.tar.gz' },
+    { ...release, bundledNodeVersion: '22.23.3', bundledNodeArchive: 'node-v22.23.3-linux-x64.tar.gz', bundledNodeSha256: '1084aa36196bba4c3a5e69a1ee388a6e4ff729dad09445fbcd434b28fe3c24af' },
     { ...release, bundledNodeSha256: 'a'.repeat(64) },
     { ...release, protocolVersion: 2 },
     { ...release, supportedGames: games.slice(1) },

@@ -7,7 +7,9 @@
 > [current release checklist](RELEASE-CHECKLIST.md). The current server uses
 > **protocol 3 and migrations 001–006**, including viewer membership; its
 > [Ubuntu host guide](../../deploy/lan-server/desktop/README.md) records the
-> Node 22.23.3 runtime checkpoint and remaining real-host/device/security gates.
+> prospective runtime pin and remaining real-host/device/security gates.
+> The [October 21 runtime refresh](RUNTIME-VERIFICATION-2026-10-21.md) records the
+> newer 22.23.4 prospective pin; published prerelease assets remain unchanged.
 > The Ubuntu launcher source is preserved at
 > [commit b158264b](https://github.com/fantasticsquirrel/misc_and_games/commit/b158264befc307416ab58fbe388ba22a995f6cea).
 > These later checks do not establish signed-app or household deployment readiness,
