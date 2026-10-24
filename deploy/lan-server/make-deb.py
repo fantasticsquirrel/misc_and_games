@@ -151,7 +151,7 @@ def validate_source_runtime(bundle: Path, source_root: Path, metadata: dict) -> 
     for bundled, original in mappings.items():
         if (bundle / bundled).read_bytes() != (source_root / original).read_bytes():
             raise PackageError('bundled first-party file differs from source: ' + bundled)
-    required = ['server/dist/src/cli.js', 'server/dist/src/admin-cli.js', 'server/dist/src/operations-cli.js', 'server/dist/src/schema.js', 'server/dist/src/modules.js', 'server/package.json', 'schema-migrations.json', 'runtime-games.json', 'runtime-protocol.json', 'runtime-dependencies.json']
+    required = ['server/dist/src/cli.js', 'server/dist/src/admin-cli.js', 'server/dist/src/operations-cli.js', 'server/dist/src/repair-check-cli.js', 'server/dist/src/schema.js', 'server/dist/src/modules.js', 'server/package.json', 'schema-migrations.json', 'runtime-games.json', 'runtime-protocol.json', 'runtime-dependencies.json']
     required += ['server/migrations/' + name for name in MIGRATIONS]
     for name in required:
         if not (bundle / 'payload/runtime' / name).is_file():

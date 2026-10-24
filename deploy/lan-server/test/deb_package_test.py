@@ -66,7 +66,7 @@ class DebPackageTests(unittest.TestCase):
             a.write_text('fixture source ' + original + '\n')
             b.write_bytes(a.read_bytes())
         runtime = self.bundle / 'payload/runtime'
-        names = ['cli.js', 'admin-cli.js', 'operations-cli.js', 'schema.js', 'modules.js']
+        names = ['cli.js', 'admin-cli.js', 'operations-cli.js', 'repair-check-cli.js', 'schema.js', 'modules.js']
         for name in names:
             path = runtime / 'server/dist/src' / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -132,6 +132,21 @@ class DebPackageTests(unittest.TestCase):
                 path.unlink()
         self.rehash()
         with self.assertRaises(self.module.PackageError):
+            self.module.validate_bundle(self.bundle, self.source)
+
+    def test_missing_repair_validator_is_rejected_even_if_reassembly_omits_it(self):
+        relative = Path('server/dist/src/repair-check-cli.js')
+        (self.bundle / 'payload/runtime' / relative).unlink()
+        (self.source / 'expected-runtime' / relative).unlink()
+        subprocess.run(['git', '-C', str(self.source), 'add', '-u', '--', 'expected-runtime'], check=True)
+        subprocess.run(['git', '-C', str(self.source), '-c', 'user.name=Package test fixture',
+                        '-c', 'user.email=fixture@localhost', 'commit', '-qm', 'fixture missing repair validator'], check=True)
+        self.metadata['sourceRevision'] = subprocess.check_output(
+            ['git', '-C', str(self.source), 'rev-parse', 'HEAD'], text=True).strip()
+        (self.bundle / 'payload/release.json').write_text(json.dumps(self.metadata))
+        self.rehash()
+        with self.assertRaisesRegex(self.module.PackageError,
+                                    'required runtime payload is missing: server/dist/src/repair-check-cli.js'):
             self.module.validate_bundle(self.bundle, self.source)
 
     def test_text_node_executable_is_rejected(self):
