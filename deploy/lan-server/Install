@@ -898,7 +898,13 @@ run_as_db() {
 
 service_command() {
   # A timed-out systemd request is an error, never proof that a unit stopped.
-  if (( TEST_MODE == 0 )); then timeout --signal=TERM --kill-after=5s 120s systemctl "$@"; return; fi
+  if (( TEST_MODE == 0 )); then
+    # A bare return in a failed EXIT trap can inherit the original failure,
+    # even after a successful systemctl. Preserve the actual child status.
+    local service_status=0
+    timeout --signal=TERM --kill-after=5s 120s systemctl "$@" || service_status=$?
+    return "$service_status"
+  fi
   local action=$1 unit=${*: -1}
   if [[ $action == is-active ]]; then
     [[ -f $FAKE_SERVICE_DIR/$unit.active ]]

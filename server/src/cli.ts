@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+
 import { ShutdownDeadlineError } from './lifecycle.js';
 import { parseProductionStartArguments, startProductionServer } from './production.js';
 
@@ -24,6 +23,8 @@ export async function runProductionCli(
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+// Supported Node versions distinguish direct execution even through the
+// installer's current-release symlink, without executing on import.
+if (import.meta.main) {
   await runProductionCli(process.argv.slice(2));
 }
