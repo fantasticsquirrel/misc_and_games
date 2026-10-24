@@ -11,6 +11,7 @@ const entries = [
   { filename: 'cli.js', refusal: /Production startup refused: Usage:/ },
   { filename: 'admin-cli.js', refusal: /Local admin action refused: Usage:/ },
   { filename: 'operations-cli.js', refusal: /Operation refused: Operation and explicit option\/value pairs are required/ },
+  { filename: 'repair-check-cli.js', refusal: /Repair validation refused: Usage:/ },
 ] as const;
 
 for (const entry of entries) {
@@ -41,7 +42,7 @@ for (const entry of entries) {
   }
 }
 
-for (const filename of ['cli.js', 'admin-cli.js']) {
+for (const filename of ['cli.js', 'admin-cli.js', 'repair-check-cli.js']) {
   test(`${filename} may be imported without executing a command`, () => {
     const executable = join(sourceDirectory, filename);
     const result = spawnSync(process.execPath, [
