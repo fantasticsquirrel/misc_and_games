@@ -7,6 +7,7 @@ No pairing secrets, output history, credentials or configuration are written to 
 """
 from __future__ import annotations
 
+import base64
 import copy
 from datetime import datetime, timezone
 import ipaddress
@@ -21,9 +22,23 @@ import sys
 import threading
 import time
 
-OPERATIONS = ('preview', 'setup', 'start', 'stop', 'restart', 'status', 'doctor', 'logs', 'pair')
+OPERATIONS = ('preview', 'setup', 'repair', 'start', 'stop', 'restart', 'status', 'doctor', 'logs', 'pair')
 MAX_OUTPUT = 256 * 1024
 MAX_INPUT = 16 * 1024
+REPAIR_ACK = 'I_ACKNOWLEDGE_REPAIR_ON_ORIGINAL_HOST_PRESERVING_EXISTING_DATA_AND_IDENTITIES'
+REPAIR_SOURCE = 'd436cbf3137cc786ca12f1aa7be68136ba9c7dd1'
+REPAIR_RELEASE = '0.1.14-ae087c077ef8d0b8'
+REPAIR_FIELDS = frozenset(('sourceRevision', 'hostFingerprint', 'inputFingerprint',
+                           'certificatePin', 'applicationService', 'databaseService'))
+SERVICE_STATES = frozenset(('inactive', 'active', 'activating', 'deactivating', 'failed', 'reloading'))
+REPAIR_DISCLOSURE = (
+    'Confirm this is the original computer, not a copied or moved installation. '
+    'Repair preserves the existing database, saved games, configuration, TLS keys/certificate, '
+    'hash-key / pairing identities and existing backups. It stops services, saves a recovery snapshot, '
+    'installs the corrected release and rebuilds missing management metadata with a new current-host binding. '
+    'The missing historical machine-ID binding cannot be recovered: this tool cannot cryptographically prove '
+    'the historical machine identity. You are confirming the original computer yourself. '
+    'Connected players will be interrupted. No prerequisite provisioning or fresh database setup is permitted.')
 
 
 class HostError(Exception):
@@ -48,15 +63,21 @@ def plain(value, name, maximum=256):
     return value
 
 
+def valid_pin(value):
+    return (type(value) is str and re.fullmatch(r'sha256/[A-Za-z0-9+/]{43}=', value) is not None
+            and base64.b64encode(base64.b64decode(value[7:], validate=True)).decode('ascii') == value[7:])
+
+
 def validate_preview(value):
     if not isinstance(value, dict):
         raise HostError('The host returned no reviewable setup preview.')
     fields = ('operation', 'releaseId', 'installedReleaseId', 'bindAddress', 'interfaceName',
               'allowedSubnet', 'gateway', 'port', 'serverName', 'missingPrerequisites')
-    if set(value) != set(fields):
+    is_repair = value.get('operation') == 'repair'
+    if set(value) != set(fields) | ({'repair'} if is_repair else set()):
         raise HostError('The setup preview has missing or unexpected fields. Check the installed helper version.')
     value = copy.deepcopy(value)
-    if value['operation'] not in ('install', 'update', 'current'):
+    if value['operation'] not in ('install', 'update', 'current', 'repair'):
         raise HostError('Unknown setup operation.')
     for key in ('releaseId', 'bindAddress', 'interfaceName', 'allowedSubnet', 'gateway', 'serverName'):
         plain(value[key], key)
@@ -83,6 +104,23 @@ def validate_preview(value):
         plain(package, 'prerequisite package', 100)
         if not re.fullmatch(r'[a-z0-9][a-z0-9+.:~-]*', package):
             raise HostError('Invalid prerequisite package name.')
+    if is_repair:
+        repair = value['repair']
+        if type(repair) is not dict or set(repair) != REPAIR_FIELDS:
+            raise HostError('The repair preview has missing or unexpected fields.')
+        if (value['installedReleaseId'] != REPAIR_RELEASE or packages
+                or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{16}', value['releaseId'])):
+            raise HostError('Repair requires the exact legacy release and no missing prerequisites.')
+        if type(repair['sourceRevision']) is not str or repair['sourceRevision'] != REPAIR_SOURCE:
+            raise HostError('Invalid legacy repair source revision.')
+        for key in ('hostFingerprint', 'inputFingerprint'):
+            if type(repair[key]) is not str or not re.fullmatch(r'[0-9a-f]{64}', repair[key]):
+                raise HostError('Invalid reviewed repair fingerprint.')
+        if not valid_pin(repair['certificatePin']):
+            raise HostError('Invalid preserved certificate PIN in the repair preview.')
+        for key in ('applicationService', 'databaseService'):
+            if type(repair[key]) is not str or repair[key] not in SERVICE_STATES:
+                raise HostError('The repair service state is indeterminate or invalid.')
     return value
 
 
@@ -129,6 +167,15 @@ def validate_payload(operation, payload):
         if set(payload) != {'expectedPreview', 'allowPrerequisites'} or type(payload['allowPrerequisites']) is not bool:
             raise HostError('Setup needs a reviewed preview and explicit prerequisite permission.')
         value = dict(expectedPreview=validate_preview(payload['expectedPreview']), allowPrerequisites=payload['allowPrerequisites'])
+        if value['expectedPreview']['operation'] == 'repair':
+            raise HostError('Repair needs its separate original-computer confirmation, not setup permission.')
+    elif operation == 'repair':
+        if (set(payload) != {'expectedPreview', 'acknowledgement'}
+                or type(payload['acknowledgement']) is not str or payload['acknowledgement'] != REPAIR_ACK):
+            raise HostError('Repair needs the exact reviewed preview and original-computer acknowledgement.')
+        value = dict(expectedPreview=validate_preview(payload['expectedPreview']), acknowledgement=payload['acknowledgement'])
+        if value['expectedPreview']['operation'] != 'repair':
+            raise HostError('Check this host for a repair preview first.')
     elif operation == 'pair':
         if set(payload) != {'displayName'}:
             raise HostError('Pairing needs a phone/player name.')
@@ -176,7 +223,9 @@ class AdminBackend:
         env = {key: os.environ[key] for key in ('DISPLAY', 'XAUTHORITY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'LANG', 'LC_ALL', 'HOME', 'USER', 'LOGNAME') if key in os.environ}
         env['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'
         process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
-        deadline = time.monotonic() + (1800 if operation == 'setup' else 180)
+        # Install owns rollback and mutation deadlines. Never time out a repair
+        # (or another mutation) at the outer authorization wrapper.
+        deadline = None if operation in ('setup', 'repair', 'start', 'stop', 'restart', 'pair') else time.monotonic() + 180
         chunks = {'out': bytearray(), 'err': bytearray()}
         try:
             process.stdin.write(data)
@@ -186,10 +235,10 @@ class AdminBackend:
                 selector.register(process.stderr, selectors.EVENT_READ, 'err')
                 total = 0
                 while selector.get_map():
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
+                    remaining = deadline - time.monotonic() if deadline is not None else None
+                    if remaining is not None and remaining <= 0:
                         raise HostError('The helper timed out. A privileged operation may still be running; do not reinstall or delete data. Recheck the host before retrying.')
-                    for key, _ in selector.select(min(remaining, 0.25)):
+                    for key, _ in selector.select(min(remaining, 0.25) if remaining is not None else 0.25):
                         block = os.read(key.fileobj.fileno(), 8192)
                         if not block:
                             selector.unregister(key.fileobj)
@@ -199,7 +248,7 @@ class AdminBackend:
                             raise HostError('The helper output exceeded its limit. Host state is unknown; recheck before retrying.')
                         chunks[key.data].extend(block)
                 try:
-                    code = process.wait(timeout=max(0.01, deadline - time.monotonic()))
+                    code = process.wait(timeout=max(0.01, deadline - time.monotonic()) if deadline is not None else None)
                 except subprocess.TimeoutExpired:
                     raise HostError('The helper timed out; host state is unknown. Recheck before retrying.') from None
             return decode_reply(operation, code, chunks['out'].decode('utf-8', 'replace'), chunks['err'].decode('utf-8', 'replace'))
@@ -248,6 +297,10 @@ class Controller:
         self.operation = ''
         self.preview = None
         self.installed = False
+        # A legacy repair preview is not a usable installation. Only a normal
+        # manager readback after acknowledged repair can unlock host controls.
+        self.repair_required = False
+        self.repair_readback_pending = False
         self.status = parse_status('')
         self.message = 'Check this host to review setup. Nothing starts or changes automatically.'
         self.details = ''
@@ -263,15 +316,24 @@ class Controller:
             admin_argv(operation)
             payload = {} if payload is None else payload
             if operation == 'setup':
-                if self.preview is None or self.preview['operation'] == 'current':
+                if self.preview is None or self.preview['operation'] not in ('install', 'update'):
                     raise HostError('Check this host again before installing or updating.')
                 if set(payload) != {'allowPrerequisites'} or type(payload['allowPrerequisites']) is not bool:
                     raise HostError('Review the prerequisite permission before setup.')
                 if self.preview['missingPrerequisites'] and not payload['allowPrerequisites']:
                     raise HostError('Missing Ubuntu prerequisites need your separate permission below.')
                 payload = dict(expectedPreview=copy.deepcopy(self.preview), allowPrerequisites=payload['allowPrerequisites'])
+            elif operation == 'repair':
+                if self.preview is None or self.preview['operation'] != 'repair':
+                    raise HostError('Check this host again for a repair preview before repairing.')
+                if type(payload) is not dict or payload or confirmed is not True:
+                    raise HostError('Separately confirm repair on the original computer, preserving existing data and identities.')
+                payload = dict(expectedPreview=copy.deepcopy(self.preview), acknowledgement=REPAIR_ACK)
             elif operation in ('start', 'stop', 'restart', 'pair') and not self.installed:
                 raise HostError('Check and set up this host first.')
+            if self.repair_required and operation in ('status', 'doctor', 'logs'):
+                if operation != 'status' or not self.repair_readback_pending:
+                    raise HostError('The old manager cannot read missing state. Review repair with Check host first.')
             if operation in ('stop', 'restart') and not confirmed:
                 raise HostError(f'Confirm {operation} before interrupting connected players.')
             payload = validate_payload(operation, payload)
@@ -282,7 +344,7 @@ class Controller:
         self.busy, self.operation = True, operation
         self.clear_pairing()
         self.preview = None
-        if operation in ('setup', 'start', 'stop', 'restart', 'status', 'preview'):
+        if operation in ('setup', 'repair', 'start', 'stop', 'restart', 'status', 'preview'):
             self.status = parse_status('')
         self.message = f'{operation.capitalize()} in progress — Ubuntu may ask for administrator authorization.'
         self.changed()
@@ -290,15 +352,19 @@ class Controller:
         def work():
             result, status, error = None, None, None
             try:
-                result = self.backend.run(operation, payload)
                 # Validate the injected seam too; it cannot bypass the protocol.
-                result = decode_reply(operation, 0, json.dumps(result), '')
-                if operation in ('setup', 'start', 'stop', 'restart') or (operation == 'preview' and result['preview']['installedReleaseId'] is not None):
+                result = decode_reply(operation, 0, json.dumps(self.backend.run(operation, payload)), '')
+                if operation in ('setup', 'repair', 'start', 'stop', 'restart') or (operation == 'preview' and result['preview']['operation'] != 'repair' and result['preview']['installedReleaseId'] is not None):
                     readback = self.backend.run('status', {})
                     readback = decode_reply('status', 0, json.dumps(readback), '')
                     status = parse_status(readback['output'])
                 elif operation == 'status':
                     status = parse_status(result['output'])
+                if operation == 'repair' or (operation == 'status' and self.repair_readback_pending) or (operation == 'preview' and self.repair_required and result['preview']['operation'] != 'repair'):
+                    if (status is None or status['database'] not in SERVICE_STATES
+                            or status['application'] not in SERVICE_STATES or status['https'] not in ('yes', 'no')
+                            or not status['endpoint'] or not valid_pin(status['pin'])):
+                        raise HostError('The normal manager status readback after repair was incomplete. Refresh to verify before using host controls.')
                 if operation == 'pair':
                     result = parse_pairing(result['output'])
             except Exception as exc:
@@ -310,6 +376,10 @@ class Controller:
     def _complete(self, operation, result, status, error):
         self.busy = False
         if error is not None:
+            if operation == 'repair' and result is not None:
+                # Mutation succeeded, readback did not. Retry only the readback,
+                # never silently repeat a repair or enable lifecycle controls.
+                self.repair_readback_pending = True
             self.status = parse_status('')
             self.preview = None
             self.clear_pairing()
@@ -321,8 +391,12 @@ class Controller:
                 self.status = status
             if operation == 'preview':
                 self.preview = result['preview']
-                self.installed = self.preview['installedReleaseId'] is not None
-                self.message = 'Review the detected network and setup changes below.' if self.preview['operation'] != 'current' else 'This release is already installed. Service state was checked, not changed.'
+                self.repair_required = self.preview['operation'] == 'repair'
+                self.repair_readback_pending = False
+                self.installed = not self.repair_required and self.preview['installedReleaseId'] is not None
+                self.message = ('Review repair on the original computer below. No services were changed and normal host controls remain unavailable.'
+                                if self.repair_required else 'Review the detected network and setup changes below.'
+                                if self.preview['operation'] != 'current' else 'This release is already installed. Service state was checked, not changed.')
             elif operation == 'pair':
                 self.pairing = result
                 self.message = 'A one-time code is shown only in the pairing dialog.'
@@ -330,8 +404,10 @@ class Controller:
                 self.details = redact(result['output'])
                 self.message = 'Diagnostics loaded.' if operation == 'doctor' else 'Recent logs loaded (pairing codes removed).'
             else:
-                if operation == 'setup':
+                if operation in ('setup', 'repair') or (operation == 'status' and self.repair_readback_pending):
                     self.installed = True
+                    self.repair_required = False
+                    self.repair_readback_pending = False
                 self.message = {'ready': 'HTTPS is ready and both services are active.',
                                 'stopped': 'The host services are stopped.',
                                 'partial': 'The host is only partially running. Review diagnostics before connecting.',
@@ -461,6 +537,7 @@ def make_window(backend=None):
             self.allow_prerequisites.get_accessible().set_name('Allow installation of missing official Ubuntu prerequisite packages')
             self.review.pack_start(self.allow_prerequisites, False, False, 0)
             self.setup_button = self.button(self.review, '_Install host', 'setup', primary=True)
+            self.repair_button = self.button(self.review, '_Repair existing host…', 'repair', primary=True)
             self.controls = self.section('Server controls')
             self.label(self.controls, 'Start is always your choice. Stop and restart interrupt connected players.')
             row = Gtk.Box(spacing=8)
@@ -561,6 +638,9 @@ def make_window(backend=None):
                 self.controller.request(op, confirmed=True)
             elif op == 'setup':
                 self.controller.request(op, {'allowPrerequisites': self.allow_prerequisites.get_active()})
+            elif op == 'repair':
+                if self.confirm('Repair this existing host?', REPAIR_DISCLOSURE, '_Repair this original host'):
+                    self.controller.request(op, confirmed=True)
             elif op == 'pair':
                 dialog = Gtk.Dialog(title='Pair a phone', transient_for=self, modal=True, destroy_with_parent=True)
                 dialog.add_button('_Cancel', Gtk.ResponseType.CANCEL)
@@ -598,10 +678,11 @@ def make_window(backend=None):
 
         def render_setup_button(self):
             preview = self.controller.preview
-            enabled = bool(preview and preview['operation'] != 'current' and not self.controller.busy)
+            enabled = bool(preview and preview['operation'] in ('install', 'update') and not self.controller.busy)
             if preview and preview['missingPrerequisites'] and not self.allow_prerequisites.get_active():
                 enabled = False
             self.setup_button.set_sensitive(enabled)
+            self.repair_button.set_sensitive(bool(preview and preview['operation'] == 'repair' and not self.controller.busy))
 
         def render(self):
             c = self.controller
@@ -618,7 +699,9 @@ def make_window(backend=None):
                 button.set_sensitive(not c.busy)
             self.allow_prerequisites.set_sensitive(not c.busy)
             self.controls.set_visible(c.installed)
-            self.refresh_button.set_sensitive(not c.busy and c.installed)
+            self.refresh_button.set_sensitive(not c.busy and (c.installed or c.repair_readback_pending))
+            for op in ('doctor', 'logs'):
+                self.buttons[op].set_sensitive(not c.busy and not c.repair_required)
             state = {'unknown': 'Readiness unknown' if c.installed else 'Not checked / not set up',
                      'ready': 'Ready on your LAN', 'stopped': 'Stopped', 'partial': 'Partially running — not ready'}[c.status['state']]
             self.state_label.set_text(state)
@@ -633,6 +716,9 @@ def make_window(backend=None):
             self.spinner.start() if c.busy else self.spinner.stop()
             self.details.get_buffer().set_text(c.details)
             preview = c.preview
+            repairing = bool(preview and preview['operation'] == 'repair')
+            self.setup_button.set_visible(not repairing)
+            self.repair_button.set_visible(repairing)
             self.review.set_visible(bool(preview and preview['operation'] != 'current'))
             if preview:
                 self.review_text.set_text(
@@ -640,10 +726,14 @@ def make_window(backend=None):
                     f"Detected address: {preview['bindAddress']}\nAllowed LAN subnet: {preview['allowedSubnet']}\n"
                     f"Gateway: {preview['gateway']}\nHTTPS endpoint: https://{preview['bindAddress']}:{preview['port']}\n"
                     f"Installed release: {preview['installedReleaseId'] or 'None — new host'}\nIncluded release: {preview['releaseId']}\n"
-                    + ('Update preserves the existing database, saved games, TLS and pairing identity.\n' if preview['operation'] == 'update' else 'Setup creates persistent database and TLS / pairing identity. Services are enabled at boot.\n')
+                    + (REPAIR_DISCLOSURE + '\n'
+                       + f"Observed services (not readiness): Database: {preview['repair']['databaseService']} · Application: {preview['repair']['applicationService']}\n"
+                       + f"Preserved certificate PIN: {preview['repair']['certificatePin']}\n"
+                       if repairing else 'Update preserves the existing database, saved games, TLS and pairing identity.\n'
+                       if preview['operation'] == 'update' else 'Setup creates persistent database and TLS / pairing identity. Services are enabled at boot.\n')
                     + 'Missing official Ubuntu packages: ' + (', '.join(preview['missingPrerequisites']) or 'None')
                     + '\nThe helper rechecks this exact preview before making changes. Network or version changes require a new review.')
-                self.allow_prerequisites.set_visible(bool(preview['missingPrerequisites']))
+                self.allow_prerequisites.set_visible(not repairing and bool(preview['missingPrerequisites']))
                 self.setup_button.set_label('_Update host' if preview['operation'] == 'update' else '_Install host')
                 self.setup_button.get_accessible().set_name('Update host' if preview['operation'] == 'update' else 'Install host')
             self.render_setup_button()

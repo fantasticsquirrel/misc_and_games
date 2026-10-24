@@ -132,6 +132,106 @@ class WidgetSmoke(unittest.TestCase):
             return True
         GLib.timeout_add(20, callback)
 
+    def repair_preview(self, stopped=False):
+        self.backend.preview = dict(PREVIEW, operation='repair', releaseId='0.1.14-1111111111111111',
+                                    installedReleaseId='0.1.14-ae087c077ef8d0b8', missingPrerequisites=[],
+                                    repair=dict(sourceRevision='d436cbf3137cc786ca12f1aa7be68136ba9c7dd1',
+                                                hostFingerprint='a' * 64, inputFingerprint='b' * 64,
+                                                certificatePin='sha256/' + 'A' * 43 + '=',
+                                                applicationService='inactive',
+                                                databaseService='inactive' if stopped else 'active'))
+        self.click(self.window.check_button)
+        self.assertIsNotNone(self.window.controller.preview)
+        self.assertFalse(self.window.controls.get_visible())
+        self.assertFalse(self.window.refresh_button.get_sensitive())
+        self.assertFalse(self.window.buttons['doctor'].get_sensitive())
+        self.assertFalse(self.window.buttons['logs'].get_sensitive())
+        self.assertEqual([op for op, _ in self.backend.calls], ['preview'])
+        self.assertTrue(self.window.repair_button.get_visible())
+        self.assertTrue(self.window.repair_button.get_sensitive())
+        self.assertFalse(self.window.setup_button.get_visible())
+        self.assertFalse(self.window.allow_prerequisites.get_visible())
+
+    def test_repair_review_default_cancel_real_confirmation_and_readback(self):
+        self.repair_preview()
+        text = self.window.review_text.get_text()
+        for word in ('original computer', 'database', 'TLS', 'hash', 'backups', 'new', 'cannot cryptographically prove'):
+            self.assertIn(word, text)
+        self.assertIn('Database: active', text)
+        self.assertIn('Application: inactive', text)
+        self.capture('06-repair-review')
+        observed = []
+        def cancel_default():
+            for dialog in Gtk.Window.list_toplevels():
+                if isinstance(dialog, Gtk.MessageDialog) and dialog.get_visible() and dialog.get_title() == 'Repair this existing host?':
+                    observed.append((dialog.get_default_widget() is dialog.get_widget_for_response(Gtk.ResponseType.CANCEL),
+                                     dialog.get_property('secondary-text')))
+                    dialog.response(Gtk.ResponseType.CANCEL)
+                    return False
+            return True
+        GLib.timeout_add(20, cancel_default)
+        self.click(self.window.repair_button)
+        self.assertEqual(len(observed), 1)
+        self.assertTrue(observed[0][0], 'Cancel must be the real native dialog default')
+        for word in ('original computer', 'database', 'TLS', 'hash', 'backups', 'new', 'cannot cryptographically prove'):
+            self.assertIn(word, observed[0][1])
+        self.assertEqual([op for op, _ in self.backend.calls], ['preview'])
+        self.assertIsNotNone(self.window.controller.preview)
+        self.respond('Repair this existing host?', Gtk.ResponseType.OK)
+        self.backend.output = READY.replace('sha256/EXAMPLE-TEST-PIN', 'sha256/' + 'A' * 43 + '=')
+        self.click(self.window.repair_button)
+        self.assertEqual([op for op, _ in self.backend.calls], ['preview', 'repair', 'status'])
+        request = self.backend.calls[1][1]
+        self.assertEqual(request, dict(expectedPreview=self.backend.preview,
+                         acknowledgement='I_ACKNOWLEDGE_REPAIR_ON_ORIGINAL_HOST_PRESERVING_EXISTING_DATA_AND_IDENTITIES'))
+        self.assertTrue(self.window.controls.get_visible())
+        self.assertIn('Ready', self.window.state_label.get_text())
+
+    def test_stopped_repair_preview_and_error_rendering_stay_not_ready(self):
+        self.repair_preview(stopped=True)
+        self.assertIn('Database: inactive', self.window.review_text.get_text())
+        self.assertNotEqual(self.window.state_label.get_text(), 'Stopped')
+        self.assertFalse(self.window.endpoint_label.get_visible())
+        self.assertFalse(self.window.pin_label.get_visible())
+        self.backend.failure = gui.HostError('Repair refused', details='Offline snapshot could not be verified. pair_SYNTHETIC_REPAIR_SECRET')
+        self.respond('Repair this existing host?', Gtk.ResponseType.OK)
+        self.click(self.window.repair_button)
+        self.assertEqual([op for op, _ in self.backend.calls], ['preview', 'repair'])
+        self.assertFalse(self.window.controls.get_visible())
+        self.assertFalse(self.window.review.get_visible())
+        self.assertEqual(self.window.controller.status['state'], 'unknown')
+        buffer = self.window.details.get_buffer()
+        text = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), True)
+        self.assertIn('Offline snapshot', text)
+        self.assertNotIn('pair_SYNTHETIC_REPAIR_SECRET', text)
+        self.capture('07-repair-refusal')
+
+    def test_repair_ack_failed_status_widgets_offer_readback_only_refresh(self):
+        self.repair_preview()
+        original = self.backend.run
+        fail_status = [True]
+        def backend(op, payload):
+            if op == 'status' and fail_status[0]:
+                self.backend.calls.append((op, copy.deepcopy(payload)))
+                raise gui.HostError('Normal status readback failed. No readiness was verified.')
+            return original(op, payload)
+        with patch.object(self.backend, 'run', side_effect=backend):
+            self.respond('Repair this existing host?', Gtk.ResponseType.OK)
+            self.click(self.window.repair_button)
+            self.assertFalse(self.window.controls.get_visible())
+            self.assertFalse(self.window.review.get_visible())
+            self.assertFalse(self.window.controller.installed)
+            self.assertTrue(self.window.refresh_button.get_sensitive())
+            self.assertFalse(self.window.buttons['doctor'].get_sensitive())
+            self.assertIn('readback failed', self.window.message_label.get_text())
+            self.assertFalse(self.window.endpoint_label.get_visible())
+            fail_status[0] = False
+            self.backend.output = READY.replace('sha256/EXAMPLE-TEST-PIN', 'sha256/' + 'A' * 43 + '=')
+            self.click(self.window.refresh_button)
+        self.assertEqual([op for op, _ in self.backend.calls], ['preview', 'repair', 'status', 'status'])
+        self.assertTrue(self.window.controls.get_visible())
+        self.assertIn('Ready', self.window.state_label.get_text())
+
     def test_first_launch_has_no_calls_and_accessible_focus(self):
         self.assertEqual(self.backend.calls, [])
         self.assertFalse(self.window.review.get_visible())

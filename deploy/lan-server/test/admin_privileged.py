@@ -69,6 +69,142 @@ class AdminTests(unittest.TestCase):
         return {'expectedPreview': PREVIEW.copy() if preview is None else preview,
                 'allowPrerequisites': allow}
 
+    def repair_preview(self):
+        return dict(PREVIEW, operation='repair', installedReleaseId='0.1.14-ae087c077ef8d0b8',
+                    repair=dict(sourceRevision='d436cbf3137cc786ca12f1aa7be68136ba9c7dd1',
+                                hostFingerprint='a' * 64, inputFingerprint='b' * 64,
+                                certificatePin='sha256/' + 'A' * 43 + '=',
+                                applicationService='inactive', databaseService='active'))
+
+    def repair_request(self, preview=None):
+        return dict(expectedPreview=self.repair_preview() if preview is None else preview,
+                    acknowledgement='I_ACKNOWLEDGE_REPAIR_ON_ORIGINAL_HOST_PRESERVING_EXISTING_DATA_AND_IDENTITIES')
+
+    def test_repair_repreviews_fixed_incoming_bundle_and_exact_ack_without_provision_or_manager(self):
+        preview = self.repair_preview()
+        self.results = [subprocess.CompletedProcess([], 0, json.dumps(preview), '')]
+        reply = self.dispatch('preview')
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual(reply['preview'], preview)
+        self.calls.clear()
+        self.results = [subprocess.CompletedProcess([], 0, json.dumps(preview), '')]
+        request = self.repair_request(preview)
+        reply = self.dispatch('repair', request)
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(self.calls[0][0], [str(self.bundle / 'Install'), 'preview'])
+        argv, kwargs = self.calls[1]
+        self.assertEqual(argv, [str(self.bundle / 'Install'), 'repair', '--yes', '--reviewed-context',
+                              json.dumps(preview, ensure_ascii=True, allow_nan=False, separators=(',', ':')),
+                              '--repair-acknowledgement', request['acknowledgement']])
+        self.assertIsNone(kwargs['timeout'])
+        self.assertEqual(kwargs['env'], self.admin.clean_environment())
+        self.assertNotIn('shell', kwargs)
+        self.assertFalse(any(str(self.manager) in call[0] for call in self.calls))
+
+    def test_repair_any_valid_reviewed_context_drift_refused_before_mutation(self):
+        preview = self.repair_preview()
+        changes = [(None, 'releaseId', '0.1.14-2222222222222222'),
+                   (None, 'bindAddress', '192.168.50.11'),
+                   (None, 'serverName', 'Different name'),
+                   ('repair', 'hostFingerprint', 'c' * 64),
+                   ('repair', 'inputFingerprint', 'd' * 64),
+                   ('repair', 'certificatePin', 'sha256/' + 'B' * 42 + 'A='),
+                   ('repair', 'applicationService', 'active'),
+                   ('repair', 'databaseService', 'inactive')]
+        import copy
+        for nested, field, value in changes:
+            changed = copy.deepcopy(preview)
+            (changed[nested] if nested else changed)[field] = value
+            self.calls.clear()
+            self.results = [subprocess.CompletedProcess([], 0, json.dumps(changed), '')]
+            reply = self.dispatch('repair', self.repair_request(preview))
+            self.assertFalse(reply['ok'], (field, reply))
+            self.assertIn('changed', reply['error'])
+            self.assertEqual(len(self.calls), 1)
+            self.assertEqual(self.calls[0][0][-1], 'preview')
+
+    def test_repair_ack_and_payload_rejected_before_any_child(self):
+        request = self.repair_request()
+        for invalid in ({}, {'expectedPreview': self.repair_preview()},
+                        dict(request, acknowledgement=True), dict(request, acknowledgement='yes'),
+                        dict(request, allowPrerequisites=True), dict(request, argv=['/bin/sh']),
+                        dict(request, expectedPreview=PREVIEW)):
+            self.assertFalse(self.dispatch('repair', invalid)['ok'], invalid)
+        for allow in (True, False):
+            self.assertFalse(self.dispatch('setup', self.setup_request(self.repair_preview(), allow))['ok'])
+        self.assertEqual(self.calls, [])
+
+    def test_repair_preview_invalid_and_mutation_failure_preserve_failure_diagnostics(self):
+        preview = self.repair_preview()
+        for result in (subprocess.CompletedProcess([], 2, '', 'Unsafe legacy tree'),
+                       subprocess.CompletedProcess([], 0, json.dumps(preview), 'warning')):
+            self.calls.clear()
+            self.results = [result]
+            reply = self.dispatch('repair', self.repair_request())
+            self.assertFalse(reply['ok'])
+            self.assertEqual(len(self.calls), 1)
+        self.calls.clear()
+        self.results = [subprocess.CompletedProcess([], 0, json.dumps(preview), ''),
+                        subprocess.CompletedProcess([], 1, 'Snapshot retained. No data removed.', 'Repair refused.')]
+        reply = self.dispatch('repair', self.repair_request())
+        self.assertFalse(reply['ok'])
+        self.assertIn('Snapshot retained', reply['output'])
+        self.assertIn('Repair refused', reply['output'])
+        self.assertEqual(len(self.calls), 2)
+        self.assertIsNone(self.calls[-1][1]['timeout'])
+
+    def test_repair_still_requires_trusted_existing_manager_but_never_executes_it(self):
+        self.manager.chmod(0o777)
+        self.assertFalse(self.dispatch('repair', self.repair_request())['ok'])
+        self.assertEqual(self.calls, [])
+
+    def test_controller_through_real_helper_runner_and_disposable_bundle_scripts(self):
+        # Real controller -> handle -> bounded subprocess runner; only the
+        # installed paths and the core Install/manager are disposable fixtures.
+        spec = importlib.util.spec_from_file_location('admin_bridge_gui', ADMIN.with_name('gui.py'))
+        assert spec is not None and spec.loader is not None
+        gui = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gui)
+        preview = self.repair_preview()
+        request = self.repair_request(preview)
+        expected = ['repair', '--yes', '--reviewed-context',
+                    json.dumps(preview, ensure_ascii=True, allow_nan=False, separators=(',', ':')),
+                    '--repair-acknowledgement', request['acknowledgement']]
+        (self.bundle / 'Install').write_text(
+            '#!/usr/bin/python3 -I\nimport json,sys\n'
+            'if sys.argv[1:] == ["preview"]:\n    print(json.dumps(' + repr(preview) + '))\n'
+            'else:\n    assert sys.argv[1:] == ' + repr(expected) + '\n    print("Repair fixture acknowledged.")\n')
+        ready = ('Database service: active\nApplication service: active\nHTTPS readiness: yes\n'
+                 'Address: 192.168.50.10\nPort: 8443\nCertificate PIN: sha256/' + 'A' * 43 + '=\n')
+        self.manager.write_text('#!/usr/bin/python3 -I\nimport sys\nassert sys.argv[1:] == ["status"]\nprint(' + repr(ready) + ', end="")\n')
+        calls, work, ui = [], [], []
+        admin, paths = self.admin, self.paths
+        def fixture_runner(argv, **kwargs):
+            # /run may be mounted noexec. Interpret only these already trusted
+            # disposable Python fixtures; production never has this adapter.
+            self.assertIn(argv[0], (str(self.bundle / 'Install'), str(self.manager)))
+            return admin.run_process(['/usr/bin/python3', '-I', *argv], **kwargs)
+        class Bridge:
+            def run(self, operation, payload):
+                calls.append((operation, payload))
+                return admin.handle(operation, payload, paths=paths, runner=fixture_runner)
+        controller = gui.Controller(Bridge(), ui.append, lambda: None, launch=work.append)
+        self.assertTrue(controller.request('preview'))
+        work.pop(0)()
+        ui.pop(0)()
+        self.assertEqual(controller.preview, preview, controller.message + '\n' + controller.details)
+        self.assertEqual([op for op, _ in calls], ['preview'])
+        self.assertFalse(controller.installed)
+        self.assertTrue(controller.request('repair', confirmed=True))
+        work.pop(0)()
+        self.assertFalse(controller.installed)
+        ui.pop(0)()
+        self.assertEqual([op for op, _ in calls], ['preview', 'repair', 'status'])
+        self.assertEqual(calls[1][1], request)
+        self.assertTrue(controller.installed, controller.message)
+        self.assertEqual(controller.status['state'], 'ready')
+
     def test_preview_and_clean_environment(self):
         with mock.patch.dict(os.environ, {'LGH_TEST_ROOT': '/bad', 'NODE_OPTIONS': '--evil',
                                                    'PYTHONPATH': '/bad', 'HOME': '/bad', 'BASH_ENV': '/bad'}):

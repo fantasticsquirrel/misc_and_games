@@ -5,6 +5,7 @@ Paths and runner arguments are Python-callable seams for disposable unit tests;
 main() deliberately exposes neither via argv, stdin nor environment variables.
 No pairing output is persisted or sent to logging facilities.
 """
+import base64
 import collections
 import ipaddress
 import json
@@ -24,7 +25,7 @@ HELPER = Path('/usr/lib/little-game-hub-host/admin')
 BUNDLE = Path('/usr/lib/little-game-hub-host/bundle')
 MANAGER = Path('/usr/local/sbin/little-game-hub')
 Paths = collections.namedtuple('Paths', 'helper bundle manager', defaults=(HELPER, BUNDLE, MANAGER))
-ACTIONS = frozenset(('preview', 'setup', 'start', 'stop', 'restart', 'status', 'doctor', 'logs', 'pair'))
+ACTIONS = frozenset(('preview', 'setup', 'repair', 'start', 'stop', 'restart', 'status', 'doctor', 'logs', 'pair'))
 MAX_INPUT = 16384
 MAX_OUTPUT = 65536
 PROVISION_ACK = 'I_ACKNOWLEDGE_UBUNTU_24_04_OFFICIAL_REPOSITORY_PROVISIONING'
@@ -32,6 +33,12 @@ PREVIEW_FIELDS = frozenset(('operation', 'releaseId', 'installedReleaseId', 'bin
                             'interfaceName', 'allowedSubnet', 'gateway', 'port', 'serverName',
                             'missingPrerequisites'))
 RELEASE = r'[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{16}'
+REPAIR_ACK = 'I_ACKNOWLEDGE_REPAIR_ON_ORIGINAL_HOST_PRESERVING_EXISTING_DATA_AND_IDENTITIES'
+REPAIR_SOURCE = 'd436cbf3137cc786ca12f1aa7be68136ba9c7dd1'
+REPAIR_RELEASE = '0.1.14-ae087c077ef8d0b8'
+REPAIR_FIELDS = frozenset(('sourceRevision', 'hostFingerprint', 'inputFingerprint',
+                           'certificatePin', 'applicationService', 'databaseService'))
+SERVICE_STATES = frozenset(('inactive', 'active', 'activating', 'deactivating', 'failed', 'reloading'))
 
 
 class Refusal(Exception):
@@ -128,9 +135,10 @@ def text_name(value):
 
 
 def validate_preview(value):
-    if type(value) is not dict or set(value) != PREVIEW_FIELDS:
+    is_repair = type(value) is dict and value.get('operation') == 'repair'
+    if type(value) is not dict or set(value) != PREVIEW_FIELDS | ({'repair'} if is_repair else set()):
         raise Refusal('preview has an invalid schema')
-    if value['operation'] not in ('install', 'update', 'current'):
+    if value['operation'] not in ('install', 'update', 'current', 'repair'):
         raise Refusal('preview has an invalid deployment operation')
     if not isinstance(value['releaseId'], str) or not re.fullmatch(RELEASE, value['releaseId']):
         raise Refusal('preview has an invalid release identifier')
@@ -165,6 +173,24 @@ def validate_preview(value):
             or len(set(gaps)) != len(gaps)
             or set(gaps) - {'jq', 'openssl', 'curl', 'ip', 'postgresql-server'}):
         raise Refusal('preview prerequisites are invalid')
+    if is_repair:
+        repair = value['repair']
+        if type(repair) is not dict or set(repair) != REPAIR_FIELDS:
+            raise Refusal('repair preview has an invalid schema')
+        if installed != REPAIR_RELEASE or gaps:
+            raise Refusal('repair requires the exact legacy release and no missing prerequisites')
+        if type(repair['sourceRevision']) is not str or repair['sourceRevision'] != REPAIR_SOURCE:
+            raise Refusal('repair source revision is invalid')
+        for field in ('hostFingerprint', 'inputFingerprint'):
+            if type(repair[field]) is not str or not re.fullmatch(r'[0-9a-f]{64}', repair[field]):
+                raise Refusal('repair fingerprint is invalid')
+        pin = repair['certificatePin']
+        if (type(pin) is not str or not re.fullmatch(r'sha256/[A-Za-z0-9+/]{43}=', pin)
+                or base64.b64encode(base64.b64decode(pin[7:], validate=True)).decode('ascii') != pin[7:]):
+            raise Refusal('repair certificate pin is invalid')
+        for field in ('applicationService', 'databaseService'):
+            if type(repair[field]) is not str or repair[field] not in SERVICE_STATES:
+                raise Refusal('repair service state is indeterminate or invalid')
     return value
 
 
@@ -177,6 +203,15 @@ def validate_request(operation, request):
         if set(request) != {'expectedPreview', 'allowPrerequisites'} or type(request['allowPrerequisites']) is not bool:
             raise Refusal('setup requires expectedPreview and boolean allowPrerequisites')
         validate_preview(request['expectedPreview'])
+        if request['expectedPreview']['operation'] == 'repair':
+            raise Refusal('repair requires its separate operation and original-host acknowledgement')
+    elif operation == 'repair':
+        if (set(request) != {'expectedPreview', 'acknowledgement'}
+                or type(request['acknowledgement']) is not str or request['acknowledgement'] != REPAIR_ACK):
+            raise Refusal('repair requires expectedPreview and the exact original-host acknowledgement')
+        validate_preview(request['expectedPreview'])
+        if request['expectedPreview']['operation'] != 'repair':
+            raise Refusal('repair requires a reviewed repair preview')
     elif operation == 'pair':
         if set(request) != {'displayName'} or not text_name(request['displayName']):
             raise Refusal('pair requires normalized, trimmed, non-control displayName (1-64 characters)')
@@ -280,7 +315,7 @@ def handle(operation, request, *, paths=None, runner=None):
         if os.geteuid() != 0:
             raise Refusal('admin helper must be authorized through pkexec')
         validate_paths(paths, operation)
-        if operation in ('preview', 'setup'):
+        if operation in ('preview', 'setup', 'repair'):
             preview = get_preview()
             if operation == 'preview':
                 reply.update(ok=True, preview=preview)
@@ -288,15 +323,19 @@ def handle(operation, request, *, paths=None, runner=None):
             # Exact JSON identity comparison, including missing prerequisites;
             # extra/missing keys and bool/int coercions are rejected above.
             if preview != request['expectedPreview']:
-                raise Refusal('deployment preview changed; review a new preview before setup')
+                raise Refusal('deployment preview changed; review a new preview before setup or repair')
+            if (preview['operation'] == 'repair') != (operation == 'repair'):
+                raise Refusal('repair requires its separate operation and original-host acknowledgement')
             if preview['operation'] == 'current':
                 reply.update(ok=True, output='This release is already installed; no changes were made.')
                 return reply
-            if preview['missingPrerequisites'] and not request['allowPrerequisites']:
+            if operation == 'setup' and preview['missingPrerequisites'] and not request['allowPrerequisites']:
                 raise Refusal('missing prerequisites require separate explicit permission')
             argv = [str(paths.bundle / 'Install'), preview['operation'], '--yes',
                     '--reviewed-context', json.dumps(preview, ensure_ascii=True, allow_nan=False, separators=(',', ':'))]
-            if request['allowPrerequisites']:
+            if operation == 'repair':
+                argv += ['--repair-acknowledgement', request['acknowledgement']]
+            elif request['allowPrerequisites']:
                 argv += ['--provision-prerequisites', '--confirm-prerequisite-provisioning', PROVISION_ACK]
         else:
             argv = [str(paths.manager), operation]
