@@ -79,7 +79,7 @@ test('web wheel zoom uses a nonpassive native listener, remains bounded, and rem
     const view=render(<GlobeMap mapId="globe" territories={state.territories} players={state.players.map(player=>player.actorId)} selected={null} onTerritory={()=>{}} testID="wheel-map"/>);
     expect(view.getByTestId('wheel-map').props.onWheel).toBeUndefined();
     const preventDefault=jest.fn();act(()=>{for(let count=0;count<20;count+=1)wheel!({deltaY:-120,preventDefault});});
-    expect(preventDefault).toHaveBeenCalledTimes(20);expect(transform.scale).toBe(3.2);
+    expect(preventDefault).toHaveBeenCalledTimes(20);expect(transform.scale).toBe(6);
     const listener=node.addEventListener.mock.calls[0]![1];cleanupWheel();expect(node.removeEventListener).toHaveBeenCalledWith('wheel',listener);view.unmount();
   }finally{platform.restore();}
 });
@@ -219,7 +219,7 @@ test('stale resignation and new-match confirmations cannot mutate a concealed ho
   let participant:{suspendAndSave:()=>void}|undefined;
   const view=render(<Screen store={createStore({getItem:async()=>null,setItem:async()=>undefined})} data={data} registerSession={value=>{participant=value;return()=>undefined;}}/>);
   const handler=(label:string)=>view.UNSAFE_getAllByType(Button).find(button=>button.props.label===label)!.props.onPress;
-  fireEvent.press(view.getByRole('button',{name:'Reveal Seat 1 turn'}));fireEvent.press(view.getByRole('button',{name:'Resign'}));const oldResign=handler('Confirm resignation');
+  fireEvent.press(view.getByRole('button',{name:'Reveal Seat 1 turn'}));fireEvent.press(view.getByRole('button',{name:'Match details'}));fireEvent.press(view.getByRole('button',{name:'Resign'}));const oldResign=handler('Confirm resignation');
   act(()=>participant!.suspendAndSave());act(()=>oldResign());expect(view.getByRole('button',{name:'Reveal Seat 1 turn'})).toBeTruthy();
   fireEvent.press(view.getByRole('button',{name:'Reveal Seat 1 turn'}));fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('radio',{name:'Shattered Reaches'}));const oldStart=handler('Start new match');
   act(()=>participant!.suspendAndSave());act(()=>oldStart());expect(view.getByRole('button',{name:'Reveal Seat 1 turn'})).toBeTruthy();expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain('Atlas Front');
@@ -232,7 +232,8 @@ test.each([320,272])('short 640×%i landscape uses side-by-side play and reachab
   expect(StyleSheet.flatten(view.getByTestId('capture-body').props.style).flexDirection).toBe('row');
   expect(view.queryByRole('button',{name:'Zoom in'})).toBeNull();expect(view.queryByRole('button',{name:'Deploy troops'})).toBeNull();
   fireEvent.press(view.getByRole('button',{name:'Map controls'}));
-  for(const name of ['Zoom in','Zoom out','Fit map','Reset map and selection','Larger map labels','Regions view'])expect(view.getByRole('button',{name})).toBeEnabled();
+  expect(view.getByRole('button',{name:'Zoom out'})).toBeDisabled();
+  for(const name of ['Zoom in','Fit map','Reset map and selection','Larger map labels','Regions view'])expect(view.getByRole('button',{name})).toBeEnabled();
   fireEvent.press(view.getByRole('button',{name:'Larger map labels'}));fireEvent.press(view.getByRole('button',{name:'Close'}));
   fireEvent.press(view.getByRole('button',{name:'Turn actions'}));fireEvent.press(view.getByRole('button',{name:'Deploy troops'}));
   expect(view.queryByRole('header',{name:'Turn actions'})).toBeNull();expect(view.getByTestId('selection-summary')).toHaveTextContent(/Select your territory to deploy/);
