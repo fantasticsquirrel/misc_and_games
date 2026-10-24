@@ -81,6 +81,8 @@ export type ApplyActionResult<State, Event, Scheduled = never, RejectionCode ext
   | RejectedAction<RejectionCode>;
 
 export interface RandomSource {
+  /** Trusted context capability, never read from client settings or saved game data. */
+  readonly cryptographic?: true;
   /** Returns an integer from zero (inclusive) to maxExclusive (exclusive). */
   integer(maxExclusive: number): number;
 }

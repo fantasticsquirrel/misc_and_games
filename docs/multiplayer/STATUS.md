@@ -1,5 +1,29 @@
 # LAN multiplayer implementation status
 
+**Paired upgrade required:** this recovery/usability and view-mode source uses wire protocol 3. Install matching reviewed app and server builds together; protocol-1 and protocol-2 app/server peers are rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
+
+## View-mode extension (2026-10-18)
+
+Read-only viewing is being implemented locally for Chess, Checkers, and Capture
+the Globe. It adds explicit viewer membership, late/full-room watch admission,
+public-only projections, viewer-safe reconnect, local map/board inspection, and
+explicit Watch rematch. The plan and acceptance matrix are in
+[the view-mode plan](../plans/multiplayer-view-mode.md). This source requires paired
+protocol-3 app/server builds and migration 006. Earlier protocol-2 test counts and
+artifacts below do not verify this new extension.
+
+## Current recovery/usability work (2026-10-17)
+
+The Capture feature, approved Shattered geography and Regions UI were merged into main at `bc5896f4f0b6b5f9aa75ff4991061b4c3437c635`. The reviewed recovery/usability source is now on [`fix/capture-globe-recovery-usability`](https://github.com/fantasticsquirrel/misc_and_games/tree/fix/capture-globe-recovery-usability), initially published as `e28758eb7d38a3bfd98c858e7ea945e074a1bc13` with the user’s approval. It is not a published release. Follow the [release checklist](RELEASE-CHECKLIST.md) for remaining environment, native, dependency, device and signing gates. See [the detailed plan](../plans/2026-10-17-capture-recovery-usability.md) and [first-run/recovery guide](QUICKSTART.md).
+
+This pass adds retrying foreground reconciliation, saved trusted-server metadata and unfinished-lobby discovery, active-seat departure/host handoff, unanimous multi-human lifecycle consent, paginated discovery, and viewer-private HTTP-to-socket fanout. Capture gains handoff privacy restoration, visible network notices, redundant seat labels, larger labels/details/help, battle feedback, direct trusted server randomness, and numerical invariant guards. Focused and aggregate results and remaining gates are recorded in [the current verification report](RECOVERY-VERIFICATION-2026-10-17.md).
+
+The older `0.1.14-926a301e4981a871` download remains a historical Chess/Checkers-only bundle. Neither merged source nor a passing browser export proves that an installed APK/server contains this pass. Physical Android/LAN, clean-host installer, signing/distribution, and unresolved dependency gates remain explicit.
+
+## Historical milestone record (2026-10-12)
+
+The sections below preserve evidence for the earlier source and are not current verification counts. Statements about missing Capture-era features below describe that historical milestone.
+
 Date: 2026-10-12
 
 Branch: `feature/lan-multiplayer-foundation`

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 1 as const;
+export const PROTOCOL_VERSION = 3 as const;
 export const MAX_COMMAND_BYTES = 16 * 1024;
 export const MAX_COMMAND_DEPTH = 12;
 export const MAX_COMMAND_VALUES = 256;

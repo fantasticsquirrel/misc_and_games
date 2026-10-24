@@ -1,5 +1,25 @@
 # Local-network app integration runbook
 
+## Current view-mode extension (18 October 2026)
+
+The current source requires paired protocol-3 app/server builds. It adds
+**Watch room** for Chess, Checkers, and Capture, using an explicit server-owned
+viewer membership rather than an empty player seat. Watchers can join before or
+after start, resume their watched room, inspect the public position, and explicitly
+choose **Watch rematch** after the participants agree. The client never sends a
+player action, lifecycle vote, bot advance, readiness or seat change for a viewer;
+the server independently enforces the same restrictions. Capture cards and hidden
+state are absent from viewer snapshots/events. Watchers keep local map navigation,
+territory inspection, board flip and help controls.
+
+See [the quickstart](QUICKSTART.md) for user-facing steps and
+[the implementation plan](../plans/multiplayer-view-mode.md) for acceptance tests.
+The older evidence below is a historical milestone, not verification of this new
+extension. Native tests/build evidence must identify its exact source checkpoint;
+physical devices, signed artifacts and real LAN validation remain required.
+
+## Historical integration milestone
+
 Date: 2026-10-12
 
 Status: **implemented source and automated loopback/build proof; not released or deployed**. Installed-device validation remains **PENDING**. A debug APK/JVM test, web screenshot, or loopback PostgreSQL test is not evidence that two installed phones can connect over the intended LAN.
@@ -88,12 +108,14 @@ npm run typecheck
 npm run export:android
 
 # Generate the ignored Android project, preserving any existing generated changes
-(cd mobile && npx expo prebuild --platform android --no-install)
+npm run prebuild:android --workspace mobile
 
 # Native validation/build from the generated project; Java 17 and Android SDK required
 (cd mobile/android && ./gradlew :expo-lan-client:lintDebug \
   :expo-lan-client:testDebugUnitTest :app:assembleDebug)
 ```
+
+The local prebuild script and both EAS profiles pin `expo-template-bare-minimum@56.0.37`, matching the current Expo 56 / React Native 0.85 dependencies. See [release-build gates](RELEASE-BUILD-GATES.md) for verified template integrity, the embedded-template metadata discrepancy, current native-toolchain limits, and separate artifact/device requirements.
 
 The server runner must use its own fresh `lgh-phase-b-pg-*` cluster, Unix socket with TCP disabled, one-day loopback certificate, credential hash key, accounts, and database. Cleanup stops that owned cluster and deletes its database and secrets; never point the harness at a shared service.
 

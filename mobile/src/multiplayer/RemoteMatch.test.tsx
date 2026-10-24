@@ -1,7 +1,9 @@
 import React from 'react';
-import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
+import { PanResponder, StyleSheet } from 'react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
+import { createCheckers, legalCheckersMoves } from '../games/checkers/engine';
 import { analyzeChess, createChess } from '../games/chess/engine';
-import { captureGlobeGameModule, createCaptureGame } from '@little-game-hub/game-capture-globe';
+import { captureGlobeGameModule, createCaptureGame, getCaptureMap } from '@little-game-hub/game-capture-globe';
 import type { Json, LanMultiplayerClient, MatchView, PendingCommand } from '@little-game-hub/multiplayer-client';
 import { RemoteMatch } from './RemoteMatch';
 
@@ -20,11 +22,13 @@ function captureMatch(overrides:Partial<MatchView>={}):MatchView{
     availableActions:captureGlobeGameModule.availableActions(state,'seat_1') as unknown as Json[],outcome:captureGlobeGameModule.getOutcome(state) as unknown as Json,computerTurn:null,
     controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:['resign']},events:[],reconciliation:{requestedRevision:0,currentRevision:overrides.revision??0,completeEventWindow:true},...overrides};
 }
-const client={sendAction:jest.fn(),sendLifecycle:jest.fn(),advanceComputers:jest.fn(),retryPending:jest.fn(),reconnect:jest.fn(),reconcile:jest.fn(),openMatch:jest.fn(),leaveRoom:jest.fn()} as unknown as LanMultiplayerClient;
+const client={sendAction:jest.fn(),sendLifecycle:jest.fn(),advanceComputers:jest.fn(),retryPending:jest.fn(),reconnect:jest.fn(),reconcile:jest.fn(),openMatch:jest.fn(),watchRematch:jest.fn(),leaveRoom:jest.fn()} as unknown as LanMultiplayerClient;
+
+afterEach(()=>jest.restoreAllMocks());
 
 beforeEach(()=>{
   jest.resetAllMocks();
-  for(const operation of ['sendAction','sendLifecycle','advanceComputers','retryPending','reconnect','reconcile','openMatch','leaveRoom'] as const) {
+  for(const operation of ['sendAction','sendLifecycle','advanceComputers','retryPending','reconnect','reconcile','openMatch','watchRematch','leaveRoom'] as const) {
     (client[operation] as jest.Mock).mockResolvedValue(undefined);
   }
 });
@@ -76,7 +80,7 @@ test('Capture LAN exposes authoritative rematch offer, acceptance, and open cont
   const base=captureMatch(),state={...(base.state as Record<string,Json>),phase:'completed',winner:'seat_1',turnActorId:null};
   const completed={...base,lifecycle:'completed' as const,state:state as Json,availableActions:[],controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:['rematch.offer'] as const}};
   const screen=render(<RemoteMatch match={completed} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
-  fireEvent.press(screen.getByRole('button',{name:'Offer rematch · swap seats'}));expect(client.sendLifecycle).toHaveBeenCalledWith({type:'rematch.offer',swapSeats:true});
+  expect(screen.queryByRole('button',{name:'Offer rematch · swap seats'})).toBeNull();fireEvent.press(screen.getByRole('button',{name:'Offer rematch'}));expect(client.sendLifecycle).toHaveBeenCalledWith({type:'rematch.offer',swapSeats:false});
   screen.rerender(<RemoteMatch match={{...completed,revision:1,controls:{drawOffer:null,rematchOffer:{actorId:'seat_2',swapSeats:true},rematchMatchId:null,available:['rematch.accept','rematch.decline']}}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
   expect(screen.getByText(/Rematch offered · swap seats/)).toBeTruthy();fireEvent.press(screen.getByRole('button',{name:'Accept rematch'}));expect(client.sendLifecycle).toHaveBeenCalledWith({type:'rematch.accept'});
   screen.rerender(<RemoteMatch match={{...completed,revision:2,controls:{drawOffer:null,rematchOffer:null,rematchMatchId:REMATCH,available:[]}}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
@@ -126,14 +130,14 @@ test('shows safe visible retries for rejected rematch-open and room-leave reques
   await waitFor(()=>expect(screen.queryByText('Leaving the room was not confirmed. Retry safely; the same leave request will be used.')).toBeNull());
 });
 
-test('allows an active spectator to leave but does not expose leave to an active actor',()=>{
+test('allows an active spectator to stop watching but does not expose leave to an active actor',()=>{
   const spectator=match({viewer:{kind:'spectator'},availableActions:[],controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:[]}});
-  const screen=render(<RemoteMatch match={spectator} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
-  fireEvent.press(screen.getByRole('button',{name:'Leave room'}));
-  expect(screen.getByRole('button',{name:'Confirm leave room'})).toBeEnabled();
-  fireEvent.press(screen.getByRole('button',{name:'Stay in room'}));
+  const screen=render(<RemoteMatch match={spectator} viewerMembership pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByRole('button',{name:'Stop watching'}));
+  expect(screen.getByRole('button',{name:'Confirm stop watching'})).toBeEnabled();
+  fireEvent.press(screen.getByRole('button',{name:'Keep watching'}));
   screen.rerender(<RemoteMatch match={match()} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
-  expect(screen.queryByRole('button',{name:'Leave room'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Stop watching'})).toBeNull();
 });
 
 test('resets orientation and dialogs for a new match while preserving a manual flip within one match',async()=>{
@@ -151,4 +155,225 @@ test('resets orientation and dialogs for a new match while preserving a manual f
   screen.rerender(<RemoteMatch match={match({...seatTwo,matchId:REMATCH,revision:0})} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
   await waitFor(()=>expect(firstSquare().props.accessibilityLabel).toContain('h1'));
   await waitFor(()=>expect(screen.queryByText('Resign this match?')).toBeNull());
+});
+
+test.each(['capture','chess'])('%s match retains rejected-action errors and server notices',game=>{
+  const screen=render(<RemoteMatch match={game==='capture'?captureMatch():match()} pending={null} connectivity="connected" client={client} onLeave={jest.fn()} error="That move was rejected. Refresh and try again." notice="Server restored this match."/>);
+  expect(screen.getByTestId('remote-match-error')).toHaveTextContent('That move was rejected. Refresh and try again.');
+  expect(screen.getByTestId('remote-match-notice')).toHaveTextContent('Server restored this match.');
+});
+
+test('Capture LAN has shared help, full selected details and accessible public battle feedback',()=>{
+  const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>;state.phase='deploy';
+  const from=Object.keys(state.territories).find(id=>state.territories[id].owner==='seat_1')!,to=Object.keys(state.territories).find(id=>state.territories[id].owner==='seat_2')!;
+  const event={type:'battle.rolled',actorId:'seat_1',from,to,attackerDice:[6,4],defenderDice:[5,4],attackerLosses:1,defenderLosses:1};
+  const game={...base,state:state as Json,events:[{revision:1,ordinal:0,event}]} as MatchView;
+  const screen=render(<RemoteMatch match={game} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.getByTestId('capture-battle-feedback')).toHaveTextContent('Battle: attackers lost 1; defenders lost 1.');
+  fireEvent.press(screen.getByRole('button',{name:'Help'}));expect(screen.getByText(/Defenders roll up to two and win ties/)).toBeTruthy();fireEvent.press(screen.getByRole('button',{name:'Close'}));
+  fireEvent.press(screen.getByTestId(`territory-${from}`));expect(screen.getByTestId('remote-selection-summary')).toHaveTextContent(/Seat 1/);
+  fireEvent.press(screen.getByRole('button',{name:'Match details'}));
+  expect(screen.getByText(/Attacker dice: 6, 4. Defender dice: 5, 4/)).toBeTruthy();
+  expect(screen.getByText(/^Neighbors:/)).toBeTruthy();expect(screen.getByRole('header',{name:'Seat overview'})).toBeTruthy();
+});
+
+test('Capture draws use server-advertised consent and completed draw never shows Seat 0',()=>{
+  const base=captureMatch({controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:['draw.offer']}});
+  const screen=render(<RemoteMatch match={base} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByRole('button',{name:'Offer draw'}));expect(client.sendLifecycle).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByRole('button',{name:'Confirm draw offer'}));expect(client.sendLifecycle).toHaveBeenCalledWith({type:'draw.offer'});
+  const offered={...base,revision:1,controls:{drawOffer:{actorId:'seat_2',acceptedActorIds:['seat_2'],requiredActorIds:['seat_1','seat_2','seat_3']},rematchOffer:null,rematchMatchId:null,available:['draw.accept','draw.decline']}} as MatchView;
+  screen.rerender(<RemoteMatch match={offered} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByRole('button',{name:'Draw offer · 1/3 seats accepted'}));
+  fireEvent.press(screen.getByRole('button',{name:'Accept draw'}));expect(client.sendLifecycle).toHaveBeenCalledWith({type:'draw.accept'});
+  const completed={...offered,revision:2,lifecycle:'completed' as const,outcome:{status:'completed',result:'draw',winners:[],losers:[],eliminatedActors:[]},controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:[]}} as MatchView;
+  screen.rerender(<RemoteMatch match={completed} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.getByTestId('remote-match-status')).toHaveTextContent('Draw');
+  expect(screen.queryByText(/Seat 0/)).toBeNull();expect(screen.queryByRole('button',{name:'Deploy troops'})).toBeNull();
+});
+
+test('Capture draw consent is disabled while reconnecting and absent for a spectator',()=>{
+  const base=captureMatch({controls:{drawOffer:{actorId:'seat_2'},rematchOffer:null,rematchMatchId:null,available:['draw.accept','draw.decline']}});
+  const screen=render(<RemoteMatch match={base} pending={null} connectivity="reconnecting" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByRole('button',{name:/^Draw offer/}));
+  expect(screen.getByRole('button',{name:'Accept draw'})).toBeDisabled();expect(screen.getByRole('button',{name:'Decline draw'})).toBeDisabled();
+  screen.rerender(<RemoteMatch match={{...base,revision:1,viewer:{kind:'spectator'},controls:{...base.controls,available:[]}}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByRole('button',{name:/^Draw offer/}));expect(screen.queryByRole('button',{name:'Accept draw'})).toBeNull();expect(screen.queryByRole('button',{name:'Offer draw'})).toBeNull();
+});
+
+test('Capture LAN deploy and fortify amounts cannot exceed destination capacity',()=>{
+  const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>;
+  const map=getCaptureMap(state.mapId),from=map.territories[0]!.id,to=map.territories[0]!.adjacent[0]!;
+  state.phase='deploy';state.reinforcements=10;state.territories[from]={owner:'seat_1',troops:999_998};state.territories[to]={owner:'seat_1',troops:1_000_000};
+  const screen=render(<RemoteMatch match={{...base,state}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByTestId(`territory-${to}`));expect(screen.getByRole('button',{name:'Choose amount'})).toBeDisabled();
+  fireEvent.press(screen.getByTestId(`territory-${from}`));expect(screen.getByRole('button',{name:'Deploy all here'})).toBeDisabled();fireEvent.press(screen.getByRole('button',{name:'Choose amount'}));
+  fireEvent.changeText(screen.getByLabelText('troops amount'),'100');fireEvent.press(screen.getByRole('button',{name:'Confirm 2 troops'}));expect(client.sendAction).toHaveBeenCalledWith({type:'deploy',territoryId:from,troops:2});
+  state.phase='fortify';state.reinforcements=0;state.territories[from].troops=100;state.territories[to].troops=999_998;
+  screen.rerender(<RemoteMatch match={{...base,revision:1,state}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByTestId(`territory-${from}`));fireEvent.press(screen.getByTestId(`territory-${to}`));fireEvent.press(screen.getByRole('button',{name:'Maximum'}));fireEvent.press(screen.getByRole('button',{name:'Confirm 2 troops'}));
+  expect(client.sendAction).toHaveBeenCalledWith({type:'fortify',from,to,troops:2});
+});
+
+test('Capture explains unavailable computer draw consent and records unanimous rematch progress',()=>{
+  const base=captureMatch({controls:{drawOffer:null,drawUnavailableReason:'computer-participants',rematchOffer:null,rematchMatchId:null,available:['resign']}});
+  const screen=render(<RemoteMatch match={base} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.queryByRole('button',{name:'Offer draw'})).toBeNull();fireEvent.press(screen.getByRole('button',{name:'Match details'}));
+  expect(screen.getByText(/Computer seats cannot consent/)).toBeTruthy();fireEvent.press(screen.getByRole('button',{name:'Close'}));
+  const offered={...base,revision:1,lifecycle:'completed' as const,controls:{drawOffer:null,rematchOffer:{actorId:'seat_2',swapSeats:false,acceptedActorIds:['seat_2','seat_1'],requiredActorIds:['seat_1','seat_2','seat_3']},rematchMatchId:null,available:[]}};
+  screen.rerender(<RemoteMatch match={offered} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.getByText(/Rematch offered.*2\/3 seats accepted/)).toBeTruthy();expect(screen.queryByRole('button',{name:'Accept rematch'})).toBeNull();
+});
+
+test.each(['seat_1','seat_2'])('eliminated %s may leave an ongoing Capture room',async actorId=>{
+  const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>;
+  state.players.find((player:any)=>player.actorId===actorId).eliminated=true;
+  const screen=render(<RemoteMatch match={{...base,state,viewer:{kind:'actor',actorId},controls:{...base.controls,available:[]}}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByRole('button',{name:'Leave room'}));fireEvent.press(screen.getByRole('button',{name:'Confirm leave room'}));expect(client.leaveRoom).toHaveBeenCalledTimes(1);await act(async()=>{});
+});
+
+test('a prior rematch accepter can still decline and swap is shown only with server capability',()=>{
+  const base=captureMatch({lifecycle:'completed',controls:{drawOffer:null,rematchOffer:{actorId:'seat_2',swapSeats:false,acceptedActorIds:['seat_2','seat_1'],requiredActorIds:['seat_1','seat_2','seat_3']},rematchMatchId:null,available:['rematch.decline']}});
+  const screen=render(<RemoteMatch match={base} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.queryByRole('button',{name:'Accept rematch'})).toBeNull();fireEvent.press(screen.getByRole('button',{name:'Decline'}));expect(client.sendLifecycle).toHaveBeenCalledWith({type:'rematch.decline'});
+  const offer={...base,revision:1,controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:['rematch.offer']}} as MatchView;
+  screen.rerender(<RemoteMatch match={offer} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);expect(screen.queryByRole('button',{name:'Offer rematch · swap seats'})).toBeNull();
+  const swappable={...offer,revision:2,controls:{...offer.controls,rematchCanSwapSeats:true}} as MatchView;
+  screen.rerender(<RemoteMatch match={swappable} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);fireEvent.press(screen.getByRole('button',{name:'Offer rematch · swap seats'}));expect(client.sendLifecycle).toHaveBeenCalledWith({type:'rematch.offer',swapSeats:true});
+});
+
+test.each([320,272])('LAN short 640×%i landscape retains map and turn controls through dialogs',height=>{
+  const screen=render(<RemoteMatch match={captureMatch()} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  act(()=>screen.getByTestId('remote-capture-match').props.onLayout({nativeEvent:{layout:{width:616,height:height-72}}}));
+  expect(StyleSheet.flatten(screen.getByTestId('remote-capture-body').props.style).flexDirection).toBe('row');
+  fireEvent.press(screen.getByRole('button',{name:'Map controls'}));expect(screen.getByRole('button',{name:'Fit map'})).toBeEnabled();fireEvent.press(screen.getByRole('button',{name:'Close'}));
+  fireEvent.press(screen.getByRole('button',{name:'Turn actions'}));fireEvent.press(screen.getByRole('button',{name:'Deploy troops'}));expect(client.sendAction).toHaveBeenCalledWith({type:'begin-deploy'});
+});
+
+
+function checkersMatch(overrides:Partial<MatchView>={}):MatchView {
+  const game=createCheckers();
+  return match({gameId:'checkers.american.v1',state:{board:game.board,turnActorId:'seat_1',forcedFrom:null,status:'playing'} as unknown as Json,availableActions:legalCheckersMoves(game) as unknown as Json[],...overrides});
+}
+const advertisedControls:MatchView['controls']={drawOffer:{actorId:'seat_1'},rematchOffer:{actorId:'seat_2',swapSeats:false},rematchMatchId:null,available:['resign','draw.offer','draw.accept','draw.decline','rematch.offer','rematch.accept','rematch.decline']};
+
+test.each(['chess','checkers'] as const)('%s viewer inspects and flips locally, names the active side, and cannot use even malformed advertised actions',game=>{
+  const view=(game==='chess'?match:checkersMatch)({viewer:{kind:'spectator'},controls:advertisedControls});
+  const pending={commandId:'old-action',commandType:'game.action',matchId:MATCH,expectedRevision:0,action:{type:'move'},state:'uncertain'} as PendingCommand;
+  const screen=render(<RemoteMatch match={view} pending={pending} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.getByTestId('remote-view-mode')).toHaveTextContent('View mode · Read-only');
+  expect(screen.getByTestId('remote-match-status')).toHaveTextContent(game==='chess'?'White’s turn':'Black’s turn');
+  for(const label of ['Offer draw','Accept draw','Decline','Resign match','Offer rematch','Accept rematch','Retry same request'])expect(screen.queryByRole('button',{name:label})).toBeNull();
+  const square=game==='chess'?'e2':'b8';
+  fireEvent.press(screen.getByTestId(`remote-${game}-square-${square}`));
+  expect(screen.getByTestId('remote-piece-inspection')).toHaveTextContent(new RegExp(`^${square} · `));
+  expect(screen.queryAllByTestId(new RegExp(`remote-${game}-(selection|hint)-`))).toHaveLength(0);
+  fireEvent.press(screen.getByTestId(`remote-${game}-square-e4`));
+  fireEvent.press(screen.getByRole('button',{name:'Flip board'}));
+  expect(within(screen.getByTestId(`remote-${game}-board`)).getAllByRole('button')[0]!.props.accessibilityLabel).toContain('h1');
+  screen.rerender(<RemoteMatch match={{...view,revision:1}} pending={null} connectivity="reconnecting" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByTestId(`remote-${game}-square-${square}`));
+  expect(screen.getByTestId('remote-piece-inspection')).toHaveTextContent(new RegExp(`^${square} · `));
+  fireEvent.press(screen.getByRole('button',{name:'Reconnect'}));
+  expect(client.reconnect).toHaveBeenCalledTimes(1);
+  expect(client.sendAction).not.toHaveBeenCalled();expect(client.sendLifecycle).not.toHaveBeenCalled();expect(client.retryPending).not.toHaveBeenCalled();
+});
+
+test.each(['chess','checkers'] as const)('%s viewer winner copy names the winning color',game=>{
+  const view=(game==='chess'?match:checkersMatch)({viewer:{kind:'spectator'},lifecycle:'completed',outcome:{status:'completed',result:'win',winners:['seat_2']},controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:[]}});
+  const screen=render(<RemoteMatch match={view} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.getByTestId('remote-match-status')).toHaveTextContent(game==='chess'?'Black wins':'Red wins');
+  expect(screen.queryByText('Other player wins')).toBeNull();expect(screen.queryByText('You win')).toBeNull();
+});
+
+test('Capture viewers keep zoom, pan, region and territory inspection through live updates and reconnects, with no private hand or actions',async()=>{
+  const responder=jest.spyOn(PanResponder,'create');
+  const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>;
+  state.phase='attack';state.hand=[{id:48,symbol:'wild',territoryId:null}];
+  const view={...base,viewer:{kind:'spectator' as const},state,controls:advertisedControls,computerTurn:{actorId:'seat_2',level:3 as const}};
+  const screen=render(<RemoteMatch match={view} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.getByTestId('remote-view-mode')).toHaveTextContent(/Read-only/);
+  for(const label of [/Cards/,/Deploy/,/Finish attacks/,/Continue computer/,/Resign/,/Accept draw/,/Accept rematch/,/Offer rematch/])expect(screen.queryByRole('button',{name:label})).toBeNull();
+  act(()=>screen.getByTestId('remote-capture-map').props.onLayout({nativeEvent:{layout:{width:600,height:400}}}));
+  for(const name of ['Zoom in','Zoom out','Fit map','Reset map and selection'])expect(StyleSheet.flatten(screen.getByRole('button',{name}).props.style)).toMatchObject({width:48,minHeight:48});
+  fireEvent.press(screen.getByRole('button',{name:'Zoom in'}));
+  const transform=()=>StyleSheet.flatten(screen.getByTestId('capture-map-canvas').props.style).transform as Array<Record<string,number>>;
+  expect(transform().find(item=>'scale' in item)?.scale).toBeGreaterThan(1);
+  const gesture=responder.mock.calls.at(-1)![0],touch=(x:number,y:number)=>({nativeEvent:{touches:[{identifier:1,locationX:x,locationY:y}]}});
+  act(()=>gesture.onPanResponderGrant!(touch(100,100) as never,{} as never));
+  act(()=>gesture.onPanResponderMove!(touch(125,110) as never,{} as never));
+  expect(transform().find(item=>'translateX' in item)?.translateX).toBe(25);
+  act(()=>gesture.onPanResponderRelease!({} as never,{} as never));
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,1));});
+  fireEvent.press(screen.getByRole('button',{name:'Regions view'}));expect(screen.getByTestId('region-legend')).toBeTruthy();
+  const territory=getCaptureMap(state.mapId).territories[0]!;
+  fireEvent.press(screen.getByTestId(`territory-${territory.id}`));expect(screen.getByTestId('remote-selection-summary')).toHaveTextContent(new RegExp(territory.name));
+  fireEvent.press(screen.getByRole('button',{name:'Match details'}));expect(screen.getByRole('header',{name:territory.name})).toBeTruthy();expect(screen.getByText(/^Neighbors:/)).toBeTruthy();
+  const nextState={...state,territories:{...state.territories,[territory.id]:{...state.territories[territory.id],troops:77}}};
+  screen.rerender(<RemoteMatch match={{...view,state:nextState,revision:1}} pending={null} connectivity="reconnecting" client={client} onLeave={jest.fn()}/>);
+  expect(screen.getByText(/^Seat [1-9] · 77 troops$/)).toBeTruthy();fireEvent.press(screen.getByRole('button',{name:'Close'}));
+  expect(screen.getByTestId('remote-selection-summary')).toHaveTextContent(/77 troops/);
+  expect(screen.getByTestId(`territory-${territory.id}`)).toBeEnabled();
+  fireEvent.press(screen.getByRole('button',{name:'Help'}));expect(screen.getByText(/Defenders roll up to two and win ties/)).toBeTruthy();fireEvent.press(screen.getByRole('button',{name:'Close'}));
+  fireEvent.press(screen.getByRole('button',{name:'Refresh'}));fireEvent.press(screen.getByRole('button',{name:'Reconnect'}));
+  expect(client.reconcile).toHaveBeenCalledTimes(1);expect(client.reconnect).toHaveBeenCalledTimes(1);
+  expect(client.sendAction).not.toHaveBeenCalled();expect(client.sendLifecycle).not.toHaveBeenCalled();expect(client.advanceComputers).not.toHaveBeenCalled();
+  responder.mockRestore();
+});
+
+test.each(['chess','checkers','capture'] as const)('%s Watch rematch is explicit, viewer-only, retryable and never an actor join',async game=>{
+  const build=game==='capture'?captureMatch:game==='checkers'?checkersMatch:match;
+  const view=build({viewer:{kind:'spectator'},lifecycle:'completed',controls:{drawOffer:null,rematchOffer:null,rematchMatchId:REMATCH,available:[]}});
+  const screen=render(<RemoteMatch match={view} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.queryByRole('button',{name:'Watch rematch'})).toBeNull();
+  screen.rerender(<RemoteMatch match={view} viewerMembership pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(client.watchRematch).not.toHaveBeenCalled();
+  (client.watchRematch as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+  fireEvent.press(screen.getByRole('button',{name:'Watch rematch'}));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Retry watch rematch'})).toBeEnabled());
+  fireEvent.press(screen.getByRole('button',{name:'Retry watch rematch'}));await waitFor(()=>expect(client.watchRematch).toHaveBeenCalledTimes(2));
+  expect(client.openMatch).not.toHaveBeenCalled();expect(client.sendLifecycle).not.toHaveBeenCalled();
+});
+
+test.each(['chess','checkers','capture'] as const)('%s viewer back preserves membership while Stop watching explicitly leaves without resignation',async game=>{
+  const view=(game==='capture'?captureMatch:game==='checkers'?checkersMatch:match)({viewer:{kind:'spectator'},controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:[]}}),onLeave=jest.fn();
+  const screen=render(<RemoteMatch match={view} viewerMembership pending={null} connectivity="connected" client={client} onLeave={onLeave}/>);
+  fireEvent.press(screen.getByRole('button',{name:'Back without leaving room'}));expect(onLeave).toHaveBeenCalledTimes(1);expect(client.leaveRoom).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByRole('button',{name:'Stop watching'}));expect(screen.getByText(/Only your viewer access will be removed/)).toBeTruthy();
+  fireEvent.press(screen.getByRole('button',{name:'Confirm stop watching'}));await waitFor(()=>expect(client.leaveRoom).toHaveBeenCalledTimes(1));expect(client.sendLifecycle).not.toHaveBeenCalled();
+});
+
+test('compact Capture viewer opens view options and map controls without turn actions',()=>{
+  const screen=render(<RemoteMatch match={captureMatch({viewer:{kind:'spectator'},controls:advertisedControls})} viewerMembership pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  act(()=>screen.getByTestId('remote-capture-match').props.onLayout({nativeEvent:{layout:{width:616,height:248}}}));
+  fireEvent.press(screen.getByRole('button',{name:'Map controls'}));expect(screen.getByRole('button',{name:'Zoom in'})).toBeEnabled();fireEvent.press(screen.getByRole('button',{name:'Close'}));
+  expect(screen.queryByRole('button',{name:'Turn actions'})).toBeNull();fireEvent.press(screen.getByRole('button',{name:'View options'}));expect(screen.getByRole('button',{name:'Stop watching'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Cards/})).toBeNull();expect(screen.queryByRole('button',{name:/Deploy/})).toBeNull();expect(client.sendAction).not.toHaveBeenCalled();
+});
+
+
+test.each(['chess','checkers','capture'] as const)('%s host can reopen the in-memory invitation code without displaying it to a viewer',game=>{
+  const view=(game==='capture'?captureMatch:game==='checkers'?checkersMatch:match)();
+  const screen=render(<RemoteMatch match={view} roomCode="ABCDEFGHJK" pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.queryByText('ABCDEFGHJK')).toBeNull();fireEvent.press(screen.getByRole('button',{name:'Share room code'}));
+  expect(screen.getByText('ABCDEFGHJK').props.selectable).toBe(true);expect(screen.getByText(/eight hours after creation/)).toBeTruthy();expect(screen.getByText(/choose Watch room/)).toBeTruthy();
+  fireEvent.press(screen.getByRole('button',{name:'Close'}));expect(screen.queryByText('ABCDEFGHJK')).toBeNull();
+  screen.rerender(<RemoteMatch match={{...view,viewer:{kind:'spectator'}}} viewerMembership roomCode="ABCDEFGHJK" pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.queryByRole('button',{name:'Share room code'})).toBeNull();expect(screen.queryByText('ABCDEFGHJK')).toBeNull();
+});
+
+test.each(['chess','capture'] as const)('%s legacy unseated spectator has accurate member leave wording and no viewer transfer affordance',game=>{
+  const view=(game==='capture'?captureMatch:match)({viewer:{kind:'spectator'},controls:{drawOffer:null,rematchOffer:null,rematchMatchId:REMATCH,available:[]}});
+  const screen=render(<RemoteMatch match={view} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.queryByRole('button',{name:'Stop watching'})).toBeNull();expect(screen.queryByRole('button',{name:'Watch rematch'})).toBeNull();
+  fireEvent.press(screen.getByRole('button',{name:'Leave room'}));expect(screen.getByText(/another eligible player becomes host/)).toBeTruthy();expect(screen.queryByText(/Only your viewer access/)).toBeNull();
+});
+
+
+test.each(['trade','deploy','attack','occupy','fortify','completed'])('Capture viewer has no actionable controls during %s, including a null current actor',phase=>{
+  const base=captureMatch(),state={...(base.state as Record<string,Json>),phase,turnActorId:null,hand:[],pendingOccupation:{from:'a',to:'b',minimum:1,maximum:3}};
+  const view={...base,state,viewer:{kind:'spectator' as const},controls:advertisedControls};
+  const screen=render(<RemoteMatch match={view} viewerMembership pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  for(const label of [/Cards/,/Deploy/,/Begin attacks/,/Choose amount/,/Finish attacks/,/Choose occupation/,/End turn/,/Resign/,/Offer draw/,/Accept rematch/])expect(screen.queryByRole('button',{name:label})).toBeNull();
+  expect(screen.queryByText(/Your turn/)).toBeNull();expect(client.sendAction).not.toHaveBeenCalled();expect(client.sendLifecycle).not.toHaveBeenCalled();
 });

@@ -29,6 +29,8 @@ export interface RegisteredGameModule {
   projectState(state: unknown, viewer: GameViewer): JsonValue;
   projectEvent(event: unknown, viewer: GameViewer): JsonValue | null;
   getOutcome(state: unknown): GameOutcome;
+  /** Whether this historical seat still participates in an ongoing match. */
+  isActorActive?(state: unknown, actorId: string): boolean;
   applyResignation?(state: unknown, actorId: string, context: ApplyActionContext):
     | { readonly accepted: true; readonly state: unknown; readonly events: readonly unknown[]; readonly scheduled: readonly unknown[] }
     | { readonly accepted: false; readonly rejection: { readonly code: string; readonly message?: string } };

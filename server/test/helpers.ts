@@ -80,7 +80,7 @@ export async function setupMatch(services: Services, includeSpectator = true): P
 
 export function action(matchId: string, commandId: string, expectedRevision: number, amount = 1) {
   return {
-    protocolVersion: 1 as const,
+    protocolVersion: 3 as const,
     type: 'game.action' as const,
     matchId,
     commandId,
@@ -91,7 +91,7 @@ export function action(matchId: string, commandId: string, expectedRevision: num
 
 export function lifecycle(matchId: string, commandId: string, expectedRevision: number, action: MatchLifecycleAction) {
   return {
-    protocolVersion: 1 as const,
+    protocolVersion: 3 as const,
     type: 'match.lifecycle' as const,
     matchId,
     commandId,

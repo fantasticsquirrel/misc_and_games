@@ -6,7 +6,7 @@ export { DomainError, isDomainError } from './errors.js';
 export { IdentityService } from './identity.js';
 export type { AuthenticatedSession, IssuedPairing, PairedIdentity } from './identity.js';
 export { LobbyService } from './lobby.js';
-export type { CreatedRoom, LeaveRoomResult, RoomView } from './lobby.js';
+export type { CreatedRoom, LeaveRoomResult, RoomJoinMode, RoomRole, RoomView } from './lobby.js';
 export { createProductionRegistry, GameRegistry, registerGameModule } from './modules.js';
 export type { RegisteredGameModule } from './modules.js';
 export { createSecretHasher } from './security.js';
@@ -43,3 +43,5 @@ export type { LoopbackTransportOptions, SecurityLogRecord, ServerIdentityView, T
  * its strict config/acknowledgement boundary; automated tests do not invoke it.
  * Host firewall and installed-device trust remain deployment gates.
  */
+
+export type { DiscoveryCursor } from './discovery.js';

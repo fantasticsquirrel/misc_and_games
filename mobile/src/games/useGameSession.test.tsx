@@ -1,6 +1,6 @@
 import React, { StrictMode } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react-native';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { createStore } from '../storage/store';
 import { useGameSession } from './useGameSession';
 import type { SessionParticipant, SessionRegistrar } from './session';
@@ -39,9 +39,21 @@ test('registered suspension runs before the synchronous checkpoint and stale cal
   expect(store.getSnapshot().data.sessions[codec.id]!.state).toEqual({ count: 8 });
 });
 
+test('registered Back uses the current module callback and cannot consume after replacement or cleanup', async () => {
+  const { store } = await setup();let participant!:SessionParticipant;
+  const registerSession:SessionRegistrar=value=>{participant=value;return jest.fn();};
+  const first=jest.fn(()=>true),latest=jest.fn(()=>false);
+  const view=renderHook(({handleBack}:{handleBack:()=>boolean})=>useGameSession({store,codec,getSnapshot:()=>({count:1}),suspend:()=>{},registerSession,intervalMs:0,handleBack}),{initialProps:{handleBack:first}});
+  const registered=participant;expect(registered.handleBack!()).toBe(true);expect(first).toHaveBeenCalledTimes(1);
+  view.rerender({handleBack:latest});expect(registered.handleBack!()).toBe(false);expect(latest).toHaveBeenCalledTimes(1);
+  view.unmount();expect(registered.handleBack!()).toBe(false);expect(latest).toHaveBeenCalledTimes(1);
+  const replacement=renderHook(()=>useGameSession({store,codec,getSnapshot:()=>({count:2}),suspend:()=>{},registerSession,intervalMs:0}));
+  expect(participant.handleBack!()).toBe(false);expect(registered.handleBack!()).toBe(false);replacement.unmount();
+});
+
 test('background and web page lifecycle suspend and save but foreground never resumes', async () => {
   const { store } = await setup(); const events: Record<string, (value?: any) => void> = {};
-  const remove = jest.fn(); jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, callback) => { events.app = callback; return { remove }; });
+  const remove = jest.fn(); jest.spyOn(AppState, 'addEventListener').mockImplementation((event, callback) => { events[event] = callback; return { remove }; });
   const previousWindow = globalThis.window; const previousDocument = globalThis.document;
   const target = { addEventListener: jest.fn((name: string, cb: () => void) => { events[name] = cb; }), removeEventListener: jest.fn() };
   Object.defineProperty(globalThis, 'window', { configurable: true, value: target });
@@ -49,7 +61,7 @@ test('background and web page lifecycle suspend and save but foreground never re
   try {
     const suspend = jest.fn(); const snapshot = jest.fn(() => ({ count: 3 }));
     const view = renderHook(() => useGameSession({ store, codec, getSnapshot: snapshot, suspend, intervalMs: 0 }));
-    act(() => { events.app!('background'); events.app!('active'); events.pagehide!(); events.visibilitychange!(); });
+    act(() => { events.change!('background'); events.change!('active'); events.pagehide!(); events.visibilitychange!(); });
     expect(suspend).toHaveBeenCalledTimes(3); expect(snapshot).toHaveBeenCalledTimes(3);
     view.unmount(); expect(remove).toHaveBeenCalledTimes(1); expect(target.removeEventListener).toHaveBeenCalledTimes(2);
   } finally {
@@ -77,4 +89,44 @@ test('StrictMode effect replay retains a live checkpoint and only one timer/part
   expect(owners.size).toBe(1); expect(jest.getTimerCount()).toBe(1);
   act(() => view.result.current.checkpoint()); expect(store.getSnapshot().data.sessions[codec.id]!.state).toEqual({ count: 6 });
   view.unmount(); expect(owners.size).toBe(0); expect(jest.getTimerCount()).toBe(0);
+});
+
+test('Android blur is not observed unless the owning module opts in', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const { store } = await setup(), events: Record<string, (value?: any) => void> = {};
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((event, callback) => { events[event] = callback; return { remove: jest.fn() }; });
+  const suspend = jest.fn();
+  renderHook(() => useGameSession({ store, codec, getSnapshot: () => ({ count: 1 }), suspend, intervalMs: 0 }));
+  expect(events.blur).toBeUndefined();
+  act(() => events.change!('background'));expect(suspend).toHaveBeenCalledTimes(1);
+});
+
+test('opted-in Android blur suspends and saves while active, never resumes on focus, and cleans up stale listeners', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const { store } = await setup(), events: Record<string, (value?: any) => void> = {}, removers: Record<string, jest.Mock> = {};
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((event, callback) => { events[event] = callback; removers[event] = jest.fn(); return { remove: removers[event]! }; });
+  let count = 1;
+  const suspend = jest.fn(() => { count += 1; }), snapshot = jest.fn(() => ({ count }));
+  const view = renderHook(() => useGameSession({ store, codec, getSnapshot: snapshot, suspend, intervalMs: 0, suspendOnBlur: true }));
+  expect(AppState.currentState).toBe('active');
+  act(() => events.blur!());
+  expect(suspend).toHaveBeenCalledTimes(1);expect(store.getSnapshot().data.sessions[codec.id]!.state).toEqual({ count: 2 });
+  expect(events.focus).toBeUndefined();act(() => events.change!('active'));
+  expect(suspend).toHaveBeenCalledTimes(1);expect(snapshot).toHaveBeenCalledTimes(1);
+  act(() => events.change!('background'));expect(suspend).toHaveBeenCalledTimes(2);
+  view.unmount();expect(removers.change).toHaveBeenCalledTimes(1);expect(removers.blur).toHaveBeenCalledTimes(1);
+  const calls = snapshot.mock.calls.length;act(() => { events.blur!(); events.change!('background'); });
+  expect(suspend).toHaveBeenCalledTimes(2);expect(snapshot).toHaveBeenCalledTimes(calls);
+});
+
+test('the current module blur guard protects native dialogs without blocking true background suspension', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const { store } = await setup(), events: Record<string, (value?: any) => void> = {};
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((event, callback) => { events[event] = callback; return { remove: jest.fn() }; });
+  const suspend = jest.fn(), ownDialog = jest.fn(() => false), interrupted = jest.fn(() => true);
+  const view = renderHook(({ guard }: { guard: () => boolean }) => useGameSession({ store, codec, getSnapshot: () => ({ count: 1 }), suspend, intervalMs: 0, suspendOnBlur: guard }), { initialProps: { guard: ownDialog } });
+  act(() => events.blur!());expect(ownDialog).toHaveBeenCalledTimes(1);expect(suspend).not.toHaveBeenCalled();
+  act(() => events.change!('background'));expect(suspend).toHaveBeenCalledTimes(1);
+  view.rerender({ guard: interrupted });act(() => events.blur!());expect(interrupted).toHaveBeenCalledTimes(1);expect(suspend).toHaveBeenCalledTimes(2);
+  view.unmount();act(() => events.blur!());expect(interrupted).toHaveBeenCalledTimes(1);expect(suspend).toHaveBeenCalledTimes(2);
 });

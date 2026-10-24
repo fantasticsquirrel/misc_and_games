@@ -1,5 +1,5 @@
 import type { ApplyActionContext } from '@little-game-hub/game-core';
-import { applyCaptureAction, captureTradeSets, currentCaptureActor } from './engine.js';
+import { applyCaptureAction, availableCaptureTradeSets, CAPTURE_MAX_TROOPS, currentCaptureActor } from './engine.js';
 import { getCaptureMap } from './maps.js';
 import type { CaptureAction, CaptureAiBudget, CaptureAiLevel, CaptureState } from './types.js';
 
@@ -53,11 +53,11 @@ function connected(state:CaptureState,actorId:string,from:string,to:string):bool
 const EXPECTED_COMBAT_SWING:Readonly<Record<string,number>>={'1:1':-0.1667,'2:1':0.1574,'3:1':0.3194,'1:2':-0.4907,'2:2':-0.4414,'3:2':0.1582};
 const EXPERT_ROLLOUT_OVERRIDE_MARGIN=30; // One territory in rolloutValue; noisy marginal deviations keep the Strategic fallback.
 type AttackOption={from:string;to:string;maxDice:number;delta:number;regionNeed:number;expectedSwing:number;defenderTerritories:number};
-function attacks(state:CaptureState,actorId:string):AttackOption[]{
+function attacks(state:CaptureState,actorId:string,drawBudget=5):AttackOption[]{
   const map=getCaptureMap(state.mapId),result:AttackOption[]=[],territoryCounts=new Map(state.players.map(player=>[player.actorId,0]));
   for(const territory of Object.values(state.territories))if(territoryCounts.has(territory.owner))territoryCounts.set(territory.owner,territoryCounts.get(territory.owner)!+1);
   for(const definition of map.territories){const from=state.territories[definition.id]!;if(from.owner!==actorId||from.troops<=1)continue;
-    for(const toId of definition.adjacent){const to=state.territories[toId]!;if(to.owner===actorId)continue;const maxDice=Math.min(3,from.troops-1),defenseDice=Math.min(2,to.troops);
+    for(const toId of definition.adjacent){const to=state.territories[toId]!;if(to.owner===actorId)continue;const defenseDice=Math.min(2,to.troops),maxDice=Math.min(3,from.troops-1,drawBudget-defenseDice);if(maxDice<1)continue;
       result.push({from:definition.id,to:toId,maxDice,delta:from.troops-to.troops,regionNeed:regionNeed(state,actorId,toId),expectedSwing:EXPECTED_COMBAT_SWING[`${maxDice}:${defenseDice}`]!,defenderTerritories:territoryCounts.get(to.owner)??48});}}
   return result;
 }
@@ -68,8 +68,8 @@ function fortifications(state:CaptureState,actorId:string,limit:number):Array<{f
     const sourceBorder=borderScore(state,from),sourceThreat=enemyThreat(state,from),reserve=sourceBorder>0?sourceThreat+1:1,movable=fromState.troops-reserve;
     if(movable<=0)continue;
     for(const [to,toState] of targets){
-      if(from===to||!connected(state,actorId,from,to))continue;
-      const threat=enemyThreat(state,to),deficit=Math.max(1,threat+1-toState.troops),troops=Math.min(movable,deficit);
+      if(from===to||toState.troops>=CAPTURE_MAX_TROOPS||!connected(state,actorId,from,to))continue;
+      const threat=enemyThreat(state,to),deficit=Math.max(1,threat+1-toState.troops),troops=Math.min(movable,deficit,CAPTURE_MAX_TROOPS-toState.troops);
       const score=threat*6-toState.troops*2+borderScore(state,to)*5+(sourceBorder===0?24:0)+Math.min(20,movable);
       result.push({from,to,troops,score});
     }
@@ -78,7 +78,7 @@ function fortifications(state:CaptureState,actorId:string,limit:number):Array<{f
 }
 function bonusForTrade(state:CaptureState,actorId:string,ids:readonly number[],level:CaptureAiLevel):string|null{
   if(state.cardBonusesThisTurn>0)return null;const player=state.players[state.turnIndex]!;
-  const matches=ids.map(id=>player.cards.find(card=>card.id===id)?.territoryId).filter((id):id is string=>!!id&&state.territories[id]?.owner===actorId);
+  const matches=ids.map(id=>player.cards.find(card=>card.id===id)?.territoryId).filter((id):id is string=>!!id&&state.territories[id]?.owner===actorId&&state.territories[id]!.troops<=CAPTURE_MAX_TROOPS-2);
   if(!matches.length)return null;return [...matches].sort((left,right)=>level<=2?left.localeCompare(right):borderScore(state,right)-borderScore(state,left)||left.localeCompare(right))[0]!;
 }
 function rolloutValue(state:CaptureState,actorId:string):number{
@@ -114,24 +114,24 @@ export function chooseCaptureAiAction(canonical:CaptureState,actorId:string,leve
   const state=policyState(canonical,actorId,'decision'),cap=Math.max(1,Math.min(budget.maxCandidates,CAPTURE_AI_BUDGETS[level].maxCandidates)),strategy=STRATEGIES[level-1]!;let candidates=0,rollout=0,rolloutCandidates=0;
   const decision=(action:CaptureAction):CaptureAiDecision=>({action,candidatesEvaluated:candidates,rolloutActions:rollout,rolloutCandidates,strategy});const player=state.players[state.turnIndex]!;
   if(state.phase==='trade'){
-    const sets=captureTradeSets(player.cards).slice(0,cap);candidates=sets.length;if(sets.length&&(player.cards.length>=5||level>=3)){
+    const sets=availableCaptureTradeSets(state,actorId).slice(0,cap);candidates=sets.length;if(sets.length&&(player.cards.length>=5||level>=3)){
       const score=(ids:readonly number[])=>ids.reduce((sum,id)=>{const card=player.cards.find(item=>item.id===id)!;return sum+(card.territoryId&&state.territories[card.territoryId]?.owner===actorId?1:0);},0);
       const selected=level===1?pick(sets,state,actorId,'trade'):[...sets].sort((a,b)=>(level===2?score(a)-score(b):score(b)-score(a))||a.join(',').localeCompare(b.join(',')))[0]!;
       return decision({type:'trade',cardIds:selected,bonusTerritoryId:bonusForTrade(state,actorId,selected,level)});
-    }return decision({type:'begin-deploy'});
+    }return player.cards.length<5?decision({type:'begin-deploy'}):null;
   }
   if(state.phase==='deploy'){
-    if(state.reinforcements===0)return decision({type:'finish-deploy'});const territories=owned(state,actorId).slice(0,cap);candidates=territories.length;let chosen=territories[0]!;
+    if(state.reinforcements===0)return decision({type:'finish-deploy'});const territories=owned(state,actorId).filter(([,territory])=>territory.troops<CAPTURE_MAX_TROOPS).slice(0,cap);candidates=territories.length;if(!territories.length)return null;let chosen=territories[0]!;
     if(level===1)chosen=pick(territories,state,actorId,'deploy');else if(level===2)chosen=[...territories].sort((a,b)=>a[1].troops-b[1].troops||borderScore(state,b[0])-borderScore(state,a[0]))[0]!;
     else if(level===3)chosen=[...territories].sort((a,b)=>(borderScore(state,b[0])*3+b[1].troops)-(borderScore(state,a[0])*3+a[1].troops))[0]!;
     else if(level===4)chosen=[...territories].sort((a,b)=>(regionNeed(state,actorId,a[0])*8-borderScore(state,a[0])*3+a[1].troops)-(regionNeed(state,actorId,b[0])*8-borderScore(state,b[0])*3+b[1].troops))[0]!;
     else chosen=[...territories].sort((a,b)=>expertDeploymentScore(state,actorId,b[0],state.reinforcements)-expertDeploymentScore(state,actorId,a[0],state.reinforcements)||a[0].localeCompare(b[0]))[0]!;
     if(level===2){const frontiers=territories.filter(([id])=>borderScore(state,id)>0);if(frontiers.length)chosen=[...frontiers].sort((a,b)=>(a[1].troops-enemyThreat(state,a[0]))-(b[1].troops-enemyThreat(state,b[0]))||a[0].localeCompare(b[0]))[0]!;}
-    return decision({type:'deploy',territoryId:chosen[0],troops:state.reinforcements});
+    return decision({type:'deploy',territoryId:chosen[0],troops:Math.min(state.reinforcements,CAPTURE_MAX_TROOPS-chosen[1].troops)});
   }
   if(state.phase==='occupy'){candidates=Math.min(cap,state.pendingOccupation!.maximum-state.pendingOccupation!.minimum+1);const amount=level<=2?state.pendingOccupation!.minimum:level===3?Math.ceil((state.pendingOccupation!.minimum+state.pendingOccupation!.maximum)/2):state.pendingOccupation!.maximum;return decision({type:'occupy',troops:amount});}
   if(state.phase==='attack'){
-    const options=attacks(state,actorId).slice(0,cap);candidates=options.length;if(!options.length)return decision({type:'end-attack'});let selected:AttackOption|undefined;
+    const options=attacks(state,actorId,Math.min(5,Number.MAX_SAFE_INTEGER-canonical.rngDraws)).slice(0,cap);candidates=options.length;if(!options.length)return decision({type:'end-attack'});let selected:AttackOption|undefined;
     if(level===1){if(policySeed(state,actorId,'stop')%5===0)return decision({type:'end-attack'});selected=pick(options,state,actorId,'attack');}
     else if(level===2)selected=options.filter(option=>option.delta>=2).sort((a,b)=>b.delta-a.delta||b.expectedSwing-a.expectedSwing)[0];
     else if(level===3)selected=options.filter(option=>option.delta+option.expectedSwing>=0).sort((a,b)=>b.expectedSwing-a.expectedSwing||b.delta-a.delta||b.maxDice-a.maxDice)[0];
@@ -153,6 +153,8 @@ export function chooseCaptureAiAction(canonical:CaptureState,actorId:string,leve
     const dice=selected?(level===1?1+policySeed(state,actorId,`dice:${selected.from}:${selected.to}`)%selected.maxDice:selected.maxDice):1;
     return decision(selected?{type:'attack',from:selected.from,to:selected.to,dice}:{type:'end-attack'});
   }
+  // Reserve the worst-case shuffle and secure selection without inspecting the hidden deck.
+  if(canonical.turnNumber===Number.MAX_SAFE_INTEGER||canonical.rngDraws>Number.MAX_SAFE_INTEGER-(canonical.conqueredThisTurn?50:0))return null;
   const moves=fortifications(state,actorId,cap);candidates=moves.length;if(level===1&&moves.length&&policySeed(state,actorId,'fortify')%3===0){const move=pick(moves,state,actorId,'fortify-pick');return decision({type:'fortify',from:move.from,to:move.to,troops:1});}
   if(level>=2&&moves.length){const move=[...moves].sort((a,b)=>b.score-a.score)[0]!;if(move.score>0||level>=4)return decision({type:'fortify',from:move.from,to:move.to,troops:move.troops});}return decision({type:'end-turn'});
 }

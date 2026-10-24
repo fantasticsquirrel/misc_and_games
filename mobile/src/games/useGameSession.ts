@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import type { GameStore } from '../storage/store';
 import type { GameSessionCodec, SessionRegistrar } from './session';
 
@@ -8,10 +8,15 @@ export interface GameSessionOptions<T> {
   codec: GameSessionCodec<T>;
   getSnapshot: () => T;
   suspend: () => void;
+  /** Return true only when this module consumed Back instead of leaving the game. */
+  handleBack?: () => boolean;
   registerSession?: SessionRegistrar;
   enabled?: boolean;
   /** Zero disables periodic work (turn-based modules checkpoint accepted actions). */
   intervalMs?: number;
+  /** Android Activity blur is opt-in: native Modals can cause it without an interruption.
+   * A module-owned guard must account for its own dialog focus transfers. */
+  suspendOnBlur?: boolean | (() => boolean);
 }
 
 /** Persistence only; restoring and suspending simulation remain module-owned. */
@@ -37,7 +42,10 @@ export function useGameSession<T>(options: GameSessionOptions<T>): { checkpoint:
 
   useEffect(() => {
     let live = true;
-    const unregister = options.registerSession?.({ suspendAndSave: () => { if (live) suspendAndSave(); } });
+    const unregister = options.registerSession?.({
+      suspendAndSave: () => { if (live) suspendAndSave(); },
+      handleBack: () => live && mounted.current ? current.current.handleBack?.() ?? false : false,
+    });
     return () => { live = false; unregister?.(); };
   }, [options.registerSession, suspendAndSave]);
 
@@ -48,10 +56,18 @@ export function useGameSession<T>(options: GameSessionOptions<T>): { checkpoint:
     return () => clearInterval(timer);
   }, [options.enabled, intervalMs, checkpoint]);
 
+  const suspendOnBlur = !!options.suspendOnBlur;
   useEffect(() => {
     let live = true;
     const suspend = () => { if (live) suspendAndSave(); };
     const subscription = AppState.addEventListener('change', state => { if (state !== 'active') suspend(); });
+    // Android can blur without changing AppState. The owning module decides whether
+    // that event is actionable; focus never resumes gameplay or reveals hands.
+    const blurSubscription = Platform.OS === 'android' && suspendOnBlur ? AppState.addEventListener('blur', () => {
+      if (!live) return;
+      const policy = current.current.suspendOnBlur;
+      if (policy === true || typeof policy === 'function' && policy()) suspend();
+    }) : undefined;
     const browser = typeof window === 'undefined' ? undefined : window;
     const documentTarget = typeof document === 'undefined' ? undefined : document;
     const visibility = () => { if (documentTarget?.visibilityState === 'hidden') suspend(); };
@@ -60,9 +76,10 @@ export function useGameSession<T>(options: GameSessionOptions<T>): { checkpoint:
     return () => {
       live = false;
       subscription.remove();
+      blurSubscription?.remove();
       browser?.removeEventListener?.('pagehide', suspend);
       documentTarget?.removeEventListener?.('visibilitychange', visibility);
     };
-  }, [suspendAndSave]);
+  }, [suspendAndSave, suspendOnBlur]);
   return { checkpoint };
 }

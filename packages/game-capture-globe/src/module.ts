@@ -28,6 +28,7 @@ export const captureGlobeGameModule:GameModule<
   CaptureState['phase'],never,string,JsonValue
 > & {
   applyResignation:typeof resignCapturePlayer;
+  isActorActive(state:CaptureState,actorId:string):boolean;
   chooseComputerAction(state:CaptureState,actorId:string,level:CaptureAiLevel):CaptureAction|null;
   computerActionBudget(level:CaptureAiLevel):number;
 }={
@@ -56,6 +57,7 @@ export const captureGlobeGameModule:GameModule<
   },
   getOutcome:captureOutcome,
   applyResignation:resignCapturePlayer,
+  isActorActive(state,actorId){return state.players.some(player=>player.actorId===actorId&&!player.eliminated);},
   chooseComputerAction(state,actorId,level){return chooseCaptureAiAction(state,actorId,level,CAPTURE_AI_BUDGETS[level])?.action??null;},
   computerActionBudget(level){return CAPTURE_AI_BUDGETS[level].maxTurnActions;},
 };

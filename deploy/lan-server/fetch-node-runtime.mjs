@@ -7,7 +7,8 @@ import { basename, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 
-const NODE_VERSION = '22.22.0';
+const NODE_VERSION = '22.23.4';
+const NODE_ARCHIVE_SHA256 = 'b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406';
 const ARCHIVE = `node-v${NODE_VERSION}-linux-x64.tar.gz`;
 const DIST_ROOT = `https://nodejs.org/dist/v${NODE_VERSION}`;
 const MAX_SHASUM_BYTES = 1024 * 1024;
@@ -63,6 +64,7 @@ const escapedArchive = ARCHIVE.replaceAll('.', '\\.');
 const matching = shasums.split('\n').filter(line => new RegExp(`^[0-9a-f]{64}  ${escapedArchive}$`).test(line));
 if (matching.length !== 1) refuse(`official SHASUMS256.txt does not contain exactly one ${ARCHIVE} record`);
 const expectedHex = matching[0].slice(0, 64);
+if (expectedHex !== NODE_ARCHIVE_SHA256) refuse(`official checksum for ${ARCHIVE} differs from the reviewed exact runtime pin`);
 
 const incomplete = resolve(outputDirectory, `.${ARCHIVE}.incomplete-${process.pid}`);
 const archivePath = resolve(outputDirectory, ARCHIVE);

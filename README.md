@@ -1,5 +1,7 @@
 # Little Game Hub
 
+**Paired upgrade required:** this recovery/usability and view-mode source uses wire protocol 3. Install matching reviewed app and server builds together; protocol-1 and protocol-2 app/server peers are rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
+
 An offline-first, tablet-first Android game shelf. Seven games: **2048**, **Snake**, **Breakout**, **Polygon Panic**, **Chess**, **Checkers** and **Capture the Globe**. Original simple artwork, large controls, no accounts, no ads, and no purchases. Chess, Checkers and Capture the Globe also have optional private-household-LAN play; there is no internet matchmaking or cloud relay.
 
 Built with native React Native views through Expo SDK 56 — not a WebView. Both portrait and landscape work. Gameplay fits the viewport without scrolling; the library may scroll on narrow phones. The header keeps All games beside the app name, without banners or flavor copy. The browser build is a development/QA preview, not a substitute for native-device testing.
@@ -21,6 +23,8 @@ Built with native React Native views through Expo SDK 56 — not a WebView. Both
 - All seven games save locally on accepted actions or ongoing checkpoints and on lifecycle/exit boundaries. LAN play and restored computer matches wait for explicit Resume. An abrupt OS kill can restore only the last durable checkpoint, not an unsent final frame. The Polygon Panic debug sandbox never replaces the saved normal run. Offline modes run entirely on the tablet; optional Chess/Checkers/Capture LAN play uses the separately installed household server and does not require internet matchmaking. A save failure shows a warning and a retry button without preventing play.
 
 ## Optional household LAN server
+
+For first-run pairing, read-only viewing, saved-server resume, map help, and recovery, see the [household LAN quickstart](docs/multiplayer/QUICKSTART.md). The historical checked-in server archive is Chess/Checkers-only; Capture requires a freshly reviewed Capture-capable bundle and app build. Source updates do not update installed artifacts.
 
 The [guided LAN installer and checksum](installers/lan/README.md) are published for review as a developer prerelease. The documented automatic-prerequisite path is Ubuntu 24.04 amd64 with systemd; publication does not clear the physical-device, network/firewall, dependency-advisory, deployment, or production-release gates.
 

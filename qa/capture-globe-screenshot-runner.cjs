@@ -15,7 +15,7 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 (async()=>{fs.mkdirSync(output,{recursive:true});let server;
   if(!process.env.GAME_HUB_URL){server=spawn('python3',['-m','http.server','8127','--bind','127.0.0.1','--directory',webRoot],{stdio:'ignore'});let ready=false;for(let attempt=0;attempt<50;attempt+=1){if(server.exitCode!==null)throw Error('Loopback preview exited before readiness');try{if((await fetch(url)).ok){ready=true;break;}}catch{}await pause(100);}assert(ready,'Exact-loopback preview readiness failed');}
-  const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const results=[];
+  const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH}:{}),args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const results=[];
   try{for(const viewport of sizes){const context=await browser.newContext({viewport:{width:viewport.width,height:viewport.height}}),page=await context.newPage(),errors=[];
     page.on('pageerror',error=>errors.push(error.message));page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
     page.on('response',response=>{if(response.status()>=400)errors.push(`HTTP ${response.status()} ${response.url()}`);});

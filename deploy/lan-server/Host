@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Run as your normal desktop user. sudo is requested only for a selected operation.
+set -euo pipefail
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+script_dir=$(dirname -- "$(realpath -- "$0")")
+if [[ ! -x /usr/bin/python3 ]]; then
+  printf 'Little Game Hub needs Ubuntu\047s python3 package for the desktop host panel.\n' >&2
+  exit 1
+fi
+exec /usr/bin/python3 -I "$script_dir/payload/runtime/desktop/host.py" --bundle "$script_dir" "$@"

@@ -66,6 +66,8 @@ export default function App({ store = localStore, multiplayer }: { store?: GameS
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (activeId !== null) {
         if (exitingOwner.current !== null) return true;
+        const registered = participant.current;
+        if (registered?.owner === owner.current && registered.value.handleBack?.()) return true;
         if (immersive) setSystemBackSignal(signal => signal + 1);
         else exitGame();
         return true;

@@ -52,7 +52,7 @@ function hasCode(code: string) {
 
 function gameCommand(matchId: string, commandId: string, expectedRevision: number, gameAction: Record<string, JsonValue>): GameActionCommand {
   return {
-    protocolVersion: 1,
+    protocolVersion: 3,
     type: 'game.action',
     matchId,
     commandId,
@@ -911,8 +911,8 @@ test('loopback TLS/WSS commits before ACK/broadcast and reconciliation repairs a
     guestSocket = await openWebSocket(listener.origin, tls.cert, match.guest.sessionToken);
     hostSocket.on('message', data => hostMessages.push(JSON.parse(data.toString()) as Record<string, unknown>));
     guestSocket.on('message', data => guestMessages.push(JSON.parse(data.toString()) as Record<string, unknown>));
-    hostSocket.send(JSON.stringify({ protocolVersion: 1, type: 'match.reconcile', matchId: match.matchId, knownRevision: 0 }));
-    guestSocket.send(JSON.stringify({ protocolVersion: 1, type: 'match.reconcile', matchId: match.matchId, knownRevision: 0 }));
+    hostSocket.send(JSON.stringify({ protocolVersion: 3, type: 'match.reconcile', matchId: match.matchId, knownRevision: 0 }));
+    guestSocket.send(JSON.stringify({ protocolVersion: 3, type: 'match.reconcile', matchId: match.matchId, knownRevision: 0 }));
     await waitFor(() => hostMessages.length === 1 && guestMessages.length === 1);
     hostSocket.send(JSON.stringify(action(match.matchId, 'over_ws', 0)));
     await waitFor(() => hostMessages.length >= 3 && guestMessages.length >= 2);
@@ -935,7 +935,7 @@ test('loopback TLS/WSS commits before ACK/broadcast and reconciliation repairs a
     spectatorSocket = await openWebSocket(listener.origin, tls.cert, match.spectator.sessionToken);
     const spectatorMessages: Record<string, unknown>[] = [];
     spectatorSocket.on('message', data => spectatorMessages.push(JSON.parse(data.toString()) as Record<string, unknown>));
-    spectatorSocket.send(JSON.stringify({ protocolVersion: 1, type: 'match.reconcile', matchId: match.matchId, knownRevision: 0 }));
+    spectatorSocket.send(JSON.stringify({ protocolVersion: 3, type: 'match.reconcile', matchId: match.matchId, knownRevision: 0 }));
     await waitFor(() => spectatorMessages.length === 1);
     assert.equal(spectatorMessages[0]!.type, 'match.snapshot');
     assert.equal((spectatorMessages[0] as { revision: number }).revision, 3);
@@ -1133,7 +1133,7 @@ test('transport bounds pending upgrades, message queues, session lifetime, and s
 
     const flooded = await openWebSocket(listener.origin, tls.cert, match.host.sessionToken);
     const floodedClose = once(flooded, 'close');
-    const reconcile = JSON.stringify({ protocolVersion: 1, type: 'match.reconcile', matchId: match.matchId, knownRevision: 0 });
+    const reconcile = JSON.stringify({ protocolVersion: 3, type: 'match.reconcile', matchId: match.matchId, knownRevision: 0 });
     for (let index = 0; index < 8; index += 1) flooded.send(reconcile);
     const [queueCode] = await Promise.race([
       floodedClose as Promise<[number, Buffer]>,

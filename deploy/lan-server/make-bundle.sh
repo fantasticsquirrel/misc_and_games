@@ -37,7 +37,7 @@ else
   command -v git >/dev/null 2>&1 || die 'missing required build tool: git'
   revision=$(git -C "$repository" rev-parse HEAD)
   tree_state=clean
-  [[ -z $(git -C "$repository" status --porcelain --untracked-files=all -- package.json package-lock.json server packages deploy/lan-server docs/multiplayer/OPERATIONS.md THIRD_PARTY_NOTICES.md) ]] \
+  [[ -z $(git -C "$repository" status --porcelain --untracked-files=all -- package.json package-lock.json server packages deploy/lan-server docs/multiplayer/OPERATIONS.md docs/multiplayer/QUICKSTART.md THIRD_PARTY_NOTICES.md) ]] \
     || tree_state=modified
 fi
 
@@ -70,12 +70,17 @@ chmod 0755 "$root/payload/runtime/node/bin/node"
 [[ $("$root/payload/runtime/node/bin/node" -p 'process.versions.node') == "$bundled_node_version" ]] \
   || die 'extracted official Node runtime reports an unexpected version'
 cp -- "$script_dir/Install" "$root/Install"
+cp -- "$script_dir/Host" "$root/Host"
+mkdir -p -- "$root/payload/runtime/desktop"
+cp -- "$script_dir/desktop/host.py" "$script_dir/desktop/little-game-hub-host.desktop" "$root/payload/runtime/desktop/"
+cp -- "$script_dir/desktop/README.md" "$root/payload/docs/UBUNTU-HOST.md"
 cp -- "$repository/docs/multiplayer/OPERATIONS.md" "$root/payload/docs/OPERATIONS.md"
+cp -- "$repository/docs/multiplayer/QUICKSTART.md" "$root/payload/docs/QUICKSTART.md"
 cp -- "$repository/THIRD_PARTY_NOTICES.md" "$root/payload/THIRD_PARTY_NOTICES.md"
 
 content_manifest="$temporary/content.sha256"
 # The privileged launcher is part of release identity, not merely the outer transfer manifest.
-(cd "$root" && find Install payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$content_manifest"
+(cd "$root" && find Install Host payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$content_manifest"
 version=$(node -p "require('$repository/package.json').version")
 if [[ -n ${SOURCE_DATE_EPOCH:-} ]]; then
   source_epoch=$SOURCE_DATE_EPOCH
@@ -98,14 +103,17 @@ jq -n \
   --arg bundledNodeArchive "$bundled_node_archive" \
   --arg bundledNodeSha256 "$bundled_node_sha256" \
   --argjson sourceDateEpoch "$source_epoch" \
-  '{schemaVersion:1,releaseId:$releaseId,applicationVersion:$applicationVersion,sourceRevision:$sourceRevision,sourceTreeState:$sourceTreeState,sourceDateEpoch:$sourceDateEpoch,builtWithNode:$nodeVersion,nodeRange:">=22.22.0 <23",bundledNodeVersion:$bundledNodeVersion,bundledNodeArchive:$bundledNodeArchive,bundledNodeSha256:$bundledNodeSha256,buildSafety:"official Node SHASUMS256 verified; npm ci --ignore-scripts and reviewed local build scripts executed as an unprivileged user"}' \
+  --argjson protocolVersion "$(jq -er .protocolVersion "$root/payload/runtime/runtime-protocol.json")" \
+  --argjson supportedGames "$(cat "$root/payload/runtime/runtime-games.json")" \
+  --argjson schemaMigrations "$(cat "$root/payload/runtime/schema-migrations.json")" \
+  '{schemaVersion:1,protocolVersion:$protocolVersion,supportedGames:$supportedGames,schemaMigrations:$schemaMigrations,releaseId:$releaseId,applicationVersion:$applicationVersion,sourceRevision:$sourceRevision,sourceTreeState:$sourceTreeState,sourceDateEpoch:$sourceDateEpoch,builtWithNode:$nodeVersion,nodeRange:">=22.22.0 <23",bundledNodeVersion:$bundledNodeVersion,bundledNodeArchive:$bundledNodeArchive,bundledNodeSha256:$bundledNodeSha256,buildSafety:"official Node SHASUMS256 verified; npm ci --ignore-scripts and reviewed local build scripts executed as an unprivileged user"}' \
   >"$root/payload/release.json"
 
 find "$root" -type d -exec chmod 0755 {} +
 find "$root" -type f -exec chmod 0644 {} +
-chmod 0755 "$root/Install"
+chmod 0755 "$root/Install" "$root/Host"
 chmod 0755 "$root/payload/runtime/node/bin/node"
-(cd "$root" && find Install payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$root/MANIFEST.sha256"
+(cd "$root" && find Install Host payload -type f -print0 | sort -z | xargs -0 sha256sum) >"$root/MANIFEST.sha256"
 chmod 0644 "$root/MANIFEST.sha256"
 
 archive="$output_directory/little-game-hub-lan-${release_id}.tar.gz"

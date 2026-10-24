@@ -7,7 +7,7 @@ export interface GameSessionCodec<T> {
   /** Validate and return a canonical deep-owned snapshot; null means unsupported/corrupt. */
   decode(value:unknown):T|null;
 }
-export interface SessionParticipant { suspendAndSave():void }
+export interface SessionParticipant { suspendAndSave():void; handleBack?():boolean }
 /** Registration cleanup must only remove its own participant, never a newer mount. */
 export type SessionRegistrar=(participant:SessionParticipant)=>(()=>void);
 

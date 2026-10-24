@@ -51,7 +51,7 @@ test('Regions keeps troop owner markers readable and reports only an exact compl
   fireEvent.press(view.getByRole('button',{name:'Regions view'}));
   expect(view.getByRole('button',{name:new RegExp(`^${completeRegion.name}.*Complete · Seat 2$`)})).toBeTruthy();
   expect(StyleSheet.flatten(view.getByTestId(`capture-marker-${target}`).props.style)).toMatchObject({backgroundColor:markerBefore.backgroundColor});
-  expect(view.getByTestId(`capture-marker-${target}`).props.children.props.children).toBe(troops);
+  expect(view.getByTestId(`capture-troops-${target}`).props.children).toBe(troops);
   for(const region of map.regions.slice(1))expect(view.getByTestId(`region-legend-${region.id}`).props.accessibilityLabel).toContain('Mixed control');
 });
 

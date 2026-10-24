@@ -1,5 +1,5 @@
 import { CAPTURE_AI_BUDGETS, chooseCaptureAiAction, runCaptureAiTurn } from './ai';
-import { applyCaptureAction, createCaptureGame, currentCaptureActor } from './engine';
+import { applyCaptureAction, CAPTURE_MAX_TROOPS, createCaptureGame, currentCaptureActor, validateCaptureState } from './engine';
 import { getCaptureMap } from './maps';
 import type { CaptureAiLevel, CaptureState } from './types';
 
@@ -89,4 +89,62 @@ test('every policy uses only the public board and acting hand, while real battle
   const outcomes=new Set<string>();for(let seed=1;seed<80&&outcomes.size<2;seed+=1){const trial=mutable(base as CaptureState);trial.rngState=seed;
     const result=applyCaptureAction(trial as CaptureState,actor,action,{commandId:`real_${seed}`,nowMs:0,random:{integer:()=>0}});if(result.accepted)outcomes.add(JSON.stringify(result.events[0]));}
   expect(outcomes.size).toBeGreaterThan(1);
+});
+
+test.each([1,2,3,4,5] as const)('level %i splits near-cap deployment across legal destinations',level=>{
+  let state=mutable(make());const actor=currentCaptureActor(state)!;state.phase='deploy';state.reinforcements=2;
+  const own=Object.keys(state.territories).filter(id=>state.territories[id].owner===actor);
+  for(const id of own)state.territories[id].troops=CAPTURE_MAX_TROOPS;
+  for(const id of own.slice(0,2))state.territories[id].troops-=1;
+  expect(validateCaptureState(state).valid).toBe(true);
+  for(let count=0;count<2;count+=1){
+    const decision=chooseCaptureAiAction(state,actor,level)!;
+    expect(decision.action).toMatchObject({type:'deploy',troops:1});
+    const result=applyCaptureAction(state,actor,decision.action,{commandId:`cap_${count}`,nowMs:0,random});
+    expect(result.accepted).toBe(true);if(!result.accepted)throw new Error('AI proposed an overflowing deployment');
+    expect(validateCaptureState(result.state).valid).toBe(true);state=result.state;
+  }
+  expect(state.reinforcements).toBe(0);
+  expect(chooseCaptureAiAction(state,actor,level)!.action).toEqual({type:'finish-deploy'});
+});
+
+test.each([1,2,3,4,5] as const)('level %i stops advertising actions past deployment and counter bounds',level=>{
+  const state=mutable(make()),actor=currentCaptureActor(state)!;state.phase='deploy';state.reinforcements=2;
+  for(const territory of Object.values(state.territories) as Array<{owner:string;troops:number}>)if(territory.owner===actor)territory.troops=CAPTURE_MAX_TROOPS;
+  expect(chooseCaptureAiAction(state,actor,level)).toBeNull();
+  state.phase='attack';state.reinforcements=0;state.rngDraws=Number.MAX_SAFE_INTEGER;
+  expect(chooseCaptureAiAction(state,actor,level)!.action).toEqual({type:'end-attack'});
+  state.phase='fortify';state.turnNumber=Number.MAX_SAFE_INTEGER;
+  expect(chooseCaptureAiAction(state,actor,level)).toBeNull();
+});
+
+test('AI chooses a legal bonus and omits an unapplyable optional trade',()=>{
+  const state=mutable(make()),actor=currentCaptureActor(state)!;
+  const cards=[0,3,6].map(id=>state.deck.find((card:any)=>card.id===id));state.deck=state.deck.filter((card:any)=>![0,3,6].includes(card.id));state.players[0].cards=cards;
+  for(const card of cards)state.territories[card.territoryId]={owner:actor,troops:CAPTURE_MAX_TROOPS};
+  expect(chooseCaptureAiAction(state,actor,5)!.action).toEqual({type:'begin-deploy'});
+  const id=cards[1].territoryId;state.territories[id].troops=CAPTURE_MAX_TROOPS-2;
+  const choice=chooseCaptureAiAction(state,actor,5)!.action;
+  expect(choice).toEqual({type:'trade',cardIds:[0,3,6],bonusTerritoryId:id});
+  const result=applyCaptureAction(state,actor,choice,{commandId:'cap_trade',nowMs:0,random});expect(result.accepted).toBe(true);
+  if(result.accepted)expect(validateCaptureState(result.state).valid).toBe(true);
+});
+
+
+test.each([1,2,3,4,5] as const)('level %i fortification never overfills a near-cap destination',level=>{
+  const state=mutable(make()),actor=currentCaptureActor(state)!,map=getCaptureMap(state.mapId);
+  state.phase='fortify';state.reinforcements=0;
+  for(const territory of Object.values(state.territories) as Array<{owner:string;troops:number}>)territory.troops=CAPTURE_MAX_TROOPS;
+  const path=map.territories.flatMap(destination=>destination.adjacent.flatMap(source=>destination.adjacent
+    .filter(enemy=>enemy!==source&&!map.territories.find(territory=>territory.id===source)!.adjacent.includes(enemy))
+    .map(enemy=>({destination:destination.id,source,enemy}))))[0]!;
+  state.territories[path.source].owner=actor;state.territories[path.destination]={owner:actor,troops:CAPTURE_MAX_TROOPS-1};
+  state.territories[path.enemy]={owner:state.players[1].actorId,troops:CAPTURE_MAX_TROOPS};
+  for(const id of map.territories.find(territory=>territory.id===path.source)!.adjacent)if(state.territories[id].owner!==actor)state.territories[id].troops=1;
+  expect(validateCaptureState(state).valid).toBe(true);
+  const decision=chooseCaptureAiAction(state,actor,level)!;
+  expect(['fortify','end-turn']).toContain(decision.action.type);
+  if(level>=2)expect(decision.action).toMatchObject({type:'fortify',to:path.destination,troops:1});
+  const result=applyCaptureAction(state,actor,decision.action,{commandId:'cap_fortify',nowMs:0,random});expect(result.accepted).toBe(true);
+  if(result.accepted)expect(validateCaptureState(result.state).valid).toBe(true);
 });

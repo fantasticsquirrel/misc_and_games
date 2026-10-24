@@ -1,10 +1,16 @@
 # Guided LAN server installer (developer prerelease)
 
-This directory builds and installs a reviewable **developer prerelease** for a private household LAN. It is not a universal GUI installer and does not clear the installed-phone, physical-network, firewall/router, or dependency-advisory release gates.
+**Paired upgrade required:** this recovery/usability and view-mode source uses wire protocol 3. Install matching reviewed app and server builds together; protocol-1 and protocol-2 app/server peers are rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
 
-The supported target is x86_64/amd64 Ubuntu or Debian with systemd, one unambiguous hardware-backed interface with one RFC1918 IPv4/default route, PostgreSQL server tools 15–18, OpenSSL, curl, iproute2, jq, util-linux, and systemd-sysusers. Node is not a target-host prerequisite: every artifact contains a pinned official Node 22 Linux x64 runtime fetched as the unprivileged builder and checked against Node's official `SHASUMS256.txt` before packaging.
+For a one-launch Ubuntu 24.04 desktop host panel after guided first setup, see [Ubuntu desktop host](desktop/README.md). It opens a terminal control panel and retains the installer’s explicit trust/admin/network checks.
+
+This directory builds and installs a reviewable **developer prerelease** for a private household LAN. It is not a universal zero-prompt GUI installer and does not clear the installed-phone, physical-network, firewall/router, or dependency-advisory release gates.
+
+The supported target is x86_64/amd64 Ubuntu or Debian with systemd, one unambiguous hardware-backed interface with one RFC1918 IPv4/default route, PostgreSQL server tools 15–18, OpenSSL, curl, iproute2, jq, util-linux, and systemd-sysusers. Node is not a target-host prerequisite: new builds from this source contain a pinned official Node 22.23.4 Linux x64 runtime fetched as the unprivileged builder and checked against Node's official `SHASUMS256.txt` before packaging.
 
 Missing prerequisites fail with a precise manual instruction. An optional guided provisioning path is intentionally narrower: **Ubuntu 24.04 amd64 only**, and only after a separate explicit confirmation. It uses an isolated APT source list containing the official Ubuntu noble, noble-updates, and noble-security archives, so configured third-party repositories are neither added nor consulted. It temporarily installs a PostgreSQL-specific `policy-rc.d` denial (chaining any existing policy for unrelated services) and sets `create_main_cluster=false` while installing PostgreSQL 16, preserving and restoring either existing file exactly. It verifies the global PostgreSQL cluster list is unchanged. Other Ubuntu/Debian versions must be prepared through the operator's normal OS process without creating a global cluster.
+
+For a short pairing, reconnect, and recovery checklist, see [Household LAN quickstart](../../docs/multiplayer/QUICKSTART.md). It covers the preserved-data reinstall and fixed-address/network-move limits without bypassing safety checks.
 
 ## Build one reproducible bundle
 
@@ -23,9 +29,9 @@ For a disposable build with no host Node or jq prerequisite, run as a non-root u
 ./deploy/lan-server/build-in-docker.sh ./artifacts
 ```
 
-The script constructs its context only through `git archive` from a private temporary index, excluding `.git`, ignored files, and `.hermes`. It uses the official `node:22.22.0-bookworm-slim` image, installs jq only inside that disposable image, runs the bundle builder as the caller's non-root UID/GID, exports only the artifact directory, and removes the temporary image on exit.
+The script constructs its context only through `git archive` from a private temporary index, excluding `.git`, ignored files, and `.hermes`. It uses the official `node:22.23.4-bookworm-slim` image, installs jq only inside that disposable image, runs the bundle builder as the caller's non-root UID/GID, exports only the artifact directory, and removes the temporary image on exit.
 
-The archive contains a small `Install` launcher and a SHA-256 manifest of every launcher/payload file. Both `Install` and the payload contribute to the release ID, so an installer-only change cannot be mistaken for the same release. The launcher accepts only regular, single-link, non-writable bundle files owned by root or the invoking sudo user and verifies the exact manifest before privileged mutation. The separately distributed `.tar.gz.sha256` detects transfer corruption; it is not a publisher signature.
+The archive contains a small `Install` launcher and an unprivileged `Host` desktop setup/control entry point and a SHA-256 manifest of every launcher/payload file. Both launchers and the payload contribute to the release ID, so an installer-only change cannot be mistaken for the same release. The launcher accepts only regular, single-link, non-writable bundle files owned by root or the invoking sudo user and verifies the exact manifest before privileged mutation. The separately distributed `.tar.gz.sha256` detects transfer corruption; it is not a publisher signature.
 
 ## Install in one guided command
 
@@ -70,6 +76,9 @@ In **Local network** on the phone, enter the printed numeric server address, por
 ## Operate, update, and uninstall
 
 ```sh
+sudo /usr/local/sbin/little-game-hub start
+sudo /usr/local/sbin/little-game-hub stop
+sudo /usr/local/sbin/little-game-hub restart
 sudo /usr/local/sbin/little-game-hub status
 sudo /usr/local/sbin/little-game-hub doctor
 sudo ./Install update                 # from a newly verified/extracted bundle
