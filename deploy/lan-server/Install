@@ -814,10 +814,25 @@ assert_no_fresh_collisions() {
     [[ ! -e $target && ! -L $target ]] || die "fresh install target already exists: $target"
   done
   if (( TEST_MODE == 0 )); then
-    getent passwd "$APP_USER" >/dev/null && die "fresh install user already exists: $APP_USER"
-    getent passwd "$DB_USER" >/dev/null && die "fresh install user already exists: $DB_USER"
-    getent group "$SERVICE_GROUP" >/dev/null && die "fresh install group already exists: $SERVICE_GROUP"
+    local name lookup_status
+    for name in "$APP_USER" "$DB_USER"; do
+      if getent passwd "$name" >/dev/null; then
+        die "fresh install user already exists: $name"
+      else
+        lookup_status=$?
+        (( lookup_status == 2 )) || die "account lookup failed for user $name (getent exit $lookup_status); refusing server deployment"
+      fi
+    done
+    if getent group "$SERVICE_GROUP" >/dev/null; then
+      die "fresh install group already exists: $SERVICE_GROUP"
+    else
+      lookup_status=$?
+      (( lookup_status == 2 )) || die "account lookup failed for group $SERVICE_GROUP (getent exit $lookup_status); refusing server deployment"
+    fi
   fi
+  # An absent NSS entry is expected, not this function's failure status.
+  # In particular, do not return the last getent's normal not-found exit 2.
+  return 0
 }
 
 APP_UID=0

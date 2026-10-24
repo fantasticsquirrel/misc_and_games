@@ -157,7 +157,12 @@ def decode_reply(operation, returncode, stdout, stderr):
         raise HostError('The administrator helper returned an invalid or mismatched response.')
     if returncode or not result['ok']:
         summary = redact(result.get('error') or f'Helper exit {returncode}')[:4000]
-        raise HostError(summary, details=result['output'] or stderr)
+        details = result['output'] or stderr
+        if not details.strip():
+            details = (f'Operation: {operation}\n{summary}\n'
+                       'The privileged helper returned no diagnostic output. '
+                       'No successful result was verified; do not delete server data or keys to retry.')
+        raise HostError(summary, details=details)
     if operation == 'preview':
         result['preview'] = validate_preview(result.get('preview'))
     return result
@@ -310,7 +315,7 @@ class Controller:
             self.clear_pairing()
             prefix = 'Authorization cancelled. ' if isinstance(error, AuthCancelled) else 'Could not verify the host. '
             self.message = prefix + redact(error)[:4000] + ' Use Check host / Refresh to retry safely.'
-            self.details = redact(getattr(error, 'details', ''))[:MAX_OUTPUT]
+            self.details = redact(getattr(error, 'details', '') or str(error) or 'The operation failed without diagnostic output.')[:MAX_OUTPUT]
         else:
             if status is not None:
                 self.status = status

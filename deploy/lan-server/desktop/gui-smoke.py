@@ -225,6 +225,20 @@ class WidgetSmoke(unittest.TestCase):
         self.assertTrue(self.window.details.get_visible())
         self.capture('04-refusal-details')
 
+    def test_empty_preview_failure_has_visible_troubleshooting_fallback(self):
+        failure = dict(ok=False, operation='preview', output='', error='deployment preview failed (exit 2)')
+        with patch.object(self.backend, 'run', return_value=failure):
+            self.click(self.window.check_button)
+        buffer = self.window.details.get_buffer()
+        text = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), True)
+        self.assertIn('deployment preview failed (exit 2)', text)
+        self.assertIn('no diagnostic output', text.lower())
+        self.assertIn('No successful result was verified', text)
+        self.assertEqual(self.window.controller.status['state'], 'unknown')
+        self.assertFalse(self.window.review.get_visible())
+        self.assertTrue(self.window.details.get_visible())
+        self.capture('05-empty-preview-failure')
+
     def test_diagnostics_are_literal_and_secrets_removed(self):
         self.current()
         self.click(self.window.buttons['doctor'])
