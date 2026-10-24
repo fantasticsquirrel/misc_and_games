@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+shopt -s inherit_errexit
 IFS=$'\n\t'
 umask 077
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -14,6 +15,12 @@ readonly DB_PORT='55432'
 readonly DEFAULT_PORT='8443'
 readonly PAIR_ACK='I_ACKNOWLEDGE_LOCAL_PAIRING_CODE'
 readonly TEST_ACK='I_ACKNOWLEDGE_DISPOSABLE_FAKE_HOST'
+readonly REPAIR_ACK='I_ACKNOWLEDGE_REPAIR_ON_ORIGINAL_HOST_PRESERVING_EXISTING_DATA_AND_IDENTITIES'
+readonly LEGACY_REVISION='d436cbf3137cc786ca12f1aa7be68136ba9c7dd1'
+readonly LEGACY_RELEASE='0.1.14-ae087c077ef8d0b8'
+readonly LEGACY_MANIFEST_SHA='f5b93e6316870fecca10a16a44c27c26e32cedb92b023a13bbf59900804b87e3'
+readonly LEGACY_LAUNCHER_SHA='653bd7039008987fbe7eafe8208f60f3beb06728cea447589cf13f8d6106b55a'
+readonly LEGACY_RELEASE_SHA='c0fe476cf60bb71fb56bbc54d1853c45a8a3cd634b340957c4e9b40b4444f0e0'
 readonly PROVISION_ACK='I_ACKNOWLEDGE_UBUNTU_24_04_OFFICIAL_REPOSITORY_PROVISIONING'
 
 die() { printf 'Little Game Hub installer refused: %s\n' "$*" >&2; exit 1; }
@@ -75,7 +82,7 @@ CREATECLUSTER_GUARD_ACTIVE=0
 COMMAND=${1:-help}
 shift || true
 case "$COMMAND" in
-  preview|install|update|start|stop|restart|status|doctor|pair|logs|uninstall|help|--help|-h) ;;
+  preview|install|update|repair|start|stop|restart|status|doctor|pair|logs|uninstall|help|--help|-h) ;;
   *) die "unknown command '$COMMAND' (use help)" ;;
 esac
 
@@ -103,17 +110,15 @@ validate_bundle_transport() {
   done < <(find "$BUNDLE_ROOT" -type f -print)
 
   local manifest_paths actual_paths
-  manifest_paths=$(mktemp)
-  actual_paths=$(mktemp)
-  while IFS= read -r line; do
-    [[ $line =~ ^[0-9a-f]{64}[[:space:]][[:space:]](Install|Host|payload/[A-Za-z0-9@._/+:-]+)$ ]] \
-      || { rm -f -- "$manifest_paths" "$actual_paths"; die 'bundle manifest contains an unsafe record'; }
-    printf '%s\n' "${BASH_REMATCH[1]}" >>"$manifest_paths"
-  done <"$BUNDLE_ROOT/MANIFEST.sha256"
-  LC_ALL=C sort -u "$manifest_paths" -o "$manifest_paths"
-  (cd "$BUNDLE_ROOT" && find Install Host payload -type f -print | LC_ALL=C sort) >"$actual_paths"
-  cmp -s "$manifest_paths" "$actual_paths" || { rm -f -- "$manifest_paths" "$actual_paths"; die 'bundle manifest does not exactly enumerate its files'; }
-  rm -f -- "$manifest_paths" "$actual_paths"
+  manifest_paths=$(
+    while IFS= read -r line; do
+      [[ $line =~ ^[0-9a-f]{64}[[:space:]][[:space:]](Install|Host|payload/[A-Za-z0-9@._/+:-]+)$ ]] \
+        || die 'bundle manifest contains an unsafe record'
+      printf '%s\n' "${BASH_REMATCH[1]}"
+    done <"$BUNDLE_ROOT/MANIFEST.sha256" | LC_ALL=C sort -u
+  ) || die 'bundle manifest validation failed'
+  actual_paths=$(cd "$BUNDLE_ROOT" && find Install Host payload -type f -print | LC_ALL=C sort)
+  [[ $manifest_paths == "$actual_paths" ]] || die 'bundle manifest does not exactly enumerate its files'
   (cd "$BUNDLE_ROOT" && sha256sum --check --strict MANIFEST.sha256 >/dev/null) || die 'bundle checksum verification failed'
 }
 
@@ -139,7 +144,7 @@ validate_bundle() {
     --slurpfile migrations "$PAYLOAD_DIR/runtime/schema-migrations.json" \
     '.supportedGames==$games[0] and .schemaMigrations==$migrations[0]' "$RELEASE_JSON" >/dev/null \
     || die 'bundle release metadata does not match its runtime games/migrations'
-  for required in server/dist/src/cli.js server/dist/src/admin-cli.js server/dist/src/operations-cli.js server/dist/src/schema.js server/package.json node/bin/node node/LICENSE node/SHASUMS256.txt node/archive.sha256; do
+  for required in server/dist/src/repair-check-cli.js server/dist/src/cli.js server/dist/src/admin-cli.js server/dist/src/operations-cli.js server/dist/src/schema.js server/package.json node/bin/node node/LICENSE node/SHASUMS256.txt node/archive.sha256; do
     [[ -f $PAYLOAD_DIR/runtime/$required && ! -L $PAYLOAD_DIR/runtime/$required ]] || die "bundle runtime is incomplete: $required"
   done
   [[ -x $PAYLOAD_DIR/runtime/node/bin/node ]] || die 'bundled Node runtime is not executable'
@@ -253,8 +258,15 @@ acquire_installer_lock() {
   exec {LOCK_FD}<"$LOCK_FILE"
   case "$COMMAND" in
     preview|status|doctor|logs) flock -n -s "$LOCK_FD" || die 'another installer operation is in progress' ;;
-    install|update|start|stop|restart|pair|uninstall) flock -n -x "$LOCK_FD" || die 'another installer operation is in progress' ;;
+    install|update|repair|start|stop|restart|pair|uninstall) flock -n -x "$LOCK_FD" || die 'another installer operation is in progress' ;;
   esac
+}
+
+acquire_command_lock() {
+  # Missing-state legacy preview is advisory and strictly lock-free. Execution
+  # obtains the exclusive installer lock and revalidates every reviewed input.
+  if [[ $COMMAND == preview && ! -e $STATE_FILE && ! -L $STATE_FILE && ( -e $APP_ROOT || -L $APP_ROOT ) ]]; then return 0; fi
+  acquire_installer_lock
 }
 
 validate_fixed_path_ancestors() {
@@ -672,22 +684,19 @@ is_virtual_name() {
 select_network() {
   local addresses routes
   if (( TEST_MODE == 1 )); then
-    addresses="$ROOT_PREFIX/network-addresses.json"
-    routes="$ROOT_PREFIX/network-routes.json"
-    [[ -f $addresses && -f $routes ]] || die 'disposable fake-host network fixtures are missing'
+    [[ -f $ROOT_PREFIX/network-addresses.json && -f $ROOT_PREFIX/network-routes.json ]] || die 'disposable fake-host network fixtures are missing'
+    addresses=$(<"$ROOT_PREFIX/network-addresses.json")
+    routes=$(<"$ROOT_PREFIX/network-routes.json")
   else
-    addresses=$(mktemp)
-    routes=$(mktemp)
-    ip -j -4 address show up scope global >"$addresses"
-    ip -j -4 route show default >"$routes"
+    addresses=$(ip -j -4 address show up scope global) || die 'cannot inspect LAN addresses'
+    routes=$(ip -j -4 route show default) || die 'cannot inspect LAN default route'
   fi
   local selected
   local selection_node=${BOOTSTRAP_NODE_BIN:-$NODE_BIN}
   if ! selected=$($selection_node --input-type=module - "$addresses" "$routes" <<'NODE'
-import { readFileSync } from 'node:fs';
 process.on('uncaughtException',error=>{process.stderr.write(`network selection refused: ${error instanceof Error?error.message:'invalid network data'}\n`);process.exit(1);});
-const addresses=JSON.parse(readFileSync(process.argv[2],'utf8'));
-const routes=JSON.parse(readFileSync(process.argv[3],'utf8'));
+const addresses=JSON.parse(process.argv[2]);
+const routes=JSON.parse(process.argv[3]);
 const virtual=/^(lo|docker\d*|br-|veth|virbr|tun|tap|wg|tailscale|zt|cni|flannel|cali|podman|vmnet|vboxnet|lxc|lxd|macvlan|ipvlan|dummy|bond)/;
 const vpn=/^(tun|tap|wg|tailscale|zt)/;
 const parse=value=>{if(typeof value!=='string'||!/^(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){3}$/.test(value))throw Error(`noncanonical IPv4: ${value}`);const p=value.split('.').map(Number);if(p.some(x=>x>255))throw Error(`invalid IPv4: ${value}`);return p.reduce((n,x)=>(n*256+x)>>>0,0)>>>0};
@@ -716,10 +725,8 @@ const dotted=n=>[24,16,8,0].map(s=>(n>>>s)&255).join('.');
 process.stdout.write(JSON.stringify({interfaceName:info.name,bindAddress:info.address,allowedSubnet:`${dotted(network)}/${info.prefix}`,gateway:route.gateway}));
 NODE
   ); then
-    (( TEST_MODE == 0 )) && rm -f -- "$addresses" "$routes"
     die 'network auto-detection rejected this host (ambiguous, public, VPN, virtual, or malformed network)'
   fi
-  (( TEST_MODE == 0 )) && rm -f -- "$addresses" "$routes"
   INTERFACE_NAME=$(jq -r .interfaceName <<<"$selected")
   BIND_ADDRESS=$(jq -r .bindAddress <<<"$selected")
   ALLOWED_SUBNET=$(jq -r .allowedSubnet <<<"$selected")
@@ -744,7 +751,7 @@ mode_private() {
 }
 
 validate_state() {
-  [[ -f $STATE_FILE && ! -L $STATE_FILE ]] || die 'installer state is missing or linked'
+  [[ -f $STATE_FILE && ! -L $STATE_FILE && $(stat -c %h -- "$STATE_FILE") == 1 ]] || die 'installer state is missing, linked or hard-linked'
   [[ $(stat -c %u -- "$STATE_FILE") == 0 ]] || die 'installer state is not root-owned'
   mode_private "$STATE_FILE" || die 'installer state is not mode-private'
   jq -e 'type=="object" and keys==["appGid","appUid","appUnitSha256","bindAddress","dbUid","dbUnitSha256","hostIdSha256","installed","interfaceName","launcherSha256","migrationManifestSha256","nodeBinary","port","postgresBin","releaseId","releaseManifestSha256","schemaVersion","serverName","sysusersSha256"]
@@ -791,6 +798,7 @@ validate_installed_directories() {
 }
 
 validate_existing_install() {
+  assert_no_incomplete_repair
   validate_state
   [[ $(state_value installed) == true ]] || return 0
   validate_installed_directories
@@ -931,9 +939,8 @@ service_command() {
   esac
 }
 
-write_sysusers_file() {
-  mkdir -p -- "$(dirname -- "$SYSUSERS_FILE")"
-  cat >"$SYSUSERS_FILE" <<EOF
+render_sysusers_file() {
+  cat <<EOF
 # $OWNER_MARKER
 g $SERVICE_GROUP -
 u $DB_USER - "Little Game Hub private database" $DATA_ROOT /usr/sbin/nologin
@@ -941,13 +948,17 @@ u $APP_USER - "Little Game Hub LAN server" /nonexistent /usr/sbin/nologin
 m $DB_USER $SERVICE_GROUP
 m $APP_USER $SERVICE_GROUP
 EOF
+}
+
+write_sysusers_file() {
+  mkdir -p -- "$(dirname -- "$SYSUSERS_FILE")"
+  render_sysusers_file >"$SYSUSERS_FILE"
   chmod 0644 "$SYSUSERS_FILE"
   chown 0:0 "$SYSUSERS_FILE"
 }
 
-write_units() {
-  mkdir -p -- "$(dirname -- "$APP_UNIT")"
-  cat >"$DB_UNIT" <<EOF
+render_database_unit() {
+  cat <<EOF
 # $OWNER_MARKER
 [Unit]
 Description=Little Game Hub isolated PostgreSQL cluster
@@ -980,7 +991,10 @@ SystemCallArchitectures=native
 [Install]
 WantedBy=multi-user.target
 EOF
-  cat >"$APP_UNIT" <<EOF
+}
+
+render_application_unit() {
+  cat <<EOF
 # $OWNER_MARKER
 [Unit]
 Description=Little Game Hub private-LAN authoritative server
@@ -1022,6 +1036,12 @@ SystemCallArchitectures=native
 [Install]
 WantedBy=multi-user.target
 EOF
+}
+
+write_units() {
+  mkdir -p -- "$(dirname -- "$APP_UNIT")"
+  render_database_unit >"$DB_UNIT"
+  render_application_unit >"$APP_UNIT"
   chmod 0644 "$APP_UNIT" "$DB_UNIT"
   chown 0:0 "$APP_UNIT" "$DB_UNIT"
 }
@@ -1090,11 +1110,9 @@ validate_installed_release() {
     || die 'installed release ownership marker is invalid'
   [[ -f $release/.release-manifest.sha256 && ! -L $release/.release-manifest.sha256 ]] || die 'installed release manifest is missing or linked'
   [[ -z $(find "$release" ! -type d ! -type f -print -quit) ]] || die 'installed release contains a linked or special file'
-  listed=$(mktemp); actual=$(mktemp)
-  awk '{print $2}' "$release/.release-manifest.sha256" | LC_ALL=C sort -u >"$listed"
-  (cd "$release" && find . -type f ! -name .installer-owner ! -name .release-manifest.sha256 -print | sed 's#^./##' | LC_ALL=C sort) >"$actual"
-  cmp -s "$listed" "$actual" || { rm -f -- "$listed" "$actual"; die 'installed release manifest does not enumerate exact files'; }
-  rm -f -- "$listed" "$actual"
+  listed=$(awk '{print $2}' "$release/.release-manifest.sha256" | LC_ALL=C sort -u)
+  actual=$(cd "$release" && find . -type f ! -name .installer-owner ! -name .release-manifest.sha256 -print | sed 's#^./##' | LC_ALL=C sort)
+  [[ $listed == "$actual" ]] || die 'installed release manifest does not enumerate exact files'
   (cd "$release" && sha256sum --check --strict .release-manifest.sha256 >/dev/null) || die 'installed release checksum verification failed'
 }
 
@@ -1270,7 +1288,10 @@ readiness_check_once() {
     [[ -L $CURRENT_LINK && -f $CONFIG_FILE && -f $PGDATA/game-state ]]
     return
   fi
-  curl --fail --silent --show-error --noproxy '*' --proto '=https' --tlsv1.2 --max-time 2 \
+  local pinned_args=()
+  # The wire/UI pin uses sha256/; curl's public-key hash syntax is sha256//.
+  if [[ ${TRANSACTION_KIND:-} == repair ]]; then pinned_args=(--pinnedpubkey "sha256//${REPAIR_PIN#sha256/}"); fi
+  curl --fail --silent --show-error --noproxy '*' --proto '=https' --tlsv1.2 --max-time 2 "${pinned_args[@]}" \
     --cacert "$TLS_CERT" "https://$BIND_ADDRESS:$LAN_PORT/readyz" | jq -e '.status=="ready"' >/dev/null
 }
 
@@ -1293,8 +1314,8 @@ certificate_pin() {
   printf '\n'
 }
 
-write_state() {
-  local installed=$1 release_id=$2 release=$3 temporary="$DATA_ROOT/.installer-state-$$"
+render_state() {
+  local installed=$1 release_id=$2 release=$3
   local migration_hash
   migration_hash=$(release_migration_hash "$release")
   jq -n \
@@ -1306,8 +1327,12 @@ write_state() {
     --arg releaseManifestSha256 "$(file_sha "$release/.release-manifest.sha256")" \
     --arg sysusersSha256 "$(file_sha "$SYSUSERS_FILE")" --arg launcherSha256 "$(file_sha "$INSTALLED_LAUNCHER")" \
     --argjson appUid "$APP_UID" --argjson dbUid "$DB_UID" --argjson appGid "$APP_GID" \
-    '{schemaVersion:1,installed:$installed,releaseId:$releaseId,releaseManifestSha256:$releaseManifestSha256,hostIdSha256:$hostIdSha256,interfaceName:$interfaceName,bindAddress:$bindAddress,port:$port,serverName:$serverName,nodeBinary:$nodeBinary,postgresBin:$postgresBin,migrationManifestSha256:$migrationManifestSha256,appUid:$appUid,dbUid:$dbUid,appGid:$appGid,appUnitSha256:$appUnitSha256,dbUnitSha256:$dbUnitSha256,sysusersSha256:$sysusersSha256,launcherSha256:$launcherSha256}' \
-    >"$temporary"
+    '{schemaVersion:1,installed:$installed,releaseId:$releaseId,releaseManifestSha256:$releaseManifestSha256,hostIdSha256:$hostIdSha256,interfaceName:$interfaceName,bindAddress:$bindAddress,port:$port,serverName:$serverName,nodeBinary:$nodeBinary,postgresBin:$postgresBin,migrationManifestSha256:$migrationManifestSha256,appUid:$appUid,dbUid:$dbUid,appGid:$appGid,appUnitSha256:$appUnitSha256,dbUnitSha256:$dbUnitSha256,sysusersSha256:$sysusersSha256,launcherSha256:$launcherSha256}'
+}
+
+write_state() {
+  local temporary="$DATA_ROOT/.installer-state-$$"
+  render_state "$@" >"$temporary"
   chown 0:0 "$temporary"; chmod 0600 "$temporary"; mv -f -- "$temporary" "$STATE_FILE"
   [[ ${LGH_TEST_FAIL_STATE_WRITE:-0} != 1 ]] || return 1
 }
@@ -1471,6 +1496,7 @@ installer_exit() {
     case "$TRANSACTION_KIND" in
       fresh) rollback_fresh || warn 'first-install rollback was incomplete' ;;
       update) rollback_update || warn 'update rollback was incomplete; retained recovery material requires operator review' ;;
+      repair) rollback_repair || warn 'repair rollback incomplete; preserve the journal and snapshot for operator diagnosis' ;;
     esac
   fi
   restore_prerequisite_guards || warn "temporary prerequisite controls could not be restored exactly; recovery copies remain at $BOOTSTRAP_TEMP"
@@ -1588,9 +1614,462 @@ perform_update() {
   note "Rollback snapshot retained at $backup"
 }
 
+# This is a bounded compatibility repair, not general state adoption. Its pins
+# were reconstructed independently from the published d436/test.2 Debian archive.
+REPAIR_INPUT=''
+REPAIR_IDENTITIES=''
+REPAIR_PIN=''
+REPAIR_APP_STATE=''
+REPAIR_DB_STATE=''
+REPAIR_JOURNAL=''
+REPAIR_SNAPSHOT=''
+REPAIR_STATE_SHA=''
+REPAIR_STATE_INODE=''
+REPAIR_SNAPSHOT_SHA=''
+
+repair_service_state() {
+  local state
+  state=$(service_command show --property=ActiveState --value "$1") || die 'could not query repair service state'
+  case "$state" in inactive|active|activating|deactivating|failed|reloading) printf '%s\n' "$state" ;;
+    *) die 'indeterminate repair service state' ;; esac
+}
+
+repair_regular() {
+  local file=$1 uid=$2 mode
+  [[ -f $file && ! -L $file && $(stat -c %h -- "$file") == 1 && $(stat -c %u -- "$file") == "$uid" ]] \
+    || die "repair input is missing, linked, hard-linked or not owned: $file"
+  mode=$(stat -c %a -- "$file")
+  (( (8#$mode & 0022) == 0 )) || die "repair input is writable by another identity: $file"
+}
+
+assert_no_incomplete_repair() {
+  local directory journal
+  [[ -d $BACKUP_ROOT && ! -L $BACKUP_ROOT ]] || return 0
+  for directory in "$BACKUP_ROOT"/repair-*; do
+    [[ -e $directory || -L $directory ]] || continue
+    journal="$directory/journal.json"
+    [[ $journal == "$REPAIR_JOURNAL" ]] && continue
+    [[ -d $directory && ! -L $directory && $(stat -c %u -- "$directory") == 0 ]] || die 'unsafe repair recovery directory; operator review required'
+    repair_regular "$journal" 0
+    mode_private "$journal" || die 'unsafe repair journal permissions'
+    jq -e '.schemaVersion==1 and .kind=="legacy-partial-repair" and .phase=="complete"' "$journal" >/dev/null \
+      || die 'incomplete repair journal requires operator diagnosis; automatic retry is forbidden'
+  done
+}
+
+repair_validate_legacy_release() {
+  local release="$RELEASES_DIR/$LEGACY_RELEASE" path mode
+  [[ -L $CURRENT_LINK && $(readlink -- "$CURRENT_LINK") == "releases/$LEGACY_RELEASE" ]] || die 'repair current link is not the exact legacy relative target'
+  repair_regular "$INSTALLED_LAUNCHER" 0
+  [[ $(stat -c %a:%g -- "$INSTALLED_LAUNCHER") == 755:0 ]] || die 'repair legacy launcher metadata mismatch'
+  [[ $(file_sha "$INSTALLED_LAUNCHER") == "$LEGACY_LAUNCHER_SHA" ]] || die 'repair launcher is not the pinned legacy launcher'
+  repair_regular "$release/.release-manifest.sha256" 0
+  [[ $(file_sha "$release/.release-manifest.sha256") == "$LEGACY_MANIFEST_SHA" ]] || die 'repair release manifest is not the independently pinned legacy manifest'
+  [[ $(file_sha "$release/release.json") == "$LEGACY_RELEASE_SHA" ]] || die 'repair metadata is not the pinned legacy release'
+  # Validate ownership/modes of every directory as well as every listed file.
+  # Never execute the installed launcher or any installed legacy JavaScript.
+  [[ -z $(find "$release" ! -type d ! -type f -print -quit) ]] || die 'repair release contains a link or special entry'
+  while IFS= read -r path; do
+    [[ $(stat -c %u -- "$path") == 0 ]] || die 'repair release contains a non-root-owned entry'
+    mode=$(stat -c %a -- "$path")
+    (( (8#$mode & 0022) == 0 )) || die 'repair release contains an unsafe writable entry'
+    if [[ -f $path ]]; then [[ $(stat -c %h -- "$path") == 1 ]] || die 'repair release contains a hard-linked file'; fi
+  done < <(find "$release" -print)
+  validate_installed_release "$release"
+  cmp -s "$release/schema-migrations.json" "$PAYLOAD_DIR/runtime/schema-migrations.json" || die 'repair requires exactly the original six migrations'
+  assert_historical_migrations_unchanged "$release" "$PAYLOAD_DIR/runtime"
+}
+
+repair_validate_units() {
+  local unit path expected_user expected_env expected_exec actual property value directory
+  for unit in little-game-hub.service little-game-hub-db.service; do
+    if [[ $unit == little-game-hub.service ]]; then
+      path=$APP_UNIT; expected_user=$APP_USER; expected_env=NODE_ENV=production
+      expected_exec="$NODE_BIN $CURRENT_LINK/server/dist/src/cli.js start --config $CONFIG_FILE --acknowledgement I_ACKNOWLEDGE_PRIVATE_LAN_LISTENING"
+      cmp -s "$path" <(render_application_unit) || die 'repair application unit differs from the reviewed rendered template'
+    else
+      path=$DB_UNIT; expected_user=$DB_USER; expected_env=''
+      expected_exec="$PG_BIN/postgres -D $PGDATA -p $DB_PORT -k $SOCKET_DIR -c listen_addresses= -c unix_socket_group=$SERVICE_GROUP -c unix_socket_permissions=0770"
+      cmp -s "$path" <(render_database_unit) || die 'repair database unit differs from the reviewed rendered template'
+    fi
+    repair_regular "$path" 0
+    for directory in /etc/systemd/system /run/systemd/system /usr/local/lib/systemd/system /usr/lib/systemd/system /lib/systemd/system; do
+      [[ ! -e $(host_path "$directory/$unit.d") && ! -L $(host_path "$directory/$unit.d") ]] || die 'repair refuses systemd drop-ins'
+    done
+    # Generic service/slice drop-ins may also change effective execution policy.
+    for directory in /etc/systemd/system /run/systemd/system /usr/local/lib/systemd/system /usr/lib/systemd/system /lib/systemd/system; do
+      [[ ! -e $(host_path "$directory/service.d") && ! -L $(host_path "$directory/service.d") ]] || die 'repair refuses generic service drop-ins'
+    done
+    for property in FragmentPath DropInPaths User Group Environment ExecStart; do
+      value=$(service_command show "--property=$property" --value "$unit") || die 'repair could not query effective systemd unit'
+      case "$property" in
+        FragmentPath) [[ $value == "$path" ]] || die 'repair systemd fragment mismatch' ;;
+        DropInPaths) [[ -z $value ]] || die 'repair effective unit has drop-ins' ;;
+        User) [[ $value == "$expected_user" ]] || die 'repair effective service user mismatch' ;;
+        Group) [[ $value == "$SERVICE_GROUP" ]] || die 'repair effective service group mismatch' ;;
+        Environment) [[ $value == "$expected_env" ]] || die 'repair effective environment mismatch' ;;
+        ExecStart)
+          # systemctl decorates argv with runtime status; the command itself must
+          # remain one exact path/argv record, not a substring of another command.
+          [[ $value == "{ path=${expected_exec%% *} ; argv[]=$expected_exec ; ignore_errors=no ; "* && $value != *'} {'* && $value == *' }' ]] \
+            || die 'repair effective ExecStart mismatch' ;;
+      esac
+    done
+  done
+  repair_regular "$SYSUSERS_FILE" 0
+  cmp -s "$SYSUSERS_FILE" <(render_sysusers_file) || die 'repair sysusers differs from the reviewed rendered template'
+}
+
+repair_validate_pgdata() {
+  # Parse, never source, DB-owned configuration. Only initdb's harmless active
+  # defaults are accepted. No includes, alternate paths, preload or ALTER SYSTEM.
+  python3 - "$PGDATA" "$DB_UID" "$APP_GID" "$DB_NAME" "$APP_USER" "$DB_USER" "${DB_GID:-$APP_GID}" <<'PY'
+import os, re, stat, sys
+from pathlib import Path
+root=Path(sys.argv[1]); uid=int(sys.argv[2]); gid=int(sys.argv[3])
+def refuse(message):
+    raise SystemExit('repair PGDATA refused: '+message)
+def check(path):
+    s=path.lstat()
+    if s.st_uid!=uid or s.st_gid not in [gid,int(sys.argv[7])] or s.st_mode & 0o077: refuse('ownership or private mode: '+str(path))
+    if not (stat.S_ISDIR(s.st_mode) or stat.S_ISREG(s.st_mode)): refuse('linked or special entry')
+    if stat.S_ISREG(s.st_mode) and s.st_nlink!=1: refuse('hard-linked entry')
+check(root)
+for parent, dirs, files in os.walk(root, followlinks=False):
+    for name in dirs+files: check(Path(parent)/name)
+def bounded(name):
+    path=root/name
+    if not path.is_file() or path.stat().st_size>262144: refuse('missing or oversized '+name)
+    return path.read_text('utf-8')
+if bounded('PG_VERSION')!='16\n': refuse('requires PostgreSQL 16')
+expected=f'local {sys.argv[4]} {sys.argv[5]} peer\nlocal all {sys.argv[6]} peer\nlocal all all reject\nhost all all 0.0.0.0/0 reject\nhost all all ::0/0 reject\n'
+if bounded('pg_hba.conf')!=expected: refuse('HBA is not the exact owned peer/reject policy')
+allowed={'max_connections','shared_buffers','dynamic_shared_memory_type','max_wal_size','min_wal_size','log_timezone','datestyle','timezone','lc_messages','lc_monetary','lc_numeric','lc_time','default_text_search_config'}
+seen=set()
+for name in ['postgresql.conf','postgresql.auto.conf','pg_ident.conf']:
+    for line in bounded(name).splitlines():
+        line=line.split('#',1)[0].strip()
+        if not line: continue
+        match=re.fullmatch(r"([a-z_]+)\s*=\s*('[A-Za-z0-9_., /+:-]+'|[A-Za-z0-9_]+)",line)
+        if name!='postgresql.conf' or not match or match[1] not in allowed or match[1] in seen: refuse('unreviewed configuration directive')
+        seen.add(match[1])
+tbl=root/'pg_tblspc'
+if not tbl.is_dir() or any(tbl.iterdir()): refuse('external tablespaces forbidden')
+if (root/'tablespace_map').exists() and bounded('tablespace_map').strip(): refuse('tablespace map forbidden')
+PY
+}
+
+repair_prove_offline() {
+  [[ ! -e $PGDATA/postmaster.pid && ! -L $PGDATA/postmaster.pid ]] || die 'postmaster PID file remains; offline proof failed'
+  local status=0 control
+  run_as_db timeout --signal=TERM --kill-after=2s 10s "$PG_BIN/pg_ctl" status -D "$PGDATA" >/dev/null 2>&1 || status=$?
+  [[ $status == 3 ]] || die 'postmaster status is not proven stopped'
+  control=$(run_as_db env LC_ALL=C timeout --signal=TERM --kill-after=2s 10s "$PG_BIN/pg_controldata" "$PGDATA") || die 'postmaster control inspection failed'
+  grep -Eq '^Database cluster state:[[:space:]]+shut down$' <<<"$control" || die 'postmaster cluster is not cleanly shut down'
+  python3 - "$DB_UID" <<'PY'
+import os, sys
+from pathlib import Path
+uid=int(sys.argv[1])
+for proc in Path('/proc').iterdir():
+    if not proc.name.isdigit(): continue
+    try:
+        if proc.stat().st_uid!=uid: continue
+        exe=os.readlink(proc/'exe')
+        if Path(exe).name in ['postgres','postmaster']: raise SystemExit('postmaster process remains for dedicated DB account')
+    except FileNotFoundError:
+        continue
+    except PermissionError:
+        raise SystemExit('cannot inspect dedicated DB account process for offline proof')
+PY
+}
+
+repair_validate_config() {
+  local mode=$1 result config file
+  [[ -f $PAYLOAD_DIR/runtime/server/dist/src/repair-check-cli.js ]] || die 'trusted incoming repair validator is missing'
+  result=$(run_as_app timeout --signal=TERM --kill-after=2s 20s "$BOOTSTRAP_NODE_BIN" "$PAYLOAD_DIR/runtime/server/dist/src/repair-check-cli.js" "$mode" --config "$CONFIG_FILE") \
+    || die 'trusted incoming repair configuration/readiness validation failed'
+  jq -e --arg mode "$mode" 'type=="object" and keys==["certificatePin","config","databaseReady","mode"] and .mode==$mode and (.certificatePin|test("^sha256/[A-Za-z0-9+/]{43}=$")) and (if $mode=="files" then .databaseReady==null else .databaseReady==true end)' <<<"$result" >/dev/null \
+    || die 'trusted repair validator returned an invalid response'
+  config=$(jq -c .config <<<"$result")
+  jq -e --arg i "$INTERFACE_NAME" --arg a "$BIND_ADDRESS" --arg subnet "$ALLOWED_SUBNET" \
+    --arg cert "$TLS_CERT" --arg key "$TLS_KEY" --arg hash "$HASH_KEY" --arg socket "$SOCKET_DIR" --arg db "$DB_NAME" --arg user "$APP_USER" --argjson dbport "$DB_PORT" \
+    '.schemaVersion==1 and .mode=="production-lan" and .network.interfaceName==$i and .network.bindAddress==$a and .network.allowedSubnet==$subnet
+      and .tls=={certificateFile:$cert,privateKeyFile:$key} and .secrets=={credentialHashKeyFile:$hash}
+      and .database=={socketDirectory:$socket,port:$dbport,database:$db,user:$user,maxConnections:12,connectTimeoutMs:2000,queryTimeoutMs:2000}' <<<"$config" >/dev/null \
+      || die 'repair configuration does not match the exact installer-owned layout/network'
+  # Schema validation is trusted to the incoming production validator. Independently
+  # constrain output and material ownership before root fingerprints any bytes.
+  for file in "$CONFIG_FILE" "$TLS_CERT" "$TLS_KEY" "$HASH_KEY"; do repair_regular "$file" "$APP_UID"; mode_private "$file" || die 'repair secret permissions are not private'; done
+  cmp -s <(jq -S . "$CONFIG_FILE") <(jq -S . <<<"$config") || die 'repair validator/config readback mismatch'
+  LAN_PORT=$(jq -r .network.port <<<"$config"); SERVER_NAME=$(jq -r .serverName <<<"$config")
+  REPAIR_PIN=$(jq -r .certificatePin <<<"$result")
+}
+
+repair_identity_fingerprint() {
+  local file
+  for file in "$CONFIG_FILE" "$TLS_CERT" "$TLS_KEY" "$HASH_KEY"; do
+    repair_regular "$file" "$APP_UID"
+    stat -c '%n %u %g %a %s %Y %y %h %d %i' -- "$file"
+    file_sha "$file"
+  done | sha256sum | cut -d ' ' -f1
+}
+
+repair_input_fingerprint() {
+  local file
+  {
+    printf '%s\n' "$LEGACY_MANIFEST_SHA" "$HOST_ID_SHA256" "$APP_UID:$DB_UID:$APP_GID" "$PG_BIN" "$REPAIR_IDENTITIES" \
+      "$INTERFACE_NAME" "$BIND_ADDRESS" "$ALLOWED_SUBNET" "$GATEWAY" "$LAN_PORT" "$SERVER_NAME" "$REPAIR_PIN"
+    for file in "$APP_UNIT" "$DB_UNIT" "$SYSUSERS_FILE" "$INSTALLED_LAUNCHER" "$CURRENT_LINK" "$PGDATA" "$APP_ROOT" "$RELEASES_DIR" "$DATA_ROOT" "$CONFIG_DIR" "$BACKUP_ROOT"; do
+      stat -c '%n %u %g %a %d %i' -- "$file"
+    done
+    for file in "$APP_UNIT" "$DB_UNIT" "$SYSUSERS_FILE" "$INSTALLED_LAUNCHER" "$PGDATA/PG_VERSION" "$PGDATA/postgresql.conf" "$PGDATA/postgresql.auto.conf" "$PGDATA/pg_ident.conf" "$PGDATA/pg_hba.conf"; do file_sha "$file"; done
+  } | sha256sum | cut -d ' ' -f1
+}
+
+repair_validate_pgtools() {
+  local binary
+  for binary in postgres psql pg_ctl pg_controldata; do
+    assert_no_symlink_ancestors "$PG_BIN/$binary" 'repair PostgreSQL package tool'
+    [[ $(validate_executable "$PG_BIN/$binary" 'repair PostgreSQL package tool') == "$PG_BIN/$binary" ]] || die 'repair PostgreSQL tool is not canonical'
+  done
+}
+
+repair_db_primary_gid() {
+  id -g "$DB_USER"
+}
+
+repair_context() {
+  [[ ! -e $STATE_FILE && ! -L $STATE_FILE ]] || die 'repair requires genuinely absent installer state'
+  [[ ! -e $INSTALLED_LAUNCHER.new && ! -L $INSTALLED_LAUNCHER.new ]] || die 'repair refuses an existing management staging object'
+  [[ $DISTRO_ID == ubuntu && $DISTRO_VERSION == 24.04 && $(uname -m) == x86_64 && $PG_BIN == /usr/lib/postgresql/16/bin ]] \
+    || die 'legacy repair supports only Ubuntu 24.04 amd64 PostgreSQL 16'
+  [[ $(jq -r .releaseId "$RELEASE_JSON") != "$LEGACY_RELEASE" ]] || die 'repair requires the corrected incoming release'
+  repair_validate_pgtools
+  repair_regular "$(host_path /etc/machine-id)" 0
+  validate_accounts_readonly false
+  DB_GID=$APP_GID
+  if (( TEST_MODE == 0 )); then
+    DB_GID=$(repair_db_primary_gid) || die 'repair database account primary group is unavailable'
+  fi
+  validate_installed_directories
+  local directory
+  for directory in "$APP_ROOT" "$CONFIG_DIR" "$DATA_ROOT" "$BACKUP_ROOT"; do repair_regular "$directory/.installer-owner" 0; done
+  assert_no_symlink_ancestors "$RELEASES_DIR/$LEGACY_RELEASE/child" 'repair immutable release ancestry'
+  assert_no_incomplete_repair
+  repair_validate_legacy_release
+  repair_validate_units
+  repair_validate_pgdata || die 'repair PGDATA validation failed'
+  repair_validate_config files
+  REPAIR_IDENTITIES=$(repair_identity_fingerprint)
+  REPAIR_INPUT=$(repair_input_fingerprint)
+  REPAIR_APP_STATE=$(repair_service_state little-game-hub.service)
+  REPAIR_DB_STATE=$(repair_service_state little-game-hub-db.service)
+}
+
+repair_preview_json() {
+  jq -n --arg releaseId "$(jq -r .releaseId "$RELEASE_JSON")" --arg installedReleaseId "$LEGACY_RELEASE" \
+    --arg bindAddress "$BIND_ADDRESS" --arg interfaceName "$INTERFACE_NAME" --arg allowedSubnet "$ALLOWED_SUBNET" --arg gateway "$GATEWAY" \
+    --argjson port "$LAN_PORT" --arg serverName "$SERVER_NAME" --arg sourceRevision "$LEGACY_REVISION" --arg hostFingerprint "$HOST_ID_SHA256" \
+    --arg inputFingerprint "$REPAIR_INPUT" --arg certificatePin "$REPAIR_PIN" --arg applicationService "$REPAIR_APP_STATE" --arg databaseService "$REPAIR_DB_STATE" \
+    '{operation:"repair",releaseId:$releaseId,installedReleaseId:$installedReleaseId,bindAddress:$bindAddress,interfaceName:$interfaceName,allowedSubnet:$allowedSubnet,gateway:$gateway,port:$port,serverName:$serverName,missingPrerequisites:[],repair:{sourceRevision:$sourceRevision,hostFingerprint:$hostFingerprint,inputFingerprint:$inputFingerprint,certificatePin:$certificatePin,applicationService:$applicationService,databaseService:$databaseService}}'
+}
+
+repair_journal_phase() {
+  local phase=$1 temporary="$REPAIR_JOURNAL.new"
+  [[ -n $REPAIR_JOURNAL && ! -e $temporary && ! -L $temporary ]] || die 'repair journal staging collision'
+  jq -n --arg phase "$phase" --arg host "$HOST_ID_SHA256" --arg input "$REPAIR_INPUT" --arg identities "$REPAIR_IDENTITIES" \
+    --arg stateSha "$REPAIR_STATE_SHA" --arg stateInode "$REPAIR_STATE_INODE" --arg snapshotSha "$REPAIR_SNAPSHOT_SHA" \
+    --arg old "$LEGACY_RELEASE" --arg new "$ROLLBACK_NEW_RELEASE" \
+    '{schemaVersion:1,kind:"legacy-partial-repair",phase:$phase,hostFingerprint:$host,inputFingerprint:$input,identityFingerprint:$identities,oldRelease:$old,newRelease:$new,expectedStateSha256:$stateSha,expectedStateInode:$stateInode,snapshotSha256:$snapshotSha,originalState:"absent",binding:"operator-confirmed-original-host-new-management-binding"}' >"$temporary"
+  chmod 0600 "$temporary"; chown 0:0 "$temporary"
+  # fsync the content and containing directory across the atomic rename.
+  python3 - "$temporary" "$REPAIR_JOURNAL" <<'PY'
+import os, sys
+with open(sys.argv[1],'rb') as f: os.fsync(f.fileno())
+os.replace(sys.argv[1],sys.argv[2])
+fd=os.open(os.path.dirname(sys.argv[2]),os.O_RDONLY|os.O_DIRECTORY)
+try: os.fsync(fd)
+finally: os.close(fd)
+PY
+}
+
+repair_snapshot() {
+  local backup=$1
+  REPAIR_SNAPSHOT="$backup/snapshot"
+  mkdir -m 0700 -- "$REPAIR_SNAPSHOT"
+  # One root-private archive retains original ownership/modes. Never restore this
+  # PGDATA automatically: it is forensic/offline recovery material only.
+  tar --create --file="$REPAIR_SNAPSHOT/recovery.tar" --directory=/ -- \
+    "${PGDATA#/}" "${CONFIG_DIR#/}" "${APP_UNIT#/}" "${DB_UNIT#/}" "${SYSUSERS_FILE#/}" "${INSTALLED_LAUNCHER#/}" "${CURRENT_LINK#/}"
+  tar --compare --file="$REPAIR_SNAPSHOT/recovery.tar" --directory=/
+  cp -a -- "$INSTALLED_LAUNCHER" "$REPAIR_SNAPSHOT/management-launcher"
+  cp -a -- "$CURRENT_LINK" "$REPAIR_SNAPSHOT/current-link"
+  chown 0:0 "$REPAIR_SNAPSHOT/recovery.tar" "$REPAIR_SNAPSHOT/management-launcher"
+  chmod 0400 "$REPAIR_SNAPSHOT/recovery.tar" "$REPAIR_SNAPSHOT/management-launcher"
+  REPAIR_SNAPSHOT_SHA=$(file_sha "$REPAIR_SNAPSHOT/recovery.tar")
+  python3 - "$REPAIR_SNAPSHOT/recovery.tar" "$REPAIR_SNAPSHOT/management-launcher" <<'PY'
+import os, sys
+for name in sys.argv[1:]:
+    with open(name,'rb') as f: os.fsync(f.fileno())
+PY
+  chmod 0500 "$REPAIR_SNAPSHOT"
+  repair_journal_phase snapshot-verified
+}
+
+repair_database_posture() {
+  local actual
+  actual=$(run_as_db timeout --signal=TERM --kill-after=2s 10s "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$DB_USER" --dbname=postgres -Atqc \
+    "SELECT current_setting('listen_addresses') = '' AND current_setting('port') = '$DB_PORT' AND current_setting('unix_socket_directories') = '$SOCKET_DIR' AND current_setting('unix_socket_group') = '$SERVICE_GROUP' AND current_setting('unix_socket_permissions') = '0770' AND current_setting('data_directory') = '$PGDATA' AND current_setting('config_file') = '$PGDATA/postgresql.conf' AND current_setting('hba_file') = '$PGDATA/pg_hba.conf' AND current_setting('ident_file') = '$PGDATA/pg_ident.conf' AND current_setting('shared_preload_libraries') = '' AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname='$APP_USER' AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND rolconfig IS NULL) AND EXISTS (SELECT 1 FROM pg_database d JOIN pg_roles r ON r.oid=d.datdba WHERE d.datname='$DB_NAME' AND r.rolname='$APP_USER') AND NOT EXISTS (SELECT 1 FROM pg_db_role_setting)") || die 'repair database posture query failed'
+  [[ $actual == t ]] || die 'repair database is not the expected owned socket-only database/role'
+}
+
+repair_publish_state() {
+  local release_id=$1 release=$2 temporary="$DATA_ROOT/.installer-state-pending-$$"
+  [[ ! -e $STATE_FILE && ! -L $STATE_FILE && ! -e $temporary && ! -L $temporary ]] || die 'repair state publication collision'
+  (set -o noclobber; render_state true "$release_id" "$release" >"$temporary")
+  # Register for EXIT cleanup only after this process actually created the file.
+  PENDING_STATE_FILE=$temporary
+  chmod 0600 "$PENDING_STATE_FILE"; chown 0:0 "$PENDING_STATE_FILE"
+  REPAIR_STATE_SHA=$(file_sha "$PENDING_STATE_FILE")
+  REPAIR_STATE_INODE=$(stat -c '%d:%i' -- "$PENDING_STATE_FILE")
+  repair_journal_phase publishing-state
+  # No-clobber publication, not mv -f. Expected bytes AND inode were journaled
+  # before publication so rollback cannot erase a different concurrent state.
+  python3 - "$PENDING_STATE_FILE" "$STATE_FILE" <<'PY'
+import os, sys
+with open(sys.argv[1],'rb') as f: os.fsync(f.fileno())
+os.link(sys.argv[1],sys.argv[2],follow_symlinks=False)
+os.unlink(sys.argv[1])
+fd=os.open(os.path.dirname(sys.argv[2]),os.O_RDONLY|os.O_DIRECTORY)
+try: os.fsync(fd)
+finally: os.close(fd)
+PY
+  PENDING_STATE_FILE=''
+}
+
+rollback_repair() {
+  warn 'repair failed; preserving database, identities, releases, snapshot and journal; old broken application will NOT restart'
+  [[ -n $REPAIR_JOURNAL ]] || return 0
+  [[ $(jq -r .phase "$REPAIR_JOURNAL") != complete ]] || return 0
+  stop_and_verify_owned_services || return 1
+  repair_prove_offline || return 1
+  if [[ -e $STATE_FILE || -L $STATE_FILE ]]; then
+    repair_regular "$STATE_FILE" 0
+    [[ -n $REPAIR_STATE_SHA && $(file_sha "$STATE_FILE") == "$REPAIR_STATE_SHA" && $(stat -c '%d:%i' -- "$STATE_FILE") == "$REPAIR_STATE_INODE" ]] \
+      || { warn 'state is not proven to be this repair publication; it was preserved'; return 1; }
+    rm -- "$STATE_FILE" || return 1
+  fi
+  if [[ -L $CURRENT_LINK && $(readlink -- "$CURRENT_LINK") == "releases/$ROLLBACK_NEW_RELEASE" ]]; then
+    [[ -L $REPAIR_SNAPSHOT/current-link && $(readlink -- "$REPAIR_SNAPSHOT/current-link") == "releases/$LEGACY_RELEASE" && ! -e $APP_ROOT/.current-$$ && ! -L $APP_ROOT/.current-$$ ]] || return 1
+    cp -a -- "$REPAIR_SNAPSHOT/current-link" "$APP_ROOT/.current-$$" || return 1
+    mv -Tf -- "$APP_ROOT/.current-$$" "$CURRENT_LINK" || return 1
+  else
+    [[ -L $CURRENT_LINK && $(readlink -- "$CURRENT_LINK") == "releases/$LEGACY_RELEASE" ]] || return 1
+  fi
+  local launcher_sha
+  launcher_sha=$(file_sha "$INSTALLED_LAUNCHER") || return 1
+  if [[ $launcher_sha != "$LEGACY_LAUNCHER_SHA" ]]; then
+    repair_regular "$INSTALLED_LAUNCHER" 0
+    [[ $launcher_sha == $(file_sha "$ARTIFACT_INSTALL") && -f $REPAIR_SNAPSHOT/management-launcher && $(file_sha "$REPAIR_SNAPSHOT/management-launcher") == "$LEGACY_LAUNCHER_SHA" ]] || return 1
+    # Snapshot copy is frozen mode0400; restore the original launcher mode0755.
+    [[ ! -e $INSTALLED_LAUNCHER.rollback-$$ && ! -L $INSTALLED_LAUNCHER.rollback-$$ ]] || return 1
+    install -p -o 0 -g 0 -m 0755 "$REPAIR_SNAPSHOT/management-launcher" "$INSTALLED_LAUNCHER.rollback-$$" || return 1
+    mv -T -- "$INSTALLED_LAUNCHER.rollback-$$" "$INSTALLED_LAUNCHER" || return 1
+  fi
+  repair_journal_phase failed-stopped
+}
+
+repair_command() {
+  local acknowledgement='' reviewed='' yes=0 preview release_id release backup detected_host
+  while (($#)); do
+    case "$1" in
+      --yes) yes=1; shift ;;
+      --reviewed-context) (($#>=2)) || die 'repair requires reviewed context'; reviewed=$2; shift 2 ;;
+      --repair-acknowledgement) (($#>=2)) || die 'repair requires original-host acknowledgement'; acknowledgement=$2; shift 2 ;;
+      *) die "unknown repair option: $1" ;;
+    esac
+  done
+  [[ $acknowledgement == "$REPAIR_ACK" ]] || die 'repair requires the exact original-host data/identity-preservation acknowledgement'
+  [[ -n $reviewed ]] || die 'repair requires a reviewed preview'
+  REVIEWED_CONTEXT=$reviewed
+  preview=$(preview_command)
+  [[ $(jq -r .operation <<<"$preview") == repair ]] || die 'reviewed host is not an eligible partial legacy installation'
+  check_reviewed_context "$preview"
+  warn 'Historical machine binding is absent: this is an operator-confirmed ORIGINAL-HOST new management binding, not recovered historical machine-id proof.'
+  if (( yes == 0 )); then
+    [[ -t 0 ]] || die 'repair confirmation defaults to cancel; review original-host preservation and pass --yes explicitly'
+    printf 'Confirm ORIGINAL host; preserve database/config/TLS/hash identities and rebuild missing management metadata? [y/N] '
+    local answer; read -r answer
+    [[ $answer == y || $answer == Y || $answer == yes || $answer == YES ]] || die 'operator declined repair'
+  fi
+  validate_fixed_path_ancestors
+  validate_distro
+  validate_bundle; stage_verified_bundle
+  # Incoming artifact has no host secrets. The APP_USER must traverse its trusted
+  # staged runtime for the read-only Node checker; never run old installed JS.
+  chmod 0755 "$STAGED_BUNDLE" "$PAYLOAD_DIR"
+  find "$PAYLOAD_DIR/runtime" -type d -exec chmod 0755 {} +
+  find "$PAYLOAD_DIR/runtime" -type f -exec chmod 0644 {} +
+  chmod 0755 "$PAYLOAD_DIR/runtime/node/bin/node"
+  detect_bundled_node; detect_postgresql_prerequisite
+  detect_host_identity; select_network
+  NODE_BIN="$CURRENT_LINK/node/bin/node"
+  repair_context
+  check_reviewed_context "$(repair_preview_json)"
+  detected_host=$HOST_ID_SHA256
+  release_id=$(jq -r .releaseId "$RELEASE_JSON"); release="$RELEASES_DIR/$release_id"
+  ROLLBACK_NEW_RELEASE=$release_id
+  backup=$(mktemp -d "$BACKUP_ROOT/repair-$(date -u +%Y%m%dT%H%M%SZ).XXXXXXXX")
+  chmod 0700 "$backup"; chown 0:0 "$backup"
+  REPAIR_JOURNAL="$backup/journal.json"
+  TRANSACTION_KIND=repair
+  repair_journal_phase stopping-services
+  stop_and_verify_owned_services
+  repair_prove_offline
+  repair_validate_pgdata || die 'repair PGDATA validation failed after stop'
+  repair_validate_legacy_release
+  repair_validate_units
+  validate_accounts_readonly false
+  detect_host_identity; select_network
+  [[ $(repair_input_fingerprint) == "$REPAIR_INPUT" ]] || die 'reviewed repair inputs changed during verified stop'
+  [[ $(repair_identity_fingerprint) == "$REPAIR_IDENTITIES" ]] || die 'preserved identities changed before snapshot'
+  repair_snapshot "$backup"
+  [[ $(repair_identity_fingerprint) == "$REPAIR_IDENTITIES" && $(repair_input_fingerprint) == "$REPAIR_INPUT" ]] || die 'reviewed repair inputs changed during snapshot'
+  install_release "$release_id"
+  repair_journal_phase starting-database
+  service_command start little-game-hub-db.service
+  wait_for_database
+  repair_database_posture
+  verify_database_ledger "$release"
+  repair_validate_config ready
+  [[ $REPAIR_PIN == $(jq -r .repair.certificatePin <<<"$preview") && $(repair_identity_fingerprint) == "$REPAIR_IDENTITIES" ]] || die 'preserved identity drift before application start'
+  repair_journal_phase switching-management
+  switch_release "$release_id"
+  [[ ! -e $INSTALLED_LAUNCHER.new && ! -L $INSTALLED_LAUNCHER.new ]] || die 'repair management staging collision'
+  copy_management_launcher
+  repair_journal_phase starting-application
+  service_command start little-game-hub.service
+  [[ $(repair_service_state little-game-hub-db.service) == active && $(repair_service_state little-game-hub.service) == active ]] || die 'repair requires both services active'
+  readiness_check
+  [[ $(certificate_pin) == "$REPAIR_PIN" ]] || die 'repair HTTPS certificate pin drifted'
+  [[ $(repair_identity_fingerprint) == "$REPAIR_IDENTITIES" ]] || die 'repair changed preserved config/key/cert/hash material or metadata'
+  detect_host_identity
+  [[ $HOST_ID_SHA256 == "$detected_host" ]] || die 'repair machine-id changed during transaction'
+  select_network
+  [[ $INTERFACE_NAME == $(jq -r .interfaceName <<<"$preview") && $BIND_ADDRESS == $(jq -r .bindAddress <<<"$preview") && $ALLOWED_SUBNET == $(jq -r .allowedSubnet <<<"$preview") && $GATEWAY == $(jq -r .gateway <<<"$preview") ]] || die 'repair physical LAN drifted during transaction'
+  [[ $(repair_service_state little-game-hub-db.service) == active && $(repair_service_state little-game-hub.service) == active ]] || die 'repair service state changed after HTTPS readiness'
+  repair_publish_state "$release_id" "$release"
+  validate_state; validate_existing_install
+  status_command
+  repair_journal_phase complete
+  TRANSACTION_COMPLETE=1
+  note "Repair complete: preserved identities/data; new original-host management binding. Recovery snapshot retained at $backup"
+}
+
 validate_deployment_context() {
   # Shared read-only guards. A preview never replaces mutation-time validation.
   local detected_pg_bin=$PG_BIN readonly_preview=${1:-false}
+  assert_no_incomplete_repair
   existing=0; installed=true
   release_id=$(jq -r .releaseId "$RELEASE_JSON")
   NODE_BIN="$CURRENT_LINK/node/bin/node"
@@ -1639,6 +2118,14 @@ preview_command() {
   fi
   parse_deploy_options
   select_network
+  if [[ ! -e $STATE_FILE && ! -L $STATE_FILE && ( -e $APP_ROOT || -L $APP_ROOT ) ]]; then
+    [[ -z $gaps ]] || die 'legacy repair cannot provision missing prerequisites'
+    require_tool python3; require_tool tar
+    NODE_BIN="$CURRENT_LINK/node/bin/node"
+    repair_context
+    repair_preview_json
+    return
+  fi
   validate_deployment_context true
   deployment_preview_json "$gaps"
 }
@@ -1913,6 +2400,7 @@ From an extracted, checksum-verified bundle:
   sudo ./Install preview  (read-only JSON deployment plan)
   sudo ./Install install [--yes] [--server-name 'Family games'] [--port 8443]
   sudo ./Install update  [--yes]
+  sudo ./Install repair --yes --reviewed-context JSON --repair-acknowledgement $REPAIR_ACK
 
 Optional Ubuntu 24.04 amd64 official-repository prerequisites (separate confirmation):
   sudo ./Install install --provision-prerequisites
@@ -1947,12 +2435,13 @@ case "$COMMAND" in
 esac
 
 case "$COMMAND" in
-  preview|install|update|start|stop|restart|status|doctor|pair|logs|uninstall) acquire_installer_lock ;;
+  preview|install|update|repair|start|stop|restart|status|doctor|pair|logs|uninstall) acquire_command_lock ;;
 esac
 
 case "$COMMAND" in
   preview) preview_command "$@" ;;
   install|update) deploy_command "$@" ;;
+  repair) repair_command "$@" ;;
   start|stop|restart) lifecycle_command "$COMMAND" "$@" ;;
   logs) logs_command "$@" ;;
   status) status_command "$@" ;;
