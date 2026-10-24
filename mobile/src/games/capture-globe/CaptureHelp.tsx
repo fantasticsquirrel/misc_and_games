@@ -4,10 +4,17 @@ import { Copy } from '../../components/ui';
 
 export function CaptureHelp(){return <>
   <Copy>Untimed conquest for 2–8 human and computer seats. Eliminate every other active seat to win. Two-seat games also have sixteen nonattacking neutral buffers.</Copy>
-  <Copy>At turn start, trade three matching symbols or one of each; wild cards substitute. Five or more cards force a trade. Rewards rise globally: 4, 6, 8, 10, 12, 15, then +5. Once per turn, choose one matching territory card you own to add two troops there.</Copy>
-  <Copy>Deploy all reinforcements, then attack adjacent opponents with up to three dice. Defenders roll up to two and win ties. One troop must remain behind. After conquest, move at least the number of attack dice. Eliminating a seat transfers its cards; six or more force immediate trade and deployment before attacking again.</Copy>
-  <Copy>After attacks, optionally move troops once between friendly territories joined by a friendly path. A turn with a conquest draws one private card. Owning every territory in a region adds its bonus at the start of your turn.</Copy>
-  <Copy>Map markers show seat and troop count: S1 means Seat 1, and N means neutral. Regions shows region bonuses and who controls them. Tap Aa for larger map labels; open Match details for full-size selected-territory information. In short landscape, Map controls and Turn actions keep the play area clear. Pinch or mouse-wheel to zoom, drag to pan, or use +/−/Fit/Reset. Drag and pinch never accept a territory tap.</Copy>
+  <Copy accessibilityRole="header" style={{fontWeight:'900'}}>Your first turn</Copy>
+  <Copy>Find your seat number and color beside the turn controls. S1 means Seat 1, not one troop; the separate number is the troop count. N means neutral. The current phase tells you what a territory tap will do.</Copy>
+  <Copy>1. Cards: at the start, tap Deploy troops if you have no valid trade. With cards, Review trades lets you trade a valid set first. Five or more cards require a trade.</Copy>
+  <Copy>2. Deploy: tap a territory with your seat number. Tap Choose amount to split reinforcements, or Deploy all here to put them all on that territory. When none remain, tap Begin attacks.</Copy>
+  <Copy>3. Attack: tap your territory with at least two troops, then a highlighted neighboring enemy or neutral territory. Check the source → target and Confirm dice to roll one battle. You can attack again or tap Finish attacks to move on. After conquest, Choose occupation moves troops into the new territory before you continue.</Copy>
+  <Copy>4. Fortify: optionally tap a friendly source with at least two troops, then a highlighted friendly destination. Confirming the troop move ends your turn. Or tap End turn to skip the move.</Copy>
+  <Copy accessibilityRole="header" style={{fontWeight:'900'}}>Map controls</Copy>
+  <Copy>Drag with one finger to pan; pinch with two fingers or use a mouse wheel to zoom. + and − also zoom. Fit shows the whole map; Reset also clears the selection. Drag and pinch never accept a territory tap. Tap Aa for larger labels. Regions shows bonuses and control rather than seat colors. Match details shows the inspected territory, neighbors, seat totals and last battle. Short landscape puts extra controls under Map controls and Turn actions.</Copy>
+  <Copy accessibilityRole="header" style={{fontWeight:'900'}}>Battle and card rules</Copy>
+  <Copy>Attack with up to three dice. Defenders roll up to two and win ties. One troop must remain behind. After conquest, move at least the number of attack dice. Eliminating a seat transfers its cards; six or more force immediate trade and deployment before attacking again.</Copy>
+  <Copy>Trade three matching symbols or one of each; wild cards substitute. Rewards rise globally: 4, 6, 8, 10, 12, 15, then +5. Once per turn, choose one matching territory card you own to add two troops there. A turn with a conquest draws one private card. Owning every territory in a region adds its bonus at the start of your turn. Fortification can follow any path made entirely of your territories, including marked sea connections.</Copy>
   <Copy>Returning to All games saves offline play. Shared-device human turns require Reveal after restoring or backgrounding. Restored computer work waits for Resume. LAN hands, deck order and randomness remain private on the server; leaving the match screen does not resign. If a request is uncertain, use Retry same request before making another move.</Copy>
 </>;}
 
@@ -19,7 +26,7 @@ export function CaptureDetails({mapId,territories,players,selected,guidance,batt
     {definition&&territory?<><Copy accessibilityRole="header" style={{fontSize:21,lineHeight:27,fontWeight:'900'}}>{definition.name}</Copy>
       <Copy>{owner<0?'Neutral buffer':`Seat ${owner+1}`} · {territory.troops} troops</Copy>
       <Copy>{region?.name} · +{region?.bonus} troops each turn for complete control.</Copy>
-      <Copy>Neighbors: {definition.adjacent.map(id=>map.territories.find(item=>item.id===id)?.name??id).join(', ')}.</Copy></>:<Copy>Select a territory during deployment, attack or fortification to inspect its full details.</Copy>}
+      <Copy>Neighbors: {definition.adjacent.map(id=>map.territories.find(item=>item.id===id)?.name??id).join(', ')}.</Copy></>:<Copy>Tap any territory to inspect its full details. Only a legal source and destination can make a move.</Copy>}
     {battle&&<><Copy accessibilityRole="header" style={{fontWeight:'900'}}>Last battle</Copy><Copy>{battle}</Copy></>}
     <Copy accessibilityRole="header" style={{fontWeight:'900'}}>Seat overview</Copy>
     {players.map((player,index)=>{const owned=Object.values(territories).filter(item=>item.owner===player.actorId);return <Copy key={player.actorId}>Seat {index+1}{player.eliminated?' · eliminated':''}: {owned.length} territories, {owned.reduce((sum,item)=>sum+item.troops,0)} troops</Copy>;})}

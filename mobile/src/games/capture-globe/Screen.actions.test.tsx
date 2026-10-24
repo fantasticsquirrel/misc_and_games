@@ -1,0 +1,124 @@
+import React from 'react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react-native';
+import { applyCaptureAction, createCaptureGame, getCaptureMap, type CaptureState } from '@little-game-hub/game-capture-globe';
+import { Button } from '../../components/ui';
+import { createStore, emptyData } from '../../storage/store';
+import { GlobeMap } from './GlobeMap';
+import Screen from './Screen';
+
+const random = { integer: () => 91 };
+afterEach(() => { cleanup(); jest.restoreAllMocks(); });
+function fixture(options: { phase?: CaptureState['phase']; targetTroops?: number } = {}) {
+  const base = createCaptureGame({ mapId: 'globe', seed: 91 }, ['seat_1', 'seat_2', 'seat_3'], { random });
+  const map = getCaptureMap(base.mapId), from = map.territories[0]!, to = map.territories.find(item => item.id === from.adjacent[0])!;
+  const distant = map.territories.find(item => item.id !== from.id && !from.adjacent.includes(item.id))!;
+  let state: CaptureState = { ...base, phase: options.phase ?? 'trade', reinforcements: options.phase === 'attack' ? 0 : 3, territories: { ...base.territories,
+    [from.id]: { owner: 'seat_1', troops: 10 }, [to.id]: { owner: 'seat_2', troops: options.targetTroops ?? 1 }, [distant.id]: { owner: 'seat_2', troops: 1 },
+  } };
+  // A legal saved state with a deterministic winning first roll, without a UI debug API.
+  for (let seed = 1; seed < 100; seed += 1) {
+    const candidate = { ...state, rngState: seed };
+    const result = applyCaptureAction({ ...candidate, phase: 'attack', reinforcements: 0 }, 'seat_1', { type: 'attack', from: from.id, to: to.id, dice: 3 }, { commandId: 'fixture', nowMs: 0, random });
+    if (result.accepted && result.state.phase === 'occupy') { state = candidate; break; }
+  }
+  const lone = map.territories.find(item => ![from.id, to.id, distant.id].includes(item.id))!;
+  state = { ...state, territories: { ...state.territories, [lone.id]: { owner: 'seat_1', troops: 1 } } };
+  const data = emptyData();
+  data.sessions['capture-globe'] = { version: 1, state: { state, seats: [{ kind: 'human', level: 3 }, { kind: 'computer', level: 3 }, { kind: 'computer', level: 3 }], held: false } };
+  const store = createStore({ getItem: async () => null, setItem: async () => undefined });
+  return { view: render(<Screen store={store} data={data}/>), store, state, from, to, distant, lone };
+}
+
+test('guides a complete cards, split deployment, attack, occupation and fortification turn', () => {
+  const { view, from, to, distant } = fixture();
+  const press = (label: string) => fireEvent.press(view.getByRole('button', { name: label }));
+  const territory = (id: string) => fireEvent.press(view.getByTestId(`territory-${id}`));
+  expect(view.getByTestId('capture-seat-identity')).toHaveTextContent('Your turn · S1 · Rust');
+  expect(view.getByTestId('selection-summary')).toHaveTextContent(/No cards to trade.*Deploy troops/);
+  expect(view.queryByRole('button', { name: 'Resign' })).toBeNull();
+  territory(to.id);
+  expect(view.getByTestId('selection-summary')).toHaveTextContent(new RegExp(to.name));
+  expect(view.getByTestId('capture-next-action')).toHaveTextContent(/Deploy troops/);
+  press('Deploy troops');
+  territory(to.id);
+  expect(view.getByRole('button', { name: 'Choose amount' })).toBeDisabled();
+  expect(view.getByTestId('capture-next-action')).toHaveTextContent(/is not yours/);
+  territory(from.id); press('Choose amount');
+  expect(view.getByText(`Deploy to ${from.name} · 10 troops now.`)).toBeTruthy();
+  fireEvent.changeText(view.getByLabelText('troops amount'), '2');
+  expect(view.getByText('12 troops after deployment; 1 reinforcements left to place.')).toBeTruthy();
+  press('Confirm 2 troops');
+  expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('12');
+  expect(view.queryByRole('button', { name: 'Begin attacks' })).toBeNull();
+  territory(from.id); press('Deploy all here'); press('Begin attacks');
+  territory(from.id);
+  expect(view.getByTestId('capture-next-action')).toHaveTextContent(new RegExp(`From ${from.name}`));
+  territory(distant.id);
+  expect(view.getByTestId('capture-next-action')).toHaveTextContent(/is not adjacent/);
+  expect(view.UNSAFE_getByType(GlobeMap).props.selected).toBe(from.id);
+  territory(to.id);
+  expect(view.getByText(`${from.name} (13 troops) → ${to.name} (1 troops).`)).toBeTruthy();
+  press('Close');
+  expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('13');
+  territory(to.id); press('Confirm 3 dice');
+  expect(view.getByTestId('selection-summary')).toHaveTextContent(new RegExp(`Captured ${to.name}`));
+  const occupation = view.getByRole('button', { name: /^Choose occupation/ });
+  fireEvent.press(occupation);
+  expect(view.getByText(`Occupy ${to.name} from ${from.name}.`)).toBeTruthy();
+  press('Confirm 3 troops');
+  expect(view.getByTestId(`capture-owner-${to.id}`)).toHaveTextContent('S1');
+  expect(view.getByTestId(`capture-troops-${to.id}`)).toHaveTextContent('3');
+  press('Finish attacks'); territory(from.id); territory(to.id);
+  expect(view.getByText(`Fortify: ${from.name} → ${to.name}.`)).toBeTruthy();
+  expect(view.getByText(/Confirming this move ends your turn/)).toBeTruthy();
+  press('Minimum'); press('Confirm 1 troops');
+  expect(view.getByTestId(`capture-troops-${to.id}`)).toHaveTextContent('4');
+  expect(view.getByText(/Turn 2 · Seat 2/)).toBeTruthy();
+  expect(view.getByRole('button', { name: 'Run computer turn' })).toBeEnabled();
+});
+
+test('cancel and repeated stale amount confirmations cannot deploy twice', () => {
+  const { view, from } = fixture();
+  fireEvent.press(view.getByRole('button', { name: 'Deploy troops' }));
+  fireEvent.press(view.getByTestId(`territory-${from.id}`));
+  fireEvent.press(view.getByRole('button', { name: 'Choose amount' }));
+  fireEvent.press(view.getByRole('button', { name: 'Close' }));
+  expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('10');
+  fireEvent.press(view.getByRole('button', { name: 'Choose amount' }));
+  fireEvent.changeText(view.getByLabelText('troops amount'), '1');
+  const confirm = view.UNSAFE_getAllByType(Button).find(button => button.props.label === 'Confirm 1 troops')!.props.onPress;
+  act(() => { confirm(); confirm(); });
+  expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('11');
+  expect(view.getByText(/Deploy · 2 troops/)).toBeTruthy();
+});
+
+test('one-troop sources explain the rule and the player can skip attack and fortify', () => {
+  const { view, from, lone } = fixture();
+  fireEvent.press(view.getByRole('button', { name: 'Deploy troops' }));
+  fireEvent.press(view.getByTestId(`territory-${from.id}`));
+  fireEvent.press(view.getByRole('button', { name: 'Deploy all here' }));
+  fireEvent.press(view.getByRole('button', { name: 'Begin attacks' }));
+  fireEvent.press(view.getByTestId(`territory-${lone.id}`));
+  expect(view.getByTestId('capture-next-action')).toHaveTextContent(/must keep its last troop/);
+  expect(view.UNSAFE_getByType(GlobeMap).props.legalTargets).toEqual([]);
+  fireEvent.press(view.getByRole('button', { name: 'Finish attacks' }));
+  expect(view.getByTestId('selection-summary')).toHaveTextContent(/End turn without moving/);
+  fireEvent.press(view.getByRole('button', { name: 'End turn' }));
+  expect(view.getByText(/Turn 2 · Seat 2/)).toBeTruthy();
+  // Computer/paused turns still allow read-only inspection, without exposing human actions.
+  fireEvent.press(view.getByTestId(`territory-${from.id}`));
+  expect(view.getByTestId('selection-summary')).toHaveTextContent(new RegExp(from.name));
+  expect(view.queryByRole('button', { name: 'Deploy troops' })).toBeNull();
+});
+
+
+test('a surviving battle keeps the attacking source so the next roll needs only a target tap', () => {
+  const { view, from, to } = fixture({ phase: 'attack', targetTroops: 3 });
+  fireEvent.press(view.getByTestId(`territory-${from.id}`));
+  fireEvent.press(view.getByTestId(`territory-${to.id}`));
+  fireEvent.press(view.getByRole('button', { name: 'Confirm 3 dice' }));
+  expect(view.UNSAFE_getByType(GlobeMap).props.selected).toBe(from.id);
+  expect(view.getByTestId('capture-next-action')).toHaveTextContent(new RegExp(`From ${from.name}`));
+  fireEvent.press(view.getByTestId(`territory-${to.id}`));
+  expect(view.getByRole('header', { name: 'Choose attack dice' })).toBeTruthy();
+});

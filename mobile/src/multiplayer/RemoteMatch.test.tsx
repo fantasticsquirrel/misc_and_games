@@ -6,6 +6,7 @@ import { analyzeChess, createChess } from '../games/chess/engine';
 import { captureGlobeGameModule, createCaptureGame, getCaptureMap } from '@little-game-hub/game-capture-globe';
 import type { Json, LanMultiplayerClient, MatchView, PendingCommand } from '@little-game-hub/multiplayer-client';
 import { RemoteMatch } from './RemoteMatch';
+import { Button } from '../components/ui';
 
 const MATCH='44444444-4444-4444-8444-444444444444',REMATCH='55555555-5555-4555-8555-555555555555',ROOM='33333333-3333-4333-8333-333333333333';
 function match(overrides:Partial<MatchView>={}):MatchView {
@@ -299,7 +300,7 @@ test('Capture viewers keep zoom, pan, region and territory inspection through li
   fireEvent.press(screen.getByRole('button',{name:'Zoom in'}));
   const transform=()=>StyleSheet.flatten(screen.getByTestId('capture-map-canvas').props.style).transform as Array<Record<string,number>>;
   expect(transform().find(item=>'scale' in item)?.scale).toBeGreaterThan(1);
-  const gesture=responder.mock.calls.at(-1)![0],touch=(x:number,y:number)=>({nativeEvent:{touches:[{identifier:1,locationX:x,locationY:y}]}});
+  const gesture=responder.mock.calls.at(-1)![0],touch=(x:number,y:number)=>({nativeEvent:{touches:[{identifier:1,pageX:x,pageY:y,locationX:200-x,locationY:200-y}]}});
   act(()=>gesture.onPanResponderGrant!(touch(100,100) as never,{} as never));
   act(()=>gesture.onPanResponderMove!(touch(125,110) as never,{} as never));
   expect(transform().find(item=>'translateX' in item)?.translateX).toBe(25);
@@ -307,6 +308,7 @@ test('Capture viewers keep zoom, pan, region and territory inspection through li
   await act(async()=>{await new Promise(resolve=>setTimeout(resolve,1));});
   fireEvent.press(screen.getByRole('button',{name:'Regions view'}));expect(screen.getByTestId('region-legend')).toBeTruthy();
   const territory=getCaptureMap(state.mapId).territories[0]!;
+  act(()=>gesture.onStartShouldSetPanResponderCapture!(touch(125,110) as never,{} as never));
   fireEvent.press(screen.getByTestId(`territory-${territory.id}`));expect(screen.getByTestId('remote-selection-summary')).toHaveTextContent(new RegExp(territory.name));
   fireEvent.press(screen.getByRole('button',{name:'Match details'}));expect(screen.getByRole('header',{name:territory.name})).toBeTruthy();expect(screen.getByText(/^Neighbors:/)).toBeTruthy();
   const nextState={...state,territories:{...state.territories,[territory.id]:{...state.territories[territory.id],troops:77}}};
@@ -376,4 +378,125 @@ test.each(['trade','deploy','attack','occupy','fortify','completed'])('Capture v
   const screen=render(<RemoteMatch match={view} viewerMembership pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
   for(const label of [/Cards/,/Deploy/,/Begin attacks/,/Choose amount/,/Finish attacks/,/Choose occupation/,/End turn/,/Resign/,/Offer draw/,/Accept rematch/])expect(screen.queryByRole('button',{name:label})).toBeNull();
   expect(screen.queryByText(/Your turn/)).toBeNull();expect(client.sendAction).not.toHaveBeenCalled();expect(client.sendLifecycle).not.toHaveBeenCalled();
+});
+
+function captureControlFixture(phase:'deploy'|'attack'|'fortify') {
+  const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>,map=getCaptureMap(state.mapId);
+  const from=map.territories[0]!,to=map.territories.find(item=>item.id===from.adjacent[0])!,distant=map.territories.find(item=>item.id!==from.id&&!from.adjacent.includes(item.id))!;
+  state.phase=phase;state.reinforcements=phase==='deploy'?5:0;
+  for(const id of Object.keys(state.territories))state.territories[id]={owner:'seat_2',troops:3};
+  state.territories[from.id]={owner:'seat_1',troops:5};
+  if(phase==='fortify')state.territories[to.id]={owner:'seat_1',troops:2};
+  return {view:{...base,state:state as Json},state,from,to,distant};
+}
+
+test('Capture LAN keeps selection-specific deployment instructions visible and explains unavailable controls',()=>{
+  const {view,state,from,to}=captureControlFixture('deploy');
+  const screen=render(<RemoteMatch match={view} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.getByTestId('remote-selection-summary')).toHaveTextContent(/Select your territory to deploy 5 troops/);
+  expect(screen.getByTestId('remote-match-status')).toHaveTextContent(/Your turn · Deploy · Seat 1/);
+  expect(screen.queryByRole('button',{name:'Begin attacks'})).toBeNull();
+  fireEvent.press(screen.getByTestId(`territory-${to.id}`));
+  expect(screen.getByTestId('remote-action-guidance')).toHaveTextContent(/is not yours/);
+  expect(screen.getByRole('button',{name:'Choose amount'})).toBeDisabled();
+  fireEvent.press(screen.getByTestId(`territory-${from.id}`));
+  expect(screen.getByTestId('remote-selection-summary')).toHaveTextContent(/Yours/);
+  expect(screen.getByTestId('remote-action-guidance')).toHaveTextContent(new RegExp(`Deploy to ${from.name}`));
+  fireEvent.press(screen.getByRole('button',{name:'Choose amount'}));
+  expect(screen.getByText(`Deploy to ${from.name}. 5 reinforcements remain.`)).toBeTruthy();
+  fireEvent.press(screen.getByRole('button',{name:'Close'}));
+  const fullState={...state,territories:{...state.territories,[from.id]:{owner:'seat_1',troops:1_000_000}}};
+  screen.rerender(<RemoteMatch match={{...view,revision:1,state:fullState}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByTestId(`territory-${from.id}`));
+  expect(screen.getByTestId('remote-action-guidance')).toHaveTextContent(/is full/);
+  expect(screen.getByRole('button',{name:'Choose amount'})).toBeDisabled();
+  screen.rerender(<RemoteMatch match={{...view,revision:2,state:{...state,reinforcements:0}}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.getByRole('button',{name:'Begin attacks'})).toBeEnabled();
+  expect(screen.queryByRole('button',{name:'Choose amount'})).toBeNull();
+  expect(client.sendAction).not.toHaveBeenCalled();
+});
+
+test('Capture LAN explains an invalid attack target without dropping its source and confirms one named battle',()=>{
+  const {view,from,to,distant}=captureControlFixture('attack');
+  const screen=render(<RemoteMatch match={view} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByTestId(`territory-${from.id}`));
+  expect(screen.getByTestId('remote-action-guidance')).toHaveTextContent(/tap a highlighted enemy/);
+  fireEvent.press(screen.getByTestId(`territory-${distant.id}`));
+  expect(screen.getByTestId('remote-action-guidance')).toHaveTextContent(/not adjacent/);
+  expect(screen.getByTestId(`territory-${from.id}`).props.accessibilityState.selected).toBe(true);
+  expect(screen.getByTestId(`territory-${to.id}`).props.accessibilityLabel).toContain('legal target');
+  expect(client.sendAction).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByTestId(`territory-${to.id}`));
+  expect(screen.getByText(`Attack ${to.name} from ${from.name}. One roll, up to three dice; defenders win ties.`)).toBeTruthy();
+  fireEvent.press(screen.getByRole('button',{name:'Close'}));
+  expect(client.sendAction).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByTestId(`territory-${to.id}`));
+  fireEvent.press(screen.getByRole('button',{name:'Confirm 3 dice'}));
+  expect(client.sendAction).toHaveBeenCalledWith({type:'attack',from:from.id,to:to.id,dice:3});
+  expect(client.sendAction).toHaveBeenCalledTimes(1);
+});
+
+test('Capture LAN explains a one-troop source and a fortification destination before ending the turn',()=>{
+  const {view,state,from,to,distant}=captureControlFixture('fortify');
+  state.territories[distant.id]={owner:'seat_1',troops:1};
+  const screen=render(<RemoteMatch match={view} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByTestId(`territory-${distant.id}`));
+  expect(screen.getByTestId('remote-action-guidance')).toHaveTextContent(/must keep its last troop/);
+  fireEvent.press(screen.getByTestId(`territory-${from.id}`));
+  fireEvent.press(screen.getByTestId(`territory-${to.id}`));
+  expect(screen.getByText(`Move from ${from.name} to ${to.name}. Leave one troop behind; this move ends your turn.`)).toBeTruthy();
+  fireEvent.press(screen.getByRole('button',{name:'Confirm 1 troops'}));
+  expect(client.sendAction).toHaveBeenCalledWith({type:'fortify',from:from.id,to:to.id,troops:1});
+});
+
+test('Capture LAN disables a pending amount confirmation through reconnect and rejects stale revision callbacks',()=>{
+  const {view,from}=captureControlFixture('deploy');
+  const screen=render(<RemoteMatch match={view} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByTestId(`territory-${from.id}`));fireEvent.press(screen.getByRole('button',{name:'Choose amount'}));
+  const staleConfirm=screen.UNSAFE_getAllByType(Button).find(button=>button.props.label==='Confirm 5 troops')!.props.onPress;
+  screen.rerender(<RemoteMatch match={view} pending={null} connectivity="reconnecting" client={client} onLeave={jest.fn()}/>);
+  expect(screen.getByRole('button',{name:'Confirm 5 troops'})).toBeDisabled();
+  expect(screen.getAllByText('Reconnect before making another move.').length).toBeGreaterThan(0);
+  act(()=>staleConfirm());expect(client.sendAction).not.toHaveBeenCalled();
+  screen.rerender(<RemoteMatch match={{...view,revision:1}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.queryByRole('button',{name:'Confirm 5 troops'})).toBeNull();
+  act(()=>staleConfirm());expect(client.sendAction).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByTestId(`territory-${from.id}`));fireEvent.press(screen.getByRole('button',{name:'Choose amount'}));
+  fireEvent.press(screen.getByRole('button',{name:'Confirm 5 troops'}));
+  expect(client.sendAction).toHaveBeenCalledTimes(1);
+});
+
+test('Capture LAN actor can inspect and zoom out of turn without gaining attack controls',()=>{
+  const {view,from,to}=captureControlFixture('attack'),waiting={...view,state:{...(view.state as Record<string,Json>),turnActorId:'seat_2'}};
+  const screen=render(<RemoteMatch match={waiting} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByTestId(`territory-${from.id}`));fireEvent.press(screen.getByTestId(`territory-${to.id}`));
+  expect(screen.getByTestId('remote-selection-summary')).toHaveTextContent(new RegExp(to.name));
+  expect(screen.getByTestId('remote-action-guidance')).toHaveTextContent(/Waiting for Seat 2/);
+  expect(screen.getByTestId('remote-match-status')).toHaveTextContent(/You: Seat 1/);
+  expect(screen.getByRole('button',{name:'Zoom in'})).toBeEnabled();
+  expect(screen.queryByRole('button',{name:'Finish attacks'})).toBeNull();
+  expect(screen.queryByRole('button',{name:/Confirm .* dice/})).toBeNull();
+  expect(client.sendAction).not.toHaveBeenCalled();
+});
+
+test('Capture LAN keeps resignation behind match details and preserves the confirmation',()=>{
+  const screen=render(<RemoteMatch match={captureMatch()} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.queryByRole('button',{name:'Resign seat'})).toBeNull();
+  fireEvent.press(screen.getByRole('button',{name:'Match details'}));fireEvent.press(screen.getByRole('button',{name:'Resign seat'}));
+  expect(client.sendLifecycle).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByRole('button',{name:'Confirm resignation'}));
+  expect(client.sendLifecycle).toHaveBeenCalledWith({type:'resign'});
+});
+
+test.each(['viewer','other-turn','pending'] as const)('Capture LAN rejects a stale attack confirmation after %s replaces acting permission',mode=>{
+  const {view,from,to}=captureControlFixture('attack');
+  const screen=render(<RemoteMatch match={view} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByTestId(`territory-${from.id}`));fireEvent.press(screen.getByTestId(`territory-${to.id}`));
+  const staleConfirm=screen.UNSAFE_getAllByType(Button).find(button=>button.props.label==='Confirm 3 dice')!.props.onPress;
+  const changed:MatchView=mode==='viewer'?{...view,viewer:{kind:'spectator'}}:mode==='other-turn'?{...view,state:{...(view.state as Record<string,Json>),turnActorId:'seat_2'}}:view;
+  const pending=mode==='pending'?{commandId:'attack_1',commandType:'game.action',matchId:MATCH,expectedRevision:0,action:{type:'attack',from:from.id,to:to.id,dice:3},state:'uncertain'} as PendingCommand:null;
+  screen.rerender(<RemoteMatch match={changed} pending={pending} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  act(()=>staleConfirm());expect(client.sendAction).not.toHaveBeenCalled();
+  if(mode==='viewer')expect(screen.queryByRole('button',{name:'Confirm 3 dice'})).toBeNull();
+  else expect(screen.getByRole('button',{name:'Confirm 3 dice'})).toBeDisabled();
 });

@@ -5,22 +5,28 @@ import { captureGeometryPath, captureTerritoryAtPoint, getCaptureMap, type Captu
 import { Button, Copy, styles as uiStyles } from '../../components/ui';
 import { BoardGameDialog } from '../../components/board-games/BoardGameDialog';
 import { CaptureInWindowDialog } from './CaptureInWindowDialog';
-import { clampMapTransform, updateMapGesture, type GestureStart, type MapSize, type MapTransform, type TouchPoint } from './gestures';
+import { clampMapTransform, updateMapGesture, resizeMapTransform, zoomMapAt, MAX_MAP_SCALE, type GestureStart, type MapSize, type MapTransform, type TouchPoint } from './gestures';
 import { deriveRegionPerimeters, deriveRegionView, regionPerimeterPath, type RegionView } from './regionView';
 
-const seatColors=['#a44a3c','#3f6f8f','#67724c','#a66f2f','#76558a','#2d7c73','#a44f77','#56616b'];
+import { CAPTURE_SEAT_COLORS as seatColors } from './actionGuidance';
+import { installWebMapGestures } from './webMapGestures';
 const LABEL_ZOOM=1.45;
 const TOUCH_SIZE=48;
+type MapWheelEvent={deltaY:number;deltaMode?:number;clientX?:number;clientY?:number;preventDefault:()=>void};
 type WheelEventTarget={
-  addEventListener:(type:'wheel',listener:(event:{deltaY:number;preventDefault:()=>void})=>void,options:{passive:false})=>void;
-  removeEventListener:(type:'wheel',listener:(event:{deltaY:number;preventDefault:()=>void})=>void)=>void;
+  addEventListener:(type:'wheel',listener:(event:MapWheelEvent)=>void,options:{passive:false})=>void;
+  removeEventListener:(type:'wheel',listener:(event:MapWheelEvent)=>void)=>void;
+  getBoundingClientRect?:()=>{left:number;top:number};
 };
-export function installMapWheelZoom(node:WheelEventTarget,getViewport:()=>MapSize,update:(updater:(current:MapTransform)=>MapTransform)=>void):()=>void{
-  const onWheel=(event:{deltaY:number;preventDefault:()=>void})=>{event.preventDefault();update(current=>clampMapTransform({...current,scale:current.scale*(event.deltaY<0?1.15:.87)},getViewport()));};
+export function installMapWheelZoom(node:WheelEventTarget,getViewport:()=>MapSize,update:(updater:(current:MapTransform)=>MapTransform)=>void,getContent:()=>MapSize=getViewport):()=>void{
+  const onWheel=(event:MapWheelEvent)=>{event.preventDefault();if(!event.deltaY)return;const viewport=getViewport(),rect=node.getBoundingClientRect?.(),factor=event.deltaMode===1?16:event.deltaMode===2?viewport.height:1;
+    const anchor={x:rect&&event.clientX!==undefined?event.clientX-rect.left:viewport.width/2,y:rect&&event.clientY!==undefined?event.clientY-rect.top:viewport.height/2};
+    update(current=>zoomMapAt(current,current.scale*Math.exp(-Math.max(-240,Math.min(240,event.deltaY*factor))*.002),anchor,viewport,getContent()));};
   node.addEventListener('wheel',onWheel,{passive:false});
   return()=>node.removeEventListener('wheel',onWheel);
 }
-function points(event:GestureResponderEvent):TouchPoint[]{return event.nativeEvent.touches.map(touch=>({id:touch.identifier,x:touch.locationX,y:touch.locationY}));}
+// Child-local coordinates jump when a touch crosses a label or marker. Use one window frame.
+function points(event:GestureResponderEvent,origin:{x:number;y:number}):TouchPoint[]{return event.nativeEvent.touches.map(touch=>({id:touch.identifier,x:touch.pageX-origin.x,y:touch.pageY-origin.y}));}
 function ownerIndex(owner:string,players:readonly string[]):number{return players.indexOf(owner);}
 const pathCache=new WeakMap<CaptureTerritoryDefinition,string>();
 function territoryPath(definition:CaptureTerritoryDefinition):string{const known=pathCache.get(definition);if(known)return known;const path=captureGeometryPath(definition.geometry);pathCache.set(definition,path);return path;}
@@ -66,30 +72,38 @@ export function GlobeMap({mapId,territories,players,viewerActorId=null,selected,
   // Notify synchronously: Android may transfer focus before the Modal render commits.
   const changeControlsOpen=(open:boolean,restoreFocus=false)=>{controlsObserver.current?.(open,restoreFocus);setControlsOpen(open);};
   const viewportNode=useRef<View|null>(null),viewportRef=useRef(viewport),transformRef=useRef(transform);viewportRef.current=viewport;transformRef.current=transform;const gesture=useRef<GestureStart|null>(null),moved=useRef(false);
+  const origin=useRef({x:0,y:0});
+  const contentFor=(size:MapSize)=>{const fit=Math.min(size.width/map.width,size.height/map.height);return{width:map.width*fit,height:map.height*fit};};
+  const contentRef=useRef(contentFor(viewport));contentRef.current=contentFor(viewport);
+  const commitTransform=(next:MapTransform)=>{transformRef.current=next;setTransform(next);};
   const regionViews=useMemo(()=>deriveRegionView(map,territories,players,viewerActorId),[map,territories,players,viewerActorId]);
   const regionById=useMemo(()=>new Map(regionViews.map(region=>[region.id,region])),[regionViews]);
   const perimeterPaths=useMemo(()=>{const segments=deriveRegionPerimeters(map);return new Map(map.regions.map(region=>[region.id,regionPerimeterPath(segments[region.id]??[])]));},[map]);
   useEffect(()=>{
     if(Platform.OS!=='web')return;
     const node=viewportNode.current as unknown as WheelEventTarget|null;if(!node?.addEventListener)return;
-    return installMapWheelZoom(node,()=>viewportRef.current,setTransform);
+    const stopWheel=installMapWheelZoom(node,()=>viewportRef.current,updater=>commitTransform(updater(transformRef.current)),()=>contentRef.current);
+    const stopPointers=installWebMapGestures(node as unknown as HTMLElement,()=>viewportRef.current,()=>contentRef.current,()=>transformRef.current,commitTransform);
+    return()=>{stopWheel();stopPointers();};
   },[]);
-  useEffect(()=>{setViewMode('owners');setSelectedRegionId(null);changeControlsOpen(false);},[mapId]);
+  useEffect(()=>{commitTransform({scale:1,x:0,y:0});setViewMode('owners');setSelectedRegionId(null);changeControlsOpen(false);},[mapId]);
   useEffect(()=>{if(!compact)changeControlsOpen(false);},[compact]);
   useEffect(()=>{if(disabled&&!priorDisabled.current)changeControlsOpen(false);priorDisabled.current=disabled;},[disabled]);
   useEffect(()=>()=>{controlsObserver.current?.(false);},[]);
   const responder=useMemo(()=>PanResponder.create({
+    // Capture observes the next contact even when a child Pressable wins the responder.
+    onStartShouldSetPanResponderCapture:event=>{if(!gesture.current&&(event?.nativeEvent?.touches?.length??0)===1)moved.current=false;return false;},
     onStartShouldSetPanResponder:event=>(event?.nativeEvent?.touches?.length??0)>=2,
     onMoveShouldSetPanResponder:(event,state)=>(event?.nativeEvent?.touches?.length??0)>=2||Math.max(Math.abs(state.dx),Math.abs(state.dy))>7,
-    onPanResponderGrant:event=>{gesture.current={transform:transformRef.current,points:points(event)};moved.current=true;},
-    onPanResponderMove:event=>{const nextPoints=points(event);if(!gesture.current||gesture.current.points.length!==nextPoints.length)gesture.current={transform:transformRef.current,points:nextPoints};
-      setTransform(updateMapGesture(gesture.current,nextPoints,viewport));},
-    onPanResponderRelease:()=>{gesture.current=null;setTimeout(()=>{moved.current=false;},0);},
-    onPanResponderTerminate:()=>{gesture.current=null;setTimeout(()=>{moved.current=false;},0);},
+    onPanResponderGrant:event=>{gesture.current={transform:transformRef.current,points:points(event,origin.current)};moved.current=true;},
+    onPanResponderMove:event=>{const nextPoints=points(event,origin.current);if(!gesture.current||gesture.current.points.length!==nextPoints.length||gesture.current.points.some(point=>!nextPoints.some(next=>next.id===point.id)))gesture.current={transform:transformRef.current,points:nextPoints};
+      commitTransform(updateMapGesture(gesture.current,nextPoints,viewport,contentRef.current));},
+    onPanResponderRelease:()=>{gesture.current=null;},
+    onPanResponderTerminate:()=>{gesture.current=null;},
     onPanResponderTerminationRequest:()=>false,
   }),[viewport.width,viewport.height]).panHandlers;
-  const adjust=(factor:number)=>setTransform(current=>clampMapTransform({...current,scale:current.scale*factor},viewport));
-  const fit=()=>setTransform({scale:1,x:0,y:0});
+  const adjust=(factor:number)=>commitTransform(zoomMapAt(transformRef.current,transformRef.current.scale*factor,{x:viewport.width/2,y:viewport.height/2},viewport,contentRef.current));
+  const fit=()=>commitTransform({scale:1,x:0,y:0});
   const reset=()=>{fit();setSelectedRegionId(null);onResetSelection?.();};
   const canvasWidth=viewport.width,canvasHeight=viewport.height,fitScale=Math.min(canvasWidth/map.width,canvasHeight/map.height),mapWidth=map.width*fitScale,mapHeight=map.height*fitScale,mapLeft=(canvasWidth-mapWidth)/2,mapTop=(canvasHeight-mapHeight)/2;
   const visibleLabels=labelIds(map.territories,transform.scale,fitScale,selected,legalTargets,largeLabels),hitSize=TOUCH_SIZE/transform.scale,markerSize=(largeLabels?34:24)/transform.scale,labelWidth=(largeLabels?116:96)/transform.scale;
@@ -106,17 +120,17 @@ export function GlobeMap({mapId,territories,players,viewerActorId=null,selected,
       </Pressable>;})}
     </ScrollView>}
     <View testID="map-command-rail" style={[styles.commandRail,inlineOpen&&{paddingLeft:0,justifyContent:'space-between',gap:0}]}>
-      {!inlineOpen&&<View style={styles.readout}><Copy numberOfLines={1} style={styles.readoutTitle}>{map.name.toUpperCase()}</Copy><Copy style={styles.readoutScale}>{transform.scale.toFixed(1)}× // MAP</Copy></View>}
-      <Pressable accessibilityRole="button" accessibilityLabel="Zoom in" onPress={()=>adjust(1.2)} style={styles.commandButton}><Copy style={styles.zoomText}>+</Copy></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Zoom out" onPress={()=>adjust(0.84)} style={styles.commandButton}><Copy style={styles.zoomText}>−</Copy></Pressable>
+      {!inlineOpen&&<View style={styles.readout}><Copy numberOfLines={1} style={styles.readoutTitle}>{map.name.toUpperCase()}</Copy><Copy style={styles.readoutScale}>{transform.scale.toFixed(1)}× · Drag / pinch</Copy></View>}
+      <Pressable accessibilityRole="button" accessibilityLabel="Zoom in" accessibilityState={{disabled:transform.scale>=MAX_MAP_SCALE}} disabled={transform.scale>=MAX_MAP_SCALE} onPress={()=>adjust(1.2)} style={styles.commandButton}><Copy style={styles.zoomText}>+</Copy></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Zoom out" accessibilityState={{disabled:transform.scale<=1}} disabled={transform.scale<=1} onPress={()=>adjust(0.84)} style={styles.commandButton}><Copy style={styles.zoomText}>−</Copy></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Fit map" onPress={fit} style={styles.commandButton}><Copy style={styles.commandText}>FIT</Copy></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Reset map and selection" onPress={reset} style={styles.commandButton}><Copy style={styles.commandText}>RESET</Copy></Pressable>
     </View>
   </>;
   return <View testID={`${testID}-shell`} style={styles.shell}>
     <View testID={`${testID}-content`} pointerEvents={inlineOpen?'none':'auto'} accessibilityElementsHidden={inlineOpen} importantForAccessibility={inlineOpen?'no-hide-descendants':'auto'} style={{flex:1,minHeight:0,gap:5}}>
-    <View ref={viewportNode} testID={testID} onLayout={({nativeEvent:{layout}})=>{const next={width:Math.max(1,layout.width),height:Math.max(1,layout.height)};setViewport(next);setTransform(current=>clampMapTransform(current,next));}}
-      {...responder} style={[styles.viewport,Platform.OS==='web'?({touchAction:'none'} as never):undefined]} accessibilityLabel={`${map.name} map. Pinch or use zoom controls, drag to pan, and tap a territory.`}>
+    <View ref={viewportNode} testID={testID} onLayout={({nativeEvent:{layout}})=>{const next={width:Math.max(1,layout.width),height:Math.max(1,layout.height)};const previousContent=contentRef.current;setViewport(next);viewportRef.current=next;contentRef.current=contentFor(next);commitTransform(resizeMapTransform(transformRef.current,next,previousContent,contentRef.current));viewportNode.current?.measureInWindow((x,y)=>{origin.current={x,y};});}}
+      {...(Platform.OS==='web'?{}:responder)} style={[styles.viewport,Platform.OS==='web'?({touchAction:'none'} as never):undefined]} accessibilityLabel={`${map.name} map. Pinch or use zoom controls, drag to pan, and tap a territory.`}>
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>{[1,2,3,4,5,6,7].map(index=><View key={`v-${index}`} style={[styles.gridVertical,{left:viewport.width*index/8}]}/>)}{[1,2,3,4].map(index=><View key={`h-${index}`} style={[styles.gridHorizontal,{top:viewport.height*index/5}]}/>)}</View>
       <View testID="capture-map-canvas" pointerEvents="box-none" style={[styles.canvas,{width:canvasWidth,height:canvasHeight,transform:[{translateX:transform.x},{translateY:transform.y},{scale:transform.scale}]}]}>
         <View testID="capture-map-geography" pointerEvents="none" style={[styles.plotFrame,{left:mapLeft,top:mapTop,width:mapWidth,height:mapHeight}]}/>
@@ -135,7 +149,7 @@ export function GlobeMap({mapId,territories,players,viewerActorId=null,selected,
             style={({pressed})=>[styles.territory,{left,top,width:hitSize,height:hitSize,opacity:pressed?.7:1}]}>
             {(isSelected||legal)&&<View pointerEvents="none" style={[styles.markerHalo,{width:28/transform.scale,height:28/transform.scale,borderRadius:14/transform.scale,borderWidth:(isSelected?3:2)/transform.scale,borderColor:isSelected?'#fff3c4':'#ffd666'},markerOffset]}/>}
             <View testID={`capture-marker-${definition.id}`} pointerEvents="none" style={[styles.marker,{minWidth:markerSize,height:markerSize,borderRadius:5/transform.scale,paddingHorizontal:2/transform.scale,borderWidth:1.4/transform.scale,backgroundColor:neutral?'#68736c':seatColors[seat]},markerOffset]}><Copy testID={`capture-owner-${definition.id}`} allowFontScaling={false} style={[styles.troops,{fontSize:(largeLabels?11:8)/transform.scale,lineHeight:(largeLabels?12:9)/transform.scale}]}>{neutral?'N':`S${seat+1}`}</Copy><Copy testID={`capture-troops-${definition.id}`} allowFontScaling={false} style={[styles.troops,{fontSize:(largeLabels?15:11)/transform.scale,lineHeight:(largeLabels?16:12)/transform.scale}]}>{territory.troops}</Copy></View>
-            {visibleLabels.has(definition.id)&&<Copy testID={`territory-label-${definition.id}`} allowFontScaling={false} numberOfLines={2} pointerEvents="none" style={[styles.name,{width:labelWidth,left:(hitSize-labelWidth)/2,top:hitSize/2+markerSize/2+2/transform.scale,paddingHorizontal:3/transform.scale,paddingVertical:1/transform.scale,borderRadius:3/transform.scale,fontSize:(largeLabels?14:12)/transform.scale,lineHeight:(largeLabels?16:14)/transform.scale},markerOffset]}>{definition.name}</Copy>}
+            {visibleLabels.has(definition.id)&&<Copy testID={`territory-label-${definition.id}`} allowFontScaling={false} numberOfLines={2} pointerEvents="none" style={[styles.name,Platform.OS==='web'?({maxWidth:'none'} as never):undefined,{width:labelWidth,left:(hitSize-labelWidth)/2,top:hitSize/2+markerSize/2+2/transform.scale,paddingHorizontal:3/transform.scale,paddingVertical:1/transform.scale,borderRadius:3/transform.scale,fontSize:(largeLabels?14:12)/transform.scale,lineHeight:(largeLabels?16:14)/transform.scale},markerOffset]}>{definition.name}</Copy>}
           </Pressable>;
         })}
       </View>
@@ -155,6 +169,6 @@ const styles=StyleSheet.create({
   viewToggle:{height:48,minHeight:48,flexDirection:'row',alignSelf:'center',borderRadius:8,borderWidth:1,borderColor:'#344b45',backgroundColor:'#1a2d29',overflow:'hidden'},labelChoice:{minWidth:64,minHeight:48,alignItems:'center',justifyContent:'center',borderLeftWidth:1,borderColor:'#344b45'},viewChoice:{minWidth:100,minHeight:48,paddingHorizontal:16,alignItems:'center',justifyContent:'center'},viewChoiceSelected:{backgroundColor:'#ded5b7'},viewChoiceText:{fontSize:11,lineHeight:14,fontWeight:'900',letterSpacing:.8,color:'#bfcfc7'},viewChoiceTextSelected:{color:'#172824'},
   inlineViewChoice:{minWidth:64,paddingHorizontal:6,flex:1},
   regionLegend:{flexGrow:0,maxHeight:78,width:'100%'},regionLegendContent:{gap:6,paddingHorizontal:2},regionCard:{width:178,minHeight:72,flexDirection:'row',alignItems:'stretch',borderRadius:8,borderWidth:2,backgroundColor:'#1a2d29',overflow:'hidden'},regionCardSelected:{borderColor:'#ffffff',borderWidth:3},regionSwatch:{width:12},regionCardCopy:{flex:1,minWidth:0,justifyContent:'center',paddingHorizontal:8,paddingVertical:4},regionName:{fontSize:12,lineHeight:14,fontWeight:'900',color:'#fff6d9'},regionBonus:{fontSize:12,lineHeight:14,fontWeight:'900',color:'#f0d27f'},regionOwnership:{fontSize:11,lineHeight:14,fontWeight:'700',color:'#bdcec6'},
-  commandRail:{height:48,width:'100%',flexDirection:'row',gap:4,alignItems:'stretch',paddingLeft:8,borderRadius:8,backgroundColor:'#1a2d29',borderWidth:1,borderColor:'#344b45',overflow:'hidden'},readout:{flex:1,minWidth:0,justifyContent:'center'},readoutTitle:{fontSize:9,lineHeight:11,fontWeight:'900',letterSpacing:.8,color:'#e9dcad'},readoutScale:{fontSize:9,lineHeight:11,fontWeight:'800',color:'#86aa9d'},
+  commandRail:{height:48,width:'100%',flexDirection:'row',gap:4,alignItems:'stretch',paddingLeft:8,borderRadius:8,backgroundColor:'#1a2d29',borderWidth:1,borderColor:'#344b45',overflow:'hidden'},readout:{flex:1,minWidth:0,justifyContent:'center'},readoutTitle:{fontSize:9,lineHeight:11,fontWeight:'900',letterSpacing:.8,color:'#e9dcad'},readoutScale:{fontSize:11,lineHeight:14,fontWeight:'800',color:'#86aa9d'},
   commandButton:{width:48,minHeight:48,alignItems:'center',justifyContent:'center',backgroundColor:'#ded5b7',borderLeftWidth:1,borderColor:'#42544c'},zoomText:{fontSize:25,lineHeight:28,fontWeight:'900',color:'#172824'},commandText:{fontSize:10,lineHeight:12,fontWeight:'900',letterSpacing:.3,color:'#172824'},
 });
