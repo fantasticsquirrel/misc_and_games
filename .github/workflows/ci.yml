@@ -28,6 +28,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Test graphical host privileged boundaries (disposable fixtures)
+        run: sudo env PATH="$PATH" npm run test:ubuntu-host-admin
       - name: Test LAN installer
         run: sudo env PATH="$PATH" npm run test:lan-installer
       - run: npm run check:expo

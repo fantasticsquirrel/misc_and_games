@@ -313,7 +313,9 @@ test('draw offers, decline, acceptance, resignation, reconstruction, and two-pla
     services.pool, services.identities, services.registry, services.identities.hasher,
   );
   const guestView = await reconstructed.getMatchView(match.guest.sessionToken, match.matchId, 0);
-  assert.deepEqual(guestView.controls.drawOffer, { actorId: 'seat_1' });
+  assert.deepEqual(guestView.controls.drawOffer, {
+    actorId: 'seat_1', acceptedActorIds: ['seat_1'], requiredActorIds: ['seat_1', 'seat_2'],
+  });
   assert.deepEqual(guestView.controls.available, ['resign', 'draw.accept', 'draw.decline']);
   await assert.rejects(
     reconstructed.executeAction(

@@ -75,7 +75,7 @@ CREATECLUSTER_GUARD_ACTIVE=0
 COMMAND=${1:-help}
 shift || true
 case "$COMMAND" in
-  install|update|start|stop|restart|status|doctor|pair|logs|uninstall|help|--help|-h) ;;
+  preview|install|update|start|stop|restart|status|doctor|pair|logs|uninstall|help|--help|-h) ;;
   *) die "unknown command '$COMMAND' (use help)" ;;
 esac
 
@@ -220,12 +220,24 @@ acquire_installer_lock() {
   local lock_directory mode
   lock_directory=$(dirname -- "$LOCK_FILE")
   case "$COMMAND" in
+    preview)
+      # Fresh preview creates neither a lock file nor a lock directory.
+      # Ubuntu's canonical /run/lock is root-owned and sticky (1777). Permit
+      # only that exact directory; lock-file owner/type/mode checks below remain.
+      assert_no_symlink_ancestors "$LOCK_FILE" 'installer lock' "$lock_directory"
+      if [[ ! -e $LOCK_FILE && ! -L $LOCK_FILE ]]; then
+        [[ ! -e $STATE_FILE && ! -L $STATE_FILE ]] || die 'installer lock is missing; preview is read-only'
+        return
+      fi
+      ;;
     status|doctor|logs)
       [[ -e $LOCK_FILE || -L $LOCK_FILE ]] || die 'installer lock is missing; status, doctor and logs are read-only'
-      assert_no_symlink_ancestors "$LOCK_FILE" 'installer lock'
+      # Ubuntu's canonical /run/lock is root-owned and sticky (1777). Permit
+      # only that exact directory; lock-file owner/type/mode checks below remain.
+      assert_no_symlink_ancestors "$LOCK_FILE" 'installer lock' "$lock_directory"
       ;;
     *)
-      ensure_root_directory "$lock_directory" 0755 'installer lock directory'
+      ensure_root_directory "$lock_directory" 0755 'installer lock directory' "$lock_directory"
       if [[ ! -e $LOCK_FILE && ! -L $LOCK_FILE ]]; then
         if ! (set -o noclobber; umask 077; printf '%s\n' "$OWNER_MARKER" >"$LOCK_FILE") 2>/dev/null; then
           [[ -e $LOCK_FILE || -L $LOCK_FILE ]] || die 'could not create the installer lock'
@@ -238,9 +250,9 @@ acquire_installer_lock() {
   mode=$(stat -c %a -- "$LOCK_FILE")
   (( (8#$mode & 0077) == 0 )) || die 'installer lock permissions are unsafe'
   [[ $(<"$LOCK_FILE") == "$OWNER_MARKER" ]] || die 'installer lock belongs to another application'
-  exec {LOCK_FD}<>"$LOCK_FILE"
+  exec {LOCK_FD}<"$LOCK_FILE"
   case "$COMMAND" in
-    status|doctor|logs) flock -n -s "$LOCK_FD" || die 'another installer operation is in progress' ;;
+    preview|status|doctor|logs) flock -n -s "$LOCK_FD" || die 'another installer operation is in progress' ;;
     install|update|start|stop|restart|pair|uninstall) flock -n -x "$LOCK_FD" || die 'another installer operation is in progress' ;;
   esac
 }
@@ -417,6 +429,7 @@ install_createcluster_guard() {
 
 PROVISION_PREREQUISITES=0
 PROVISION_CONFIRMATION=''
+REVIEWED_CONTEXT=''
 DEPLOY_OPTIONS=()
 parse_prerequisite_options() {
   while (($#)); do
@@ -425,6 +438,11 @@ parse_prerequisite_options() {
       --confirm-prerequisite-provisioning)
         (($# >= 2)) || die '--confirm-prerequisite-provisioning requires the exact acknowledgement token'
         PROVISION_CONFIRMATION=$2; shift 2 ;;
+      --reviewed-context)
+        (($# >= 2)) && [[ -z $REVIEWED_CONTEXT ]] || die '--reviewed-context requires exactly one bounded JSON object'
+        REVIEWED_CONTEXT=$2
+        [[ -n $REVIEWED_CONTEXT && ${#REVIEWED_CONTEXT} -le 16384 ]] || die '--reviewed-context requires exactly one bounded JSON object'
+        shift 2 ;;
       *) DEPLOY_OPTIONS+=("$1"); shift ;;
     esac
   done
@@ -617,6 +635,12 @@ detect_deploy_prerequisites() {
   for tool in openssl curl ip systemctl runuser systemd-sysusers; do
     if (( TEST_MODE == 0 )); then require_tool "$tool"; fi
   done
+  detect_bundled_node
+  detect_postgresql_prerequisite
+}
+
+detect_bundled_node() {
+  [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'bundled Node requires Linux x86_64/amd64'
   BOOTSTRAP_NODE_BIN=$(validate_executable "$PAYLOAD_DIR/runtime/node/bin/node" 'bundled Node')
   local bundled_version actual_version
   bundled_version=$(jq -r .bundledNodeVersion "$RELEASE_JSON")
@@ -626,7 +650,6 @@ detect_deploy_prerequisites() {
   if (( TEST_MODE == 0 )); then
     [[ $actual_version == "$bundled_version" ]] || die 'bundled Node executable version differs from bundled release metadata'
   fi
-  detect_postgresql_prerequisite
 }
 
 detect_installed_prerequisites() {
@@ -868,7 +891,10 @@ service_command() {
   fi
   if [[ $action == show ]]; then
     if [[ -f $FAKE_SERVICE_DIR/$unit.active ]]; then printf 'active\n'; else printf 'inactive\n'; fi
-    return
+    # Bare return inside an EXIT trap inherits the original failed operation's
+    # status even after printf succeeds. Real systemctl show returns zero for a
+    # successful inactive-state query; the disposable adapter must do likewise.
+    return 0
   fi
   mkdir -p -- "$FAKE_SERVICE_DIR"
   printf '%s\n' "$*" >>"$FAKE_SERVICE_DIR/actions.log"
@@ -1541,21 +1567,10 @@ perform_update() {
   note "Rollback snapshot retained at $backup"
 }
 
-deploy_command() {
-  parse_prerequisite_options "$@"
-  validate_fixed_path_ancestors
-  validate_bundle_transport
-  validate_distro
-  guided_prerequisite_bootstrap
-  require_runtime_tools
-  validate_bundle
-  stage_verified_bundle
-  detect_host_identity
-  detect_deploy_prerequisites
-  local detected_pg_bin=$PG_BIN
-  parse_deploy_options "${DEPLOY_OPTIONS[@]}"
-  select_network
-  local release_id existing=0 installed=true
+validate_deployment_context() {
+  # Shared read-only guards. A preview never replaces mutation-time validation.
+  local detected_pg_bin=$PG_BIN readonly_preview=${1:-false}
+  existing=0; installed=true
   release_id=$(jq -r .releaseId "$RELEASE_JSON")
   NODE_BIN="$CURRENT_LINK/node/bin/node"
   if [[ -e $STATE_FILE || -L $STATE_FILE ]]; then
@@ -1569,17 +1584,99 @@ deploy_command() {
     [[ $HOST_ID_SHA256 == $(state_value hostIdSha256) ]] || die 'this existing install belongs to a different machine-id; no state was changed'
     [[ $INTERFACE_NAME == "$INTERFACE_EXPECTED" && $BIND_ADDRESS == "$ADDRESS_EXPECTED" && $LAN_PORT == "$PORT_EXPECTED" ]] \
       || die 'this existing install belongs to a different host/network/port; no state was changed. Restore the recorded LAN address/port and reserve it in DHCP. For a deliberate move, preserve data and identities and follow the recovery runbook; do not delete installer state'
-    [[ $NODE_BIN == $(state_value nodeBinary) && $detected_pg_bin == $(state_value postgresBin) ]] \
+    [[ $NODE_BIN == $(state_value nodeBinary) && ( ( $readonly_preview == true && -z $detected_pg_bin ) || $detected_pg_bin == $(state_value postgresBin) ) ]] \
       || die 'installed bundled Node/PostgreSQL tool paths differ from current supported prerequisites'
     SERVER_NAME=$(state_value serverName)
     NODE_BIN=$(state_value nodeBinary)
     PG_BIN=$(state_value postgresBin)
+    [[ $installed == true ]] || die 'reinstallation after uninstall is intentionally not automatic in this prerelease; preserved data/config remain untouched. Follow the recovery runbook; do not purge state or generate replacement identities'
     validate_accounts_readonly true
     if [[ $installed == true ]]; then validate_existing_install; fi
     validate_preserved_config
   else
-    [[ $COMMAND == install ]] || die 'update requires an installer-owned existing installation'
+    [[ $COMMAND == install || $COMMAND == preview ]] || die 'update requires an installer-owned existing installation'
     assert_no_fresh_collisions
+  fi
+}
+
+preview_command() {
+  (($# == 0)) || die 'preview accepts no options'
+  validate_fixed_path_ancestors
+  validate_bundle_transport
+  validate_distro
+  # jq/OpenSSL/ip ship with the desktop package. PostgreSQL may be absent.
+  # No bootstrap, staging, account creation, or service checks run here.
+  require_runtime_tools
+  validate_bundle
+  detect_host_identity
+  detect_bundled_node
+  local gaps release_id existing installed
+  gaps=$(prerequisite_gaps)
+  if ! grep -Fx postgresql-server <<<"$gaps" >/dev/null; then
+    if (( TEST_MODE == 1 )); then PG_BIN="$ROOT_PREFIX/fake-postgresql/bin";
+    else detect_postgresql_prerequisite; fi
+  fi
+  parse_deploy_options
+  select_network
+  validate_deployment_context true
+  deployment_preview_json "$gaps"
+}
+
+deployment_preview_json() {
+  local gaps=$1 operation=install installed_release=null
+  if (( existing == 1 )); then
+    installed_release=$(jq -c .releaseId "$STATE_FILE")
+    operation=update
+    if [[ $release_id == $(state_value releaseId) ]]; then operation=current; fi
+    if [[ -e $RELEASES_DIR/$release_id || -L $RELEASES_DIR/$release_id ]]; then
+      validate_installed_release "$RELEASES_DIR/$release_id"
+      cmp -s "$RELEASES_DIR/$release_id/release.json" "$RELEASE_JSON" || die 'release identifier collision has different metadata'
+      validate_incoming_release_matches "$RELEASES_DIR/$release_id"
+    fi
+    assert_historical_migrations_unchanged "$RELEASES_DIR/$(state_value releaseId)" "$PAYLOAD_DIR/runtime"
+    [[ $(release_migration_hash "$RELEASES_DIR/$(state_value releaseId)") == $(state_value migrationManifestSha256) ]] \
+      || die 'installed migration files differ from recorded state'
+  fi
+  jq -n --arg operation "$operation" --arg releaseId "$release_id" --argjson installedReleaseId "$installed_release" \
+    --arg bindAddress "$BIND_ADDRESS" --arg interfaceName "$INTERFACE_NAME" --arg allowedSubnet "$ALLOWED_SUBNET" \
+    --arg gateway "$GATEWAY" --argjson port "$LAN_PORT" --arg serverName "$SERVER_NAME" --arg gaps "$gaps" \
+    '{operation:$operation,releaseId:$releaseId,installedReleaseId:$installedReleaseId,bindAddress:$bindAddress,interfaceName:$interfaceName,allowedSubnet:$allowedSubnet,gateway:$gateway,port:$port,serverName:$serverName,missingPrerequisites:($gaps|split("\n")|map(select(length>0)))}'
+}
+
+check_reviewed_context() {
+  local actual=$1 after_provisioning=${2:-false}
+  # Equality only: never use reviewed values to override the real detector.
+  # Prerequisites may disappear after separately authorized provisioning; no
+  # identity, release or operation field may change at either comparison.
+  jq -en --argjson expected "$REVIEWED_CONTEXT" --argjson actual "$actual" --argjson after "$after_provisioning" \
+    'if $after then ($expected|del(.missingPrerequisites))==($actual|del(.missingPrerequisites)) else $expected==$actual end' >/dev/null \
+    || die 'reviewed deployment context changed or is invalid; review a new preview before setup'
+}
+
+deploy_command() {
+  parse_prerequisite_options "$@"
+  validate_fixed_path_ancestors
+  validate_bundle_transport
+  validate_distro
+  if [[ -n $REVIEWED_CONTEXT ]]; then
+    # Desktop prerequisites include jq/OpenSSL/ip. Before even the optional APT
+    # transaction, compare a fully validated read-only view under our lock.
+    check_reviewed_context "$(preview_command)"
+  fi
+  guided_prerequisite_bootstrap
+  require_runtime_tools
+  validate_bundle
+  stage_verified_bundle
+  detect_host_identity
+  detect_deploy_prerequisites
+  parse_deploy_options "${DEPLOY_OPTIONS[@]}"
+  select_network
+  local release_id existing installed
+  validate_deployment_context
+  if [[ -n $REVIEWED_CONTEXT ]]; then
+    # Build from THESE detected values, not a fourth detection. This binds the
+    # exact network used by the transaction even if DHCP changed during APT.
+    check_reviewed_context "$(deployment_preview_json "$(prerequisite_gaps)")" true
   fi
   confirm_deployment
   if (( existing == 0 )); then
@@ -1679,7 +1776,13 @@ status_command() {
   local app_state=inactive db_state=inactive ready=no
   service_command is-active little-game-hub-db.service >/dev/null 2>&1 && db_state=active || true
   service_command is-active little-game-hub.service >/dev/null 2>&1 && app_state=active || true
-  readiness_check && ready=yes || true
+  # Keep the existing bounded readiness retries for running services, but do
+  # not probe a normally stopped host. Expected failed HTTPS probes mean
+  # ready=no, not malformed status output. Context/ownership errors above
+  # still propagate normally; doctor retains its actionable diagnostic path.
+  if [[ $db_state == active && $app_state == active ]]; then
+    readiness_check >/dev/null 2>&1 && ready=yes || true
+  fi
   note "Release: $(state_value releaseId)"
   note "Wire protocol: $(jq -r .protocolVersion "$CURRENT_LINK/runtime-protocol.json") (app and server must match)"
   note "Supported games: $(jq -r 'join(", ")' "$CURRENT_LINK/runtime-games.json")"
@@ -1786,6 +1889,7 @@ show_help() {
 Little Game Hub LAN prerelease installer (Ubuntu/Debian systemd only)
 
 From an extracted, checksum-verified bundle:
+  sudo ./Install preview  (read-only JSON deployment plan)
   sudo ./Install install [--yes] [--server-name 'Family games'] [--port 8443]
   sudo ./Install update  [--yes]
 
@@ -1822,10 +1926,11 @@ case "$COMMAND" in
 esac
 
 case "$COMMAND" in
-  install|update|start|stop|restart|status|doctor|pair|logs|uninstall) acquire_installer_lock ;;
+  preview|install|update|start|stop|restart|status|doctor|pair|logs|uninstall) acquire_installer_lock ;;
 esac
 
 case "$COMMAND" in
+  preview) preview_command "$@" ;;
   install|update) deploy_command "$@" ;;
   start|stop|restart) lifecycle_command "$COMMAND" "$@" ;;
   logs) logs_command "$@" ;;

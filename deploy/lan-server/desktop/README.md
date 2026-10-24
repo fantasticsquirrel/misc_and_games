@@ -1,4 +1,6 @@
-# Ubuntu desktop host launcher (developer prerelease)
+# Ubuntu terminal host launcher (advanced fallback)
+
+For normal Ubuntu 24.04 amd64 desktop setup, use the [graphical `.deb` package](../../../docs/multiplayer/UBUNTU-HOST.md). It provides a graphical first-run review and host controls without extracting an archive or opening a terminal. The instructions below describe the retained advanced archive/terminal fallback, not the normal new-install path.
 
 This bundle includes a small **terminal-based desktop app** for Ubuntu **24.04 LTS, amd64/x86_64, with systemd and a desktop terminal**. It adds no GUI library or Python package. Ubuntu's `python3` and `sudo` must already be available. Other Ubuntu releases, ARM, WSL/non-systemd containers, and other distributions are refused by this desktop entry point; the underlying manually prepared LAN installer has its separately documented target matrix. A container is not evidence of physical-host compatibility.
 
