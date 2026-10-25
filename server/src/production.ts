@@ -9,12 +9,34 @@ import {
   loadProductionConfig,
   PRODUCTION_ACKNOWLEDGEMENT,
 } from './production-config.js';
-import { closeWithin, registerShutdownSignals, type ShutdownSignal } from './lifecycle.js';
+import { closeWithin, registerShutdownSignals, ShutdownDeadlineError, type ShutdownSignal } from './lifecycle.js';
 import { ProductionLanTlsTransport } from './transport.js';
+import { DeviceStatusServer, deviceStatusSnapshot } from './device-status.js';
 
 export interface ProductionStartArguments {
   readonly configPath: string;
   readonly acknowledgement: typeof PRODUCTION_ACKNOWLEDGEMENT;
+}
+
+/** Attempt every bounded cleanup even if an earlier local listener fails. */
+export async function closeProductionResources(resources: {
+  readonly deviceStatus?: Pick<DeviceStatusServer, 'close'>;
+  readonly transport?: Pick<ProductionLanTlsTransport, 'close'>;
+  readonly pool?: Pick<ReturnType<typeof createProductionPool>, 'end'>;
+}): Promise<void> {
+  // Close both admission boundaries concurrently before ending their shared
+  // pool. Maximum remains 10s + 5s, leaving margin under systemd's 20s stop.
+  const listeners = await Promise.allSettled([
+    Promise.resolve().then(() => resources.deviceStatus ? closeWithin(resources.deviceStatus.close(), 5_000, 'Devices reader shutdown') : undefined),
+    Promise.resolve().then(() => resources.transport ? closeWithin(resources.transport.close(), 10_000, 'Transport shutdown') : undefined),
+  ]);
+  const failures: unknown[] = listeners.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
+  try {
+    if (resources.pool) await closeWithin(resources.pool.end(), 5_000, 'Database pool shutdown');
+  } catch (error) { failures.push(error); }
+  // A deadline must retain the CLI's terminal process-exit behavior even if an
+  // earlier independent cleanup returned a different error.
+  if (failures.length) throw failures.find(error => error instanceof ShutdownDeadlineError) ?? failures[0];
 }
 
 function singleOption(arguments_: readonly string[], name: string): string {
@@ -48,6 +70,7 @@ export async function startProductionServer(arguments_: ProductionStartArguments
   let loaded: Awaited<ReturnType<typeof loadProductionConfig>> | undefined;
   let pool: ReturnType<typeof createProductionPool> | undefined;
   let transport: ProductionLanTlsTransport | undefined;
+  let deviceStatus: DeviceStatusServer | undefined;
   let shutdownTask: Promise<void> | undefined;
   let shutdownAnnounced = false;
 
@@ -57,12 +80,9 @@ export async function startProductionServer(arguments_: ProductionStartArguments
     process.stdout.write(`${JSON.stringify({ event: 'shutdown-requested', signal })}\n`);
   };
   const closeResources = (): Promise<void> => {
-    shutdownTask ??= (async () => {
-      // The transport waits for admitted application work before resolving;
-      // only then is it safe to end the database pool.
-      if (transport) await closeWithin(transport.close(), 10_000, 'Transport shutdown');
-      if (pool) await closeWithin(pool.end(), 5_000, 'Database pool shutdown');
-    })();
+    // The transport waits for admitted application work before resolving;
+    // only then is it safe to end the database pool.
+    shutdownTask ??= closeProductionResources({ deviceStatus, transport, pool });
     return shutdownTask;
   };
 
@@ -101,6 +121,11 @@ export async function startProductionServer(arguments_: ProductionStartArguments
       readiness: () => checkDatabaseReadiness(productionPool),
       log: record => process.stdout.write(`${JSON.stringify(record)}\n`),
     });
+    const runningTransport = transport;
+    deviceStatus = new DeviceStatusServer(() => deviceStatusSnapshot(productionPool, () => runningTransport.deviceConnections()));
+    // A private-reader failure must occur before HTTPS readiness is exposed;
+    // otherwise an installer could observe ready=yes just before startup exits.
+    await deviceStatus.listen();
     const listener = await transport.listen();
     if (!shutdownSignal.requestedSignal) {
       process.stdout.write(`${JSON.stringify({

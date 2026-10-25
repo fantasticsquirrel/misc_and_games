@@ -82,7 +82,7 @@ CREATECLUSTER_GUARD_ACTIVE=0
 COMMAND=${1:-help}
 shift || true
 case "$COMMAND" in
-  preview|install|update|repair|start|stop|restart|status|doctor|pair|logs|uninstall|help|--help|-h) ;;
+  preview|install|update|repair|start|stop|restart|status|doctor|pair|devices|logs|uninstall|help|--help|-h) ;;
   *) die "unknown command '$COMMAND' (use help)" ;;
 esac
 
@@ -144,7 +144,7 @@ validate_bundle() {
     --slurpfile migrations "$PAYLOAD_DIR/runtime/schema-migrations.json" \
     '.supportedGames==$games[0] and .schemaMigrations==$migrations[0]' "$RELEASE_JSON" >/dev/null \
     || die 'bundle release metadata does not match its runtime games/migrations'
-  for required in desktop/repair-recovery.py server/dist/src/repair-check-cli.js server/dist/src/cli.js server/dist/src/admin-cli.js server/dist/src/operations-cli.js server/dist/src/schema.js server/package.json node/bin/node node/LICENSE node/SHASUMS256.txt node/archive.sha256; do
+  for required in desktop/repair-recovery.py server/dist/src/repair-check-cli.js server/dist/src/cli.js server/dist/src/admin-cli.js server/dist/src/device-status-cli.js server/dist/src/device-status.js server/dist/src/operations-cli.js server/dist/src/schema.js server/package.json node/bin/node node/LICENSE node/SHASUMS256.txt node/archive.sha256; do
     [[ -f $PAYLOAD_DIR/runtime/$required && ! -L $PAYLOAD_DIR/runtime/$required ]] || die "bundle runtime is incomplete: $required"
   done
   [[ -x $PAYLOAD_DIR/runtime/node/bin/node ]] || die 'bundled Node runtime is not executable'
@@ -235,8 +235,8 @@ acquire_installer_lock() {
         return
       fi
       ;;
-    status|doctor|logs)
-      [[ -e $LOCK_FILE || -L $LOCK_FILE ]] || die 'installer lock is missing; status, doctor and logs are read-only'
+    status|doctor|devices|logs)
+      [[ -e $LOCK_FILE || -L $LOCK_FILE ]] || die 'installer lock is missing; status, doctor, devices and logs are read-only'
       # Ubuntu's canonical /run/lock is root-owned and sticky (1777). Permit
       # only that exact directory; lock-file owner/type/mode checks below remain.
       assert_no_symlink_ancestors "$LOCK_FILE" 'installer lock' "$lock_directory"
@@ -257,7 +257,7 @@ acquire_installer_lock() {
   [[ $(<"$LOCK_FILE") == "$OWNER_MARKER" ]] || die 'installer lock belongs to another application'
   exec {LOCK_FD}<"$LOCK_FILE"
   case "$COMMAND" in
-    preview|status|doctor|logs) flock -n -s "$LOCK_FD" || die 'another installer operation is in progress' ;;
+    preview|status|doctor|devices|logs) flock -n -s "$LOCK_FD" || die 'another installer operation is in progress' ;;
     install|update|repair|start|stop|restart|pair|uninstall) flock -n -x "$LOCK_FD" || die 'another installer operation is in progress' ;;
   esac
 }
@@ -1042,8 +1042,16 @@ EOF
 # Preserve the byte-exact historical template for bounded legacy repair admission.
 # Linux interface enumeration needs local kernel netlink sockets. This does not
 # enable IPv6, packet sockets, or change any other service sandbox restriction.
-render_application_unit() {
+render_netlink_application_unit() {
   render_legacy_application_unit | sed 's/^RestrictAddressFamilies=AF_UNIX AF_INET$/RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK/'
+}
+
+# Keep the preceding shipped template exact for ordinary update/rollback too.
+# Only the service account may reach the read-only device snapshot socket.
+render_application_unit() {
+  render_netlink_application_unit | sed \
+    -e '/^UMask=0077$/a RuntimeDirectory=little-game-hub-app\nRuntimeDirectoryMode=0700' \
+    -e '/^ProtectSystem=strict$/a ReadWritePaths=/run/little-game-hub-app'
 }
 
 snapshot_application_unit() {
@@ -1062,7 +1070,10 @@ migrate_application_unit() {
   [[ -n $ROLLBACK_APP_UNIT_SHA && $(file_sha "$APP_UNIT") == "$ROLLBACK_APP_UNIT_SHA" ]] || die 'application unit changed after snapshot'
   repair_regular "$APP_UNIT" 0
   if cmp -s "$APP_UNIT" <(render_application_unit); then return; fi
-  cmp -s "$APP_UNIT" <(render_legacy_application_unit) || die 'application unit is not an exact supported template'
+  if ! cmp -s "$APP_UNIT" <(render_legacy_application_unit) \
+      && ! cmp -s "$APP_UNIT" <(render_netlink_application_unit); then
+    die 'application unit is not an exact supported template'
+  fi
   [[ ! -e $temporary && ! -L $temporary ]] || die 'application unit staging collision'
   render_application_unit >"$temporary" || return
   chown 0:0 "$temporary" || return
@@ -2465,6 +2476,19 @@ NODE
   note 'Doctor does not prove host/router firewall isolation or installed-phone behavior.'
 }
 
+devices_command() {
+  (($# == 0)) || die 'devices accepts no options'
+  load_installed_context
+  [[ $(state_value installed) == true ]] || die 'device snapshot unavailable while uninstalled'
+  (( TEST_MODE == 0 )) || die 'fake-host mode has no live device roster'
+  service_command is-active little-game-hub.service >/dev/null 2>&1 \
+    || die 'application is not running; current device connections are unknown'
+  # Private fixed-path Unix socket, queried as the application account. Neither
+  # root nor the GUI reads server keys or receives credentials. No LAN route.
+  run_as_app timeout --signal=TERM --kill-after=2s 8s \
+    "$NODE_BIN" "$CURRENT_LINK/server/dist/src/device-status-cli.js"
+}
+
 pair_command() {
   (($# == 1)) || die "usage: sudo $INSTALLED_LAUNCHER pair 'Player name'"
   local display_name=$1 output code expires
@@ -2543,6 +2567,7 @@ After installation:
   sudo $INSTALLED_LAUNCHER restart
   sudo $INSTALLED_LAUNCHER status
   sudo $INSTALLED_LAUNCHER doctor
+  sudo $INSTALLED_LAUNCHER devices  (private read-only connection snapshot)
   sudo $INSTALLED_LAUNCHER logs
   sudo $INSTALLED_LAUNCHER pair 'Player name'
   sudo $INSTALLED_LAUNCHER uninstall [--yes]
@@ -2562,11 +2587,11 @@ trap 'handle_signal HUP 129' HUP
 
 require_bootstrap_tools
 case "$COMMAND" in
-  start|stop|restart|status|doctor|pair|logs|uninstall) require_runtime_tools ;;
+  start|stop|restart|status|doctor|pair|devices|logs|uninstall) require_runtime_tools ;;
 esac
 
 case "$COMMAND" in
-  preview|install|update|repair|start|stop|restart|status|doctor|pair|logs|uninstall) acquire_command_lock ;;
+  preview|install|update|repair|start|stop|restart|status|doctor|pair|devices|logs|uninstall) acquire_command_lock ;;
 esac
 
 case "$COMMAND" in
@@ -2578,6 +2603,7 @@ case "$COMMAND" in
   status) status_command "$@" ;;
   doctor) doctor_command "$@" ;;
   pair) pair_command "$@" ;;
+  devices) devices_command "$@" ;;
   uninstall) uninstall_command "$@" ;;
   help|--help|-h) show_help ;;
 esac

@@ -127,7 +127,7 @@ test('logs without a lock is read-only and refuses without creating a directory 
 });
 test('lifecycle uses exclusive lock, diagnostics/logs use shared lock, no lifecycle deploy bypass exists', () => {
   assert.match(installer, /install\|update\|repair\|start\|stop\|restart\|pair\|uninstall\) flock -n -x/);
-  assert.match(installer, /status\|doctor\|logs\) flock -n -s/);
+  assert.match(installer, /status\|doctor\|devices\|logs\) flock -n -s/);
   const body = section('lifecycle_command', 'logs_command');
   assert.doesNotMatch(body, /generate_first_install|perform_fresh|apply_migrations|deploy_command|provision|rm -|write_state|enable |disable /);
   assert.match(installer, /start\|stop\|restart\) lifecycle_command "\$COMMAND" "\$@"/);

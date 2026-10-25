@@ -1,0 +1,161 @@
+#!/usr/bin/python3 -I
+"""Read-only, fixed-path public status boundary for active local desktop users.
+
+The separate polkit action permits only this executable, never the admin helper.
+No arguments, selectable paths, caller environment, raw diagnostics or secrets are
+returned. The existing admin helper retains its own trusted-path/context checks.
+"""
+import base64
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import selectors
+import stat
+import subprocess
+import sys
+import time
+
+HELPER = Path('/usr/lib/little-game-hub-host/public-status')
+ADMIN = Path('/usr/lib/little-game-hub-host/admin')
+MAX_INPUT = 16
+MAX_OUTPUT = 256 * 1024
+TIMEOUT = 150
+UNAVAILABLE = 'Basic host status is unavailable. Use Check host or authorized Diagnostics for details.'
+LABELS = ('Database service', 'Application service', 'HTTPS readiness', 'Address', 'Port', 'Certificate PIN')
+
+
+class Refusal(Exception):
+    pass
+
+
+def clean_environment():
+    return {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/nonexistent',
+            'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
+
+
+def trusted_executable(path):
+    # Refuse symlinked/writable ancestors, hard links and non-root ownership
+    # before any privileged child. Production calls only the two constants.
+    if not path.is_absolute() or '..' in path.parts:
+        raise Refusal()
+    for entry in (*reversed(path.parents), path):
+        info = entry.lstat()
+        if info.st_uid != 0 or info.st_mode & 0o022 or stat.S_ISLNK(info.st_mode):
+            raise Refusal()
+        if entry == path:
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not info.st_mode & 0o111:
+                raise Refusal()
+        elif not stat.S_ISDIR(info.st_mode):
+            raise Refusal()
+
+
+def run_status():
+    """Drain bounded output; never run a shell, caller command or mutation."""
+    child = subprocess.Popen([str(ADMIN), 'status'], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             env=clean_environment(), cwd='/', close_fds=True,
+                             start_new_session=True)
+    chunks = {'stdout': bytearray(), 'stderr': bytearray()}
+    deadline = time.monotonic() + TIMEOUT
+    total = 0
+    try:
+        with selectors.DefaultSelector() as selector:
+            for name in chunks:
+                pipe = getattr(child, name)
+                os.set_blocking(pipe.fileno(), False)
+                selector.register(pipe, selectors.EVENT_READ, name)
+            while selector.get_map() or child.poll() is None:
+                if time.monotonic() >= deadline:
+                    raise Refusal()
+                for key, _ in selector.select(0.1):
+                    data = os.read(key.fileobj.fileno(), 8192)
+                    if not data:
+                        selector.unregister(key.fileobj)
+                        continue
+                    total += len(data)
+                    if total > MAX_OUTPUT:
+                        raise Refusal()
+                    chunks[key.data].extend(data)
+        return subprocess.CompletedProcess(child.args, child.wait(), bytes(chunks['stdout']), bytes(chunks['stderr']))
+    finally:
+        if child.poll() is None:
+            # Only this read-only wrapper child is killed; the admin's status
+            # child has its own bounded deadline. No mutation was requested.
+            child.kill()
+            child.wait()
+        child.stdout.close()
+        child.stderr.close()
+
+
+def _unique_object(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise Refusal()
+        value[key] = item
+    return value
+
+
+def public_output(result):
+    if result.returncode != 0 or result.stderr or len(result.stdout) > MAX_OUTPUT:
+        raise Refusal()
+    response = json.loads(result.stdout, object_pairs_hook=_unique_object)
+    if (type(response) is not dict or set(response) != {'ok', 'operation', 'output'}
+            or response['ok'] is not True or response['operation'] != 'status'
+            or type(response['output']) is not str):
+        raise Refusal()
+    values = {key: [] for key in LABELS}
+    for line in response['output'].splitlines():
+        key, separator, value = line.partition(': ')
+        if separator and key in values:
+            values[key].append(value)
+    if any(len(value) != 1 for value in values.values()):
+        raise Refusal()
+    values = {key: value[0] for key, value in values.items()}
+    if any(values[key] not in ('active', 'inactive') for key in LABELS[:2]):
+        raise Refusal()
+    if values['HTTPS readiness'] not in ('yes', 'no'):
+        raise Refusal()
+    address = ipaddress.IPv4Address(values['Address'])
+    if not any(address in ipaddress.IPv4Network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')):
+        raise Refusal()
+    port = values['Port']
+    if not re.fullmatch(r'[0-9]{4,5}', port) or not 1024 <= int(port) <= 65535:
+        raise Refusal()
+    pin = values['Certificate PIN']
+    if (not re.fullmatch(r'sha256/[A-Za-z0-9+/]{43}=', pin)
+            or base64.b64encode(base64.b64decode(pin[7:], validate=True)).decode('ascii') != pin[7:]):
+        raise Refusal()
+    # Reconstruct, never redact-and-forward. Even valid replies may contain
+    # private diagnostic lines; only these validated public values leave here.
+    return ''.join(key + ': ' + values[key] + '\n' for key in LABELS)
+
+
+def main(argv=None, *, stdin=None, stdout=None):
+    argv = sys.argv[1:] if argv is None else argv
+    stdin = sys.stdin.buffer if stdin is None else stdin
+    stdout = sys.stdout if stdout is None else stdout
+    reply = dict(ok=False, operation='status', output='', error=UNAVAILABLE)
+    try:
+        raw = stdin.read(MAX_INPUT + 1)
+        if argv or len(raw) > MAX_INPUT or raw.strip() not in (b'', b'{}') or os.geteuid() != 0:
+            raise Refusal()
+        trusted_executable(HELPER)
+        trusted_executable(ADMIN)
+        output = public_output(run_status())
+        reply = dict(ok=True, operation='status', output=output)
+    except (Refusal, OSError, ValueError, TypeError, RecursionError):
+        # Never echo an exception, path, input, environment or child output.
+        pass
+    stdout.write(json.dumps(reply, ensure_ascii=True, allow_nan=False) + '\n')
+    stdout.flush()
+    return 0 if reply['ok'] else 1
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    os.environ.clear()
+    os.environ.update(clean_environment())
+    raise SystemExit(main())

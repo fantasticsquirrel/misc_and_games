@@ -34,7 +34,7 @@ class DebPackageTests(unittest.TestCase):
         self.source = self.directory / 'source'
         desktop = self.source / 'deploy/lan-server/desktop'
         desktop.mkdir(parents=True)
-        for name, content in [('gui.py', '# test GUI fixture\n'), ('admin', '#!/usr/bin/python3 -I\n# test admin fixture\n')]:
+        for name, content in [('gui.py', '# test GUI fixture\n'), ('admin', '#!/usr/bin/python3 -I\n# test admin fixture\n'), ('public-status', '#!/usr/bin/python3 -I\n# test public status fixture\n')]:
             (desktop / name).write_text(content)
         (self.source / 'deploy/lan-server/Install').write_text('#!/bin/bash\n# test lifecycle fixture\n')
         self.bundle = self.directory / 'little-game-hub-lan'
@@ -67,7 +67,7 @@ class DebPackageTests(unittest.TestCase):
             a.write_text('fixture source ' + original + '\n')
             b.write_bytes(a.read_bytes())
         runtime = self.bundle / 'payload/runtime'
-        names = ['cli.js', 'admin-cli.js', 'operations-cli.js', 'repair-check-cli.js', 'schema.js', 'modules.js']
+        names = ['cli.js', 'admin-cli.js', 'device-status-cli.js', 'device-status.js', 'operations-cli.js', 'repair-check-cli.js', 'schema.js', 'modules.js']
         for name in names:
             path = runtime / 'server/dist/src' / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -156,6 +156,19 @@ class DebPackageTests(unittest.TestCase):
         with self.assertRaisesRegex(self.module.PackageError,
                                     'required runtime payload is missing: server/dist/src/repair-check-cli.js'):
             self.module.validate_bundle(self.bundle, self.source)
+
+    def test_missing_device_reader_and_backend_are_rejected(self):
+        for filename in ('device-status-cli.js', 'device-status.js'):
+            relative = Path('server/dist/src') / filename
+            target = self.bundle / 'payload/runtime' / relative
+            contents = target.read_bytes()
+            target.unlink()
+            self.rehash()
+            with self.subTest(filename=filename), self.assertRaisesRegex(
+                    self.module.PackageError, 'required runtime payload is missing: ' + str(relative)):
+                self.module.validate_bundle(self.bundle, self.source)
+            target.write_bytes(contents)
+            self.rehash()
 
     def test_text_node_executable_is_rejected(self):
         (self.bundle / 'payload/runtime/node/bin/node').write_text('not an official ELF runtime')
@@ -246,6 +259,7 @@ class DebPackageTests(unittest.TestCase):
         self.assertIn('Package: little-game-hub-host', fields)
         self.assertIn('Architecture: amd64', fields)
         self.assertIn('python3-gi', fields)
+        self.assertIn('python3-qrcode (>= 7.4.2)', fields)
         self.assertIn('gir1.2-gtk-3.0', fields)
         self.assertIn('pkexec', fields)
         self.assertNotIn('postgresql-16', fields, 'Installing the UI package must not create a global PostgreSQL cluster')
@@ -264,6 +278,10 @@ class DebPackageTests(unittest.TestCase):
         self.assertEqual((base / 'bundle/Install').read_bytes(), (self.bundle / 'Install').read_bytes())
         self.assertTrue((base / 'gui.py').is_file())
         self.assertEqual((base / 'admin').stat().st_mode & 0o777, 0o755)
+        self.assertEqual((base / 'public-status').stat().st_mode & 0o777, 0o755)
+        self.assertEqual((base / 'public-status').read_bytes(), (self.source / 'deploy/lan-server/desktop/public-status').read_bytes())
+        provenance = json.loads((base / 'package-provenance.json').read_text())
+        self.assertEqual(provenance['publicStatusSha256'], hashlib.sha256((base / 'public-status').read_bytes()).hexdigest())
         launcher = (extracted / 'usr/bin/little-game-hub-host').read_text()
         self.assertIn('/usr/bin/python3 -I', launcher)
         desktop = (extracted / 'usr/share/applications/com.fantasticsquirrel.LittleGameHubHost.desktop').read_text()

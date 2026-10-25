@@ -60,3 +60,35 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Expo Camera 56.0.8
+
+https://github.com/expo/expo/tree/main/packages/expo-camera — MIT.
+
+Used for the explicitly opened Android QR scanner. The native implementation uses Android CameraX and bundled Google ML Kit Barcode Scanning 17.3.0. Google states that camera inputs and decoded outputs stay on-device; the SDK may send performance/utilization metrics and contact Google for updates or compatibility information. See https://developers.google.com/ml-kit/terms. The application does not record camera images or audio, or upload camera inputs or decoded QR credentials to Google or other third parties. After explicit confirmation, the one-time pairing credential is sent only to the selected certificate-pinned LAN host. This is not a claim that the SDK has no telemetry.
+
+The MIT License (MIT)
+
+Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Ubuntu QR encoder dependency
+
+The graphical host depends on Ubuntu’s `python3-qrcode` (7.4.2 or newer) package to generate QR matrices locally. It is installed and licensed as an Ubuntu dependency, not fetched from a QR web service or vendored in this repository. Its installed notices are in `/usr/share/doc/python3-qrcode/copyright`; upstream: https://github.com/lincolnloop/python-qrcode (BSD-3-Clause, with its upstream notices).

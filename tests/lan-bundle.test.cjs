@@ -23,7 +23,7 @@ function fixture(run) {
     bundledNodeSha256: 'b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406', buildSafety: 'official Node SHASUMS256 verified; metadata fixture' };
   const json = (name, value) => write(name, JSON.stringify(value));
   json('release.json', release); json('runtime/runtime-games.json', games); json('runtime/schema-migrations.json', migrations); json('runtime/runtime-protocol.json', { protocolVersion: 3 });
-  for (const file of ['server/dist/src/cli.js', 'server/dist/src/admin-cli.js', 'server/dist/src/operations-cli.js', 'server/dist/src/repair-check-cli.js', 'server/dist/src/schema.js', 'server/package.json', 'node/bin/node', 'node/LICENSE']) write(`runtime/${file}`, 'fixture\n');
+  for (const file of ['server/dist/src/cli.js', 'server/dist/src/admin-cli.js', 'server/dist/src/device-status-cli.js', 'server/dist/src/device-status.js', 'server/dist/src/operations-cli.js', 'server/dist/src/repair-check-cli.js', 'server/dist/src/schema.js', 'server/package.json', 'node/bin/node', 'node/LICENSE']) write(`runtime/${file}`, 'fixture\n');
   write('runtime/desktop/repair-recovery.py', fs.readFileSync(path.join(__dirname, '../deploy/lan-server/repair-recovery.py')));
   fs.chmodSync(path.join(payload, 'runtime/node/bin/node'), 0o700);
   const checksum = `${release.bundledNodeSha256}  ${release.bundledNodeArchive}\n`;

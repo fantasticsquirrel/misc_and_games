@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { AppState, Platform, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import type { ClientSnapshot, LanMultiplayerClient, SupportedGameId } from '@little-game-hub/multiplayer-client';
 import { Button, Copy, colors, styles } from '../components/ui';
 import { BoardGameDialog } from '../components/board-games/BoardGameDialog';
+import { PairingQrScanner } from './PairingQrScanner';
+import type { PairingQr } from './pairingQr';
 import { useMultiplayer } from './useMultiplayer';
 import { RemoteMatch } from './RemoteMatch';
 import { loadServerProfiles, saveServerProfile, serverProfileKey, type SavedServerProfile } from './credentials';
@@ -19,10 +21,11 @@ export function LocalNetworkScreen({client,gameId,onClose}:{client:LanMultiplaye
   const [roomCode,setRoomCode]=useState(''),[busy,setBusy]=useState(false),[localError,setLocalError]=useState<string|null>(null);
   const [captureMap,setCaptureMap]=useState<'earth-classic-v1'|'archipelago'|'meridian-reach-v1'|'shattered-reaches-v1'>('earth-classic-v1');
   const [confirmLeave,setConfirmLeave]=useState(false);
+  const [scanning,setScanning]=useState(false);
   const [expectedServerId,setExpectedServerId]=useState<string|undefined>(undefined);
   const [profiles,setProfiles]=useState<SavedServerProfile[]>([]),[profileNote,setProfileNote]=useState<string|null>(null);
   const formEdited=useRef(false),operationOwner=useRef(0),mounted=useRef(true),busyRef=useRef(false),savedProfile=useRef('');
-  const resetTransient=()=>{operationOwner.current+=1;busyRef.current=false;setBusy(false);setPairing('');setRoomCode('');setConfirmLeave(false);setCaptureMap('earth-classic-v1');setLocalError(null);setProfileNote(null);};
+  const resetTransient=()=>{operationOwner.current+=1;busyRef.current=false;setBusy(false);setScanning(false);setPairing('');setRoomCode('');setConfirmLeave(false);setCaptureMap('earth-classic-v1');setLocalError(null);setProfileNote(null);};
   const useProfile=(profile:SavedServerProfile)=>{resetTransient();client.changeServer();formEdited.current=true;setExpectedServerId(profile.serverId);setHost(profile.connection.host);setPort(String(profile.connection.port));setPin(profile.connection.certificatePin);setLabel(profile.displayName);setProfileNote('Saved server selected. Connect securely when you are ready. If its address changed, update it here and ask the operator for a fresh pairing code. Keep the certificate PIN unless the operator confirms a replacement.');};
   const changeServer=()=>{resetTransient();client.changeServer();};
   const newServer=()=>{resetTransient();client.changeServer();formEdited.current=true;setExpectedServerId(undefined);setHost('');setPort('8443');setPin('');setLabel('Family device');};
@@ -36,7 +39,15 @@ export function LocalNetworkScreen({client,gameId,onClose}:{client:LanMultiplaye
   },[snapshot.connection,snapshot.server,snapshot.identity,snapshot.stage]);
   useEffect(()=>{let current=true;resetTransient();void client.selectGame(gameId).catch(()=>{if(current)setLocalError(client.getSnapshot().error?null:'This server does not offer a compatible version of this game. Choose another server.');});return()=>{current=false;};},[client,gameId]);
   const run=(operation:()=>Promise<void>)=>{if(busyRef.current)return;busyRef.current=true;const owner=++operationOwner.current;setBusy(true);setLocalError(null);void operation().catch(()=>{if(mounted.current&&owner===operationOwner.current)setLocalError(client.getSnapshot().error?null:'That request did not finish. Check the server and that both devices are on the same Wi-Fi or LAN, then try again.');}).finally(()=>{if(mounted.current&&owner===operationOwner.current){busyRef.current=false;setBusy(false);}});};
-  const close=()=>{operationOwner.current+=1;client.leaveScreen();onClose();};
+  const close=()=>{operationOwner.current+=1;setScanning(false);setPairing('');client.leaveScreen();onClose();};
+  useEffect(()=>{const subscription=AppState.addEventListener('change',state=>{if(state!=='active'){setPairing('');setScanning(false);}});return()=>subscription.remove();},[]);
+  const linkQr=(qr:PairingQr,deviceLabel:string)=>{
+    setScanning(false);setPairing('');formEdited.current=true;
+    const trusted=profiles.find(profile=>profile.connection.certificatePin===qr.connection.certificatePin);
+    setExpectedServerId(trusted?.serverId);setHost(qr.connection.host);setPort(String(qr.connection.port));setPin(qr.connection.certificatePin);setLabel(deviceLabel);
+    run(()=>client.connect(qr.connection,gameId,qr.pairingCode,deviceLabel,trusted?.serverId));
+  };
+  const startScan=()=>{if(busyRef.current)return;setPairing('');setLocalError(null);setScanning(true);};
   const current=snapshot.room?.members.find(member=>member.playerId===snapshot.identity?.playerId);
   if(snapshot.gameId!==null&&snapshot.gameId!==gameId)return <View style={{padding:16,gap:12}}><Copy accessibilityRole="header" style={styles.title}>Game unavailable</Copy><Copy>{localError??'Checking this game with the selected server…'}</Copy><Button label="Choose a different server" onPress={changeServer}/><Button label="Back to offline game" secondary onPress={close}/></View>;
   if(snapshot.stage==='match'&&snapshot.match)return <RemoteMatch roomCode={snapshot.room?.id===snapshot.match.roomId&&current?.role==='host'?snapshot.roomCode:null} viewerMembership={snapshot.room?.id===snapshot.match.roomId&&current?.role==='viewer'} match={snapshot.match} pending={snapshot.pending} connectivity={snapshot.connectivity} error={localError??snapshot.error} notice={snapshot.notice} client={client} onLeave={close}/>;
@@ -53,6 +64,8 @@ export function LocalNetworkScreen({client,gameId,onClose}:{client:LanMultiplaye
       <Copy accessibilityRole="header" style={local.cardTitle}>Choose your server</Copy>
       {profiles.length>0&&<View style={{gap:8}}><Copy style={local.label}>Saved trusted servers</Copy>{[...profiles].reverse().map(profile=><Button key={serverProfileKey(profile)} label={`${profile.serverName} · ${profile.connection.host}:${profile.connection.port} · ${profile.displayName}`} secondary disabled={busy||snapshot.stage==='connecting'} onPress={()=>useProfile(profile)}/>)}<Copy style={local.fine}>Selecting a saved server fills its details. It does not reconnect or resume a match until you choose to.</Copy></View>}
       {(profiles.length>0||expectedServerId)&&<Button label="Enter another server" secondary disabled={busy||snapshot.stage==='connecting'} onPress={newServer}/>}
+      {Platform.OS==='android'&&<><Button label="Scan host QR code" disabled={busy||snapshot.stage==='connecting'} onPress={startScan}/><Copy>On the computer, open Game Hub Host and choose Pair a phone. Scan its QR to fill all connection details—no long code to type.</Copy></>}
+      <Copy style={local.label}>Manual entry (if you cannot scan)</Copy>
       <Copy>Enter the private numeric address and the certificate identity supplied by the server operator. The PIN identifies the HTTPS certificate; it is not the one-time pairing code.</Copy>
       <Field label="Private IPv4 address" value={host} onChange={value=>{formEdited.current=true;setHost(value);}} placeholder="192.168.1.10"/><Field label="HTTPS port" value={port} onChange={value=>{formEdited.current=true;setPort(value);}} placeholder="8443"/>
       <Field label="Certificate identity (SHA-256 PIN)" value={pin} onChange={value=>{formEdited.current=true;setPin(value);}} placeholder="sha256/…"/><Field label="Device name" value={label} onChange={value=>{formEdited.current=true;setLabel(value);}}/>
@@ -62,7 +75,7 @@ export function LocalNetworkScreen({client,gameId,onClose}:{client:LanMultiplaye
     </View>}
     {snapshot.stage==='pairing-required'&&<View style={local.card}>
       <Copy accessibilityRole="header" style={local.cardTitle}>Pair this device</Copy>
-      {snapshot.server&&<ServerIdentity snapshot={snapshot}/>}<Copy>Ask the server operator for a fresh one-time pairing code. It will not be saved or shown after submission.</Copy>
+      {snapshot.server&&<ServerIdentity snapshot={snapshot}/>}{Platform.OS==='android'&&<Button label="Scan host QR code" disabled={busy} onPress={startScan}/>}<Copy>On the computer, choose Pair a phone. Scan its QR, or enter the fresh one-time pairing code below. It will not be saved or shown after submission.</Copy>
       <Field label="One-time pairing code" value={pairing} onChange={setPairing} secret/><Field label="Device name" value={label} onChange={value=>{formEdited.current=true;setLabel(value);}}/>
       <Button label="Pair device" disabled={busy||!pairing.trim()} onPress={()=>{const code=pairing.trim();setPairing('');run(()=>client.pair(code,label.trim()));}}/><Button label="Choose a different server" secondary onPress={changeServer}/>
     </View>}
@@ -90,6 +103,7 @@ export function LocalNetworkScreen({client,gameId,onClose}:{client:LanMultiplaye
       <Button label="Back without leaving room" secondary onPress={close}/><Button label={viewing?"Stop watching":"Leave room"} secondary disabled={busy} onPress={()=>setConfirmLeave(true)}/><Copy style={local.fine}>{viewing?"Going back keeps your viewer access so you can resume later. Stop watching removes only your access; the players and match are unchanged.":"Going back or disconnecting keeps your membership. Leave room explicitly removes it; an active match must be resigned first."}</Copy>
     </View>}
     {Platform.OS==='web'&&<Copy style={local.fine}>Web preview does not persist network credentials. Closing or refreshing the page requires pairing again.</Copy>}
+    {scanning&&<PairingQrScanner deviceLabel={label} onClose={()=>setScanning(false)} onConfirm={linkQr}/>}
     {confirmLeave&&<BoardGameDialog title={viewing?"Stop watching this room?":"Leave this room?"} onClose={()=>setConfirmLeave(false)}><Copy>{viewing?"Only your viewer access will be removed. The players, seats and match won’t change. You’ll need a valid room code to watch again.":"Your seat and readiness will be removed. If you host, the longest-present player member becomes host."}</Copy><Button label={viewing?"Confirm stop watching":"Confirm leave room"} disabled={busy} onPress={()=>{setConfirmLeave(false);run(()=>client.leaveRoom());}}/><Button label={viewing?"Keep watching":"Stay in room"} secondary onPress={()=>setConfirmLeave(false)}/></BoardGameDialog>}
   </ScrollView>;
 }

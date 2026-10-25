@@ -330,6 +330,8 @@ function publicMessage(error: unknown): string {
     'session-revoked': 'This session was revoked. Choose the server again; ask its operator for a fresh pairing code if needed.',
     'session-expired': 'This session expired and could not be renewed. Choose the server again to reconnect securely.', 'pairing-required': 'Enter the one-time pairing code shown by the server operator.',
     'authentication-required': 'This device is no longer paired at this address. Choose the server and ask its operator for a fresh pairing code.', 'invalid-pairing-code': 'That pairing code was not accepted.',
+    'pairing-code-expired': 'That pairing code expired. On the host, choose Pair phone again, then scan the new QR code or enter its manual details.',
+    'pairing-code-consumed': 'That pairing code has already linked a device. On the host, choose Pair phone again for a new QR code.',
     'origin-forbidden': 'This app origin is not allowed by the server.', 'rate-limited': 'Too many requests. Wait a moment and try again.',
     'invalid-room-code': 'That room code was not accepted. Check the code with the host.',
     'room-code-expired': 'That room code has expired. Ask the host for a code for a new room.',

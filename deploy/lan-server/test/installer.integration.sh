@@ -55,6 +55,8 @@ make_bundle() {
   chmod 0755 "$destination/Install"
   printf '#!/usr/bin/env node\n' >"$destination/payload/runtime/server/dist/src/cli.js"
   printf '#!/usr/bin/env node\n' >"$destination/payload/runtime/server/dist/src/admin-cli.js"
+  printf '// disposable private device reader fixture\n' >"$destination/payload/runtime/server/dist/src/device-status-cli.js"
+  printf '// disposable private device snapshot fixture\n' >"$destination/payload/runtime/server/dist/src/device-status.js"
   printf '#!/usr/bin/env node\n' >"$destination/payload/runtime/server/dist/src/operations-cli.js"
   printf '// disposable required runtime inventory fixture\n' >"$destination/payload/runtime/server/dist/src/repair-check-cli.js"
   printf 'export const SCHEMA_MIGRATIONS=[];\n' >"$destination/payload/runtime/server/dist/src/schema.js"

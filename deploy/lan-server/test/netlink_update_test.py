@@ -56,7 +56,7 @@ service_command() {
   printf '%s\n' "$*" >>"$ACTION_LOG"
 }
 start_owned_services() {
-  cmp -s "$APP_UNIT" <(render_legacy_application_unit) || return 95
+  cmp -s "$APP_UNIT" "$ROLLBACK_APP_UNIT_SNAPSHOT" || return 95
   [[ $(state_value appUnitSha256) == "$(file_sha "$APP_UNIT")" ]] || return 96
   printf 'restart-prior-after-unit-restore\n' >>"$ACTION_LOG"
 }
@@ -91,6 +91,27 @@ fi
         self.assertEqual((self.root/'postgresql/sentinel').read_text(), 'original database')
         self.assertEqual(self.actions.read_text().splitlines()[-1], 'restart-prior-after-unit-restore')
         self.assertEqual(self.actions.read_text().splitlines().count('daemon-reload'), 2)
+
+    def use_previous_netlink_unit(self):
+        self.legacy = unit_helpers.render('render_netlink_application_unit')
+        self.unit.write_text(self.legacy)
+
+    def test_previous_netlink_unit_updates_before_start(self):
+        self.use_previous_netlink_unit()
+        result = self.update()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.unit.read_text(), self.corrected)
+        self.assertIn('RuntimeDirectoryMode=0700', self.unit.read_text())
+        backup = next((self.root/'backups').glob('update-*'))
+        self.assertEqual((backup/'application-unit').read_text(), self.legacy)
+
+    def test_previous_netlink_unit_readiness_failure_restores_exact_bytes(self):
+        self.use_previous_netlink_unit()
+        self.check_restored('readiness')
+
+    def test_previous_netlink_unit_post_state_failure_restores_exact_bytes(self):
+        self.use_previous_netlink_unit()
+        self.check_restored('after_state')
 
     def test_readiness_failure_restores_legacy_unit_before_prior_service_restart(self):
         self.check_restored('readiness')

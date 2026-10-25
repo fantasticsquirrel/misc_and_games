@@ -38,7 +38,13 @@ class Fake:
         value = self.responses.get(op, reply(op, READY if op == 'status' else ''))
         if isinstance(value, Exception):
             raise value
-        return copy.deepcopy(value)
+        value = copy.deepcopy(value)
+        if op in ('setup', 'repair', 'start', 'stop', 'restart') or (op == 'preview' and value['preview']['operation'] != 'repair' and value['preview']['installedReleaseId'] is not None):
+            status = self.responses.get('status', reply('status', READY))
+            if isinstance(status, Exception):
+                status = dict(ok=False, operation='status', output='', error=str(status))
+            value.setdefault('status', copy.deepcopy(status))
+        return value
 
 
 class ParserTests(unittest.TestCase):
@@ -152,8 +158,8 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(self.c.request('setup', {'allowPrerequisites': True}))
         self.assertIsNone(self.c.preview)
         self.finish()
-        self.assertEqual(self.backend.calls[-2], ('setup', {'expectedPreview': PREVIEW, 'allowPrerequisites': True}))
-        self.assertEqual(self.backend.calls[-1][0], 'status')
+        self.assertEqual(self.backend.calls[-1], ('setup', {'expectedPreview': PREVIEW, 'allowPrerequisites': True}))
+        self.assertEqual([op for op, _ in self.backend.calls], ['preview', 'setup'])
         self.assertEqual(self.c.status['state'], 'ready')
 
     def test_setup_failed_readback_not_ready_and_no_mutation_retry(self):
@@ -183,13 +189,14 @@ class ControllerTests(unittest.TestCase):
     def test_current_install_cannot_run_setup(self):
         self.preview(operation='current', installedReleaseId='v2', missingPrerequisites=[])
         self.assertTrue(self.c.installed)
+        self.assertEqual([op for op, _ in self.backend.calls], ['preview'])
         self.assertFalse(self.c.request('setup', {'allowPrerequisites': False}))
 
     def test_update_preserves_reviewed_identity_in_payload(self):
         self.preview(operation='update', installedReleaseId='v1', missingPrerequisites=[])
         self.assertTrue(self.c.request('setup', {'allowPrerequisites': False}))
         self.finish()
-        self.assertEqual(self.backend.calls[-2][1]['expectedPreview']['installedReleaseId'], 'v1')
+        self.assertEqual(self.backend.calls[-1][1]['expectedPreview']['installedReleaseId'], 'v1')
 
     def test_controls_require_install_and_stop_restart_confirm(self):
         self.assertFalse(self.c.request('start'))
@@ -198,8 +205,8 @@ class ControllerTests(unittest.TestCase):
             self.assertFalse(self.c.request(op))
             self.assertTrue(self.c.request(op, confirmed=True))
             self.finish()
-            self.assertEqual(self.backend.calls[-2][0], op)
-            self.assertEqual(self.backend.calls[-1][0], 'status')
+            self.assertEqual(self.backend.calls[-1][0], op)
+            self.assertNotIn('status', [call[0] for call in self.backend.calls])
 
     def test_failed_operation_clears_stale_ready_and_preview(self):
         self.preview(operation='current', installedReleaseId='v2', missingPrerequisites=[])
@@ -252,7 +259,8 @@ class BackendProcessTests(unittest.TestCase):
         original = subprocess.Popen
         self.spawned = []
         def boundary(argv, **kwargs):
-            self.assertEqual(argv, ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/admin', operation])
+            self.assertEqual(argv, (['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/public-status']
+                                    if operation == 'status' else ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/admin', operation]))
             self.assertNotIn('shell', kwargs)
             for key in ('NODE_OPTIONS', 'PYTHONPATH', 'LGH_INSTALLER_TEST_MODE'):
                 self.assertNotIn(key, kwargs['env'])

@@ -35,7 +35,7 @@ def function(name):
 
 
 def render(name):
-    definitions = ['render_legacy_application_unit', 'render_application_unit', 'render_database_unit']
+    definitions = ['render_legacy_application_unit', 'render_netlink_application_unit', 'render_application_unit', 'render_database_unit']
     script = 'set -Eeuo pipefail\n'
     script += ''.join(k + '=' + shlex.quote(v) + '\n' for k, v in VALUES.items())
     script += '\n'.join(function(n) for n in definitions)
@@ -55,11 +55,15 @@ class NetlinkUnitTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(render('render_legacy_application_unit').encode()).hexdigest(),
                          LEGACY_SHA256)
 
-    def test_only_netlink_is_added_to_application_unit(self):
+    def test_only_netlink_and_private_runtime_directory_are_added_to_application_unit(self):
         legacy = render('render_legacy_application_unit')
         current = render('render_application_unit')
         self.assertEqual(legacy.count(OLD_FAMILIES), 1)
-        self.assertEqual(current, legacy.replace(OLD_FAMILIES, NEW_FAMILIES))
+        previous = legacy.replace(OLD_FAMILIES, NEW_FAMILIES)
+        self.assertEqual(render('render_netlink_application_unit'), previous)
+        expected = previous.replace('UMask=0077\n', 'UMask=0077\nRuntimeDirectory=little-game-hub-app\nRuntimeDirectoryMode=0700\n')
+        expected = expected.replace('ProtectSystem=strict\n', 'ProtectSystem=strict\nReadWritePaths=/run/little-game-hub-app\n')
+        self.assertEqual(current, expected)
         self.assertEqual([line for line in current.splitlines() if line.startswith('RestrictAddressFamilies=')],
                          [NEW_FAMILIES.rstrip()])
         # No wildcard address family, IPv6 or packet socket permission sneaks in;
@@ -116,7 +120,7 @@ chmod() { [[ ${CHMOD_RESULT:-0} == 0 ]] || return "$CHMOD_RESULT"; command chmod
 install() { command install -p -m 0644 -- "${@: -2}"; }
 service_command() { printf '%s\n' "$*" >>"$ACTION_LOG"; return "${RELOAD_RESULT:-0}"; }
 """
-        names = ['render_legacy_application_unit', 'render_application_unit',
+        names = ['render_legacy_application_unit', 'render_netlink_application_unit', 'render_application_unit',
                  'snapshot_application_unit', 'migrate_application_unit', 'restore_application_unit']
         script += '\n'.join(function(name) for name in names)
         return subprocess.run(['/bin/bash', '-c', script + '\n' + body],
@@ -130,6 +134,18 @@ service_command() { printf '%s\n' "$*" >>"$ACTION_LOG"; return "${RELOAD_RESULT:
         self.assertEqual(self.actions.read_text(), 'daemon-reload\n')
         self.assertEqual(self.unit.stat().st_mode & 0o777, 0o644)
         self.assertEqual(self.snapshot.stat().st_mode & 0o777, 0o400)
+
+    def test_previous_netlink_template_migrates_and_restores_exact_bytes(self):
+        previous = render('render_netlink_application_unit')
+        self.unit.write_text(previous)
+        result = self.shell('snapshot_application_unit "$SNAPSHOT"; migrate_application_unit')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.snapshot.read_text(), previous)
+        self.assertEqual(self.unit.read_text(), self.corrected)
+        self.unit.write_text(previous)
+        result = self.shell('snapshot_application_unit "$SNAPSHOT.second"; migrate_application_unit; restore_application_unit')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.unit.read_text(), previous)
 
     def test_current_template_is_noop(self):
         self.unit.write_text(self.corrected)

@@ -9,7 +9,7 @@ For **Ubuntu 24.04 desktop, Intel/AMD 64-bit**, on the same private home network
 3. Choose **Check host / Set up**. Ubuntu asks for administrator authorization through its own authentication dialog. The app does not collect or save the password. Review the actual detected interface, private address/subnet, HTTPS endpoint and new/existing server release.
 4. If the review lists missing prerequisites, explicitly allow the offered official Ubuntu prerequisites. This is a separate choice from approving server setup. Provisioning uses the existing guarded installer, preserving PostgreSQL package controls and avoiding changes to a global database cluster.
 5. Choose **Install host** or **Update host**, as appropriate. Wait for completion. Running requires both services and certificate-verified HTTPS readiness; a process starting alone is not success. If the network/release changed since review, the request is refused: check the computer again instead of forcing it.
-6. Choose **Pair phone…**, enter its player/device name, and use the address, port, certificate `sha256/...` PIN and five-minute one-use code in the matching app's **Play on local network** screen. The PIN and pairing code are different. The code is shown locally in a temporary dialog, not stored in a diagnostics history.
+6. Choose **Pair phone…** and enter its player/device name. On the phone/tablet, open a game's **Local network** screen, choose **Scan host QR code**, allow its camera while scanning, and point it at the host QR. Check the server address and choose **Link this device**. This fills the address, port, certificate identity and five-minute one-use code without typing. No camera? Expand **Can’t scan?** on the host and enter its labeled manual details in the app. The certificate `sha256/...` identity and pairing code are different values. The QR and code stay only in the temporary dialog, not a diagnostics history or an external QR service; keep them private.
 
 Administrative approval and deliberate pairing remain necessary. "One-click" here means a native install and graphical setup, not a silent privileged deployment. No firewall/router configuration, UPnP or public internet matchmaking is added. Keep the chosen address stable using the household router's normal DHCP reservation settings.
 
@@ -68,6 +68,8 @@ required; local mocked transaction tests are not physical-host proof.
 
 The graphical panel provides Start, Stop, Restart, Refresh/status, Pair a phone, Diagnostics and recent logs. Opening the panel does not silently start, update or reinstall a server. Closing the idle panel does not stop the server. Stop and Restart require confirmation because they affect connected phones; both installed services remain configured for boot startup.
 
+**Refresh** needs no Ubuntu password for the active local desktop session. It exposes only service/readiness status, address, port and the public certificate fingerprint—not pairing credentials or diagnostics. Check host and successful setup/lifecycle operations now include their status readback within the same approval, rather than prompting a second time. Setup, repair, pairing-code generation, Start/Stop/Restart, full Diagnostics and logs still require Ubuntu authorization; no password is saved and no broad passwordless administration is enabled.
+
 If authorization is cancelled, no success is claimed. If an operation fails, the state becomes unknown or reports the actual stopped/partial result; recheck or use Diagnostics. Do not uninstall, remove state or generate replacement keys to work around an error. An update can require time for a stopped-service backup and migration; keep the operation window open until its result is known.
 
 ## Existing installation and old versions
@@ -98,3 +100,20 @@ The packager refuses unsafe archive paths/links/modes, mismatched manifests, old
 Required verification includes the Python controller/helper/package tests, the original terminal-panel and installer regressions, an actual GTK/Xvfb widget smoke and package-content/provenance inspection. Mocked external commands and Xvfb do **not** prove real Ubuntu authentication, physical network detection, systemd/PostgreSQL lifecycle, clean-host package installation, phone pairing, firewall isolation or recovery. Those target-host checks and the existing [release checklist](RELEASE-CHECKLIST.md) remain explicit gates before claiming a production-ready household release.
 
 The explicit `deploy/lan-server/test/packaged-runtime.integration.py` gate exercises actual packaged Node/CLI code through the `current` symlink with real PostgreSQL, certificate-verified HTTPS readiness, local pairing and unchanged configuration/identity bytes and metadata. Run it only in a new disposable container using the image recipe in `deploy/lan-server/test/runtime-proof/`, with the extracted package runtime mounted read-only at `/runtime`. Its default path also proves config-only review creates no stopped runtime socket and cannot claim database readiness. `--startup-only` characterizes the old startup defect. This private-interface runtime fixture does not run or waive the physical-host installer admission checks, and does not establish real systemd, polkit or phone evidence. Never mount host server data or run the proof directly on a household PC.
+
+
+#### See paired and active devices
+
+Use the host window’s **Devices → Refresh Devices…** to read device/player names,
+pairing state, observed connection/activity and last seen. This private snapshot
+uses the existing Ubuntu administrator prompt; it never polls or prompts in the
+background. The ordinary **Refresh** button remains public-status-only.
+
+Android uses HTTPS polling, so **Recently active** means a successful authenticated
+request within 30 seconds, not a permanent connection. **Live connection at check**
+is reserved for an actual authenticated WebSocket. Paired does not mean online,
+and no recent observation does not establish offline. Capture time is shown;
+connection labels become unknown after 30 seconds until refreshed. Errors and
+stopped/old hosts display unknown rather than an empty roster. Last seen is
+observed activity, not credential validity. No credentials or revoke controls are
+shown. See the deployment README for the private local-socket boundary.

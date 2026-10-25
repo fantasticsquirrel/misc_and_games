@@ -3,7 +3,11 @@
     "name": "Little Game Hub",
     "slug": "misc-and-games",
     "owner": "cabbageman2",
-    "extra": { "eas": { "projectId": "da0a47de-b432-43b9-8f69-5facc501f9ac" } },
+    "extra": {
+      "eas": {
+        "projectId": "da0a47de-b432-43b9-8f69-5facc501f9ac"
+      }
+    },
     "version": "0.1.14",
     "orientation": "default",
     "userInterfaceStyle": "light",
@@ -17,13 +21,18 @@
       "versionCode": 15,
       "allowBackup": false,
       "usesCleartextTraffic": false,
-      "permissions": ["android.permission.INTERNET"],
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.CAMERA"
+      ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
-        "android.permission.CAMERA",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.SYSTEM_ALERT_WINDOW"
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.VIBRATE"
       ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -37,6 +46,15 @@
     "plugins": [
       "expo-status-bar",
       "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Game Hub to scan the pairing QR on your computer.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true,
+          "microphonePermission": false
+        }
+      ],
       "./plugins/withOptionalCameraFeature"
     ]
   }
