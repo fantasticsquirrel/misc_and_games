@@ -13,7 +13,9 @@
   "scripts": {
     "start": "npm run start --workspace mobile",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "node --test tests/*.test.cjs && npm run test:lan-spike && npm test --workspace server && npm test --workspace mobile",
+    "test": "npm run build --workspaces --if-present && node --test tests/*.test.cjs && npm run test:ubuntu-host && npm run test:lan-spike && npm test --workspace server && npm test --workspace mobile",
+    "test:ubuntu-host": "python3 -m unittest discover -s deploy/lan-server/test -p '*_test.py' -v",
+    "test:ubuntu-host-admin": "python3 -m unittest discover -s deploy/lan-server/test -p '*_privileged.py' -v",
     "test:server": "npm test --workspace server",
     "test:lan-spike": "node --test spikes/001-native-lan/server/test/*.test.mjs",
     "test:lan-installer": "bash deploy/lan-server/test/installer.integration.sh",

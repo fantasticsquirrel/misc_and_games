@@ -1,4 +1,16 @@
-# Guided LAN server installer (developer prerelease)
+# LAN server packaging and advanced installer (developer prerelease)
+
+**Normal Ubuntu desktop setup:** use the [graphical `.deb` installer](../../docs/multiplayer/UBUNTU-HOST.md). The build and terminal commands below are for developers/advanced operators, not steps required of the person hosting at home.
+
+## Build the native Ubuntu package
+
+After building the verified server archive below, run as the same normal build user:
+
+```sh
+python3 ./deploy/lan-server/make-deb.py ./artifacts/little-game-hub-lan-<release>.tar.gz ./artifacts/native
+```
+
+Deliver the resulting `.deb` plus checksum. It contains the root-owned complete server bundle, unprivileged GTK app and fixed-path polkit helper. Package installation itself never installs/updates/starts a server, creates game accounts, or changes server data. The graphical first-run flow reviews the real physical network, explicitly approves prerequisite provisioning when needed, then delegates to the existing guarded installer. The package deliberately does not depend on a PostgreSQL server package that would automatically create/start a global cluster. Removing the GUI package does not remove the separately installed server or data.
 
 **Paired upgrade required:** this recovery/usability and view-mode source uses wire protocol 3. Install matching reviewed app and server builds together; protocol-1 and protocol-2 app/server peers are rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
 

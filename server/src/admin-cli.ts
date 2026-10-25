@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+
 import { checkDatabaseReadiness, createProductionPool } from './database.js';
 import { IdentityService, type IssuedPairing } from './identity.js';
 import { assertNoAmbientDatabaseConfiguration, loadProductionConfig } from './production-config.js';
@@ -80,6 +79,6 @@ export async function runLocalAdminCli(arguments_: readonly string[]): Promise<v
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+if (import.meta.main) {
   await runLocalAdminCli(process.argv.slice(2));
 }

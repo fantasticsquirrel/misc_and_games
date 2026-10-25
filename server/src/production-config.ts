@@ -293,6 +293,25 @@ export async function loadProductionConfig(
   configPath: string,
   interfaces?: NodeJS.Dict<import('node:os').NetworkInterfaceInfo[]>,
 ): Promise<LoadedProductionConfig> {
+  return loadCheckedProductionConfig(configPath, interfaces, true);
+}
+
+/** Validate existing configuration/identities for read-only repair review.
+ * This does not establish socket availability or database/server readiness.
+ * All serving and pairing callers must retain loadProductionConfig instead.
+ */
+export async function loadProductionConfigMaterial(
+  configPath: string,
+  interfaces?: NodeJS.Dict<import('node:os').NetworkInterfaceInfo[]>,
+): Promise<LoadedProductionConfig> {
+  return loadCheckedProductionConfig(configPath, interfaces, false);
+}
+
+async function loadCheckedProductionConfig(
+  configPath: string,
+  interfaces: NodeJS.Dict<import('node:os').NetworkInterfaceInfo[]> | undefined,
+  requireSocket: boolean,
+): Promise<LoadedProductionConfig> {
   const canonicalPath = checkedAbsolutePath(configPath, 'Production config file');
   const bytes = await readCheckedFile(canonicalPath, {
     label: 'Production config file', maximumBytes: MAX_CONFIG_BYTES, private: true,
@@ -308,7 +327,7 @@ export async function loadProductionConfig(
   if (!networkPolicy.allowsSource(new URL(config.network.allowedOrigin).hostname)) {
     throw new Error('Allowed Origin and bind address must share the allowed subnet');
   }
-  await assertPrivateSocketDirectory(config.database.socketDirectory);
+  if (requireSocket) await assertPrivateSocketDirectory(config.database.socketDirectory);
   const [certificate, privateKey, credentialHashKey] = await Promise.all([
     readCheckedFile(config.tls.certificateFile, {
       label: 'TLS certificate file', maximumBytes: MAX_CERTIFICATE_BYTES, private: false,

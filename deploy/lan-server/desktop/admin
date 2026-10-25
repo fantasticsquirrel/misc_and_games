@@ -1,0 +1,381 @@
+#!/usr/bin/python3 -I
+"""Fixed, non-graphical pkexec boundary. No user-controlled paths or environment.
+
+Paths and runner arguments are Python-callable seams for disposable unit tests;
+main() deliberately exposes neither via argv, stdin nor environment variables.
+No pairing output is persisted or sent to logging facilities.
+"""
+import base64
+import collections
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import selectors
+import signal
+import stat
+import subprocess
+import sys
+import time
+import unicodedata
+
+
+HELPER = Path('/usr/lib/little-game-hub-host/admin')
+BUNDLE = Path('/usr/lib/little-game-hub-host/bundle')
+MANAGER = Path('/usr/local/sbin/little-game-hub')
+Paths = collections.namedtuple('Paths', 'helper bundle manager', defaults=(HELPER, BUNDLE, MANAGER))
+ACTIONS = frozenset(('preview', 'setup', 'repair', 'start', 'stop', 'restart', 'status', 'doctor', 'logs', 'pair'))
+MAX_INPUT = 16384
+MAX_OUTPUT = 65536
+PROVISION_ACK = 'I_ACKNOWLEDGE_UBUNTU_24_04_OFFICIAL_REPOSITORY_PROVISIONING'
+PREVIEW_FIELDS = frozenset(('operation', 'releaseId', 'installedReleaseId', 'bindAddress',
+                            'interfaceName', 'allowedSubnet', 'gateway', 'port', 'serverName',
+                            'missingPrerequisites'))
+RELEASE = r'[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{16}'
+REPAIR_ACK = 'I_ACKNOWLEDGE_REPAIR_ON_ORIGINAL_HOST_PRESERVING_EXISTING_DATA_AND_IDENTITIES'
+REPAIR_SOURCE = 'd436cbf3137cc786ca12f1aa7be68136ba9c7dd1'
+REPAIR_RELEASE = '0.1.14-ae087c077ef8d0b8'
+REPAIR_FIELDS = frozenset(('sourceRevision', 'hostFingerprint', 'inputFingerprint',
+                           'certificatePin', 'applicationService', 'databaseService'))
+SERVICE_STATES = frozenset(('inactive', 'active', 'activating', 'deactivating', 'failed', 'reloading'))
+
+
+class Refusal(Exception):
+    pass
+
+
+def clean_environment():
+    # Allowlist, not a denylist: shell, loader, Node, Python, test-mode, sudo,
+    # PostgreSQL, XDG, proxy and caller config inheritance are all excluded.
+    return {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/nonexistent',
+            'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
+
+
+def _trusted_entry(path, kind):
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise Refusal('untrusted ownership, permissions or symlink: ' + str(path))
+    expected = stat.S_ISDIR if kind == 'directory' else stat.S_ISREG
+    if not expected(info.st_mode):
+        raise Refusal('unexpected file type: ' + str(path))
+    if kind != 'directory' and info.st_nlink != 1:
+        raise Refusal('hard-linked privileged file: ' + str(path))
+    if kind == 'executable' and not info.st_mode & 0o111:
+        raise Refusal('privileged executable is not executable: ' + str(path))
+
+
+def trusted_path(path, kind, missing=False):
+    path = Path(path)
+    if not path.is_absolute() or '..' in path.parts:
+        raise Refusal('privileged path is not absolute and canonical')
+    for parent in reversed(path.parents):
+        try:
+            _trusted_entry(parent, 'directory')
+        except FileNotFoundError:
+            if missing:
+                return False
+            raise
+    try:
+        _trusted_entry(path, kind)
+    except FileNotFoundError:
+        if missing:
+            return False
+        raise
+    return True
+
+
+def validate_paths(paths, operation):
+    trusted_path(paths.helper, 'executable')
+    trusted_path(paths.bundle, 'directory')
+    trusted_path(paths.bundle / 'Install', 'executable')
+    # Every directory matters: a writable payload directory permits swapping a
+    # root-owned checksum-verified executable between validation and execution.
+    for parent, directories, files in os.walk(paths.bundle, followlinks=False):
+        for name in directories:
+            _trusted_entry(Path(parent) / name, 'directory')
+        for name in files:
+            _trusted_entry(Path(parent) / name, 'file')
+    # Fresh installation has no manager yet. Existing managers must still be
+    # trusted even for preview/setup, and lifecycle operations always require it.
+    trusted_path(paths.manager, 'executable', missing=operation in ('preview', 'setup'))
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise Refusal('duplicate JSON keys are forbidden')
+        result[key] = value
+    return result
+
+
+def strict_json(raw):
+    def invalid_constant(_):
+        raise Refusal('non-finite JSON values are forbidden')
+    return json.loads(raw, object_pairs_hook=_unique_object, parse_constant=invalid_constant)
+
+
+def read_request(stream):
+    raw = stream.read(MAX_INPUT + 1)
+    if len(raw) > MAX_INPUT:
+        raise Refusal('request exceeds the 16384-byte limit')
+    if isinstance(raw, bytes):
+        raw = raw.decode('utf-8', errors='strict')
+    result = strict_json(raw) if raw.strip() else {}
+    if type(result) is not dict:
+        raise Refusal('stdin must contain one JSON object')
+    return result
+
+
+def text_name(value):
+    return (isinstance(value, str) and 1 <= len(value) <= 64 and value == value.strip()
+            and unicodedata.normalize('NFKC', value) == value
+            and not any(unicodedata.category(c).startswith('C') for c in value))
+
+
+def validate_preview(value):
+    is_repair = type(value) is dict and value.get('operation') == 'repair'
+    if type(value) is not dict or set(value) != PREVIEW_FIELDS | ({'repair'} if is_repair else set()):
+        raise Refusal('preview has an invalid schema')
+    if value['operation'] not in ('install', 'update', 'current', 'repair'):
+        raise Refusal('preview has an invalid deployment operation')
+    if not isinstance(value['releaseId'], str) or not re.fullmatch(RELEASE, value['releaseId']):
+        raise Refusal('preview has an invalid release identifier')
+    installed = value['installedReleaseId']
+    if installed is not None and (not isinstance(installed, str) or not re.fullmatch(RELEASE, installed)):
+        raise Refusal('preview has an invalid installed release identifier')
+    if (value['operation'] == 'install') != (installed is None):
+        raise Refusal('preview installation state is inconsistent')
+    if value['operation'] == 'current' and installed != value['releaseId']:
+        raise Refusal('current preview release identifiers differ')
+    if type(value['port']) is not int or not 1024 <= value['port'] <= 65535:
+        raise Refusal('preview port is invalid')
+    if not text_name(value['serverName']):
+        raise Refusal('preview server name is invalid')
+    interface = value['interfaceName']
+    if not isinstance(interface, str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,15}', interface):
+        raise Refusal('preview interface is invalid')
+    try:
+        address = ipaddress.IPv4Address(value['bindAddress'])
+        gateway = ipaddress.IPv4Address(value['gateway'])
+        subnet = ipaddress.IPv4Network(value['allowedSubnet'], strict=True)
+        private = tuple(ipaddress.IPv4Network(n) for n in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
+        if (not any(subnet.subnet_of(n) for n in private) or subnet.prefixlen > 30
+                or address not in subnet or gateway not in subnet
+                or address in (subnet.network_address, subnet.broadcast_address)
+                or gateway in (subnet.network_address, subnet.broadcast_address)):
+            raise ValueError('not a physical private LAN')
+    except (ValueError, TypeError) as exc:
+        raise Refusal('preview network is invalid') from exc
+    gaps = value['missingPrerequisites']
+    if (type(gaps) is not list or len(gaps) > 5 or any(type(gap) is not str for gap in gaps)
+            or len(set(gaps)) != len(gaps)
+            or set(gaps) - {'jq', 'openssl', 'curl', 'ip', 'postgresql-server'}):
+        raise Refusal('preview prerequisites are invalid')
+    if is_repair:
+        repair = value['repair']
+        if type(repair) is not dict or set(repair) != REPAIR_FIELDS:
+            raise Refusal('repair preview has an invalid schema')
+        if installed != REPAIR_RELEASE or gaps:
+            raise Refusal('repair requires the exact legacy release and no missing prerequisites')
+        if type(repair['sourceRevision']) is not str or repair['sourceRevision'] != REPAIR_SOURCE:
+            raise Refusal('repair source revision is invalid')
+        for field in ('hostFingerprint', 'inputFingerprint'):
+            if type(repair[field]) is not str or not re.fullmatch(r'[0-9a-f]{64}', repair[field]):
+                raise Refusal('repair fingerprint is invalid')
+        pin = repair['certificatePin']
+        if (type(pin) is not str or not re.fullmatch(r'sha256/[A-Za-z0-9+/]{43}=', pin)
+                or base64.b64encode(base64.b64decode(pin[7:], validate=True)).decode('ascii') != pin[7:]):
+            raise Refusal('repair certificate pin is invalid')
+        for field in ('applicationService', 'databaseService'):
+            if type(repair[field]) is not str or repair[field] not in SERVICE_STATES:
+                raise Refusal('repair service state is indeterminate or invalid')
+    return value
+
+
+def validate_request(operation, request):
+    if operation not in ACTIONS:
+        raise Refusal('unsupported operation')
+    if type(request) is not dict:
+        raise Refusal('request must be a JSON object')
+    if operation == 'setup':
+        if set(request) != {'expectedPreview', 'allowPrerequisites'} or type(request['allowPrerequisites']) is not bool:
+            raise Refusal('setup requires expectedPreview and boolean allowPrerequisites')
+        validate_preview(request['expectedPreview'])
+        if request['expectedPreview']['operation'] == 'repair':
+            raise Refusal('repair requires its separate operation and original-host acknowledgement')
+    elif operation == 'repair':
+        if (set(request) != {'expectedPreview', 'acknowledgement'}
+                or type(request['acknowledgement']) is not str or request['acknowledgement'] != REPAIR_ACK):
+            raise Refusal('repair requires expectedPreview and the exact original-host acknowledgement')
+        validate_preview(request['expectedPreview'])
+        if request['expectedPreview']['operation'] != 'repair':
+            raise Refusal('repair requires a reviewed repair preview')
+    elif operation == 'pair':
+        if set(request) != {'displayName'} or not text_name(request['displayName']):
+            raise Refusal('pair requires normalized, trimmed, non-control displayName (1-64 characters)')
+    elif request:
+        raise Refusal(operation + ' accepts only empty stdin or {}')
+
+
+def _text(value):
+    if isinstance(value, bytes):
+        return value.decode('utf-8', errors='replace')
+    return value or ''
+
+
+def bounded(value, limit=MAX_OUTPUT):
+    value = _text(value)
+    marker = '\n[output truncated]\n'
+    return value if len(value) <= limit else value[:limit - len(marker)] + marker
+
+
+def run_process(argv, *, env, timeout):
+    """Drain both pipes with bounded storage; never shell out or log output.
+
+    Mutating installer/lifecycle actions have no outer kill deadline. Install
+    already bounds service requests and owns rollback; killing it here would
+    misrepresent recovery. The detached child survives a GUI/pkexec disconnect.
+    Read-only commands may be killed on their explicit deadline, never reported
+    successful. Output is bounded while the process runs, not just on return.
+    """
+    child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, env=env, cwd='/', start_new_session=True,
+                             close_fds=True)
+    chunks = {'stdout': bytearray(), 'stderr': bytearray()}
+    truncated = set()
+    deadline = time.monotonic() + timeout if timeout is not None else None
+    with selectors.DefaultSelector() as selector:
+        for name in chunks:
+            pipe = getattr(child, name)
+            os.set_blocking(pipe.fileno(), False)
+            selector.register(pipe, selectors.EVENT_READ, name)
+        while selector.get_map() or child.poll() is None:
+            if deadline is not None and time.monotonic() >= deadline:
+                # Only called for read-only actions, whose own descendants share
+                # this dedicated group. Never use this policy for setup/rollback.
+                os.killpg(child.pid, signal.SIGKILL)
+                child.wait()
+                for pipe in (child.stdout, child.stderr):
+                    pipe.close()
+                raise subprocess.TimeoutExpired(argv, timeout, output=bytes(chunks['stdout']),
+                                                stderr=bytes(chunks['stderr']))
+            for key, _ in selector.select(0.1):
+                data = os.read(key.fileobj.fileno(), 8192)
+                if not data:
+                    selector.unregister(key.fileobj)
+                    key.fileobj.close()
+                    continue
+                name = key.data
+                remaining = MAX_OUTPUT // 2 - len(chunks[name])
+                chunks[name].extend(data[:remaining])
+                if len(data) > remaining:
+                    truncated.add(name)
+    code = child.wait()
+    for name in truncated:
+        chunks[name].extend(b'\n[output truncated]\n')
+    return subprocess.CompletedProcess(argv, code, bytes(chunks['stdout']).decode('utf-8', 'replace'),
+                                       bytes(chunks['stderr']).decode('utf-8', 'replace'))
+
+
+def _stopped_status(result):
+    # Existing CLI uses rc=1 both for validation failure and a valid non-ready
+    # status. Only the complete, stderr-free report may be interpreted as the
+    # latter. Signals, timeout codes and partial/error output never qualify.
+    if result.returncode != 1 or result.stderr:
+        return False
+    pattern = (r'Release: ' + RELEASE + r'\nWire protocol: 3 \(app and server must match\)\n'
+               r'Supported games: capture-globe\.conquest\.v1, checkers\.american\.v1, chess\.casual\.v1\n'
+               r'Database service: (active|inactive)\nApplication service: (active|inactive)\n'
+               r'HTTPS readiness: (yes|no)\nAddress: [0-9.]+\nPort: [0-9]+\n'
+               r'Certificate PIN: sha256/[A-Za-z0-9+/]{43}=\n')
+    return re.fullmatch(pattern, _text(result.stdout)) is not None
+
+
+def handle(operation, request, *, paths=None, runner=None):
+    reply = {'ok': False, 'operation': operation, 'output': ''}
+    paths = Paths() if paths is None else paths
+    runner = run_process if runner is None else runner
+
+    def execute(argv, *, readonly=False):
+        return runner(argv, env=clean_environment(), timeout=120 if readonly else None)
+
+    def get_preview():
+        result = execute([str(paths.bundle / 'Install'), 'preview'], readonly=True)
+        if result.returncode != 0:
+            reply['output'] = bounded(_text(result.stdout) + _text(result.stderr))
+            raise Refusal('deployment preview failed (exit ' + str(result.returncode) + ')')
+        if result.stderr or len(_text(result.stdout)) > MAX_INPUT:
+            raise Refusal('deployment preview returned warnings or oversized output')
+        return validate_preview(strict_json(result.stdout))
+
+    try:
+        validate_request(operation, request)
+        if os.geteuid() != 0:
+            raise Refusal('admin helper must be authorized through pkexec')
+        validate_paths(paths, operation)
+        if operation in ('preview', 'setup', 'repair'):
+            preview = get_preview()
+            if operation == 'preview':
+                reply.update(ok=True, preview=preview)
+                return reply
+            # Exact JSON identity comparison, including missing prerequisites;
+            # extra/missing keys and bool/int coercions are rejected above.
+            if preview != request['expectedPreview']:
+                raise Refusal('deployment preview changed; review a new preview before setup or repair')
+            if (preview['operation'] == 'repair') != (operation == 'repair'):
+                raise Refusal('repair requires its separate operation and original-host acknowledgement')
+            if preview['operation'] == 'current':
+                reply.update(ok=True, output='This release is already installed; no changes were made.')
+                return reply
+            if operation == 'setup' and preview['missingPrerequisites'] and not request['allowPrerequisites']:
+                raise Refusal('missing prerequisites require separate explicit permission')
+            argv = [str(paths.bundle / 'Install'), preview['operation'], '--yes',
+                    '--reviewed-context', json.dumps(preview, ensure_ascii=True, allow_nan=False, separators=(',', ':'))]
+            if operation == 'repair':
+                argv += ['--repair-acknowledgement', request['acknowledgement']]
+            elif request['allowPrerequisites']:
+                argv += ['--provision-prerequisites', '--confirm-prerequisite-provisioning', PROVISION_ACK]
+        else:
+            argv = [str(paths.manager), operation]
+            if operation == 'pair':
+                argv.append(request['displayName'])
+        result = execute(argv, readonly=operation in ('status', 'doctor', 'logs'))
+        reply['output'] = bounded(_text(result.stdout) + _text(result.stderr))
+        reply['ok'] = result.returncode == 0 or (operation == 'status' and _stopped_status(result))
+        if not reply['ok']:
+            reply['error'] = 'command failed (exit ' + str(result.returncode) + '); inspect output before retrying'
+    except subprocess.TimeoutExpired as exc:
+        reply['output'] = bounded(_text(exc.output) + _text(exc.stderr))
+        reply['error'] = ('command timed out; state is indeterminate; rollback completion is not confirmed. '
+                          'Run status/doctor before retrying; do not reinstall or remove state.')
+    except (Refusal, OSError, ValueError, TypeError, RecursionError) as exc:
+        reply['error'] = bounded(str(exc), 2048)
+    return reply
+
+
+def main(argv=None, *, stdin=None, stdout=None):
+    argv = sys.argv[1:] if argv is None else argv
+    stdin = sys.stdin.buffer if stdin is None else stdin
+    stdout = sys.stdout if stdout is None else stdout
+    operation = argv[0] if argv and argv[0] in ACTIONS else 'invalid'
+    try:
+        if len(argv) != 1 or operation == 'invalid':
+            raise Refusal('exactly one whitelisted operation is required; no options are accepted')
+        request = read_request(stdin)
+        # Production has no seams: fixed paths and actual runner only.
+        reply = handle(operation, request)
+    except (Refusal, OSError, ValueError, TypeError, RecursionError) as exc:
+        reply = {'ok': False, 'operation': operation, 'output': '', 'error': bounded(str(exc), 2048)}
+    stdout.write(json.dumps(reply, ensure_ascii=True, allow_nan=False) + '\n')
+    stdout.flush()
+    return 0 if reply['ok'] else 1
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    # Discard the caller's environment before any privileged child is started.
+    os.environ.clear()
+    os.environ.update(clean_environment())
+    raise SystemExit(main())

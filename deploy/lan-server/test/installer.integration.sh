@@ -54,6 +54,7 @@ make_bundle() {
   printf '#!/usr/bin/env node\n' >"$destination/payload/runtime/server/dist/src/cli.js"
   printf '#!/usr/bin/env node\n' >"$destination/payload/runtime/server/dist/src/admin-cli.js"
   printf '#!/usr/bin/env node\n' >"$destination/payload/runtime/server/dist/src/operations-cli.js"
+  printf '// disposable required runtime inventory fixture\n' >"$destination/payload/runtime/server/dist/src/repair-check-cli.js"
   printf 'export const SCHEMA_MIGRATIONS=[];\n' >"$destination/payload/runtime/server/dist/src/schema.js"
   printf '{"name":"@little-game-hub/server","type":"module"}\n' >"$destination/payload/runtime/server/package.json"
   cp -- "$repository"/server/migrations/*.sql "$destination/payload/runtime/server/migrations/"

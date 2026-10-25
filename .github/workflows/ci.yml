@@ -28,6 +28,31 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Test graphical host privileged boundaries (disposable fixtures)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          command -v gh
+          legacy_download="$RUNNER_TEMP/lgh-legacy-host-input"
+          mkdir -p "$legacy_download"
+          gh release download little-game-hub-host-v0.1.14-test.2 \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern 'little-game-hub-host_0.1.14+test.1792857358.cca07437bf75_amd64.deb' \
+            --dir "$legacy_download"
+          legacy_deb="$legacy_download/little-game-hub-host_0.1.14+test.1792857358.cca07437bf75_amd64.deb"
+          printf '%s  %s\n' '2b69f086d4554ad41b7acf42a4551d1b42e90657eb2dfa5e395c137e4f0040cb' "$legacy_deb" | sha256sum --check --strict
+          dpkg-deb --extract "$legacy_deb" "$legacy_download/extracted"
+          legacy_bundle="$legacy_download/extracted/usr/lib/little-game-hub-host/bundle"
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          root_fixture="/var/lib/lgh-installer-fixtures.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          test ! -e "$root_fixture"
+          sudo install -d -o 0 -g 0 -m 0700 "$root_fixture"
+          trap 'sudo rm -rf --one-file-system -- "$root_fixture"' EXIT
+          sudo env PATH="$PATH" \
+            LGH_TEST_LEGACY_BUNDLE="$legacy_bundle" \
+            LGH_TEST_PRIVILEGED_TMPDIR="$root_fixture" \
+            npm run test:ubuntu-host-admin
       - name: Test LAN installer
         run: sudo env PATH="$PATH" npm run test:lan-installer
       - run: npm run check:expo

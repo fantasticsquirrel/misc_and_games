@@ -1,18 +1,18 @@
-# Little Game Hub household LAN installer
+# Little Game Hub household LAN installers
 
-**Paired upgrade required:** this recovery/usability source uses wire protocol 2. Install matching reviewed app and server builds together; a protocol-1 app/server is rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
+**Current source: protocol 3.** Capture the Globe, Chess and Checkers require a matching protocol-3 app/server pair. Old protocol-1/2 clients are rejected. Installing new source does not replace an already downloaded APK, tarball or package.
 
-This is a reviewable **developer prerelease**, not a production release. It optionally enables Chess and Checkers between devices on one private household LAN; it does not provide internet matchmaking, a cloud relay, or a public server.
+## Current Ubuntu desktop setup
 
-## Capture the Globe: build a current bundle
+Use the [graphical Ubuntu host installer guide](../../docs/multiplayer/UBUNTU-HOST.md). The intended current delivery is one `little-game-hub-host_..._amd64.deb`: open it in Ubuntu App Center, approve installation, then open **Little Game Hub Host Setup** to review the detected LAN and install/update the actual server. The package supplies the current server runtime; no source build, manual archive extraction or terminal is required by the normal desktop flow.
 
-**The historical download below contains Chess and Checkers only. It cannot host Capture the Globe and does not contain the recovery/usability work.** The merged source includes Capture; a source merge does not update an existing tarball or APK.
+A newly built local package is not automatically a published release. Obtain the exact reviewed candidate and its checksum from its delivery report; do not use an older asset under a newer name. This remains a developer test prerelease, not production clearance.
 
-Build the current reviewed checkout with `./deploy/lan-server/make-bundle.sh ./artifacts`, then verify the generated checksum. The builder validates all three production game modules and the exact migration ledger; the extracted `payload/runtime/runtime-games.json` must include `capture-globe.conquest.v1`. Current bundles also include `payload/docs/QUICKSTART.md` and list their games/migrations in `payload/release.json`. The archive is a developer prerelease, not a signed production release. See [first-run and recovery help](../../docs/multiplayer/QUICKSTART.md).
+## Existing protocol-3 test release (October 18, 2026)
 
-No current signed Capture Android APK or replacement published LAN archive is claimed by this source change. Retain the previous archive for historical provenance; do not rename it as a Capture release.
+The GitHub prerelease `little-game-hub-lan-v0.1.14-test.1` contains the Capture/Chess/Checkers protocol-3 server archive `little-game-hub-lan-0.1.14-05abed1070c74da6.tar.gz`, its checksum, `ubuntu-host-handoff.zip`, and `Game-Hub-Test-v0.1.14-test.1.apk` with its checksum. Its server uses Node 22.23.3 and the terminal host panel. It predates the merged Node 22.23.4 refresh and the new graphical package. The APK is test-signed, not production-signed. Preserve these artifacts as historical test evidence; do not relabel them as the current package.
 
-## Historical Chess/Checkers download
+## Historical Chess/Checkers download (not for new Capture setup)
 
 These historical files are on `main`:
 
@@ -27,7 +27,9 @@ Expected archive SHA-256:
 
 The archive is stored as regular repository content with no Git LFS filter; it is not a Git LFS pointer. The checksum detects transfer corruption; it is not a publisher signature or a substitute for reviewing the source revision and delivery channel.
 
-## Supported guided installation
+## Historical archive installation (advanced; not the current desktop flow)
+
+The following instructions describe the old archive only. For new Ubuntu desktop setup, use the graphical package above.
 
 The supported automatic-prerequisite path is **Ubuntu 24.04 amd64 with systemd** on a real machine with one unambiguous hardware-backed RFC1918 IPv4 interface and default route. Containers, VMs, VPN/default virtual interfaces, public or ambiguous addresses, and changed host/network identity fail closed. Other Ubuntu/Debian systemd hosts must have the documented prerequisites installed manually; see [`deploy/lan-server/README.md`](../../deploy/lan-server/README.md).
 

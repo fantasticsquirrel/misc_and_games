@@ -24,9 +24,9 @@ Built with native React Native views through Expo SDK 56 — not a WebView. Both
 
 ## Optional household LAN server
 
-For first-run pairing, read-only viewing, saved-server resume, map help, and recovery, see the [household LAN quickstart](docs/multiplayer/QUICKSTART.md). The historical checked-in server archive is Chess/Checkers-only; Capture requires a freshly reviewed Capture-capable bundle and app build. Source updates do not update installed artifacts.
+For **Ubuntu 24.04 amd64 desktop**, use the [graphical Ubuntu host installer](docs/multiplayer/UBUNTU-HOST.md): open the current `.deb`, install it, then open **Little Game Hub Host Setup** to review and set up or update the server. No source build or terminal is needed in the normal desktop flow. Administrator approval and deliberate phone pairing remain required.
 
-The [guided LAN installer and checksum](installers/lan/README.md) are published for review as a developer prerelease. The documented automatic-prerequisite path is Ubuntu 24.04 amd64 with systemd; publication does not clear the physical-device, network/firewall, dependency-advisory, deployment, or production-release gates.
+For pairing, read-only viewing, saved-server resume, map help and recovery, see the [household LAN quickstart](docs/multiplayer/QUICKSTART.md). The [download/version index](installers/lan/README.md) distinguishes the current package, the October 18 protocol-3 test pair and the historical Chess/Checkers-only archive. Source changes do not update installed artifacts. These remain developer test candidates; physical-device, network/firewall, dependency-advisory and release gates are not waived.
 
 ## Develop
 

@@ -8,12 +8,12 @@ Capture the Globe, Chess and Checkers can use a separate household server. Offli
 
 1. Use an app build and server bundle made from the reviewed Capture-capable source. The older `0.1.14-926a301e4981a871` download is **Chess/Checkers only**. Updating source does not update a previously installed APK or server archive.
 2. Keep the host's address stable, preferably with a DHCP reservation configured by the household administrator. This installer deliberately refuses an ambiguous interface, VPN/default virtual interface, public address, changed network, or changed machine identity.
-3. Build and verify the current bundle using `deploy/lan-server/README.md` in the source repository. Review its `payload/release.json` provenance and `payload/runtime/runtime-games.json`; Capture requires `capture-globe.conquest.v1`. Run `Install install` only after reviewing its host/network prompt. Package provisioning has its own separate approval.
+3. On Ubuntu 24.04 amd64 desktop, use the [graphical host package](UBUNTU-HOST.md). Open **Little Game Hub Host Setup**, check this computer, review its detected private LAN and choose Set up/Update. Missing official prerequisites need separate explicit approval. Advanced archive builds and terminal installation remain documented in `deploy/lan-server/README.md`; they are not required by the normal desktop flow.
 4. A production release still needs two installed Android devices and clean-host tests. Browser previews and these instructions do not establish those results.
 
 ## Pair each phone once
 
-On the installed host, run:
+In **Little Game Hub Host**, choose **Pair a phone** and enter the player/device name. The code is shown only in a local temporary dialog. The advanced terminal equivalent is:
 
 ```sh
 sudo /usr/local/sbin/little-game-hub status
