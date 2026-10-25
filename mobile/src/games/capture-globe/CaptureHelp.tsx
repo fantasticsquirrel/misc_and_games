@@ -3,7 +3,7 @@ import { getCaptureMap, type CaptureMapId, type CaptureTerritoryState } from '@l
 import { Copy } from '../../components/ui';
 
 export function CaptureHelp(){return <>
-  <Copy>Untimed conquest for 2–8 human and computer seats. Eliminate every other active seat to win. Two-seat games also have sixteen nonattacking neutral buffers.</Copy>
+  <Copy>Untimed conquest for 2–8 human and computer seats. Eliminate every other active seat to win. Two-seat games also have nonattacking neutral buffers: 14 on Earth (Classic), 16 on the other maps.</Copy>
   <Copy accessibilityRole="header" style={{fontWeight:'900'}}>Your first turn</Copy>
   <Copy>Find your seat number and color beside the turn controls. S1 means Seat 1, not one troop; the separate number is the troop count. N means neutral. The current phase tells you what a territory tap will do.</Copy>
   <Copy>1. Cards: at the start, tap Deploy troops if you have no valid trade. With cards, Review trades lets you trade a valid set first. Five or more cards require a trade.</Copy>

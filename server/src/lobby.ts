@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { transaction } from './database.js';
 import { DISCOVERY_PAGE_SIZE, validateDiscoveryCursor, type DiscoveryCursor } from './discovery.js';
 import { DomainError } from './errors.js';
+import { requireCaptureMapSupport, type SupportedCaptureMaps } from './map-compatibility.js';
 import { IdentityService } from './identity.js';
 import { authoritativeGameSettings, GameRegistry } from './modules.js';
 import {
@@ -67,9 +68,10 @@ export class LobbyService {
     if (roomCodeTtlMs < 60_000 || roomCodeTtlMs > 24 * 60 * 60 * 1_000) throw new Error('Invalid room-code TTL');
   }
 
-  async createRoom(sessionToken: string, gameId: string, settings: JsonValue): Promise<CreatedRoom> {
+  async createRoom(sessionToken: string, gameId: string, settings: JsonValue, supportedMaps: SupportedCaptureMaps = []): Promise<CreatedRoom> {
     const module = this.registry.get(gameId);
     const authoritativeSettings = authoritativeGameSettings(module, settings);
+    requireCaptureMapSupport(gameId, authoritativeSettings, supportedMaps);
     const roomCode = createRoomCode();
     const roomId = randomId();
     await transaction(this.pool, async client => {
@@ -96,18 +98,18 @@ export class LobbyService {
       );
       await this.identities.assertSessionCurrent(client, session.sessionId);
     });
-    return { roomCode, room: await this.getRoom(sessionToken, roomId) };
+    return { roomCode, room: await this.getRoom(sessionToken, roomId, supportedMaps) };
   }
 
-  async joinRoom(sessionToken: string, roomCode: string, mode: RoomJoinMode = 'player'): Promise<RoomView> {
+  async joinRoom(sessionToken: string, roomCode: string, mode: RoomJoinMode = 'player', supportedMaps: SupportedCaptureMaps = []): Promise<RoomView> {
     if (mode !== 'player' && mode !== 'viewer') throw new DomainError('invalid-request', 400);
     if (!validRoomCode(roomCode)) throw new DomainError('invalid-room-code', 404);
     const roomId = await transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
       const result = await client.query<{
-        id: string; status: string; expired: boolean; max_members: number; max_seats: number; game_id: string;
+        id: string; status: string; expired: boolean; max_members: number; max_seats: number; game_id: string; settings: JsonValue;
       }>(
-        `SELECT id, status, max_members, max_seats, game_id, code_expires_at <= clock_timestamp() AS expired
+        `SELECT id, status, max_members, max_seats, game_id, settings, code_expires_at <= clock_timestamp() AS expired
            FROM rooms WHERE code_hash = $1 FOR UPDATE`,
         [this.hasher.hash('room', roomCode)],
       );
@@ -115,6 +117,7 @@ export class LobbyService {
       if (!room) throw new DomainError('invalid-room-code', 404);
       if (room.expired) throw new DomainError('room-code-expired', 410);
       if (room.status === 'closed') throw new DomainError('room-not-joinable', 409);
+      requireCaptureMapSupport(room.game_id, room.settings, supportedMaps);
       if (mode === 'viewer' && this.registry.get(room.game_id).manifest.spectatorPolicy !== 'allowed') {
         throw new DomainError('spectating-forbidden', 403);
       }
@@ -150,11 +153,11 @@ export class LobbyService {
       await this.identities.assertSessionCurrent(client, session.sessionId);
       return room.id;
     });
-    return this.getRoom(sessionToken, roomId);
+    return this.getRoom(sessionToken, roomId, supportedMaps);
   }
 
   /** Explicitly continue watching a committed rematch; this never transfers a player seat. */
-  async watchRematch(sessionToken: string, sourceMatchId: string): Promise<RoomView> {
+  async watchRematch(sessionToken: string, sourceMatchId: string, supportedMaps: SupportedCaptureMaps = []): Promise<RoomView> {
     const roomId = await transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
       const source = await client.query<{ room_id: string }>('SELECT room_id FROM matches WHERE id = $1', [sourceMatchId]);
@@ -176,12 +179,13 @@ export class LobbyService {
       if (member.rows[0].role !== 'viewer') throw new DomainError('membership-mode-conflict', 409);
       const rematchId = linked.rows[0]?.rematch_match_id;
       if (!rematchId) throw new DomainError('rematch-unavailable', 409);
-      const target = await client.query<{ id: string; status: string; game_id: string; max_members: number; max_seats: number }>(
-        `SELECT r.id, r.status, r.game_id, r.max_members, r.max_seats FROM rooms r JOIN matches m ON m.room_id = r.id
+      const target = await client.query<{ id: string; status: string; game_id: string; max_members: number; max_seats: number; settings: JsonValue }>(
+        `SELECT r.id, r.status, r.game_id, r.max_members, r.max_seats, r.settings FROM rooms r JOIN matches m ON m.room_id = r.id
           WHERE m.id = $1 FOR UPDATE OF r`, [rematchId],
       );
       const room = target.rows[0];
       if (!room || room.status === 'closed') throw new DomainError('room-not-joinable', 409);
+      requireCaptureMapSupport(room.game_id, room.settings, supportedMaps);
       if (this.registry.get(room.game_id).manifest.spectatorPolicy !== 'allowed') throw new DomainError('spectating-forbidden', 403);
       const existing = await client.query<{ active: boolean; role: RoomRole }>(
         'SELECT active, role FROM room_members WHERE room_id = $1 AND player_id = $2 FOR UPDATE',
@@ -210,14 +214,14 @@ export class LobbyService {
       await this.identities.assertSessionCurrent(client, session.sessionId);
       return room.id;
     });
-    return this.getRoom(sessionToken, roomId);
+    return this.getRoom(sessionToken, roomId, supportedMaps);
   }
 
-  async claimSeat(sessionToken: string, roomId: string, seatIndex: number): Promise<RoomView> {
+  async claimSeat(sessionToken: string, roomId: string, seatIndex: number, supportedMaps: SupportedCaptureMaps = []): Promise<RoomView> {
     if (!Number.isInteger(seatIndex) || seatIndex < 0 || seatIndex >= 16) throw new DomainError('seat-out-of-range', 400);
     await transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
-      const room = await this.#lockLobby(client, roomId);
+      const room = await this.#lockLobby(client, roomId, supportedMaps);
       await this.#lockMembership(client, roomId, session.playerId);
       if (seatIndex >= room.max_seats) throw new DomainError('seat-out-of-range', 400);
       const ownSeat = await client.query<{ seat_index: number }>(
@@ -244,7 +248,7 @@ export class LobbyService {
       );
       await this.identities.assertSessionCurrent(client, session.sessionId);
     });
-    return this.getRoom(sessionToken, roomId);
+    return this.getRoom(sessionToken, roomId, supportedMaps);
   }
 
   async setComputerSeat(
@@ -252,6 +256,7 @@ export class LobbyService {
     roomId: string,
     seatIndex: number,
     level: 1 | 2 | 3 | 4 | 5 | null,
+    supportedMaps: SupportedCaptureMaps = [],
   ): Promise<RoomView> {
     if (!Number.isInteger(seatIndex) || seatIndex < 0 || seatIndex >= 16
       || !(level === null || (Number.isInteger(level) && level >= 1 && level <= 5))) {
@@ -259,7 +264,7 @@ export class LobbyService {
     }
     await transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
-      const room = await this.#lockLobby(client, roomId);
+      const room = await this.#lockLobby(client, roomId, supportedMaps);
       await this.#lockMembership(client, roomId, session.playerId);
       if (room.host_player_id !== session.playerId) throw new DomainError('host-required', 403);
       if (seatIndex >= room.max_seats) throw new DomainError('seat-out-of-range', 400);
@@ -288,13 +293,13 @@ export class LobbyService {
       }
       await this.identities.assertSessionCurrent(client, session.sessionId);
     });
-    return this.getRoom(sessionToken, roomId);
+    return this.getRoom(sessionToken, roomId, supportedMaps);
   }
 
-  async setReady(sessionToken: string, roomId: string, ready: boolean): Promise<RoomView> {
+  async setReady(sessionToken: string, roomId: string, ready: boolean, supportedMaps: SupportedCaptureMaps = []): Promise<RoomView> {
     await transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
-      await this.#lockLobby(client, roomId);
+      await this.#lockLobby(client, roomId, supportedMaps);
       await this.#lockMembership(client, roomId, session.playerId);
       const seat = await client.query(
         'SELECT 1 FROM room_seats WHERE room_id = $1 AND player_id = $2 FOR SHARE',
@@ -307,13 +312,13 @@ export class LobbyService {
       );
       await this.identities.assertSessionCurrent(client, session.sessionId);
     });
-    return this.getRoom(sessionToken, roomId);
+    return this.getRoom(sessionToken, roomId, supportedMaps);
   }
 
-  async startMatch(sessionToken: string, roomId: string): Promise<{ readonly matchId: string; readonly revision: 0 }> {
+  async startMatch(sessionToken: string, roomId: string, supportedMaps: SupportedCaptureMaps = []): Promise<{ readonly matchId: string; readonly revision: 0 }> {
     return transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
-      const room = await this.#lockLobby(client, roomId);
+      const room = await this.#lockLobby(client, roomId, supportedMaps);
       await this.#lockMembership(client, roomId, session.playerId);
       if (room.host_player_id !== session.playerId) throw new DomainError('host-required', 403);
       const seats = await client.query<{
@@ -556,7 +561,7 @@ export class LobbyService {
     });
   }
 
-  async getRoom(sessionToken: string, roomId: string): Promise<RoomView> {
+  async getRoom(sessionToken: string, roomId: string, supportedMaps: SupportedCaptureMaps = []): Promise<RoomView> {
     return transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
       const membership = await client.query(
@@ -564,13 +569,13 @@ export class LobbyService {
         [roomId, session.playerId],
       );
       if (!membership.rowCount) throw new DomainError('membership-required', 403);
-      const view = await this.#roomView(client, roomId);
+      const view = await this.#roomView(client, roomId, supportedMaps);
       await this.identities.assertSessionCurrent(client, session.sessionId);
       return view;
     });
   }
 
-  async #lockLobby(client: PoolClient, roomId: string): Promise<{
+  async #lockLobby(client: PoolClient, roomId: string, supportedMaps: SupportedCaptureMaps): Promise<{
     id: string; status: string; host_player_id: string; min_seats: number; max_seats: number;
     game_id: string; settings: JsonValue;
   }> {
@@ -585,6 +590,7 @@ export class LobbyService {
     const room = result.rows[0];
     if (!room) throw new DomainError('room-not-found', 404);
     if (room.status !== 'lobby') throw new DomainError('room-not-joinable', 409);
+    requireCaptureMapSupport(room.game_id, room.settings, supportedMaps);
     return room;
   }
 
@@ -597,17 +603,18 @@ export class LobbyService {
     if (result.rows[0].role === 'viewer') throw new DomainError('viewer-read-only', 403);
   }
 
-  async #roomView(client: PoolClient, roomId: string): Promise<RoomView> {
+  async #roomView(client: PoolClient, roomId: string, supportedMaps: SupportedCaptureMaps): Promise<RoomView> {
     const roomResult = await client.query<{
       id: string; game_id: string; status: RoomView['status']; host_player_id: string;
-      min_seats: number; max_seats: number; match_id: string | null;
+      min_seats: number; max_seats: number; match_id: string | null; settings: JsonValue;
     }>(
-      `SELECT r.id, r.game_id, r.status, r.host_player_id, r.min_seats, r.max_seats, mt.id AS match_id
+      `SELECT r.id, r.game_id, r.status, r.host_player_id, r.min_seats, r.max_seats, r.settings, mt.id AS match_id
          FROM rooms r LEFT JOIN matches mt ON mt.room_id = r.id WHERE r.id = $1`,
       [roomId],
     );
     const room = roomResult.rows[0];
     if (!room) throw new DomainError('room-not-found', 404);
+    requireCaptureMapSupport(room.game_id, room.settings, supportedMaps);
     const members = await client.query<{
       player_id: string; display_name: string; role: RoomRole; ready: boolean;
       seat_index: number | null; actor_id: string | null;

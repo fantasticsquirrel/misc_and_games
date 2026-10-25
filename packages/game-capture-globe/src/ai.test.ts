@@ -148,3 +148,11 @@ test.each([1,2,3,4,5] as const)('level %i fortification never overfills a near-c
   const result=applyCaptureAction(state,actor,decision.action,{commandId:'cap_fortify',nowMs:0,random});expect(result.accepted).toBe(true);
   if(result.accepted)expect(validateCaptureState(result.state).valid).toBe(true);
 });
+
+test.each([1,2,3,4,5] as const)('level %i runs a bounded valid classic Earth turn without changing its map identity',level=>{
+  const state=createCaptureGame({mapId:'earth-classic-v1',seed:991},['seat_1','seat_2','seat_3'],{random});
+  const result=runCaptureAiTurn(state,'seat_1',level,'earth-bounded');
+  expect(result.actions).toBeGreaterThan(0);expect(result.actions).toBeLessThanOrEqual(CAPTURE_AI_BUDGETS[level].maxTurnActions);
+  expect(result.state.mapId).toBe('earth-classic-v1');expect(Object.keys(result.state.territories)).toHaveLength(42);
+  expect(validateCaptureState(result.state).valid).toBe(true);
+});

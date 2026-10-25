@@ -4,6 +4,7 @@ import type { Pool, PoolClient } from 'pg';
 import { transaction } from './database.js';
 import { DISCOVERY_PAGE_SIZE, validateDiscoveryCursor, type DiscoveryCursor } from './discovery.js';
 import { DomainError } from './errors.js';
+import { requirePersistedCaptureMapSupport, type SupportedCaptureMaps } from './map-compatibility.js';
 import { IdentityService, type AuthenticatedSession } from './identity.js';
 import type { RoomRole } from './lobby.js';
 import { authoritativeGameSettings, GameRegistry, type RegisteredGameModule } from './modules.js';
@@ -124,12 +125,13 @@ export class MatchCoordinator {
     readonly hasher: SecretHasher,
   ) {}
 
-  async executeAction(sessionToken: string, command: ClientCommand): Promise<CommandResponse> {
+  async executeAction(sessionToken: string, command: ClientCommand, supportedMaps: SupportedCaptureMaps = []): Promise<CommandResponse> {
     if (command.protocolVersion !== PROTOCOL_VERSION) throw new DomainError('unsupported-protocol-version', 400);
     return transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
       const match = await this.#lockMatch(client, command.matchId);
       const viewer = await this.#authorizeViewer(client, match, session, true);
+      requirePersistedCaptureMapSupport(match.game_id, match.canonical_state, supportedMaps);
       if (viewer.kind !== 'actor') throw new DomainError('match-membership-required', 403);
       const payloadHash = this.hasher.hash('command', stableJson({
         protocolVersion: command.protocolVersion,
@@ -233,7 +235,7 @@ export class MatchCoordinator {
     });
   }
 
-  async advanceComputers(sessionToken: string, command: ComputerAdvanceCommand): Promise<BotAdvanceResponse> {
+  async advanceComputers(sessionToken: string, command: ComputerAdvanceCommand, supportedMaps: SupportedCaptureMaps = []): Promise<BotAdvanceResponse> {
     if (command.protocolVersion !== PROTOCOL_VERSION) throw new DomainError('unsupported-protocol-version', 400);
     return transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
@@ -241,6 +243,7 @@ export class MatchCoordinator {
       // Advancing a computer mutates the match. Spectators may observe the
       // projected state, but only a durable human seat may explicitly drive it.
       const viewer = await this.#authorizeViewer(client, match, session, true);
+      requirePersistedCaptureMapSupport(match.game_id, match.canonical_state, supportedMaps);
       const payloadHash = this.hasher.hash('command', stableJson(command));
       const receipt = await client.query<{ payload_hash: string; response: BotAdvanceResponse }>(
         `SELECT payload_hash, response FROM bot_advance_receipts
@@ -357,13 +360,14 @@ export class MatchCoordinator {
     });
   }
 
-  async getMatchView(sessionToken: string, matchId: string, sinceRevision = 0): Promise<MatchView> {
+  async getMatchView(sessionToken: string, matchId: string, sinceRevision = 0, supportedMaps: SupportedCaptureMaps = []): Promise<MatchView> {
     if (!Number.isSafeInteger(sinceRevision) || sinceRevision < 0) throw new DomainError('invalid-revision', 400);
     return transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
       const match = await this.#readMatch(client, matchId);
       if (sinceRevision > match.revision) throw new DomainError('invalid-revision', 409);
       const viewer = await this.#authorizeViewer(client, match, session, false);
+      requirePersistedCaptureMapSupport(match.game_id, match.canonical_state, supportedMaps);
       const module = this.#moduleForMatch(match);
       const decoded = module.deserializeState(match.canonical_state);
       if (!decoded.valid) throw new Error('Persisted match state failed module validation');

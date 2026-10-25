@@ -1,4 +1,4 @@
-export type CaptureMapId = 'globe' | 'archipelago' | 'ringlands' | 'ringlands-v2' | 'ringlands-v3' | 'meridian-reach-v1' | 'shattered-reaches-v1';
+export type CaptureMapId = 'earth-classic-v1' | 'globe' | 'archipelago' | 'ringlands' | 'ringlands-v2' | 'ringlands-v3' | 'meridian-reach-v1' | 'shattered-reaches-v1';
 export type CaptureSymbol = 'chevron' | 'diamond' | 'circle' | 'wild';
 export type CapturePhase = 'trade' | 'deploy' | 'attack' | 'occupy' | 'fortify' | 'completed';
 export type CaptureAiLevel = 1 | 2 | 3 | 4 | 5;
@@ -34,6 +34,8 @@ export interface CaptureMapDefinition {
   readonly height: 620;
   readonly territories: readonly CaptureTerritoryDefinition[];
   readonly regions: readonly CaptureRegionDefinition[];
+  /** Optional water-only paths keyed by sorted endpoint IDs joined with ':'. Separate segments support map-edge wraps. */
+  readonly routeGeometry?: Readonly<Record<string, readonly (readonly CapturePoint[])[]>>;
   /** Only non-land connections rendered as dashed sea routes. */
   readonly routes: readonly (readonly [string, string])[];
 }

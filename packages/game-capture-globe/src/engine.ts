@@ -22,7 +22,7 @@ export const CAPTURE_INITIAL_TROOPS: Readonly<Record<number,number>> = {
 };
 
 const ACTOR=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-const MAP_IDS:readonly CaptureMapId[]=['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1'];
+const MAP_IDS:readonly CaptureMapId[]=['earth-classic-v1','globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1'];
 const SYMBOLS:readonly CaptureSymbol[]=['chevron','diamond','circle','wild'];
 const PHASES= ['trade','deploy','attack','occupy','fortify','completed'] as const;
 
@@ -54,7 +54,7 @@ function shuffle<T>(items:readonly T[],seed:number,random?:RandomSource):{items:
 export function captureCards(mapId:CaptureMapId):CaptureCard[]{
   const map=getCaptureMap(mapId);
   const cards=map.territories.map((territory,index):CaptureCard=>({id:index,territoryId:territory.id,symbol:['chevron','diamond','circle'][index%3] as CaptureSymbol}));
-  cards.push({id:48,territoryId:null,symbol:'wild'},{id:49,territoryId:null,symbol:'wild'});
+  cards.push({id:map.territories.length,territoryId:null,symbol:'wild'},{id:map.territories.length+1,territoryId:null,symbol:'wild'});
   return cards;
 }
 
@@ -89,15 +89,16 @@ function beginTurn(state:CaptureState,index:number,turnNumber=state.turnNumber):
 
 export function createCaptureGame(settings:CaptureSettings,seats:readonly string[],context:CreateGameContext):CaptureState{
   if(!settingsValid(settings)||seats.length<2||seats.length>8||new Set(seats).size!==seats.length||seats.some(seat=>!ACTOR.test(seat)||seat===CAPTURE_NEUTRAL_ACTOR))throw new Error('Invalid Capture the Globe setup');
+  // Omitted map IDs in historical LAN rooms/rematches still mean the immutable legacy board.
   const mapId=settings.mapId??'globe',map=getCaptureMap(mapId),random=trustedRandom(context);
   const seed=(settings.seed??(context.random.integer(0xffffffff)+1))>>>0;
   const first=(settings.firstSeatIndex??0)%seats.length;
   const shuffled=shuffle(map.territories.map(territory=>territory.id),seed,random);
   const owners:string[]=[];
   if(seats.length===2){
-    for(let index=0;index<48;index+=1)owners.push(index%3===2?CAPTURE_NEUTRAL_ACTOR:seats[(Math.floor(index/3)+first)%2]!);
+    for(let index=0;index<map.territories.length;index+=1)owners.push(index%3===2?CAPTURE_NEUTRAL_ACTOR:seats[(Math.floor(index/3)+first)%2]!);
   }else{
-    for(let index=0;index<48;index+=1)owners.push(seats[(index+first)%seats.length]!);
+    for(let index=0;index<map.territories.length;index+=1)owners.push(seats[(index+first)%seats.length]!);
   }
   const territories:Record<string,CaptureTerritoryState>={};
   shuffled.items.forEach((id,index)=>{territories[id]={owner:owners[index]!,troops:1};});
@@ -114,7 +115,7 @@ export function createCaptureGame(settings:CaptureSettings,seats:readonly string
 }
 
 function validCard(value:unknown,mapId:CaptureMapId):value is CaptureCard{
-  if(!object(value)||!exact(value,['id','territoryId','symbol'])||!integer(value.id,0,49)||!SYMBOLS.includes(value.symbol as CaptureSymbol))return false;
+  if(!object(value)||!exact(value,['id','territoryId','symbol'])||!integer(value.id,0,getCaptureMap(mapId).territories.length+1)||!SYMBOLS.includes(value.symbol as CaptureSymbol))return false;
   const canonical=captureCards(mapId)[Number(value.id)];
   return !!canonical&&value.territoryId===canonical.territoryId&&value.symbol===canonical.symbol;
 }
@@ -141,7 +142,7 @@ export function validateCaptureState(candidate:unknown):StateValidation<CaptureS
   }
   if(candidate.winner!==null&&!actorIds.includes(candidate.winner as string))return{valid:false,issues:[{code:'invalid-capture-winner'}]};
   const territoryEntries=Object.entries(candidate.territories);
-  if(territoryEntries.length!==48||territoryEntries.some(([id])=>!map.territories.some(territory=>territory.id===id)))return{valid:false,issues:[{code:'invalid-capture-territories'}]};
+  if(territoryEntries.length!==map.territories.length||territoryEntries.some(([id])=>!map.territories.some(territory=>territory.id===id)))return{valid:false,issues:[{code:'invalid-capture-territories'}]};
   const territories:Record<string,CaptureTerritoryState>={};
   for(const [id,value] of territoryEntries){
     const pendingDestination=candidate.phase==='occupy'&&object(candidate.pendingOccupation)&&candidate.pendingOccupation.to===id;
@@ -156,7 +157,7 @@ export function validateCaptureState(candidate:unknown):StateValidation<CaptureS
   if((candidate.phase==='occupy')!==(pending!==null)||(candidate.phase==='completed')!==(candidate.winner!==null))return{valid:false,issues:[{code:'invalid-capture-phase'}]};
   if(!candidate.resignedActors.every(actor=>typeof actor==='string'&&actorIds.includes(actor))||new Set(candidate.resignedActors).size!==candidate.resignedActors.length)return{valid:false,issues:[{code:'invalid-capture-resignations'}]};
   const cards=[...players.flatMap(player=>player.cards),...candidate.deck,...candidate.discard];
-  if(cards.length!==50||!cards.every(card=>validCard(card,mapId))||new Set(cards.map(card=>(card as CaptureCard).id)).size!==50)return{valid:false,issues:[{code:'invalid-capture-cards'}]};
+  if(cards.length!==map.territories.length+2||!cards.every(card=>validCard(card,mapId))||new Set(cards.map(card=>(card as CaptureCard).id)).size!==map.territories.length+2)return{valid:false,issues:[{code:'invalid-capture-cards'}]};
   const state:CaptureState={mapId,players,territories,turnIndex:candidate.turnIndex as number,phase:candidate.phase as CaptureState['phase'],resumePhase:candidate.resumePhase as CaptureState['resumePhase'],
     reinforcements:candidate.reinforcements as number,pendingOccupation:pending===null?null:{from:pending.from as string,to:pending.to as string,minimum:pending.minimum as number,maximum:pending.maximum as number},
     conqueredThisTurn:candidate.conqueredThisTurn,fortifiedThisTurn:candidate.fortifiedThisTurn,tradeCount:candidate.tradeCount as number,cardBonusesThisTurn:candidate.cardBonusesThisTurn as number,
@@ -256,7 +257,7 @@ export function applyCaptureAction(state:CaptureState,actorId:string,action:Capt
   if(!object(action)||typeof action.type!=='string')return reject('invalid-action');
   const player=state.players[state.turnIndex]!;
   if(action.type==='trade'){
-    if(state.phase!=='trade'||!exact(action as unknown as Record<string,unknown>,['type','cardIds','bonusTerritoryId'])||!Array.isArray(action.cardIds)||action.cardIds.length!==3||!action.cardIds.every(id=>integer(id,0,49))
+    if(state.phase!=='trade'||!exact(action as unknown as Record<string,unknown>,['type','cardIds','bonusTerritoryId'])||!Array.isArray(action.cardIds)||action.cardIds.length!==3||!action.cardIds.every(id=>integer(id,0,getCaptureMap(state.mapId).territories.length+1))
       ||!(action.bonusTerritoryId===null||typeof action.bonusTerritoryId==='string'))return reject('invalid-action');
     const selected=action.cardIds.map(id=>player.cards.find(card=>card.id===id));if(selected.some(card=>!card)||!isCaptureTradeSet(selected as CaptureCard[]))return reject('invalid-trade');
     const cards=selected as CaptureCard[],ids=new Set(cards.map(card=>card.id)),reward=tradeReward(state.tradeCount);

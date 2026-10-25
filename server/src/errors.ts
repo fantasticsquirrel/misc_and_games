@@ -23,6 +23,7 @@ export type ErrorCode =
   | 'computer-seats-not-supported'
   | 'active-match-requires-resign'
   | 'game-not-supported'
+  | 'game-update-required'
   | 'invalid-game-settings'
   | 'match-not-found'
   | 'rematch-unavailable'

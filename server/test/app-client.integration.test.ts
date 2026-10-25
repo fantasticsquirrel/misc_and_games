@@ -256,11 +256,12 @@ class HttpsClientTransport implements RequestTransport {
   readonly actionBodies:unknown[]=[];readonly commandBodies:unknown[]=[];readonly leaveBodies:unknown[]=[];readonly botBodies:unknown[]=[];
   constructor(public origin:string,readonly ca:Buffer){}
   async request(request:Parameters<RequestTransport['request']>[0]):Promise<TransportResponse>{
+    const pathname = new URL(request.path, 'https://localhost').pathname;
     const response=await httpsJson({origin:this.origin,ca:this.ca,method:request.method,path:request.path,token:request.token,body:request.body});
-    if(request.path.endsWith('/actions')){this.actionBodies.push(request.body);if(this.dropNextActionAck){this.dropNextActionAck=false;throw new Error('simulated lost ACK');}}
-    if(request.path.endsWith('/commands')){this.commandBodies.push(request.body);if(this.dropNextCommandAck){this.dropNextCommandAck=false;throw new Error('simulated lost lifecycle ACK');}}
-    if(request.path.endsWith('/computers/advance')){this.botBodies.push(request.body);if(this.dropNextBotAck){this.dropNextBotAck=false;throw new Error('simulated lost computer ACK');}}
-    if(request.path.endsWith('/leave')){this.leaveBodies.push(request.body);if(this.dropNextLeaveAck){this.dropNextLeaveAck=false;throw new Error('simulated lost leave ACK');}}
+    if(pathname.endsWith('/actions')){this.actionBodies.push(request.body);if(this.dropNextActionAck){this.dropNextActionAck=false;throw new Error('simulated lost ACK');}}
+    if(pathname.endsWith('/commands')){this.commandBodies.push(request.body);if(this.dropNextCommandAck){this.dropNextCommandAck=false;throw new Error('simulated lost lifecycle ACK');}}
+    if(pathname.endsWith('/computers/advance')){this.botBodies.push(request.body);if(this.dropNextBotAck){this.dropNextBotAck=false;throw new Error('simulated lost computer ACK');}}
+    if(pathname.endsWith('/leave')){this.leaveBodies.push(request.body);if(this.dropNextLeaveAck){this.dropNextLeaveAck=false;throw new Error('simulated lost leave ACK');}}
     return {status:response.status,body:response.body};
   }
   cancelAll(){}

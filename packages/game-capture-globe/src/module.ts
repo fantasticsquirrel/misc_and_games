@@ -33,7 +33,7 @@ export const captureGlobeGameModule:GameModule<
   computerActionBudget(level:CaptureAiLevel):number;
 }={
   manifest:{gameId:CAPTURE_GLOBE_GAME_ID,moduleVersion:'1.0.0',rulesVersion:'conquest-1',stateSchemaVersion:'1',playerCount:{min:2,max:8},spectatorPolicy:'allowed',
-    clientCapabilities:['capture-map','capture-conquest-v1','private-hands','computer-seats','module-resignation','server-seeded-rng']},
+    clientCapabilities:['capture-earth-classic-v1','capture-map','capture-conquest-v1','private-hands','computer-seats','module-resignation','server-seeded-rng']},
   migrations:[],
   createGame:createCaptureGame,
   deserializeState(candidate){

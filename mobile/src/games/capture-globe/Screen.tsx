@@ -34,7 +34,7 @@ import { captureGlobeSessionCodec, type CaptureSeatOption } from './session';
 type Dialog='actions'|'details'|'help'|'new'|'cards'|'resign'|'handoff'|{type:'deploy';territoryId:string;amount:number}|{type:'attack';from:string;to:string;amount:number}|{type:'occupy';amount:number}|{type:'fortify';from:string;to:string;amount:number}|null;
 type Session={state:CaptureState;seats:readonly CaptureSeatOption[];selected:string|null;inspected:string|null;dialog:Dialog;held:boolean;running:boolean;message:string;battle?:CaptureBattleFeedback|null;error?:string|null};
 const LEVEL_NAMES=['Novice','Cautious','Tactical','Strategic','Expert'] as const;
-const MAP_NAMES:{id:CaptureMapId;name:string}[]=[{id:'globe',name:'Atlas Front'},{id:'archipelago',name:'Far Archipelagos'},{id:'meridian-reach-v1',name:'Meridian Reach'},{id:'shattered-reaches-v1',name:'Shattered Reaches'}];
+const MAP_NAMES:{id:CaptureMapId;name:string}[]=[{id:'earth-classic-v1',name:'Earth (Classic)'},{id:'archipelago',name:'Far Archipelagos'},{id:'meridian-reach-v1',name:'Meridian Reach'},{id:'shattered-reaches-v1',name:'Shattered Reaches'}];
 const LEVEL_HELP=['Explores random legal moves.','Protects weak borders and attacks clear advantages.','Uses battle odds to press favorable attacks.','Targets regions and reinforces frontiers.','Compares top attacks with independent simulations.'] as const;
 const PHASE_NAMES={trade:'Cards',deploy:'Deploy',attack:'Attack',occupy:'Move troops',fortify:'Fortify',completed:'Complete'} as const;
 const random={integer:(max:number)=>Math.floor(Math.random()*max)};
@@ -50,7 +50,7 @@ function Choice({label,selected,onPress}:{label:string;selected:boolean;onPress:
   style={[styles.choice,selected&&styles.choiceSelected]}><Copy style={{fontWeight:selected?'900':'600'}}>{selected?'✓ ':''}{label}</Copy></Pressable>;}
 
 function Setup({initialSeats,mapId,onStart,onCancel,onNetwork}:{initialSeats:readonly CaptureSeatOption[];mapId:CaptureMapId;onStart:(seats:readonly CaptureSeatOption[],mapId:CaptureMapId)=>void;onCancel:()=>void;onNetwork?:()=>void}){
-  const [seats,setSeats]=useState(()=>initialSeats.map(seat=>({...seat}))),[map,setMap]=useState<CaptureMapId>(mapId.startsWith('ringlands')?'meridian-reach-v1':mapId);
+  const [seats,setSeats]=useState(()=>initialSeats.map(seat=>({...seat}))),[map,setMap]=useState<CaptureMapId>(mapId==='globe'?'earth-classic-v1':mapId.startsWith('ringlands')?'meridian-reach-v1':mapId);
   const resize=(count:number)=>setSeats(current=>Array.from({length:count},(_,index)=>current[index]??{kind:index===0?'human':'computer',level:3}));
   const update=(index:number,next:CaptureSeatOption)=>setSeats(current=>current.map((seat,i)=>i===index?next:seat));
   return <>
@@ -73,7 +73,7 @@ function connectedTargets(state:CaptureState,actorId:string,from:string):string[
 export default function CaptureGlobeScreen({store,data,registerSession,multiplayer}:GameProps){
   const saved=readSavedGame(data.sessions,captureGlobeSessionCodec),[remote,setRemote]=useState(false);
   const [screenSize,setScreenSize]=useState({width:0,height:0}),[mapControlsShown,setMapControlsShown]=useState(false);
-  const [session,setSession]=useState<Session>(()=>{const seats=saved?.seats??defaultSeats(),state=saved?.state??newState(seats,'globe'),turn=currentCaptureActor(state),computer=turn?seats[state.players.findIndex(player=>player.actorId===turn)]?.kind==='computer':false;
+  const [session,setSession]=useState<Session>(()=>{const seats=saved?.seats??defaultSeats(),state=saved?.state??newState(seats,'earth-classic-v1'),turn=currentCaptureActor(state),computer=turn?seats[state.players.findIndex(player=>player.actorId===turn)]?.kind==='computer':false;
     return{state,seats,selected:null,inspected:null,dialog:saved&&humanTurnNeedsHandoff(state,seats)?'handoff':null,held:!!saved&&(saved.held||computer),running:false,message:saved&&computer?'Computer turn restored. Tap Resume when ready.':'Select a territory when the phase allows.'};});
   const current=useRef(session);current.current=session;const timer=useRef<ReturnType<typeof setTimeout>|null>(null),generation=useRef(0),mapControlsOpen=useRef(false);
   const cardsControl=useRef<View|null>(null),restoreCardsFocus=useRef(false),detailsControl=useRef<View|null>(null),restoreDialogFocus=useRef(false),mapControlsControl=useRef<View|null>(null),restoreMapFocus=useRef(false);
