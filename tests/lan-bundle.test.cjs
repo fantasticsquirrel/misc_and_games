@@ -23,16 +23,22 @@ function fixture(run) {
     bundledNodeSha256: 'b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406', buildSafety: 'official Node SHASUMS256 verified; metadata fixture' };
   const json = (name, value) => write(name, JSON.stringify(value));
   json('release.json', release); json('runtime/runtime-games.json', games); json('runtime/schema-migrations.json', migrations); json('runtime/runtime-protocol.json', { protocolVersion: 3 });
-  for (const file of ['server/dist/src/cli.js', 'server/dist/src/admin-cli.js', 'server/dist/src/operations-cli.js', 'server/dist/src/schema.js', 'server/package.json', 'node/bin/node', 'node/LICENSE']) write(`runtime/${file}`, 'fixture\n');
+  for (const file of ['server/dist/src/cli.js', 'server/dist/src/admin-cli.js', 'server/dist/src/operations-cli.js', 'server/dist/src/repair-check-cli.js', 'server/dist/src/schema.js', 'server/package.json', 'node/bin/node', 'node/LICENSE']) write(`runtime/${file}`, 'fixture\n');
   fs.chmodSync(path.join(payload, 'runtime/node/bin/node'), 0o700);
   const checksum = `${release.bundledNodeSha256}  ${release.bundledNodeArchive}\n`;
   write('runtime/node/SHASUMS256.txt', checksum); write('runtime/node/archive.sha256', checksum);
   const check = () => spawnSync('bash', ['-c', `set -euo pipefail\ndie() { echo "$*" >&2; exit 1; }\nvalidate_bundle_transport() { :; }\n${validate}\nvalidate_bundle`],
     { encoding: 'utf8', env: { ...process.env, PAYLOAD_DIR: payload, RELEASE_JSON: path.join(payload, 'release.json') } });
-  try { run({ release, json, check }); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  try { run({ release, json, check, payload }); } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }
 test('current paired-app bundle metadata is accepted without privileged host operations', () => fixture(({ check }) => {
   const result = check(); assert.equal(result.status, 0, result.stderr);
+}));
+test('bundle metadata rejects a missing incoming repair checker without weakening inventory', () => fixture(({ check, payload }) => {
+  fs.unlinkSync(path.join(payload, 'runtime/server/dist/src/repair-check-cli.js'));
+  const result = check();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /bundle runtime is incomplete: server\/dist\/src\/repair-check-cli\.js/);
 }));
 test('bundle metadata rejects old protocol and mismatched games or migration ledger', () => fixture(({ release, json, check }) => {
   for (const mutation of [
