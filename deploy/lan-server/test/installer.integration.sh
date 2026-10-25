@@ -49,6 +49,8 @@ make_bundle() {
   mkdir -p -- "$destination/payload/runtime/server/dist/src" "$destination/payload/runtime/server/migrations" "$destination/payload/runtime/node/bin" "$destination/payload/docs"
   cp -- "$repository/deploy/lan-server/Install" "$destination/Install"
   cp -- "$repository/deploy/lan-server/Host" "$destination/Host"
+  mkdir -p -- "$destination/payload/runtime/desktop"
+  cp -- "$repository/deploy/lan-server/repair-recovery.py" "$destination/payload/runtime/desktop/repair-recovery.py"
   [[ -z $launcher_tag ]] || printf '\n# test launcher variant: %s\n' "$launcher_tag" >>"$destination/Install"
   chmod 0755 "$destination/Install"
   printf '#!/usr/bin/env node\n' >"$destination/payload/runtime/server/dist/src/cli.js"
@@ -230,7 +232,7 @@ jq -e '.appUid==0 and .dbUid==0 and .appGid==0' "$state" >/dev/null
 
 jq -e 'keys==["database","mode","network","schemaVersion","secrets","serverName","tls"] and .mode=="production-lan" and .network.interfaceName=="lan0" and .network.bindAddress=="192.168.50.10" and .network.allowedSubnet=="192.168.50.0/24" and .database.port==55432 and .database.user=="little-game-hub"' "$config" >/dev/null
 grep -Fx 'RestrictAddressFamilies=AF_UNIX' "$fake_host/etc/systemd/system/little-game-hub-db.service" >/dev/null
-grep -Fx 'RestrictAddressFamilies=AF_UNIX AF_INET' "$fake_host/etc/systemd/system/little-game-hub.service" >/dev/null
+grep -Fx 'RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK' "$fake_host/etc/systemd/system/little-game-hub.service" >/dev/null
 grep -F "ExecStart=$fake_host/opt/little-game-hub/current/node/bin/node " "$fake_host/etc/systemd/system/little-game-hub.service" >/dev/null
 grep -F 'listen_addresses=' "$fake_host/etc/systemd/system/little-game-hub-db.service" >/dev/null
 ! grep -R -E 'ufw|iptables|nft|firewalld' "$fake_host/etc/systemd/system" >/dev/null

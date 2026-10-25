@@ -141,6 +141,7 @@ def validate_source_runtime(bundle: Path, source_root: Path, metadata: dict) -> 
         raise PackageError('bundle source revision/tree state differs from the independently inspected source checkout')
     mappings = {
         'Install': 'deploy/lan-server/Install', 'Host': 'deploy/lan-server/Host',
+        'payload/runtime/desktop/repair-recovery.py': 'deploy/lan-server/repair-recovery.py',
         'payload/runtime/desktop/host.py': 'deploy/lan-server/desktop/host.py',
         'payload/runtime/desktop/little-game-hub-host.desktop': 'deploy/lan-server/desktop/little-game-hub-host.desktop',
         'payload/docs/UBUNTU-HOST.md': 'deploy/lan-server/desktop/README.md',

@@ -25,6 +25,45 @@ Review the existing network, release and certificate PIN, then read the separate
 
 Repair may stop/start the two validated Little Game Hub services. It must verify database readiness, the exact unchanged migration ledger, both running services and certificate-verified HTTPS before recording success. Ordinary controls and phone pairing stay unavailable until normal installed-host status is verified. If compatibility checks fail or repair reports an incomplete transaction, keep all files and the reported recovery material for diagnosis instead of repeating a fresh install. A stopped database alone is not proof of successful repair.
 
+## Interrupted test.4 repair: network-interface startup failure
+
+The test.4 application unit omitted `AF_NETLINK` from its allowed socket families.
+On Linux, Node's network-interface enumeration uses that local kernel socket
+family; the service could exit with `uv_interface_addresses` error 97 before
+opening HTTPS. A clean reinstall of that same package would not fix this defect.
+The corrected candidate adds only `AF_NETLINK` to the application's existing
+`AF_UNIX AF_INET` allowlist. All other sandbox restrictions remain; no Linux
+capabilities, firewall changes, IPv6 or packet-socket permission are added.
+The database unit remains Unix-socket-only.
+Technical references: [systemd socket-family restrictions](https://www.freedesktop.org/software/systemd/man/258/systemd.exec.html#RestrictAddressFamilies=),
+[libuv Linux interface enumeration](https://github.com/libuv/libuv/blob/v1.x/src/unix/linux.c),
+and [glibc Linux getifaddrs/netlink implementation](https://github.com/bminor/glibc/blob/master/sysdeps/unix/sysv/linux/ifaddrs.c).
+
+Install the corrected candidate over the GUI package, close/reopen **Little Game
+Hub Host Setup**, and choose **Check host / Set up**. The existing **Repair
+existing host…** review and explicit original-computer acknowledgement also
+support one narrowly recognized failed test.4 repair. It must have reached
+`failed-stopped` before publishing management state, retain its unchanged
+root-private journal and recovery snapshot, match the original host and preserved
+identities, and pass the complete old-release/configuration/unit/database checks.
+Both services and the database must be cleanly stopped. Unknown or later-stage
+failures remain refused; no generic adoption or destructive reset is offered.
+
+The original journal and snapshot stay untouched. A successful successor records
+its predecessor's exact journal hash for future management checks. A further
+failed attempt is not automatically retried. The corrected application unit is
+installed transactionally; rollback restores only verified prior unit bytes and
+leaves the broken old application stopped. Ordinary validated-host updates also
+migrate the application unit transactionally, rather than only replacing code.
+
+If setup refuses this recovery or fails again, retain the files and collect the
+two services' journal entries for diagnosis. The GUI's legacy Diagnostics/Recent
+logs command may itself refuse missing management state; direct read-only
+`journalctl -u little-game-hub.service -u little-game-hub-db.service` remains
+available. Do not remove PostgreSQL packages, global clusters or system accounts
+as an installer workaround. Real Ubuntu/systemd and phone validation remain
+required; local mocked transaction tests are not physical-host proof.
+
 ## Everyday use
 
 The graphical panel provides Start, Stop, Restart, Refresh/status, Pair a phone, Diagnostics and recent logs. Opening the panel does not silently start, update or reinstall a server. Closing the idle panel does not stop the server. Stop and Restart require confirmation because they affect connected phones; both installed services remain configured for boot startup.

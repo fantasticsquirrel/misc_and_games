@@ -42,6 +42,8 @@ class RepairProductionTransaction(unittest.TestCase):
         self.incoming = self.root / 'incoming'
         shutil.copytree(LEGACY, self.incoming)
         shutil.copy2(SOURCE, self.incoming / 'Install')
+        (self.incoming / 'payload/runtime/desktop').mkdir(exist_ok=True)
+        shutil.copy2(SOURCE.parent / 'repair-recovery.py', self.incoming / 'payload/runtime/desktop/repair-recovery.py')
         release = json.loads((self.incoming / 'payload/release.json').read_text())
         release['releaseId'] = '0.1.14-0123456789abcdef'
         release['sourceRevision'] = 'e325978622d6aa2910d389b3186b4dfbc85b6891'
@@ -87,7 +89,7 @@ class RepairProductionTransaction(unittest.TestCase):
         self.harness = self.root / 'harness'
         self.harness.write_text(source + '\n' + self.seams())
         self.harness.chmod(0o700)
-        result = self.run_script('write_units; write_sysusers_file')
+        result = self.run_script('write_units; render_legacy_application_unit >"$APP_UNIT"; write_sysusers_file')
         self.assertEqual(result.returncode, 0, result.stderr)
         # Independent byte oracle: parse (never execute) pinned old package's
         # heredoc templates, instead of trusting current renderers as their oracle.
@@ -140,7 +142,7 @@ service_command() {
     return 0
   fi
   printf '%s %s\\n' "$action" "$unit" >>"$ROOT_PREFIX/actions"
-  case "$action" in start) touch "$ROOT_PREFIX/$unit.active";; stop) rm -f "$ROOT_PREFIX/$unit.active";; *) return 98;; esac
+  case "$action" in start) touch "$ROOT_PREFIX/$unit.active";; stop) rm -f "$ROOT_PREFIX/$unit.active";; daemon-reload) :;; *) return 98;; esac
 }
 repair_prove_offline() { [[ ! -e "$PGDATA/postmaster.pid" ]]; }
 repair_database_posture() { :; }
@@ -181,6 +183,13 @@ certificate_pin() { echo 'sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='; 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('bundle runtime is incomplete: server/dist/src/repair-check-cli.js', result.stderr)
 
+    def test_missing_recovery_helper_is_rejected_even_if_manifest_rehashed(self):
+        (self.incoming / 'payload/runtime/desktop/repair-recovery.py').unlink()
+        self.rehash_bundle()
+        result = self.run_script('validate_bundle')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('bundle runtime is incomplete: desktop/repair-recovery.py', result.stderr)
+
     def test_preview_and_complete_positive_transition_to_normal_state(self):
         before = sorted(str(p.relative_to(self.root)) for p in self.root.rglob('*'))
         preview = self.preview()
@@ -193,6 +202,10 @@ certificate_pin() { echo 'sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='; 
         self.assertTrue(json.loads(self.state.read_text())['installed'])
         self.assertEqual(json.loads(self.state.read_text())['releaseId'], '0.1.14-0123456789abcdef')
         self.assertEqual(sha(self.launcher), sha(self.incoming/'Install'))
+        unit = self.root/'etc/systemd/system/little-game-hub.service'
+        self.assertIn('RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK\n', unit.read_text())
+        self.assertEqual(json.loads(self.state.read_text())['appUnitSha256'], sha(unit))
+        self.assertIn('daemon-reload daemon-reload', (self.root/'actions').read_text())
         self.assertEqual(self.run_script('status_command').returncode, 0)
         journals = list(self.backups.glob('repair-*/journal.json'))
         self.assertEqual(len(journals), 1)
@@ -228,7 +241,7 @@ service_command() {
             ('marker-only release', 'mv "$RELEASES_DIR/$LEGACY_RELEASE" "$ROOT_PREFIX/held-release"; mkdir "$RELEASES_DIR/$LEGACY_RELEASE"; printf "%s\\n" "$OWNER_MARKER" >"$RELEASES_DIR/$LEGACY_RELEASE/.installer-owner"', 'rm "$RELEASES_DIR/$LEGACY_RELEASE/.installer-owner"; rmdir "$RELEASES_DIR/$LEGACY_RELEASE"; mv "$ROOT_PREFIX/held-release" "$RELEASES_DIR/$LEGACY_RELEASE"'),
             ('wrong launcher', 'printf "\\n# foreign\\n" >>"$INSTALLED_LAUNCHER"', 'cp "$ROOT_PREFIX/original-launcher" "$INSTALLED_LAUNCHER"'),
             ('launcher staging link', 'ln -s "$CONFIG_FILE" "$INSTALLED_LAUNCHER.new"', 'rm "$INSTALLED_LAUNCHER.new"'),
-            ('unit bytes', 'printf "\\n# foreign\\n" >>"$APP_UNIT"', 'write_units'),
+            ('unit bytes', 'printf "\\n# foreign\\n" >>"$APP_UNIT"', 'render_legacy_application_unit >"$APP_UNIT"'),
             ('drop-in', 'mkdir "$APP_UNIT.d"', 'rmdir "$APP_UNIT.d"'),
             ('linked state', 'ln -s /does-not-exist "$STATE_FILE"', 'rm "$STATE_FILE"'),
             ('hard-linked config', 'ln "$CONFIG_FILE" "$ROOT_PREFIX/config-hardlink"', 'rm "$ROOT_PREFIX/config-hardlink"'),
@@ -272,6 +285,9 @@ service_command() {
         self.assertFalse(self.state.exists())
         self.assertEqual(os.readlink(self.old.parent.parent/'current'), 'releases/'+self.old.name)
         self.assertEqual(sha(self.launcher), sha(LEGACY/'Install'))
+        unit = self.root/'etc/systemd/system/little-game-hub.service'
+        self.assertIn('RestrictAddressFamilies=AF_UNIX AF_INET\n', unit.read_text())
+        self.assertNotIn('AF_NETLINK', unit.read_text())
         self.assertEqual(len(list(self.backups.glob('repair-*/snapshot/recovery.tar'))), 1)
         self.assertEqual(self.run_script('preview_command').returncode, 1, 'incomplete journal must block retry')
         actions = (self.root/'actions').read_text().splitlines()
@@ -303,6 +319,9 @@ repair_snapshot() { fixture_repair_snapshot "$@"; kill -TERM $$; }''',
                 self.assertFalse(self.state.exists(), name)
                 self.assertEqual(os.readlink(self.old.parent.parent/'current'), 'releases/'+self.old.name)
                 self.assertEqual(sha(self.launcher), sha(LEGACY/'Install'))
+                unit = self.root/'etc/systemd/system/little-game-hub.service'
+                self.assertIn('RestrictAddressFamilies=AF_UNIX AF_INET\n', unit.read_text())
+                self.assertNotIn('AF_NETLINK', unit.read_text())
                 self.assertFalse((self.root/'little-game-hub.service.active').exists())
                 self.assertFalse((self.root/'little-game-hub-db.service.active').exists())
                 journal_dirs = list(self.backups.glob('repair-*'))
