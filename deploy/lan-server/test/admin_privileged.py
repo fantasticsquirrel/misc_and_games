@@ -80,7 +80,7 @@ class AdminTests(unittest.TestCase):
         return dict(expectedPreview=self.repair_preview() if preview is None else preview,
                     acknowledgement='I_ACKNOWLEDGE_REPAIR_ON_ORIGINAL_HOST_PRESERVING_EXISTING_DATA_AND_IDENTITIES')
 
-    def test_repair_repreviews_fixed_incoming_bundle_and_exact_ack_without_provision_or_manager(self):
+    def test_repair_repreviews_fixed_bundle_and_exact_ack_then_status_without_provision(self):
         preview = self.repair_preview()
         self.results = [subprocess.CompletedProcess([], 0, json.dumps(preview), '')]
         reply = self.dispatch('preview')
@@ -91,7 +91,7 @@ class AdminTests(unittest.TestCase):
         request = self.repair_request(preview)
         reply = self.dispatch('repair', request)
         self.assertTrue(reply['ok'], reply)
-        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(len(self.calls), 3)
         self.assertEqual(self.calls[0][0], [str(self.bundle / 'Install'), 'preview'])
         argv, kwargs = self.calls[1]
         self.assertEqual(argv, [str(self.bundle / 'Install'), 'repair', '--yes', '--reviewed-context',
@@ -100,7 +100,9 @@ class AdminTests(unittest.TestCase):
         self.assertIsNone(kwargs['timeout'])
         self.assertEqual(kwargs['env'], self.admin.clean_environment())
         self.assertNotIn('shell', kwargs)
-        self.assertFalse(any(str(self.manager) in call[0] for call in self.calls))
+        self.assertEqual(self.calls[2][0], [str(self.manager), 'status'])
+        self.assertEqual(self.calls[2][1]['timeout'], 120)
+        self.assertTrue(reply['status']['ok'])
 
     def test_repair_any_valid_reviewed_context_drift_refused_before_mutation(self):
         preview = self.repair_preview()
@@ -154,7 +156,7 @@ class AdminTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 2)
         self.assertIsNone(self.calls[-1][1]['timeout'])
 
-    def test_repair_still_requires_trusted_existing_manager_but_never_executes_it(self):
+    def test_repair_requires_trusted_existing_manager_before_mutation(self):
         self.manager.chmod(0o777)
         self.assertFalse(self.dispatch('repair', self.repair_request())['ok'])
         self.assertEqual(self.calls, [])
@@ -200,7 +202,7 @@ class AdminTests(unittest.TestCase):
         work.pop(0)()
         self.assertFalse(controller.installed)
         ui.pop(0)()
-        self.assertEqual([op for op, _ in calls], ['preview', 'repair', 'status'])
+        self.assertEqual([op for op, _ in calls], ['preview', 'repair'])
         self.assertEqual(calls[1][1], request)
         self.assertTrue(controller.installed, controller.message)
         self.assertEqual(controller.status['state'], 'ready')
@@ -242,7 +244,7 @@ class AdminTests(unittest.TestCase):
         self.calls.clear()
         self.results = [subprocess.CompletedProcess([], 0, json.dumps(preview), '')]
         self.assertTrue(self.dispatch('setup', self.setup_request(preview, True))['ok'])
-        self.assertEqual(self.calls[-1][0][-3:], ['--provision-prerequisites',
+        self.assertEqual(self.calls[-2][0][-3:], ['--provision-prerequisites',
                          '--confirm-prerequisite-provisioning',
                          'I_ACKNOWLEDGE_UBUNTU_24_04_OFFICIAL_REPOSITORY_PROVISIONING'])
 
@@ -253,10 +255,10 @@ class AdminTests(unittest.TestCase):
             self.results = [subprocess.CompletedProcess([], 0, json.dumps(p), '')]
             reply = self.dispatch('setup', self.setup_request(p))
             self.assertTrue(reply['ok'])
-            self.assertEqual(len(self.calls), 1 if op == 'current' else 2)
+            self.assertEqual(len(self.calls), 2 if op == 'current' else 3)
             if op == 'update':
-                self.assertEqual(self.calls[-1][0][:4], [str(self.bundle / 'Install'), 'update', '--yes', '--reviewed-context'])
-                self.assertEqual(json.loads(self.calls[-1][0][4]), p)
+                self.assertEqual(self.calls[-2][0][:4], [str(self.bundle / 'Install'), 'update', '--yes', '--reviewed-context'])
+                self.assertEqual(json.loads(self.calls[-2][0][4]), p)
 
     def test_rejects_actions_arguments_and_malformed_requests(self):
         for action in ('uninstall', 'help', '/bin/sh', 'install', '--version'):
@@ -376,11 +378,13 @@ class AdminTests(unittest.TestCase):
 
     def test_mutating_actions_never_have_an_outer_kill_deadline(self):
         self.assertTrue(self.dispatch('setup', self.setup_request())['ok'])
-        self.assertIsNone(self.calls[-1][1]['timeout'])
+        self.assertIsNone(self.calls[-2][1]['timeout'])
+        self.assertEqual(self.calls[-1][1]['timeout'], 120)
         for operation in ('start', 'stop', 'restart', 'pair'):
             request = {'displayName': 'Alex'} if operation == 'pair' else {}
             self.assertTrue(self.dispatch(operation, request)['ok'])
-            self.assertIsNone(self.calls[-1][1]['timeout'])
+            mutation = self.calls[-1 if operation == 'pair' else -2]
+            self.assertIsNone(mutation[1]['timeout'])
 
 
 if __name__ == '__main__':

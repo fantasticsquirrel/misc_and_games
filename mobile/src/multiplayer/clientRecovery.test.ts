@@ -41,6 +41,15 @@ async function openMatch(h: ReturnType<typeof harness>) { await h.client.connect
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => { clients.splice(0).forEach(client => client.changeServer()); jest.useRealTimers(); });
 
+test.each(['pairing-code-expired', 'pairing-code-consumed'])('a %s response explains how to request a new QR without echoing the secret', async code => {
+  const h = harness();
+  h.state.intercept = input => input.path === '/v1/pairings/redeem' ? Promise.resolve({status: 401, body: {error: {code}}}) : null;
+  const secret = `pair_${'Q'.repeat(43)}`;
+  await expect(h.client.connect(connection, 'chess.casual.v1', secret)).rejects.toThrow();
+  expect(h.client.getSnapshot().error).toMatch(/Pair phone again/);
+  expect(h.client.getSnapshot().error).not.toContain(secret);
+});
+
 test('a failed foreground resume stays visibly reconnecting and recovers on the next owned poll', async () => {
   const h = harness(); await openMatch(h); h.client.pause(); h.state.failReads = 1;
   await h.client.resume(); expect(h.client.getSnapshot().connectivity).toBe('reconnecting'); expect(h.client.getSnapshot().error).toMatch(/same Wi-Fi or LAN/);

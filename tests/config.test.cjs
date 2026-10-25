@@ -10,7 +10,7 @@ test('native identity, bounded network permission, orientation and real icon', (
   assert.equal(a.name,'Little Game Hub'); assert.equal(a.slug,'misc-and-games');
   assert.equal(a.version,'0.1.14'); assert.equal(a.orientation,'default');
   assert.equal(a.android.package,'com.fantasticsquirrel.miscandgames'); assert.equal(a.android.versionCode,15);
-  assert.deepEqual(a.android.permissions,['android.permission.INTERNET']);
+  assert.deepEqual(a.android.permissions,['android.permission.INTERNET','android.permission.CAMERA']);
   assert.equal(a.android.usesCleartextTraffic,false);
   assert.ok(a.android.blockedPermissions.includes('android.permission.RECORD_AUDIO'));
   assert.equal(a.owner,'cabbageman2');

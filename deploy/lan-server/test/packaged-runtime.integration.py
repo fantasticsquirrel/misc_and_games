@@ -26,6 +26,7 @@ PG = Path('/usr/lib/postgresql/16/bin')
 ROOT = Path('/fixture')
 CONFIG = ROOT / 'config'
 SOCKET = ROOT / 'socket'
+APP_RUNTIME = Path('/run/little-game-hub-app')
 DATA = ROOT / 'pg'
 RUNTIME = Path('/runtime')
 NODE = RUNTIME / 'node/bin/node'
@@ -66,6 +67,7 @@ def main():
     options = parser.parse_args()
     assert os.geteuid() == 0 and Path('/.dockerenv').is_file(), 'disposable container root only; never run on a host'
     assert not ROOT.exists(), 'requires a fresh disposable container'
+    assert not os.path.lexists(APP_RUNTIME), 'refuse an existing application runtime directory'
     assert RUNTIME.is_dir() and NODE.is_file() and digest(NODE) == PINNED_NODE_SHA256
     try:
         pwd.getpwnam('lghproof')
@@ -130,6 +132,11 @@ def main():
     os.chown(DATA, postgres.pw_uid, postgres.pw_gid)
     SOCKET.mkdir(mode=0o770)
     os.chown(SOCKET, postgres.pw_uid, group)
+    # Direct CLI fixture substitutes only systemd's owned RuntimeDirectory.
+    # Keep the production fixed-path/owner/mode guard intact.
+    APP_RUNTIME.mkdir(mode=0o700)
+    APP_RUNTIME.chmod(0o700)
+    os.chown(APP_RUNTIME, app.pw_uid, group)
     pg_log = ROOT / 'postgresql.log'
     pg_log.touch(mode=0o600)
     os.chown(pg_log, postgres.pw_uid, postgres.pw_gid)
@@ -187,16 +194,47 @@ try { await applySchema(pool); } finally { await pool.end(); }
         issued = json.loads(paired.stdout)
         assert issued.get('event') == 'pairing-issued' and isinstance(issued.get('pairingCode'), str)
         assert re.fullmatch(r'pair_[A-Za-z0-9_-]{43}', issued['pairingCode'])
+        private_devices_verified = False
+        if not options.startup_only:
+            reader = current / 'server/dist/src/device-status-cli.js'
+            assert reader.is_file(), 'corrected runtime must contain the fixed private reader'
+            assert (APP_RUNTIME / 'devices.sock').stat().st_mode & 0o777 == 0o600
+            snapshot = json.loads(command([NODE, reader], identity=app).stdout)
+            assert snapshot['version'] == 1 and snapshot['devices'] == [] and snapshot['truncated'] is False
+            root_read = command([NODE, reader], check=False)
+            assert root_read.returncode == 1 and not root_read.stdout, 'reader must reject root invocation'
+            # Exercise the real Android-shaped HTTPS activity path, not just a
+            # WebSocket or a saved credential. Secrets stay in memory only.
+            request = urllib.request.Request(f'https://{address}:8443/v1/pairings/redeem',
+                data=json.dumps({'pairingCode': issued['pairingCode'], 'deviceLabel': 'Synthetic tablet'}).encode(),
+                headers={'Content-Type': 'application/json', 'Origin': f'https://{address}:8443'}, method='POST')
+            with opener.open(request, timeout=5) as stream:
+                identity = json.load(stream)
+            assert 'deviceCredential' in identity and 'sessionToken' in identity
+            snapshot = json.loads(command([NODE, reader], identity=app).stdout)
+            assert len(snapshot['devices']) == 1
+            device = snapshot['devices'][0]
+            assert set(device) == {'name', 'playerName', 'paired', 'connectionStatus', 'connections', 'lastSeenAt', 'lastRequestAt'}
+            assert device['paired'] is True and device['name'] == 'Synthetic tablet'
+            assert device['connectionStatus'] == 'recently-active' and device['connections'] == 0
+            assert device['lastRequestAt'] is not None
+            private_devices_verified = True
+            identity.clear()
         assert identity_snapshot() == before, 'runtime startup/pairing must preserve original configuration and identities'
         app_process.terminate()
         app_process.wait(timeout=20)
         assert app_process.returncode == 0, 'normal SIGTERM must close the real CLI cleanly'
+        if private_devices_verified:
+            assert not os.path.lexists(APP_RUNTIME / 'devices.sock'), 'normal shutdown must remove the private socket'
+            stopped_devices = command([NODE, reader], identity=app, check=False)
+            assert stopped_devices.returncode == 1 and not stopped_devices.stdout, 'stopped reader must not imply an empty roster'
         summary = {'runtimeCliSha256': digest(RUNTIME / 'server/dist/src/cli.js'),
                    'pinnedNodeSha256': digest(NODE), 'postgresql': command([PG / 'postgres', '--version']).stdout.strip(),
                    'fixture': 'real private-interface Docker PostgreSQL/TLS/Node; NOT supported physical-host/systemd/polkit/phone proof',
                    'configOnlyReviewWithoutSocket': not options.startup_only,
                    'stoppedReadyRefused': not options.startup_only, 'realDatabaseReadiness': True,
                    'symlinkedServerHttpsReady': True, 'symlinkedLocalPairingCreated': True,
+                   'privateDevicesHttpsActivityAndStoppedBoundary': private_devices_verified,
                    'configIdentityBytesAndMetadataPreserved': True, 'gracefulSigtermExit': app_process.returncode}
         print(json.dumps(summary, indent=2))
     finally:

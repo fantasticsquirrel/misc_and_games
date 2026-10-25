@@ -64,6 +64,7 @@ DATA_ROOT = Path('/var/lib/little-game-hub')
 PGDATA = DATA_ROOT / 'postgresql'
 STATE_FILE = DATA_ROOT / 'installer-state.json'
 SOCKET_DIR = Path('/run/little-game-hub')
+APP_RUNTIME_DIR = Path('/run/little-game-hub-app')
 BACKUP_ROOT = Path('/var/backups/little-game-hub')
 APP_UNIT = Path('/etc/systemd/system/little-game-hub.service')
 DB_UNIT = Path('/etc/systemd/system/little-game-hub-db.service')
@@ -308,7 +309,7 @@ def preflight() -> bool:
     require(incoming_release.get('releaseId') != LEGACY_RELEASE, 'incoming bundle is not a corrected release')
     require((INCOMING_BUNDLE / 'payload/runtime/server/dist/src/repair-check-cli.js').is_file(),
             'incoming bundle has no compiled repair checker')
-    for path in (APP_ROOT, CONFIG_DIR, DATA_ROOT, BACKUP_ROOT, APP_UNIT, DB_UNIT, SYSUSERS, LAUNCHER):
+    for path in (APP_ROOT, CONFIG_DIR, DATA_ROOT, BACKUP_ROOT, APP_UNIT, DB_UNIT, SYSUSERS, LAUNCHER, APP_RUNTIME_DIR):
         require(not os.path.lexists(path), f'fresh container required; production path already exists: {path}')
     for name in (APP_USER, DB_USER):
         try:
@@ -551,6 +552,29 @@ def parsed_service_properties(path: Path) -> dict[str, str]:
     return properties
 
 
+def application_unit_templates(legacy: bytes) -> dict[str, dict[str, str | None]]:
+    """Fixture-only exact byte variants; never accept arbitrary edited units.
+
+    Initial bytes are extracted from the independently pinned legacy bundle.
+    Keep their hash, the shipped NETLINK-only variant and the Devices variant.
+    """
+    families = b'RestrictAddressFamilies=AF_UNIX AF_INET\n'
+    require(legacy.count(families) == 1 and legacy.count(b'UMask=0077\n') == 1
+            and legacy.count(b'ProtectSystem=strict\n') == 1
+            and b'RuntimeDirectory=' not in legacy and b'ReadWritePaths=' not in legacy,
+            'initial application unit is not the historical runtime-free template')
+    netlink = legacy.replace(families, b'RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK\n')
+    devices = netlink.replace(b'UMask=0077\n',
+        b'UMask=0077\nRuntimeDirectory=little-game-hub-app\nRuntimeDirectoryMode=0700\n')
+    devices = devices.replace(b'ProtectSystem=strict\n',
+        b'ProtectSystem=strict\nReadWritePaths=/run/little-game-hub-app\n')
+    return {
+        hashlib.sha256(legacy).hexdigest(): {'runtimeDirectory': None, 'runtimeDirectoryMode': None},
+        hashlib.sha256(netlink).hexdigest(): {'runtimeDirectory': None, 'runtimeDirectoryMode': None},
+        hashlib.sha256(devices).hexdigest(): {'runtimeDirectory': str(APP_RUNTIME_DIR), 'runtimeDirectoryMode': '0700'},
+    }
+
+
 def adapter_unit(config: dict[str, object], unit_name: str) -> dict[str, object]:
     units = config.get('units')
     require(isinstance(units, dict) and unit_name in units, 'service adapter received an unowned unit')
@@ -559,7 +583,17 @@ def adapter_unit(config: dict[str, object], unit_name: str) -> dict[str, object]
     path = Path(str(unit['path']))
     require(path.is_file() and not path.is_symlink() and path.stat().st_uid == 0,
             'service adapter unit file is unsafe')
-    require(sha256_file(path) == unit['sha256'], 'service adapter unit bytes changed')
+    actual_hash = sha256_file(path)
+    if unit_name == 'little-game-hub.service':
+        templates = unit.get('allowedTemplates')
+        require(isinstance(templates, dict) and actual_hash in templates,
+                'service adapter application unit is not an exact reviewed template')
+        template = templates[actual_hash]
+        require(isinstance(template, dict) and set(template) == {'runtimeDirectory', 'runtimeDirectoryMode'},
+                'invalid application unit template metadata')
+        unit = {**unit, **template}
+    else:
+        require(actual_hash == unit['sha256'], 'service adapter unit bytes changed')
     properties = parsed_service_properties(path)
     command = unit.get('command')
     require(isinstance(command, list) and all(isinstance(item, str) for item in command),
@@ -581,7 +615,7 @@ def adapter_unit(config: dict[str, object], unit_name: str) -> dict[str, object]
     expected_runtime = str(Path('/run') / properties['RuntimeDirectory']) if 'RuntimeDirectory' in properties else None
     require(runtime == expected_runtime, 'service adapter runtime directory does not equal the rendered unit')
     if runtime is not None:
-        require(properties.get('RuntimeDirectoryMode') == '0770',
+        require(properties.get('RuntimeDirectoryMode') == unit.get('runtimeDirectoryMode'),
                 'service adapter runtime directory mode differs from the rendered unit')
     require(properties.get('Type') in ('simple', 'notify'), 'service adapter received an unsupported unit type')
     return unit
@@ -618,10 +652,13 @@ def adapter_start(unit_name: str, unit: dict[str, object]) -> int:
     runtime = unit.get('runtimeDirectory')
     if runtime:
         directory = Path(str(runtime))
-        require(directory == SOCKET_DIR and not os.path.lexists(directory),
+        expected_directory = APP_RUNTIME_DIR if unit_name == 'little-game-hub.service' else SOCKET_DIR
+        expected_mode = 0o700 if unit_name == 'little-game-hub.service' else 0o770
+        require(directory == expected_directory and not os.path.lexists(directory),
                 'service runtime directory was not cleanly absent before start')
-        directory.mkdir(mode=0o770)
-        directory.chmod(0o770)
+        require(unit.get('runtimeDirectoryMode') == f'{expected_mode:04o}', 'unexpected service runtime mode')
+        directory.mkdir(mode=expected_mode)
+        directory.chmod(expected_mode)
         os.chown(directory, pwd.getpwnam(str(unit['user'])).pw_uid, grp.getgrnam(str(unit['group'])).gr_gid)
     log_path = ADAPTER / f'{unit_name}.log'
     log = log_path.open('ab', buffering=0)
@@ -682,9 +719,17 @@ def adapter_stop(unit_name: str, unit: dict[str, object]) -> int:
         require(current is None or current[0] == 'Z' or current[1] != str(record['starttime']),
                 'service adapter could not stop the live process')
     adapter_pid_file(unit_name).unlink(missing_ok=True)
-    if unit_name == 'little-game-hub-db.service' and os.path.lexists(SOCKET_DIR):
-        require(SOCKET_DIR.is_dir() and not SOCKET_DIR.is_symlink(), 'unsafe socket runtime path after stop')
-        shutil.rmtree(SOCKET_DIR)
+    runtime = unit.get('runtimeDirectory')
+    if runtime is not None and os.path.lexists(str(runtime)):
+        directory = Path(str(runtime))
+        expected_directory = APP_RUNTIME_DIR if unit_name == 'little-game-hub.service' else SOCKET_DIR
+        expected_mode = 0o700 if unit_name == 'little-game-hub.service' else 0o770
+        require(directory == expected_directory and directory.is_dir() and not directory.is_symlink(),
+                'unsafe socket runtime path after stop')
+        info = directory.stat()
+        require(info.st_uid == pwd.getpwnam(str(unit['user'])).pw_uid
+                and stat.S_IMODE(info.st_mode) == expected_mode, 'unsafe socket runtime ownership/mode after stop')
+        shutil.rmtree(directory)
     adapter_audit('stop', unit_name)
     return 0
 
@@ -778,11 +823,13 @@ def install_service_adapter(mode: str, app: pwd.struct_passwd, database: pwd.str
         'little-game-hub.service': {
             'path': str(APP_UNIT),
             'sha256': sha256_file(APP_UNIT),
+            'allowedTemplates': application_unit_templates(APP_UNIT.read_bytes()),
             'user': APP_USER,
             'group': SERVICE_GROUP,
             'environment': {'NODE_ENV': 'production'},
             'workingDirectory': str(CURRENT),
             'runtimeDirectory': None,
+            'runtimeDirectoryMode': None,
             'command': [
                 str(CURRENT / 'node/bin/node'), str(CURRENT / 'server/dist/src/cli.js'), 'start',
                 '--config', str(CONFIG_FILE), '--acknowledgement', 'I_ACKNOWLEDGE_PRIVATE_LAN_LISTENING',
@@ -796,6 +843,7 @@ def install_service_adapter(mode: str, app: pwd.struct_passwd, database: pwd.str
             'environment': {},
             'workingDirectory': '/',
             'runtimeDirectory': str(SOCKET_DIR),
+            'runtimeDirectoryMode': '0770',
             'command': [
                 str(PG_BIN / 'postgres'), '-D', str(PGDATA), '-p', str(DB_PORT), '-k', str(SOCKET_DIR),
                 '-c', 'listen_addresses=', '-c', f'unix_socket_group={SERVICE_GROUP}',

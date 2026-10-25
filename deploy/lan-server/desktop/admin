@@ -7,6 +7,7 @@ No pairing output is persisted or sent to logging facilities.
 """
 import base64
 import collections
+from datetime import datetime
 import ipaddress
 import json
 import os
@@ -25,7 +26,7 @@ HELPER = Path('/usr/lib/little-game-hub-host/admin')
 BUNDLE = Path('/usr/lib/little-game-hub-host/bundle')
 MANAGER = Path('/usr/local/sbin/little-game-hub')
 Paths = collections.namedtuple('Paths', 'helper bundle manager', defaults=(HELPER, BUNDLE, MANAGER))
-ACTIONS = frozenset(('preview', 'setup', 'repair', 'start', 'stop', 'restart', 'status', 'doctor', 'logs', 'pair'))
+ACTIONS = frozenset(('preview', 'setup', 'repair', 'start', 'stop', 'restart', 'status', 'doctor', 'logs', 'pair', 'devices'))
 MAX_INPUT = 16384
 MAX_OUTPUT = 65536
 PROVISION_ACK = 'I_ACKNOWLEDGE_UBUNTU_24_04_OFFICIAL_REPOSITORY_PROVISIONING'
@@ -194,6 +195,40 @@ def validate_preview(value):
     return value
 
 
+def validate_devices(value):
+    """Exact secret-free schema; never forward arbitrary child output to the GUI."""
+    if (type(value) is not dict or set(value) != {'version', 'observedAt', 'devices', 'truncated'}
+            or type(value['version']) is not int or value['version'] != 1
+            or type(value['truncated']) is not bool
+            or type(value['devices']) is not list or len(value['devices']) > 200):
+        raise Refusal('invalid device snapshot schema')
+    def timestamp(raw):
+        if type(raw) is not str or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z', raw):
+            raise Refusal('invalid device snapshot timestamp')
+        datetime.fromisoformat(raw.replace('Z', '+00:00'))
+    timestamp(value['observedAt'])
+    for row in value['devices']:
+        if type(row) is not dict or set(row) != {'name', 'playerName', 'paired', 'connectionStatus', 'connections', 'lastSeenAt', 'lastRequestAt'}:
+            raise Refusal('invalid device row schema')
+        for key, maximum in (('name', 64), ('playerName', 40)):
+            if type(row[key]) is not str or not 1 <= len(row[key]) <= maximum:
+                raise Refusal('invalid device display name')
+            # A remote label is untrusted text. Defang newlines, bidi overrides,
+            # zero-width controls and surrogates; never treat it as markup.
+            row[key] = ''.join('\ufffd' if unicodedata.category(c).startswith('C') else c for c in row[key])
+        if (type(row['paired']) is not bool or type(row['connections']) is not int
+                or not 0 <= row['connections'] <= 10000
+                or row['connectionStatus'] not in ('connected', 'recently-active', 'disconnected')
+                or (row['connectionStatus'] == 'connected') != (row['connections'] > 0)
+                or (not row['paired'] and row['connectionStatus'] != 'disconnected')
+                or (row['connectionStatus'] == 'recently-active' and row['lastRequestAt'] is None)):
+            raise Refusal('invalid device connection state')
+        timestamp(row['lastSeenAt'])
+        if row['lastRequestAt'] is not None:
+            timestamp(row['lastRequestAt'])
+    return value
+
+
 def validate_request(operation, request):
     if operation not in ACTIONS:
         raise Refusal('unsupported operation')
@@ -299,7 +334,16 @@ def handle(operation, request, *, paths=None, runner=None):
     runner = run_process if runner is None else runner
 
     def execute(argv, *, readonly=False):
-        return runner(argv, env=clean_environment(), timeout=120 if readonly else None)
+        return runner(argv, env=clean_environment(), timeout=(12 if operation == 'devices' else 120) if readonly else None)
+
+    def with_status():
+        # The initiating operation already has administrator authorization.
+        # Read back through the same trusted, bounded status path in this helper
+        # instead of asking the GUI to launch a second pkexec. Keep its result
+        # separate: a failed readback must not imply the mutation failed or may
+        # safely be repeated. Revalidate paths after setup/repair publication.
+        reply['status'] = handle('status', {}, paths=paths, runner=runner)
+        return reply
 
     def get_preview():
         result = execute([str(paths.bundle / 'Install'), 'preview'], readonly=True)
@@ -319,7 +363,8 @@ def handle(operation, request, *, paths=None, runner=None):
             preview = get_preview()
             if operation == 'preview':
                 reply.update(ok=True, preview=preview)
-                return reply
+                return (with_status() if preview['operation'] != 'repair'
+                        and preview['installedReleaseId'] is not None else reply)
             # Exact JSON identity comparison, including missing prerequisites;
             # extra/missing keys and bool/int coercions are rejected above.
             if preview != request['expectedPreview']:
@@ -328,7 +373,7 @@ def handle(operation, request, *, paths=None, runner=None):
                 raise Refusal('repair requires its separate operation and original-host acknowledgement')
             if preview['operation'] == 'current':
                 reply.update(ok=True, output='This release is already installed; no changes were made.')
-                return reply
+                return with_status()
             if operation == 'setup' and preview['missingPrerequisites'] and not request['allowPrerequisites']:
                 raise Refusal('missing prerequisites require separate explicit permission')
             argv = [str(paths.bundle / 'Install'), preview['operation'], '--yes',
@@ -341,12 +386,25 @@ def handle(operation, request, *, paths=None, runner=None):
             argv = [str(paths.manager), operation]
             if operation == 'pair':
                 argv.append(request['displayName'])
-        result = execute(argv, readonly=operation in ('status', 'doctor', 'logs'))
+        result = execute(argv, readonly=operation in ('status', 'doctor', 'logs', 'devices'))
+        if operation == 'devices':
+            # Fail closed, without including roster/child diagnostics in the
+            # general log/details area. A stopped/old host is not an empty list.
+            if result.returncode != 0 or result.stderr or len(_text(result.stdout).encode('utf-8')) > 30 * 1024:
+                raise Refusal('Device snapshot unavailable. Start the updated host and refresh Devices; current connections are unknown.')
+            reply['devices'] = validate_devices(strict_json(result.stdout))
+            reply['ok'] = True
+            return reply
         reply['output'] = bounded(_text(result.stdout) + _text(result.stderr))
         reply['ok'] = result.returncode == 0 or (operation == 'status' and _stopped_status(result))
         if not reply['ok']:
             reply['error'] = 'command failed (exit ' + str(result.returncode) + '); inspect output before retrying'
+        elif operation in ('setup', 'repair', 'start', 'stop', 'restart'):
+            return with_status()
     except subprocess.TimeoutExpired as exc:
+        if operation == 'devices':
+            reply['error'] = 'Device snapshot timed out. Current connections are unknown; refresh Devices to retry.'
+            return reply
         reply['output'] = bounded(_text(exc.output) + _text(exc.stderr))
         reply['error'] = ('command timed out; state is indeterminate; rollback completion is not confirmed. '
                           'Run status/doctor before retrying; do not reinstall or remove state.')

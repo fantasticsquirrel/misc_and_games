@@ -13,14 +13,20 @@ Capture the Globe, Chess and Checkers can use a separate household server. Offli
 
 ## Pair each phone once
 
-In **Little Game Hub Host**, choose **Pair a phone** and enter the player/device name. The code is shown only in a local temporary dialog. The advanced terminal equivalent is:
+In **Little Game Hub Host**, choose **Pair phone…** and enter the player/device name. A temporary QR code appears on the host. In the updated Android app, open **Capture the Globe → New → Play on local network** (or Local network for Chess/Checkers), then **Scan host QR code**. Allow camera access for scanning, point at the host screen, check the displayed address, and choose **Link this device**. The camera stops as soon as the QR is read. Nothing connects until you confirm.
+
+The QR transfers the address, HTTPS port, certificate identity and the existing five-minute single-use pairing credential. It is generated locally, never sent to a QR website, saved to an image file or added to logs. It is a secret: do not share screenshots. Each new phone needs a fresh QR; reconnecting an already paired device does not.
+
+Android scanning uses Expo Camera and bundled Google ML Kit. Camera images and decoded QR contents are processed on the device; Google's [ML Kit privacy terms](https://developers.google.com/ml-kit/terms) state that those inputs and outputs are not sent to Google. The SDK may still send performance/utilization metrics and contact Google for compatibility or update information. This is not a claim of zero SDK telemetry, and network traffic has not been physically audited on a phone.
+
+**No camera or permission denied?** Choose manual setup in the app and expand **Can’t scan?** in the host pairing dialog. Enter each labeled value in the corresponding field. No camera is needed for gameplay. The advanced terminal equivalent is:
 
 ```sh
 sudo /usr/local/sbin/little-game-hub status
 sudo /usr/local/sbin/little-game-hub pair 'Player name'
 ```
 
-In the app, open **Capture the Globe → New → Play on local network**. Enter the numeric address and port, copy the certificate PIN, then enter the one-time pairing code and a device name.
+For manual setup, enter the numeric address and port, copy the certificate identity, then enter the one-time pairing code and a device name. The certificate identity is not a password and is not the pairing code.
 
 - **Address + port** locate the host, for example `192.168.50.10` and `8443`.
 - **Certificate PIN** starts with `sha256/` and identifies the trusted server key. Verify it against the host's local output. It is not the pairing code.

@@ -21,8 +21,10 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 
-OPERATIONS = ('preview', 'setup', 'repair', 'start', 'stop', 'restart', 'status', 'doctor', 'logs', 'pair')
+OPERATIONS = ('preview', 'setup', 'repair', 'start', 'stop', 'restart', 'status', 'doctor', 'logs', 'pair', 'devices')
+DEVICE_SNAPSHOT_TTL = 30
 MAX_OUTPUT = 256 * 1024
 MAX_INPUT = 16 * 1024
 REPAIR_ACK = 'I_ACKNOWLEDGE_REPAIR_ON_ORIGINAL_HOST_PRESERVING_EXISTING_DATA_AND_IDENTITIES'
@@ -153,9 +155,90 @@ def parse_status(output):
                 pin=one('Certificate PIN'), database=db or 'unknown', application=app or 'unknown', https=https or 'unknown')
 
 
+def device_timestamp(value):
+    if (type(value) is not str
+            or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z', value)):
+        raise HostError('Invalid device timestamp.')
+    try:
+        return datetime.fromisoformat(value.replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        raise HostError('Invalid device timestamp.') from None
+
+
+def parse_devices(value):
+    if (type(value) is not dict or set(value) != {'version', 'observedAt', 'devices', 'truncated'}
+            or type(value['version']) is not int or value['version'] != 1
+            or type(value['truncated']) is not bool or type(value['devices']) is not list
+            or len(value['devices']) > 200):
+        raise HostError('The host returned an invalid device snapshot. Update the host and try again.')
+    value = copy.deepcopy(value)
+    observed = device_timestamp(value['observedAt'])
+    if observed > time.time() + 5:
+        raise HostError('The device snapshot time is in the future; current connections are unknown.')
+    for row in value['devices']:
+        if type(row) is not dict or set(row) != {'name', 'playerName', 'paired', 'connectionStatus', 'connections', 'lastSeenAt', 'lastRequestAt'}:
+            raise HostError('Invalid device row.')
+        for key, maximum in (('name', 64), ('playerName', 40)):
+            if type(row[key]) is not str or not 1 <= len(row[key]) <= maximum:
+                raise HostError('Invalid device display name.')
+            row[key] = ''.join('\ufffd' if unicodedata.category(c).startswith('C') else c for c in row[key])
+        if (type(row['paired']) is not bool or type(row['connections']) is not int
+                or not 0 <= row['connections'] <= 10000
+                or row['connectionStatus'] not in ('connected', 'recently-active', 'disconnected')
+                or (row['connectionStatus'] == 'connected') != (row['connections'] > 0)
+                or (not row['paired'] and row['connectionStatus'] != 'disconnected')
+                or (row['connectionStatus'] == 'recently-active' and row['lastRequestAt'] is None)):
+            raise HostError('Invalid device connection state.')
+        device_timestamp(row['lastSeenAt'])
+        if row['lastRequestAt'] is not None:
+            device_timestamp(row['lastRequestAt'])
+    return value
+
+
+def device_view(snapshot, received_at, *, now=None, monotonic_now=None):
+    """Display only observed socket evidence. Expiry never turns into 'offline'."""
+    if snapshot is None:
+        return 'Devices have not been checked. Current connections are unknown.', []
+    now = time.time() if now is None else now
+    monotonic_now = time.monotonic() if monotonic_now is None else monotonic_now
+    observed = device_timestamp(snapshot['observedAt'])
+    age = max(0, now - observed, monotonic_now - received_at)
+    fresh = age < DEVICE_SNAPSHOT_TTL and observed <= now + 5
+    captured = snapshot['observedAt'].replace('T', ' ').replace('.000Z', ' UTC').replace('Z', ' UTC')
+    summary = f'Snapshot: {captured} · {int(age)} seconds ago.'
+    if not fresh:
+        summary += ' Out of date — current connections are unknown. Refresh Devices to check again.'
+    elif not snapshot['devices']:
+        summary += ' No paired or revoked devices were recorded at this check.'
+    else:
+        paired = sum(row['paired'] for row in snapshot['devices'])
+        live = sum(row['connectionStatus'] == 'connected' for row in snapshot['devices'])
+        recent = sum(row['connectionStatus'] == 'recently-active' and row['lastRequestAt'] is not None
+                     and 0 <= now - device_timestamp(row['lastRequestAt']) < DEVICE_SNAPSHOT_TTL
+                     for row in snapshot['devices'])
+        summary += f' {paired} paired · {live} live-connected at check · {recent} recently active.'
+    if snapshot['truncated']:
+        summary += ' Showing a limited list; more devices are recorded on this host.'
+    rows = []
+    for row in snapshot['devices']:
+        recent = (row['lastRequestAt'] is not None
+                  and 0 <= now - device_timestamp(row['lastRequestAt']) < DEVICE_SNAPSHOT_TTL)
+        connection = ('Current activity unknown — refresh' if not fresh else
+                      f"Live connection at check ({row['connections']} WebSocket{'s' if row['connections'] != 1 else ''})"
+                      if row['connectionStatus'] == 'connected' else
+                      'Recently active (HTTPS; not a continuous connection)'
+                      if row['connectionStatus'] == 'recently-active' and recent else
+                      'No recent activity observed (not proof of offline)')
+        last_seen = row['lastSeenAt'].replace('T', ' ').replace('.000Z', ' UTC').replace('Z', ' UTC')
+        rows.append((row['name'], row['playerName'], 'Paired' if row['paired'] else 'Revoked', connection, last_seen))
+    return summary, rows
+
+
 def admin_argv(operation):
     if operation not in OPERATIONS:
         raise HostError('Unknown host operation.')
+    if operation == 'status':
+        return ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/public-status']
     return ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/admin', operation]
 
 
@@ -212,6 +295,8 @@ def decode_reply(operation, returncode, stdout, stderr):
         raise HostError(summary, details=details)
     if operation == 'preview':
         result['preview'] = validate_preview(result.get('preview'))
+    elif operation == 'devices':
+        result['devices'] = parse_devices(result.get('devices'))
     return result
 
 
@@ -225,7 +310,10 @@ class AdminBackend:
         process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         # Install owns rollback and mutation deadlines. Never time out a repair
         # (or another mutation) at the outer authorization wrapper.
-        deadline = None if operation in ('setup', 'repair', 'start', 'stop', 'restart', 'pair') else time.monotonic() + 180
+        # Preview may now include two bounded read-only children (preview and
+        # status), plus time for the one system authorization dialog.
+        deadline = (None if operation in ('setup', 'repair', 'start', 'stop', 'restart', 'pair')
+                    else time.monotonic() + (300 if operation == 'preview' else 180))
         chunks = {'out': bytearray(), 'err': bytearray()}
         try:
             process.stdin.write(data)
@@ -263,8 +351,8 @@ class AdminBackend:
 
 
 def parse_pairing(output):
-    code = re.search(r'^\s*One-time pairing code: (pair_[A-Za-z0-9_-]+)\s*$', output, re.M)
-    if not code:
+    codes = re.findall(r'^\s*One-time pairing code: (pair_[A-Za-z0-9_-]+)\s*$', output, re.M)
+    if len(codes) != 1:
         raise HostError('The helper did not return a recognizable one-time pairing code. Check the host and try again.')
     # The CLI emits an absolute UTC ISO expiry. Also accept a bounded relative
     # duration for tests/compatible helper versions; never show an unbounded code.
@@ -285,7 +373,49 @@ def parse_pairing(output):
         raise HostError('The pairing code expiry was missing. Request a new code.')
     if expiry <= now:
         raise HostError('The pairing code has already expired. Request a new code.')
-    return {'code': code[1], 'expires': min(expiry, now + 600)}
+    result = {'code': codes[0], 'expires': min(expiry, now + 600)}
+    # Read all bootstrap details from this same authorized pairing response,
+    # never a stale status panel or a second privileged status request.
+    fields = {key: re.findall(r'^\s*' + label + r': ([^\r\n]+)$', output, re.M)
+              for key, label in (('host', 'Server address'), ('port', 'Port'), ('certificatePin', 'Certificate PIN'))}
+    if any(fields.values()):
+        if any(len(values) != 1 for values in fields.values()):
+            raise HostError('The pairing response has incomplete or ambiguous connection details. Request a new code.')
+        host, port, pin = (fields[key][0].strip() for key in ('host', 'port', 'certificatePin'))
+        try:
+            address = ipaddress.IPv4Address(host)
+            private = any(address in ipaddress.IPv4Network(network)
+                          for network in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
+            if (not private or str(address) != host or not re.fullmatch(r'[1-9][0-9]{3,4}', port)
+                    or not 1024 <= int(port) <= 65535 or not valid_pin(pin)
+                    or not re.fullmatch(r'pair_[A-Za-z0-9_-]{43}', codes[0]) or expiry > now + 900):
+                raise ValueError()
+        except (ValueError, TypeError):
+            raise HostError('The pairing response has invalid connection details. Check the host and request a new code.') from None
+        result.update(host=host, port=int(port), certificatePin=pin)
+    return result
+
+
+def pairing_payload(pairing):
+    """Non-URL bootstrap, kept in memory only; no new authentication protocol."""
+    if not all(key in pairing for key in ('host', 'port', 'certificatePin')):
+        raise HostError('This older host response supports manual pairing only.')
+    if pairing['expires'] <= time.time():
+        raise HostError('The pairing code expired. Request a new code.')
+    return 'LGHPAIR1:' + json.dumps({
+        'host': pairing['host'], 'port': pairing['port'], 'certificatePin': pairing['certificatePin'],
+        'pairingCode': pairing['code'],
+        'expiresAt': datetime.fromtimestamp(pairing['expires'], timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z'),
+    }, separators=(',', ':'), ensure_ascii=True)
+
+
+def pairing_matrix(pairing):
+    # Use Ubuntu's local QR encoder. No image files, subprocesses or web service.
+    import qrcode
+    qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, border=4, box_size=1)
+    qr.add_data(pairing_payload(pairing), optimize=0)
+    qr.make(fit=True)
+    return qr.get_matrix()
 
 
 class Controller:
@@ -305,6 +435,9 @@ class Controller:
         self.message = 'Check this host to review setup. Nothing starts or changes automatically.'
         self.details = ''
         self.pairing = None
+        self.devices = None
+        self.devices_received_at = 0
+        self.devices_message = ''
 
     def clear_pairing(self):
         self.pairing = None
@@ -329,7 +462,7 @@ class Controller:
                 if type(payload) is not dict or payload or confirmed is not True:
                     raise HostError('Separately confirm repair on the original computer, preserving existing data and identities.')
                 payload = dict(expectedPreview=copy.deepcopy(self.preview), acknowledgement=REPAIR_ACK)
-            elif operation in ('start', 'stop', 'restart', 'pair') and not self.installed:
+            elif operation in ('start', 'stop', 'restart', 'pair', 'devices') and not self.installed:
                 raise HostError('Check and set up this host first.')
             if self.repair_required and operation in ('status', 'doctor', 'logs'):
                 if operation != 'status' or not self.repair_readback_pending:
@@ -342,11 +475,16 @@ class Controller:
             self.changed()
             return False
         self.busy, self.operation = True, operation
+        if operation in ('devices', 'setup', 'repair', 'start', 'stop', 'restart'):
+            self.devices = None
+            self.devices_message = ('Reading private device snapshot — Ubuntu approval is required.'
+                                    if operation == 'devices' else 'Host state changed; refresh Devices to check connections.')
         self.clear_pairing()
         self.preview = None
         if operation in ('setup', 'repair', 'start', 'stop', 'restart', 'status', 'preview'):
             self.status = parse_status('')
-        self.message = f'{operation.capitalize()} in progress — Ubuntu may ask for administrator authorization.'
+        self.message = ('Refreshing basic host status — no administrator password is needed for an active local desktop session.'
+                        if operation == 'status' else f'{operation.capitalize()} in progress — Ubuntu may ask for administrator authorization.')
         self.changed()
 
         def work():
@@ -355,7 +493,12 @@ class Controller:
                 # Validate the injected seam too; it cannot bypass the protocol.
                 result = decode_reply(operation, 0, json.dumps(self.backend.run(operation, payload)), '')
                 if operation in ('setup', 'repair', 'start', 'stop', 'restart') or (operation == 'preview' and result['preview']['operation'] != 'repair' and result['preview']['installedReleaseId'] is not None):
-                    readback = self.backend.run('status', {})
+                    # The helper reads status before its already-authorized
+                    # process exits. Never launch a second password prompt or
+                    # silently repeat a mutation if the readback is missing.
+                    readback = result.get('status')
+                    if not isinstance(readback, dict):
+                        raise HostError('The helper did not include the status readback. Refresh to verify the host; do not repeat setup or repair.')
                     readback = decode_reply('status', 0, json.dumps(readback), '')
                     status = parse_status(readback['output'])
                 elif operation == 'status':
@@ -376,6 +519,14 @@ class Controller:
     def _complete(self, operation, result, status, error):
         self.busy = False
         if error is not None:
+            if operation == 'devices':
+                self.devices = None
+                self.devices_message = ('Device authorization was cancelled. Current activity is unknown; use Refresh Devices to retry.'
+                                        if isinstance(error, AuthCancelled) else
+                                        'Device snapshot unavailable. Current activity is unknown. Start or update the host if needed, then use Refresh Devices.')
+                self.message = self.devices_message
+                self.changed()
+                return
             if operation == 'repair' and result is not None:
                 # Mutation succeeded, readback did not. Retry only the readback,
                 # never silently repeat a repair or enable lifecycle controls.
@@ -389,6 +540,9 @@ class Controller:
         else:
             if status is not None:
                 self.status = status
+                if status['state'] != 'ready':
+                    self.devices = None
+                    self.devices_message = 'Host readiness is not verified. Current device activity is unknown; refresh Devices when the host is running.'
             if operation == 'preview':
                 self.preview = result['preview']
                 self.repair_required = self.preview['operation'] == 'repair'
@@ -400,6 +554,11 @@ class Controller:
             elif operation == 'pair':
                 self.pairing = result
                 self.message = 'A one-time code is shown only in the pairing dialog.'
+            elif operation == 'devices':
+                self.devices = result['devices']
+                self.devices_received_at = time.monotonic()
+                self.devices_message = ''
+                self.message = 'Private device snapshot loaded. This is a read-only check, not continuous monitoring.'
             elif operation in ('doctor', 'logs'):
                 self.details = redact(result['output'])
                 self.message = 'Diagnostics loaded.' if operation == 'doctor' else 'Recent logs loaded (pairing codes removed).'
@@ -495,9 +654,11 @@ def make_window(backend=None):
             self.set_size_request(600, 540)
             self.set_icon_name('network-server')
             self.connect('delete-event', self.on_close)
-            self.connect('destroy', lambda *_: Gtk.main_quit() if Gtk.main_level() else None)
+            self.connect('destroy', self.on_destroy)
             self.pair_dialog = None
             self.pair_timeout = None
+            self.pair_qr_matrix = []
+            self.devices_timeout = None
             self.buttons = {}
             self.controller = Controller(backend or AdminBackend(), self.dispatch, self.render)
             header = Gtk.HeaderBar(title='Little Game Hub', subtitle='Private LAN · Host controls', show_close_button=True)
@@ -509,7 +670,7 @@ def make_window(backend=None):
             scroll.add(self.body)
             self.label(self.body, 'Your games, on your network', large=True)
             self.label(self.body, 'Developer test release · Ubuntu 24.04 / Intel–AMD 64-bit\nLAN only. Not an internet service. Real Ubuntu and physical-phone validation are still required.')
-            self.label(self.body, 'Administrator approval uses Ubuntu’s system prompt. This app never asks for your password. No router or firewall changes are made.')
+            self.label(self.body, 'Refresh shows basic status without a password in an active local desktop session. Setup, server controls, pairing, Devices and full diagnostics still use Ubuntu’s approval prompt. This app never receives your password or changes router/firewall settings.')
             box = self.section('Host status')
             self.state_label = self.label(box, 'Not checked', large=True)
             self.services_label = self.label(box, 'Database: unknown · Application: unknown · HTTPS: unknown')
@@ -546,6 +707,25 @@ def make_window(backend=None):
             self.stop_button = self.button(row, 'S_top…', 'stop')
             self.restart_button = self.button(row, 'R_estart…', 'restart')
             self.pair_button = self.button(row, '_Pair phone…', 'pair')
+            self.devices_area = self.section('Devices')
+            self.label(self.devices_area, 'Paired means this host remembers the device. The Android app uses HTTPS requests: Recently active means a successful authenticated request in the last 30 seconds, not a continuous connection. Live connection means an authenticated WebSocket at the check. Last seen records observed activity, not proof that a device is online.')
+            self.label(self.devices_area, 'Refresh Devices asks for Ubuntu administrator approval because names are private. Nothing polls or requests passwords automatically; basic Refresh above stays password-free.')
+            self.devices_button = self.button(self.devices_area, 'Refresh _Devices…', 'devices')
+            self.devices_summary = self.label(self.devices_area, '')
+            self.devices_store = Gtk.ListStore(str, str, str, str, str)
+            self.devices_tree = Gtk.TreeView(model=self.devices_store)
+            self.devices_tree.get_accessible().set_name('Private device connection snapshot')
+            for index, title in enumerate(('Device', 'Player', 'Pairing', 'Connection at check', 'Last seen (UTC)')):
+                renderer = Gtk.CellRendererText()
+                column = Gtk.TreeViewColumn(title, renderer, text=index)
+                column.set_resizable(True)
+                self.devices_tree.append_column(column)
+            self.devices_scroll = Gtk.ScrolledWindow()
+            self.devices_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+            self.devices_scroll.set_min_content_height(140)
+            self.devices_scroll.set_max_content_height(260)
+            self.devices_scroll.add(self.devices_tree)
+            self.devices_area.pack_start(self.devices_scroll, False, False, 0)
             diagnostics = self.section('Troubleshooting')
             row = Gtk.Box(spacing=8)
             diagnostics.pack_start(row, False, False, 0)
@@ -568,6 +748,33 @@ def make_window(backend=None):
             self.show_all()
             self.render()
             self.check_button.grab_focus()
+            self.devices_timeout = GLib.timeout_add_seconds(1, self.tick_devices)
+
+        def on_destroy(self, *_):
+            if self.devices_timeout is not None:
+                GLib.source_remove(self.devices_timeout)
+                self.devices_timeout = None
+            self.controller.devices = None
+            self.devices_store.clear()
+            if Gtk.main_level():
+                Gtk.main_quit()
+
+        def tick_devices(self):
+            # Clock-only rendering: never calls pkexec, the server or network.
+            self.render_devices()
+            return True
+
+        def render_devices(self):
+            c = self.controller
+            summary, rows = device_view(c.devices, c.devices_received_at)
+            self.devices_summary.set_text(c.devices_message or summary)
+            # Gtk text attributes, never markup, for hostile client-supplied names.
+            current = [tuple(row) for row in self.devices_store]
+            if current != rows:
+                self.devices_store.clear()
+                for row in rows:
+                    self.devices_store.append(row)
+            self.devices_scroll.set_visible(bool(rows))
 
         def dispatch(self, fn):
             def idle():
@@ -699,6 +906,8 @@ def make_window(backend=None):
                 button.set_sensitive(not c.busy)
             self.allow_prerequisites.set_sensitive(not c.busy)
             self.controls.set_visible(c.installed)
+            self.devices_button.set_sensitive(not c.busy and c.installed and not c.repair_required)
+            self.render_devices()
             self.refresh_button.set_sensitive(not c.busy and (c.installed or c.repair_readback_pending))
             for op in ('doctor', 'logs'):
                 self.buttons[op].set_sensitive(not c.busy and not c.repair_required)
@@ -741,20 +950,51 @@ def make_window(backend=None):
                 self.show_pairing()
 
         def show_pairing(self):
-            dialog = Gtk.Dialog(title='One-time phone pairing', transient_for=self, modal=True, destroy_with_parent=True)
+            pairing = self.controller.pairing
+            dialog = Gtk.Dialog(title='Link a phone or tablet', transient_for=self, modal=True, destroy_with_parent=True)
             self.pair_dialog = dialog
-            dialog.add_button('_Dismiss and clear code', Gtk.ResponseType.CLOSE)
+            dialog.add_button('_Done — clear QR and code', Gtk.ResponseType.CLOSE)
             dialog.connect('response', lambda *_: self.dismiss_pairing())
             dialog.connect('delete-event', lambda *_: (self.dismiss_pairing() or True))
-            box = dialog.get_content_area()
+            dialog.set_default_size(620, 720)
+            scroll = Gtk.ScrolledWindow()
+            scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            dialog.get_content_area().pack_start(scroll, True, True, 0)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            scroll.add(box)
             box.set_border_width(24)
             box.set_spacing(14)
-            self.label(box, 'Enter this code only in your matching phone app on this LAN.')
-            self.pair_code_label = self.label(box, self.controller.pairing['code'], large=True)
+            self.label(box, '1. On the phone or tablet, open a game → Local network.\n2. Tap Scan host QR code and point its camera here.\n3. Check the server address on the phone, then tap Link this device.')
+            try:
+                self.pair_qr_matrix = pairing_matrix(pairing)
+            except (ImportError, HostError):
+                self.pair_qr_matrix = []
+                self.label(box, 'QR scanning is unavailable in this host installation. Use the manual details below, or install the complete updated host package.')
+            if self.pair_qr_matrix:
+                qr = Gtk.DrawingArea()
+                size = len(self.pair_qr_matrix) * 5
+                qr.set_size_request(size, size)
+                qr.set_halign(Gtk.Align.CENTER)
+                qr.get_accessible().set_name('One-time device pairing QR code. Manual connection details are available below.')
+                qr.connect('draw', self.draw_pairing_qr)
+                box.pack_start(qr, False, False, 0)
+                self.label(box, f"Server: {pairing['host']}:{pairing['port']}")
+            manual = Gtk.Expander.new('Can’t scan? Enter these details on the phone instead')
+            manual.set_expanded(not self.pair_qr_matrix)
+            box.pack_start(manual, False, False, 0)
+            manual_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            manual.add(manual_box)
+            if 'host' in pairing:
+                for caption, value in (('Private IPv4 address', pairing['host']), ('HTTPS port', str(pairing['port'])),
+                                       ('Certificate identity (SHA-256 PIN)', pairing['certificatePin'])):
+                    detail = self.label(manual_box, f'{caption}: {value}')
+                    detail.set_selectable(True)
+            self.label(manual_box, 'One-time pairing code (not the certificate identity):')
+            self.pair_code_label = self.label(manual_box, pairing['code'])
             self.pair_code_label.set_selectable(True)
             self.pair_code_label.get_accessible().set_name('One-time pairing code')
             self.pair_expiry_label = self.label(box, '')
-            self.label(box, 'Verify the HTTPS address and certificate PIN shown in the host panel. The code is not saved in this panel’s logs. Dismissing clears it here; an issued code may remain valid on the host until redeemed or expired.')
+            self.label(box, 'Scan only with your Game Hub app, on the same Wi-Fi / LAN. This QR links one device and expires in five minutes. Keep it private; it is not saved in logs. Done clears it here, but an unused code remains valid until it expires. Paired devices reconnect without another code.')
             dialog.show_all()
             def tick():
                 pairing = self.controller.pairing
@@ -770,11 +1010,30 @@ def make_window(backend=None):
                 self.pair_timeout = GLib.timeout_add_seconds(1, tick)
             dialog.get_widget_for_response(Gtk.ResponseType.CLOSE).grab_focus()
 
+        def draw_pairing_qr(self, widget, context):
+            matrix = self.pair_qr_matrix
+            context.set_source_rgb(1, 1, 1)
+            context.paint()
+            if not matrix:
+                return False
+            size = len(matrix)
+            unit = max(1, min(widget.get_allocated_width(), widget.get_allocated_height()) // size)
+            left = (widget.get_allocated_width() - size * unit) // 2
+            top = (widget.get_allocated_height() - size * unit) // 2
+            context.set_source_rgb(0, 0, 0)
+            for y, row in enumerate(matrix):
+                for x, dark in enumerate(row):
+                    if dark:
+                        context.rectangle(left + x * unit, top + y * unit, unit, unit)
+            context.fill()
+            return False
+
         def dismiss_pairing(self):
             if self.pair_timeout:
                 GLib.source_remove(self.pair_timeout)
                 self.pair_timeout = None
             self.controller.clear_pairing()
+            self.pair_qr_matrix.clear()
             if self.pair_dialog:
                 self.pair_code_label.set_text('')
                 dialog, self.pair_dialog = self.pair_dialog, None

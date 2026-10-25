@@ -31,6 +31,8 @@ PREVIEW = dict(operation='install', releaseId='2026.10.24-test', installedReleas
                bindAddress='192.168.50.20', interfaceName='enp3s0',
                allowedSubnet='192.168.50.0/24', gateway='192.168.50.1', port=8443,
                serverName='Little Game Hub', missingPrerequisites=['postgresql', 'openssl'])
+PAIR_CODE = 'pair_' + 'S' * 43
+PAIR_PIN = 'sha256/' + 'A' * 43 + '='
 READY = ('Database service: active\nApplication service: active\nHTTPS readiness: yes\n'
          'Address: 192.168.50.20\nPort: 8443\nCertificate PIN: sha256/EXAMPLE-TEST-PIN\n')
 
@@ -54,6 +56,7 @@ class FakeAdmin:
         self.failure = None
         self.gate = None
         self.threads = []
+        self.device_rows = None
 
     def run(self, op, payload):
         self.calls.append((op, copy.deepcopy(payload)))
@@ -70,9 +73,20 @@ class FakeAdmin:
             result['output'] = self.output
         elif op in ('doctor', 'logs'):
             result['output'] = '<b>literal diagnostic</b> pair_SYNTHETIC_HIDDEN'
+        elif op == 'devices':
+            stamp = datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+            rows = [dict(name='<b>Tablet & Phone</b>', playerName='Alex', paired=True,
+                         connectionStatus='recently-active', connections=0, lastSeenAt=stamp, lastRequestAt=stamp),
+                    dict(name='Second phone', playerName='Sam', paired=True,
+                         connectionStatus='disconnected', connections=0, lastSeenAt=stamp, lastRequestAt=None)]
+            result['devices'] = dict(version=1, observedAt=stamp, truncated=False,
+                                     devices=rows if self.device_rows is None else self.device_rows)
         elif op == 'pair':
             expires = (datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat()
-            result['output'] = f'  One-time pairing code: pair_SYNTHETIC_SMOKE_ONLY\nThe code expires at {expires} and is redeemed over pinned HTTPS.'
+            result['output'] = (f'  Server address: 192.168.50.20\n  Port: 8443\n  Certificate PIN: {PAIR_PIN}\n'
+                                f'  One-time pairing code: {PAIR_CODE}\nThe code expires at {expires} and is redeemed over pinned HTTPS.')
+        if op in ('setup', 'repair', 'start', 'stop', 'restart') or (op == 'preview' and self.preview['operation'] != 'repair' and self.preview['installedReleaseId'] is not None):
+            result['status'] = dict(ok=True, operation='status', output=self.output)
         return result
 
 
@@ -180,7 +194,7 @@ class WidgetSmoke(unittest.TestCase):
         self.respond('Repair this existing host?', Gtk.ResponseType.OK)
         self.backend.output = READY.replace('sha256/EXAMPLE-TEST-PIN', 'sha256/' + 'A' * 43 + '=')
         self.click(self.window.repair_button)
-        self.assertEqual([op for op, _ in self.backend.calls], ['preview', 'repair', 'status'])
+        self.assertEqual([op for op, _ in self.backend.calls], ['preview', 'repair'])
         request = self.backend.calls[1][1]
         self.assertEqual(request, dict(expectedPreview=self.backend.preview,
                          acknowledgement='I_ACKNOWLEDGE_REPAIR_ON_ORIGINAL_HOST_PRESERVING_EXISTING_DATA_AND_IDENTITIES'))
@@ -214,7 +228,11 @@ class WidgetSmoke(unittest.TestCase):
             if op == 'status' and fail_status[0]:
                 self.backend.calls.append((op, copy.deepcopy(payload)))
                 raise gui.HostError('Normal status readback failed. No readiness was verified.')
-            return original(op, payload)
+            result = original(op, payload)
+            if op == 'repair' and fail_status[0]:
+                result['status'] = dict(ok=False, operation='status', output='',
+                                        error='Normal status readback failed. No readiness was verified.')
+            return result
         with patch.object(self.backend, 'run', side_effect=backend):
             self.respond('Repair this existing host?', Gtk.ResponseType.OK)
             self.click(self.window.repair_button)
@@ -228,7 +246,7 @@ class WidgetSmoke(unittest.TestCase):
             fail_status[0] = False
             self.backend.output = READY.replace('sha256/EXAMPLE-TEST-PIN', 'sha256/' + 'A' * 43 + '=')
             self.click(self.window.refresh_button)
-        self.assertEqual([op for op, _ in self.backend.calls], ['preview', 'repair', 'status', 'status'])
+        self.assertEqual([op for op, _ in self.backend.calls], ['preview', 'repair', 'status'])
         self.assertTrue(self.window.controls.get_visible())
         self.assertIn('Ready', self.window.state_label.get_text())
 
@@ -242,6 +260,48 @@ class WidgetSmoke(unittest.TestCase):
         self.assertIn('Check host', self.window.check_button.get_accessible().get_name())
         self.assertIs(self.window.get_focus(), self.window.check_button)
         self.capture('01-first-launch')
+
+    def test_device_snapshot_uses_literal_labels_expires_and_never_auto_prompts(self):
+        self.current()
+        self.assertTrue(self.window.devices_button.get_sensitive())
+        self.assertEqual([op for op, _ in self.backend.calls], ['preview'])
+        self.click(self.window.devices_button)
+        self.assertEqual([op for op, _ in self.backend.calls], ['preview', 'devices'])
+        self.assertEqual(len(self.window.devices_store), 2)
+        self.assertEqual(self.window.devices_store[0][0], '<b>Tablet & Phone</b>')
+        self.assertIn('Recently active', self.window.devices_store[0][3])
+        self.assertIn('not proof of offline', self.window.devices_store[1][3])
+        self.window.devices_tree.grab_focus()
+        self.capture('08-devices-snapshot')
+        self.window.controller.devices_received_at -= 31
+        self.window.tick_devices()
+        self.assertIn('Out of date', self.window.devices_summary.get_text())
+        self.assertIn('unknown', self.window.devices_store[0][3])
+        self.assertEqual([op for op, _ in self.backend.calls], ['preview', 'devices'])
+
+    def test_devices_cancel_failure_empty_retry_and_repeated_click(self):
+        self.current()
+        self.backend.gate = threading.Event()
+        self.window.devices_button.clicked()
+        pump_until(lambda: len(self.backend.calls) == 2)
+        self.window.devices_button.clicked()
+        self.assertEqual(len(self.backend.calls), 2)
+        self.backend.gate.set()
+        pump_until(lambda: not self.window.controller.busy)
+        self.backend.gate = None
+        self.backend.failure = gui.AuthCancelled('cancelled')
+        self.click(self.window.devices_button)
+        self.assertIn('cancelled', self.window.devices_summary.get_text())
+        self.assertEqual(len(self.window.devices_store), 0)
+        self.backend.failure = gui.HostError('private backend error')
+        self.click(self.window.devices_button)
+        self.assertIn('unknown', self.window.devices_summary.get_text())
+        self.assertNotIn('private backend error', self.window.devices_summary.get_text())
+        self.backend.failure = None
+        self.backend.device_rows = []
+        self.click(self.window.devices_button)
+        self.assertIn('No paired or revoked devices', self.window.devices_summary.get_text())
+        self.assertEqual(len(self.window.devices_store), 0)
 
     def test_review_real_widgets_and_explicit_prerequisite_checkbox(self):
         self.click(self.window.check_button)
@@ -264,7 +324,8 @@ class WidgetSmoke(unittest.TestCase):
         self.assertFalse(self.window.review.get_visible())
         self.capture('03-host-ready')
         self.click(self.window.start_button)
-        self.assertEqual([op for op, _ in self.backend.calls][-2:], ['start', 'status'])
+        self.assertEqual(self.backend.calls[-1][0], 'start')
+        self.assertNotIn('status', [op for op, _ in self.backend.calls])
         count = len(self.backend.calls)
         self.respond('Stop the host?', Gtk.ResponseType.CANCEL)
         self.click(self.window.stop_button)
@@ -277,7 +338,8 @@ class WidgetSmoke(unittest.TestCase):
         self.respond('Restart the host?', Gtk.ResponseType.OK)
         self.backend.output = READY
         self.click(self.window.restart_button)
-        self.assertEqual([op for op, _ in self.backend.calls][-2:], ['restart', 'status'])
+        self.assertEqual(self.backend.calls[-1][0], 'restart')
+        self.assertNotIn('status', [op for op, _ in self.backend.calls])
 
     def test_thread_busy_responsive_and_close_warning(self):
         self.backend.gate = threading.Event()
@@ -354,12 +416,16 @@ class WidgetSmoke(unittest.TestCase):
         self.click(self.window.pair_button)
         self.assertIsNotNone(self.window.pair_dialog)
         label = self.window.pair_code_label
-        self.assertEqual(label.get_text(), 'pair_SYNTHETIC_SMOKE_ONLY')
+        self.assertEqual(label.get_text(), PAIR_CODE)
+        self.assertTrue(self.window.pair_qr_matrix)
+        self.assertNotIn(PAIR_CODE, self.window.controller.details + self.window.controller.message)
+        self.capture('08-synthetic-qr-pairing')
         self.assertNotIn('pair_SYNTHETIC', self.window.controller.details + self.window.controller.message)
         self.window.pair_dialog.response(Gtk.ResponseType.CLOSE)
         self.assertIsNone(self.window.controller.pairing)
         self.assertEqual(label.get_text(), '')
         self.assertIsNone(self.window.pair_dialog)
+        self.assertEqual(self.window.pair_qr_matrix, [])
         self.respond('Pair a phone', Gtk.ResponseType.OK, 'Smoke phone')
         self.click(self.window.pair_button)
         self.window.controller.pairing['expires'] = time.time() - 1

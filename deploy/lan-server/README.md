@@ -12,6 +12,8 @@ python3 ./deploy/lan-server/make-deb.py ./artifacts/little-game-hub-lan-<release
 
 Deliver the resulting `.deb` plus checksum. It contains the root-owned complete server bundle, unprivileged GTK app and fixed-path polkit helper. Package installation itself never installs/updates/starts a server, creates game accounts, or changes server data. The graphical first-run flow reviews the real physical network, explicitly approves prerequisite provisioning when needed, then delegates to the existing guarded installer. The package deliberately does not depend on a PostgreSQL server package that would automatically create/start a global cluster. Removing the GUI package does not remove the separately installed server or data.
 
+**Fewer Ubuntu password prompts:** an authorized check/setup/server-control operation includes its status readback in the same helper invocation, not a second authorization. **Refresh** has a separate fixed-path, read-only polkit helper available without a password only to active local desktop sessions. It returns validated service/readiness states, the private-LAN address/port and public certificate fingerprint—never raw diagnostics, pairing codes, keys or arbitrary files. Inactive/non-local sessions are denied by default. Setup, update, repair, start/stop/restart, pairing-code generation, full diagnostics and logs retain administrator authorization. No password is saved, no authorization is cached, and no sudoers/root-shell permission is added. The legacy terminal panel retains normal `sudo` policy.
+
 **Paired upgrade required:** this recovery/usability and view-mode source uses wire protocol 3. Install matching reviewed app and server builds together; protocol-1 and protocol-2 app/server peers are rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
 
 For a one-launch Ubuntu 24.04 desktop host panel after guided first setup, see [Ubuntu desktop host](desktop/README.md). It opens a terminal control panel and retains the installer’s explicit trust/admin/network checks.
@@ -114,3 +116,40 @@ Docker or a clean disposable Ubuntu/Debian VM is preferred for final host proof.
 That passing harness is not evidence of a real clean-machine `systemd-sysusers`, systemd service lifecycle, PostgreSQL cluster, firewall path, or phone connection. Those remain target-host review gates.
 
 See [`docs/multiplayer/OPERATIONS.md`](../../docs/multiplayer/OPERATIONS.md) for backup/restore limitations, physical gates, OWASP review, and unresolved `braces`/`node-forge` advisories.
+
+
+### Private Devices snapshot
+
+The graphical host has a **Devices** section. After checking/updating and starting
+the host, choose **Refresh Devices…**. This is an explicit read-only query under
+the existing Ubuntu administrator approval action. It does not poll or trigger
+background password prompts. Ordinary **Refresh** still reads only public host
+status without a password in an active local desktop session. Device/player names
+are private and are never added to that public-status helper or a LAN endpoint.
+
+The panel distinguishes **Paired** (remembered credentials, not evidence of a
+connection) from observed activity. **Recently active (HTTPS)** means a successful
+authenticated app request was observed within 30 seconds; the Android app uses
+HTTP polling, not a continuous WebSocket connection. **Live connection at check**
+means an open authenticated WebSocket with a recent heartbeat and a currently
+valid session. No recent observation is not proof that a device is offline.
+Multiple sockets from one device are counted without duplicating its roster row.
+**Last seen** records pairing/reconnect or successful authenticated HTTP/live
+heartbeat activity; a saved login or a recent timestamp never counts as live.
+
+Each result shows its capture time. After 30 seconds its connection labels become
+**unknown / out of date** until you explicitly refresh. HTTPS activity can expire
+sooner when its last request predates the snapshot. A stopped host, unavailable
+database, timeout or old unsupported server yields **unknown**, not a misleading
+empty list. A genuinely empty successful result is labeled separately. Large
+rosters are bounded and visibly marked as partial. There are no revoke/delete
+controls, and no device credentials, tokens, hashes, IPs or private keys are
+returned or saved by the panel.
+
+The application service provides the fixed read-only Unix socket
+`/run/little-game-hub-app/devices.sock`, inside a service-owned `0700` runtime
+directory with a `0600` socket. The privileged manager runs the fixed bounded
+snapshot client as the service account, not root. No persistent root process or
+new network port is involved. Installation/update migrates only recognized exact
+service templates and retains the original unit for rollback. Closing the panel
+clears its in-memory roster; starting/restarting the server requires a new check.

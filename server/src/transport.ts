@@ -16,9 +16,10 @@ import { MatchCoordinator } from './coordinator.js';
 import { DomainError, isDomainError } from './errors.js';
 import { parseSupportedCaptureMaps, type SupportedCaptureMaps } from './map-compatibility.js';
 import { parseDiscoveryQuery } from './discovery.js';
-import { IdentityService } from './identity.js';
+import { IdentityService, type AuthenticatedSession } from './identity.js';
 import { LobbyService } from './lobby.js';
 import { ProductionNetworkPolicy } from './network-policy.js';
+import { DEVICE_RECENT_REQUEST_MS, recordDeviceActivity, type DeviceConnectionObservation } from './device-status.js';
 
 const MAX_HTTP_BODY_BYTES = 16 * 1024;
 const MAX_JSON_DEPTH = 12;
@@ -105,6 +106,8 @@ export interface ServerIdentityView {
 interface LiveConnection {
   readonly socket: WebSocket;
   readonly sessionToken: string;
+  readonly deviceId: string;
+  readonly sessionId: string;
   readonly supportedMaps: SupportedCaptureMaps;
   readonly subscriptions: Map<string, number>;
   readonly messageLimiter: SlidingWindowLimiter;
@@ -307,6 +310,9 @@ class TlsTransportCore {
   readonly #server: HttpsServer;
   readonly #webSockets = new WebSocketServer({ noServer: true, maxPayload: MAX_COMMAND_BYTES });
   readonly #connections = new Set<LiveConnection>();
+  readonly #deviceActivity = new Map<string, DeviceConnectionObservation>();
+  readonly #httpActivity = new Map<string, DeviceConnectionObservation>();
+  #activityFlush: Promise<void> | undefined;
   readonly #tcpSockets = new Set<Socket>();
   readonly #applicationTasks = new Set<Promise<unknown>>();
   readonly #timeoutSockets = new WeakSet<Socket>();
@@ -401,6 +407,59 @@ class TlsTransportCore {
     return this.#closePromise;
   }
 
+  /** Internal local-admin evidence, never served on the LAN transport. */
+  deviceConnections(): readonly DeviceConnectionObservation[] {
+    if (this.#closing) return [];
+    const now = Date.now();
+    for (const [sessionId, activity] of this.#httpActivity) {
+      if (now - activity.lastSeenAt > DEVICE_RECENT_REQUEST_MS) this.#httpActivity.delete(sessionId);
+    }
+    return [...[...this.#connections]
+      .filter(connection => connection.socket.readyState === WebSocket.OPEN
+        && now - connection.lastPongAt <= this.#limits.webSocketIdleTimeoutMs)
+      .map(connection => ({ kind: 'socket' as const, deviceId: connection.deviceId, sessionId: connection.sessionId, lastSeenAt: connection.lastPongAt })),
+      ...this.#httpActivity.values()];
+  }
+
+  #observeActivity(connection: LiveConnection): void {
+    if ((this.#deviceActivity.get(connection.sessionId)?.lastSeenAt ?? -Infinity) <= connection.lastPongAt) {
+      this.#deviceActivity.set(connection.sessionId, {
+        kind: 'socket',
+        deviceId: connection.deviceId, sessionId: connection.sessionId, lastSeenAt: connection.lastPongAt,
+      });
+    }
+    while (this.#deviceActivity.size > 1024) this.#deviceActivity.delete(this.#deviceActivity.keys().next().value!);
+  }
+
+  #observeHttpActivity(session: AuthenticatedSession, lastSeenAt: number): void {
+    const activity: DeviceConnectionObservation = {
+      kind: 'request', deviceId: session.deviceId, sessionId: session.sessionId, lastSeenAt,
+    };
+    if ((this.#httpActivity.get(session.sessionId)?.lastSeenAt ?? -Infinity) <= lastSeenAt) {
+      this.#httpActivity.delete(session.sessionId);
+      this.#httpActivity.set(session.sessionId, activity);
+    }
+    if ((this.#deviceActivity.get(session.sessionId)?.lastSeenAt ?? -Infinity) <= lastSeenAt) {
+      this.#deviceActivity.set(session.sessionId, activity);
+    }
+    // Bounded even if a client repeatedly obtains fresh authenticated sessions.
+    for (const map of [this.#httpActivity, this.#deviceActivity]) {
+      while (map.size > 1024) map.delete(map.keys().next().value!);
+    }
+  }
+
+  #flushDeviceActivity(): Promise<void> {
+    if (this.#activityFlush) return this.#activityFlush;
+    const activity = [...this.#deviceActivity.values()];
+    this.#deviceActivity.clear();
+    // Presence persistence must not take down game traffic. Connection status
+    // itself always comes from open sockets plus current DB authorization.
+    this.#activityFlush = recordDeviceActivity(this.options.identities.pool, activity)
+      .catch(() => undefined)
+      .finally(() => { this.#activityFlush = undefined; });
+    return this.#activityFlush;
+  }
+
   async #performClose(): Promise<void> {
     this.#closing = true;
     clearInterval(this.#heartbeat);
@@ -418,6 +477,8 @@ class TlsTransportCore {
     this.#tcpSockets.clear();
     await listenersClosed;
     await this.#drainApplicationTasks();
+    await this.#activityFlush;
+    await this.#flushDeviceActivity();
   }
 
   #track(task: Promise<unknown>): void {
@@ -447,6 +508,8 @@ class TlsTransportCore {
 
   async #handleHttp(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const source = sourceOf(request);
+    let observedToken: string | undefined;
+    let issuedIdentity: AuthenticatedSession | undefined;
     try {
       if (this.#closing || !this.boundary.allowsSource(source)) throw new DomainError('authentication-required', 403);
       if (hasForwardingHeaders(request)) throw new DomainError('invalid-request', 400);
@@ -518,7 +581,9 @@ class TlsTransportCore {
           || typeof body.pairingCode !== 'string' || typeof body.deviceLabel !== 'string') {
           throw new DomainError('invalid-request', 400);
         }
-        sendJson(response, 201, await this.options.identities.redeemPairingCode(body.pairingCode, body.deviceLabel));
+        const paired = await this.options.identities.redeemPairingCode(body.pairingCode, body.deviceLabel);
+        issuedIdentity = paired;
+        sendJson(response, 201, paired);
         return;
       }
       if (method === 'POST' && url.pathname === '/v1/sessions/resume' && !url.search) {
@@ -526,11 +591,14 @@ class TlsTransportCore {
         if (!isObject(body) || !exactKeys(body, ['deviceCredential']) || typeof body.deviceCredential !== 'string') {
           throw new DomainError('invalid-request', 400);
         }
-        sendJson(response, 201, await this.options.identities.resumeDevice(body.deviceCredential));
+        const resumed = await this.options.identities.resumeDevice(body.deviceCredential);
+        issuedIdentity = resumed;
+        sendJson(response, 201, resumed);
         return;
       }
 
       const token = bearerToken(request);
+      observedToken = token;
       if (method === 'POST' && url.pathname === '/v1/sessions/revoke' && !url.search) {
         await this.options.identities.revokeSession(token);
         sendJson(response, 200, { revoked: true });
@@ -664,6 +732,19 @@ class TlsTransportCore {
       else if (safe.status >= 500) this.#log({ event: 'request-failed', source, code: safe.code });
       if (!response.headersSent) sendJson(response, safe.status, { error: { code: safe.code } });
       else response.destroy();
+    } finally {
+      // A bearer string alone proves nothing. Record only successful private
+      // routes, after actual validation (including expiry/revocation), or a
+      // just-created authenticated pairing/resume identity. Public probes and
+      // failed/forged requests cannot manufacture device activity.
+      if (response.writableEnded && response.statusCode >= 200 && response.statusCode < 300) {
+        const completedAt = Date.now();
+        try {
+          const session = issuedIdentity ?? (observedToken
+            ? await this.options.identities.validateSession(observedToken) : undefined);
+          if (session) this.#observeHttpActivity(session, completedAt);
+        } catch { /* Activity is unavailable; never change the completed game result. */ }
+      }
     }
   }
 
@@ -694,7 +775,7 @@ class TlsTransportCore {
         throw new DomainError('origin-forbidden', 403);
       }
       const sessionToken = bearerToken(request);
-      await this.options.identities.validateSession(sessionToken);
+      const authenticated = await this.options.identities.validateSession(sessionToken);
       if (this.#closing || this.#connections.size >= this.#limits.maxConnections) {
         throw new DomainError('rate-limited', 429);
       }
@@ -702,6 +783,8 @@ class TlsTransportCore {
         const connection: LiveConnection = {
           socket: webSocket,
           sessionToken,
+          deviceId: authenticated.deviceId,
+          sessionId: authenticated.sessionId,
           supportedMaps,
           subscriptions: new Map(),
           messageLimiter: new SlidingWindowLimiter(this.#limits.liveMessagesPerMinute),
@@ -713,7 +796,11 @@ class TlsTransportCore {
           deliveryChain: Promise.resolve(),
         };
         this.#connections.add(connection);
-        webSocket.on('pong', () => { connection.lastPongAt = Date.now(); });
+        this.#observeActivity(connection);
+        webSocket.on('pong', () => {
+          connection.lastPongAt = Date.now();
+          this.#observeActivity(connection);
+        });
         webSocket.on('message', (data, isBinary) => this.#enqueueLiveMessage(connection, data, isBinary));
         webSocket.on('close', () => this.#connections.delete(connection));
         webSocket.on('error', () => this.#connections.delete(connection));
@@ -862,6 +949,7 @@ class TlsTransportCore {
       }
     }
     await Promise.allSettled(authenticationChecks);
+    await this.#flushDeviceActivity();
   }
 }
 
@@ -883,6 +971,10 @@ export class LoopbackTlsTransport {
 
   close(): Promise<void> {
     return this.#core.close();
+  }
+
+  deviceConnections(): readonly DeviceConnectionObservation[] {
+    return this.#core.deviceConnections();
   }
 }
 
@@ -907,5 +999,9 @@ export class ProductionLanTlsTransport {
 
   close(): Promise<void> {
     return this.#core.close();
+  }
+
+  deviceConnections(): readonly DeviceConnectionObservation[] {
+    return this.#core.deviceConnections();
   }
 }

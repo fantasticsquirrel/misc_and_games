@@ -130,6 +130,10 @@ class Fake:
             if self.fail_status:
                 raise gui.HostError('readback failed')
             return reply(op, self.output)
+        if op == 'repair':
+            status = (dict(ok=False, operation='status', output='', error='readback failed')
+                      if self.fail_status else reply('status', self.output))
+            return reply(op, status=status)
         return reply(op)
 
 
@@ -175,7 +179,7 @@ class RepairControllerTests(unittest.TestCase):
         self.assertFalse(self.c.installed)
         self.assertTrue(self.c.busy)
         self.ui.pop(0)()
-        self.assertEqual(self.backend.calls[-2:], [('repair', dict(expectedPreview=PREVIEW, acknowledgement=ACK)), ('status', {})])
+        self.assertEqual(self.backend.calls[-1:], [('repair', dict(expectedPreview=PREVIEW, acknowledgement=ACK))])
         self.assertTrue(self.c.installed)
         self.assertEqual(self.c.status['state'], 'ready')
 
@@ -192,7 +196,7 @@ class RepairControllerTests(unittest.TestCase):
         self.assertTrue(self.c.request('status'))
         self.finish()
         self.assertTrue(self.c.installed)
-        self.assertEqual([op for op, _ in self.backend.calls], ['preview', 'repair', 'status', 'status'])
+        self.assertEqual([op for op, _ in self.backend.calls], ['preview', 'repair', 'status'])
 
     def test_repair_failure_no_readback_or_controls_and_redacted_details(self):
         self.preview()
@@ -260,7 +264,7 @@ class RepairControllerTests(unittest.TestCase):
             self.finish()
             self.assertFalse(self.c.installed)
             self.assertTrue(self.c.repair_readback_pending)
-        self.assertEqual([op for op, _ in self.backend.calls], ['preview', 'repair', 'status', 'status', 'status'])
+        self.assertEqual([op for op, _ in self.backend.calls], ['preview', 'repair', 'status', 'status'])
 
     def test_duplicate_or_incomplete_readback_never_unlocks(self):
         for output in (READY + 'Application service: inactive\n',
