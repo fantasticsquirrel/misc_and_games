@@ -58,7 +58,7 @@ function attacks(state:CaptureState,actorId:string,drawBudget=5):AttackOption[]{
   for(const territory of Object.values(state.territories))if(territoryCounts.has(territory.owner))territoryCounts.set(territory.owner,territoryCounts.get(territory.owner)!+1);
   for(const definition of map.territories){const from=state.territories[definition.id]!;if(from.owner!==actorId||from.troops<=1)continue;
     for(const toId of definition.adjacent){const to=state.territories[toId]!;if(to.owner===actorId)continue;const defenseDice=Math.min(2,to.troops),maxDice=Math.min(3,from.troops-1,drawBudget-defenseDice);if(maxDice<1)continue;
-      result.push({from:definition.id,to:toId,maxDice,delta:from.troops-to.troops,regionNeed:regionNeed(state,actorId,toId),expectedSwing:EXPECTED_COMBAT_SWING[`${maxDice}:${defenseDice}`]!,defenderTerritories:territoryCounts.get(to.owner)??48});}}
+      result.push({from:definition.id,to:toId,maxDice,delta:from.troops-to.troops,regionNeed:regionNeed(state,actorId,toId),expectedSwing:EXPECTED_COMBAT_SWING[`${maxDice}:${defenseDice}`]!,defenderTerritories:territoryCounts.get(to.owner)??map.territories.length});}}
   return result;
 }
 function fortifications(state:CaptureState,actorId:string,limit:number):Array<{from:string;to:string;troops:number;score:number}>{
@@ -154,7 +154,7 @@ export function chooseCaptureAiAction(canonical:CaptureState,actorId:string,leve
     return decision(selected?{type:'attack',from:selected.from,to:selected.to,dice}:{type:'end-attack'});
   }
   // Reserve the worst-case shuffle and secure selection without inspecting the hidden deck.
-  if(canonical.turnNumber===Number.MAX_SAFE_INTEGER||canonical.rngDraws>Number.MAX_SAFE_INTEGER-(canonical.conqueredThisTurn?50:0))return null;
+  if(canonical.turnNumber===Number.MAX_SAFE_INTEGER||canonical.rngDraws>Number.MAX_SAFE_INTEGER-(canonical.conqueredThisTurn?getCaptureMap(canonical.mapId).territories.length+2:0))return null;
   const moves=fortifications(state,actorId,cap);candidates=moves.length;if(level===1&&moves.length&&policySeed(state,actorId,'fortify')%3===0){const move=pick(moves,state,actorId,'fortify-pick');return decision({type:'fortify',from:move.from,to:move.to,troops:1});}
   if(level>=2&&moves.length){const move=[...moves].sort((a,b)=>b.score-a.score)[0]!;if(move.score>0||level>=4)return decision({type:'fortify',from:move.from,to:move.to,troops:move.troops});}return decision({type:'end-turn'});
 }

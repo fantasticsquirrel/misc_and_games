@@ -1,4 +1,6 @@
 export const APP_PROTOCOL_VERSION = 3 as const;
+const CAPTURE_EARTH_CAPABILITY = 'capture-earth-classic-v1';
+const CAPTURE_EARTH_MAP_ID = 'earth-classic-v1';
 const MAX_REVISION = 2_147_483_647;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ACTOR = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -205,28 +207,35 @@ const CAPTURE_REGION_IDS={
   'meridian-reach-v1':[['orinth',14],['edrath',22],['tala',7],['koru',5]],
   'shattered-reaches-v1':[['aurelian',12],['vesper',9],['glassmere',7],['cinder',6],['thornwake',5],['skyrend',5],['shoals',4]],
 } as const;
-function captureIds(mapId:keyof typeof CAPTURE_REGION_IDS):Set<string>{return new Set(CAPTURE_REGION_IDS[mapId].flatMap(([region,count])=>Array.from({length:count},(_,index)=>`${region}-${index+1}`)));}
-function captureCard(value:unknown,ids:Set<string>):boolean{return record(value)&&exact(value,['id','territoryId','symbol'])&&Number.isInteger(value.id)&&Number(value.id)>=0&&Number(value.id)<50
+// Keep this lightweight transport allowlist independent of the rendering geometry.
+// The engine/client parity test checks its complete canonical territory set.
+const CLASSIC_EARTH_IDS=["alaska","northwest-territory","greenland","alberta","ontario","quebec","western-united-states","eastern-united-states","central-america","venezuela","peru","brazil","argentina","iceland","scandinavia","great-britain","northern-europe","western-europe","southern-europe","ukraine","north-africa","egypt","east-africa","congo","south-africa","madagascar","ural","siberia","yakutsk","kamchatka","irkutsk","mongolia","japan","afghanistan","china","middle-east","india","siam","indonesia","new-guinea","western-australia","eastern-australia"] as const;
+function captureIds(mapId:string):Set<string>|null{
+  if(mapId==='earth-classic-v1')return new Set(CLASSIC_EARTH_IDS);
+  if(!Object.prototype.hasOwnProperty.call(CAPTURE_REGION_IDS,mapId))return null;
+  return new Set(CAPTURE_REGION_IDS[mapId as keyof typeof CAPTURE_REGION_IDS].flatMap(([region,count])=>Array.from({length:count},(_,index)=>`${region}-${index+1}`)));
+}
+function captureCard(value:unknown,ids:Set<string>):boolean{return record(value)&&exact(value,['id','territoryId','symbol'])&&Number.isInteger(value.id)&&Number(value.id)>=0&&Number(value.id)<ids.size+2
   &&(value.territoryId===null||(typeof value.territoryId==='string'&&ids.has(value.territoryId)))&&['chevron','diamond','circle','wild'].includes(String(value.symbol));}
 function captureActionHint(value:unknown,ids:Set<string>):boolean{
   if(!record(value)||typeof value.type!=='string')return false;
-  const territoryIds=(items:unknown)=>Array.isArray(items)&&items.length<=48&&new Set(items).size===items.length&&items.every(id=>typeof id==='string'&&ids.has(id));
-  if(value.type==='trade')return exact(value,['type','required','cardIds'])&&typeof value.required==='boolean'&&Array.isArray(value.cardIds)&&value.cardIds.length<=50&&new Set(value.cardIds).size===value.cardIds.length&&value.cardIds.every(id=>Number.isInteger(id)&&Number(id)>=0&&Number(id)<50);
+  const territoryIds=(items:unknown)=>Array.isArray(items)&&items.length<=ids.size&&new Set(items).size===items.length&&items.every(id=>typeof id==='string'&&ids.has(id));
+  if(value.type==='trade')return exact(value,['type','required','cardIds'])&&typeof value.required==='boolean'&&Array.isArray(value.cardIds)&&value.cardIds.length<=ids.size+2&&new Set(value.cardIds).size===value.cardIds.length&&value.cardIds.every(id=>Number.isInteger(id)&&Number(id)>=0&&Number(id)<ids.size+2);
   if(value.type==='begin-deploy'||value.type==='finish-deploy'||value.type==='end-attack'||value.type==='end-turn')return exact(value,['type']);
   if(value.type==='deploy')return exact(value,['type','territoryIds','remaining'])&&territoryIds(value.territoryIds)&&boundedInteger(value.remaining,0,1_000_000);
   if(value.type==='occupy')return exact(value,['type','minimum','maximum'])&&boundedInteger(value.minimum,1,1_000_000)&&boundedInteger(value.maximum,Number(value.minimum),1_000_000);
   if(value.type==='fortify')return exact(value,['type','territoryIds'])&&territoryIds(value.territoryIds);
-  if(value.type!=='attack'||!exact(value,['type','sources'])||!Array.isArray(value.sources)||value.sources.length>48)return false;
+  if(value.type!=='attack'||!exact(value,['type','sources'])||!Array.isArray(value.sources)||value.sources.length>ids.size)return false;
   return value.sources.every(source=>record(source)&&exact(source,['id','targets','maxDice'])&&typeof source.id==='string'&&ids.has(source.id)&&territoryIds(source.targets)
     &&Number.isInteger(source.maxDice)&&Number(source.maxDice)>=1&&Number(source.maxDice)<=3);
 }
 function captureProjection(state:Record<string,unknown>,actions:unknown[],viewerActor:string|null):boolean{
+  const ids=typeof state.mapId==='string'?captureIds(state.mapId):null;if(!ids)return false;
   if(!exact(state,['mapId','turnActorId','phase','reinforcements','pendingOccupation','territories','players','hand','tradeCount','turnNumber','winner','conqueredThisTurn','cardBonusAvailable'])
-    ||!['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1'].includes(String(state.mapId))||!(state.turnActorId===null||(typeof state.turnActorId==='string'&&ACTOR.test(state.turnActorId)))
+    ||!(state.turnActorId===null||(typeof state.turnActorId==='string'&&ACTOR.test(state.turnActorId)))
     ||!['trade','deploy','attack','occupy','fortify','completed'].includes(String(state.phase))||!boundedInteger(state.reinforcements,0,1_000_000)||!boundedInteger(state.tradeCount,0,1_000_000)||!boundedInteger(state.turnNumber,1,Number.MAX_SAFE_INTEGER)
     ||typeof state.conqueredThisTurn!=='boolean'||typeof state.cardBonusAvailable!=='boolean'||!(state.winner===null||(typeof state.winner==='string'&&ACTOR.test(state.winner)))||!record(state.territories)
-    ||Object.keys(state.territories).length!==48||!Array.isArray(state.players)||state.players.length<2||state.players.length>8||!Array.isArray(state.hand)||state.hand.length>50)return false;
-  const mapId=state.mapId as keyof typeof CAPTURE_REGION_IDS,ids=captureIds(mapId);
+    ||Object.keys(state.territories).length!==ids.size||!Array.isArray(state.players)||state.players.length<2||state.players.length>8||!Array.isArray(state.hand)||state.hand.length>ids.size+2)return false;
   if(new Set(Object.keys(state.territories)).size!==ids.size||Object.keys(state.territories).some(id=>!ids.has(id)))return false;
   if(!(state.pendingOccupation===null||(record(state.pendingOccupation)&&exact(state.pendingOccupation,['from','to','minimum','maximum'])
     &&typeof state.pendingOccupation.from==='string'&&ids.has(state.pendingOccupation.from)&&typeof state.pendingOccupation.to==='string'&&ids.has(state.pendingOccupation.to)
@@ -234,7 +243,7 @@ function captureProjection(state:Record<string,unknown>,actions:unknown[],viewer
     &&boundedInteger(state.pendingOccupation.maximum,Number(state.pendingOccupation.minimum),1_000_000))))return false;
   const actors=new Set<string>(),stats=new Map<string,{territoryCount:number;troopCount:number;cardCount:number}>();
   for(const player of state.players){if(!record(player)||!exact(player,['actorId','eliminated','territoryCount','troopCount','cardCount'])||typeof player.actorId!=='string'||!ACTOR.test(player.actorId)||actors.has(player.actorId)
-    ||typeof player.eliminated!=='boolean'||!boundedInteger(player.territoryCount,0,48)||!boundedInteger(player.troopCount,0,48_000_000)||!boundedInteger(player.cardCount,0,50))return false;
+    ||typeof player.eliminated!=='boolean'||!boundedInteger(player.territoryCount,0,ids.size)||!boundedInteger(player.troopCount,0,ids.size*1_000_000)||!boundedInteger(player.cardCount,0,ids.size+2))return false;
     actors.add(player.actorId);stats.set(player.actorId,{territoryCount:Number(player.territoryCount),troopCount:Number(player.troopCount),cardCount:Number(player.cardCount)});}
   const observed=new Map([...actors].map(actor=>[actor,{territoryCount:0,troopCount:0}]));
   for(const [id,territory] of Object.entries(state.territories)){const pendingDestination=state.phase==='occupy'&&record(state.pendingOccupation)&&state.pendingOccupation.to===id;
@@ -315,7 +324,7 @@ function publicMessage(error: unknown): string {
   return ({ 'invalid-server-address': 'Enter a valid local server address and port.', 'invalid-certificate-pin': 'The server certificate PIN is not valid.',
     'saved-server-identity-mismatch': 'This address now reports a different server identity. No saved credential was sent. Check with the operator; choose Enter another server only after confirming the replacement identity and certificate PIN.',
     'server-identity-mismatch': 'This server does not match the certificate identity you entered.', 'game-not-supported': 'This server does not offer this game.',
-    'game-update-required': 'This server uses a game version this app cannot safely play.',
+    'game-update-required': 'This map or game version needs a matching app and server update. Your saved matches have not been changed.',
     'server-update-required': 'This app and server use different network protocol versions. Update both the app and household server to the matching release before connecting. Your saved credentials and matches have not been changed.',
     'device-revoked': 'The operator revoked this device’s pairing. Choose the server again and ask for a fresh one-time pairing code.',
     'session-revoked': 'This session was revoked. Choose the server again; ask its operator for a fresh pairing code if needed.',
@@ -392,6 +401,13 @@ export class LanMultiplayerClient {
   }
   async #requestOnce(context: OperationContext, method: 'GET' | 'POST' | 'PUT', path: string, body: unknown, token?: string): Promise<TransportResponse> {
     this.#assert(context);
+    // Negotiate per request, including saved-room resume and retried commands.
+    // Legacy servers keep their exact existing URL/body contract.
+    if (this.#snapshot.gameId === 'capture-globe.conquest.v1'
+      && this.#snapshot.server?.games.some(game => game.gameId === 'capture-globe.conquest.v1' && game.clientCapabilities.includes(CAPTURE_EARTH_CAPABILITY))
+      && /^\/v1\/(rooms|matches)(?:\/|\?|$)/.test(path)) {
+      path += `${path.includes('?') ? '&' : '?'}supportedCaptureMaps=${CAPTURE_EARTH_MAP_ID}`;
+    }
     const response = await context.transport.request({ method, path, ...(body === undefined ? {} : { body }), ...(token ? { token } : {}) });
     this.#assert(context); return response;
   }
@@ -534,6 +550,12 @@ export class LanMultiplayerClient {
   async createRoom(settings:Json={}): Promise<void> {
     const context = this.#context, gameId = this.#snapshot.gameId; if (!context || !gameId || this.#paused || this.#snapshot.stage !== 'home') return; const navigation = this.#nextNavigation();
     if(!isJson(settings))throw new ClientError('invalid-room-response');
+    if (gameId === 'capture-globe.conquest.v1' && record(settings) && settings.mapId === CAPTURE_EARTH_MAP_ID
+      && !this.#snapshot.server?.games.some(game => game.gameId === gameId && game.clientCapabilities.includes(CAPTURE_EARTH_CAPABILITY))) {
+      const error = new ClientError('game-update-required');
+      this.#publish({ error: publicMessage(error) });
+      throw error;
+    }
     const value = await this.#raw(context, 'POST', '/v1/rooms', { gameId, settings }, true, () => this.#assertView(context, navigation, 'home')); this.#assertView(context, navigation, 'home');
     if (!record(value) || typeof value.roomCode !== 'string' || !/^[A-HJ-NP-Z2-9]{10}$/.test(value.roomCode)) throw new ClientError('invalid-room-response');
     const room = parseRoom(value.room, gameId);

@@ -1,7 +1,7 @@
 import { getCaptureMap, type CaptureMapDefinition, type CaptureMapId, type CapturePoint, type CaptureTerritoryState } from '@little-game-hub/game-capture-globe';
 import { deriveRegionPerimeters, deriveRegionView, normalizedRegionSegmentKey } from './regionView';
 
-const MAP_IDS:readonly CaptureMapId[]=['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1'];
+const MAP_IDS:readonly CaptureMapId[]=['earth-classic-v1','globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1'];
 const players=['seat_1','seat_2','seat_3'] as const;
 
 function territoryState(map:CaptureMapDefinition,owner:(index:number)=>string):Record<string,CaptureTerritoryState>{

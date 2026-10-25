@@ -154,3 +154,17 @@ test('fortify hints omit disconnected or entirely full groups without excluding 
   expect(result.accepted).toBe(true);
   if (result.accepted) expect(validateCaptureState(result.state).valid).toBe(true);
 });
+
+test('classic Earth secure setup, private card selection and refill use the 42-territory/44-card bounds',()=>{
+  const integer=jest.fn((max:number)=>max-1),secure={cryptographic:true as const,integer};
+  const base=createCaptureGame({mapId:'earth-classic-v1',seed:71},['one','two','three'],{random:secure});
+  // 41 territory swaps + (3 * 35 - 42) troop placements + 43 card swaps.
+  expect(integer).toHaveBeenCalledTimes(41+63+43);expect(validateCaptureState(base).valid).toBe(true);
+  const state={...base,phase:'fortify' as const,reinforcements:0,conqueredThisTurn:true};integer.mockClear();
+  const drawn=action(state,{type:'end-turn'},secure);expect(drawn.accepted).toBe(true);
+  expect(integer).toHaveBeenCalledTimes(1);expect(integer).toHaveBeenCalledWith(44);
+  if(drawn.accepted)expect(validateCaptureState(drawn.state).valid).toBe(true);
+  integer.mockClear();const refill=action({...state,deck:[],discard:state.deck},{type:'end-turn'},secure);
+  expect(integer).toHaveBeenCalledTimes(44);expect(refill.accepted).toBe(true);
+  if(refill.accepted)expect(validateCaptureState(refill.state).valid).toBe(true);
+});

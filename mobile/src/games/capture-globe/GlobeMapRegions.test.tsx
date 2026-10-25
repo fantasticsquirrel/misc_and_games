@@ -72,3 +72,14 @@ test('disabled spectator can inspect Regions without a You label or gameplay cal
   fireEvent.press(view.getByTestId(`territory-${target}`));
   expect(onTerritory).not.toHaveBeenCalled();
 });
+
+test('classic Earth renders its authored water paths and split Pacific wrap rather than center-to-center chords',()=>{
+  const state=createCaptureGame({mapId:'earth-classic-v1',seed:23},players,{random}),map=getCaptureMap(state.mapId);
+  const view=render(<GlobeMap mapId={state.mapId} territories={state.territories} players={players} selected={null} onTerritory={jest.fn()}/>);
+  expect(view.getAllByTestId(/^capture-route-/)).toHaveLength(25);
+  for(const [a,b] of map.routes){
+    const key=[a,b].sort().join(':'),expected=map.routeGeometry![key]!.map(segment=>segment.map((point,index)=>`${index?'L':'M'}${point.x} ${point.y}`).join('')).join('');
+    expect(view.getByTestId(`capture-route-${key}`).props.d).toBe(expected);
+  }
+  expect(view.getByTestId('capture-route-alaska:kamchatka').props.d).toBe('M30 105L0 105M1000 105L967 108');
+});

@@ -22,12 +22,12 @@ test('renders the complete authored map, accessible non-gesture controls, resear
   expect(StyleSheet.flatten(view.getByTestId('capture-header').props.style).flexDirection).toBeUndefined();
   act(()=>view.getByTestId('capture-map').props.onLayout({nativeEvent:{layout:{width:300,height:520}}}));
   expect(StyleSheet.flatten(view.getByTestId('capture-map-geography').props.style)).toMatchObject({width:300,height:186,top:167});
-  expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(48);
-  expect(view.getAllByTestId(/^capture-shape-/)).toHaveLength(48);
+  expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(42);
+  expect(view.getAllByTestId(/^capture-shape-/)).toHaveLength(42);
   expect(view.getByTestId('map-command-rail')).toBeTruthy();expect(view.queryAllByTestId(/^territory-label-/)).toHaveLength(0);
   for(const label of ['Zoom in','Zoom out','Fit map','Reset map and selection'])expect(StyleSheet.flatten(view.getByRole('button',{name:label}).props.style)).toMatchObject({width:48,minHeight:48});
   fireEvent.press(view.getByRole('button',{name:'Zoom in'}));fireEvent.press(view.getByRole('button',{name:'Zoom in'}));fireEvent.press(view.getByRole('button',{name:'Zoom in'}));
-  expect(view.queryAllByTestId(/^territory-label-/).length).toBeGreaterThan(0);expect(view.queryAllByTestId(/^territory-label-/).length).toBeLessThan(48);
+  expect(view.queryAllByTestId(/^territory-label-/).length).toBeGreaterThan(0);expect(view.queryAllByTestId(/^territory-label-/).length).toBeLessThan(42);
   fireEvent.press(view.getByRole('button',{name:'Fit map'}));expect(view.queryAllByTestId(/^territory-label-/)).toHaveLength(0);
   act(()=>view.getByTestId('capture-globe-screen').props.onLayout({nativeEvent:{layout:{width:900,height:700}}}));expect(StyleSheet.flatten(view.getByTestId('capture-header').props.style).flexDirection).toBe('row');
   fireEvent.press(view.getByRole('button',{name:'Help'}));expect(view.getByText(/Defenders roll up to two and win ties/)).toBeTruthy();fireEvent.press(view.getByRole('button',{name:'Close'}));
@@ -43,7 +43,7 @@ test('renders the complete authored map, accessible non-gesture controls, resear
 test('starts Shattered Reaches as an additive offline map identity without replacing historical setup choices',()=>{
   const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={emptyData()}/>);
   fireEvent.press(view.getByRole('button',{name:'New'}));
-  for(const name of ['Atlas Front','Far Archipelagos','Meridian Reach','Shattered Reaches'])expect(view.getByRole('radio',{name:new RegExp(name)})).toBeTruthy();
+  for(const name of ['Earth \\(Classic\\)','Far Archipelagos','Meridian Reach','Shattered Reaches'])expect(view.getByRole('radio',{name:new RegExp(name)})).toBeTruthy();
   fireEvent.press(view.getByRole('radio',{name:'Shattered Reaches'}));fireEvent.press(view.getByRole('button',{name:'Start new match'}));
   expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain('Shattered Reaches');expect(view.getByTestId('territory-aurelian-1')).toBeTruthy();
   expect(view.queryByTestId('territory-orinth-1')).toBeNull();expect(view.queryByTestId('territory-veyra-1')).toBeNull();
@@ -340,4 +340,23 @@ test('Android blur cancels queued computer work and focus cannot resume it',()=>
   const checkpoint=JSON.stringify(store.getSnapshot().data.sessions['capture-globe']);
   act(()=>{events.change!('active');jest.advanceTimersByTime(2000);});
   expect(view.getByRole('button',{name:'Resume computer'})).toBeEnabled();expect(JSON.stringify(store.getSnapshot().data.sessions['capture-globe'])).toBe(checkpoint);
+});
+
+test('legacy Atlas save stays 48 territories until an explicit new classic Earth start',()=>{
+  const state=createCaptureGame({mapId:'globe',seed:91},['seat_1','seat_2','seat_3'],{random}),data=emptyData();
+  data.sessions['capture-globe']={version:1,state:{state,seats:[{kind:'human',level:3},{kind:'computer',level:3},{kind:'computer',level:2}],held:false}};
+  const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={data}/>);
+  expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain('Atlas Front');
+  expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(48);
+  fireEvent.press(view.getByRole('button',{name:'New'}));
+  expect(view.getByRole('radio',{name:/Earth \(Classic\)/}).props.accessibilityState.checked).toBe(true);
+  expect(view.queryByRole('radio',{name:/Atlas Front/})).toBeNull();
+  fireEvent.press(view.getByRole('button',{name:'Cancel'}));
+  expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(48);
+  expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain('Atlas Front');
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'2 seats'}));fireEvent.press(view.getByRole('button',{name:'Start new match'}));
+  expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain(getCaptureMap('earth-classic-v1').name);
+  expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(42);
+  expect(view.getAllByTestId(/^capture-owner-/).filter(node=>node.props.children==='N')).toHaveLength(14);
+  expect(Object.keys(state.territories)).toHaveLength(48);expect(state.mapId).toBe('globe');
 });

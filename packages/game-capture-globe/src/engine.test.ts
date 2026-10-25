@@ -29,12 +29,12 @@ function winningAttackSeed(state:CaptureState,actorId:string,from:string,to:stri
   throw new Error('No deterministic occupation seed found');
 }
 
-test('all original and versioned maps have 48 polygon territories, connected regions, reciprocal borders, and genuinely different topology',()=>{
-  expect(Object.keys(CAPTURE_MAPS)).toEqual(['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1']);
+test('original and versioned maps have their canonical territory counts, connected regions, reciprocal borders, and genuinely different topology',()=>{
+  expect(Object.keys(CAPTURE_MAPS)).toEqual(['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1','earth-classic-v1']);
   for(const map of Object.values(CAPTURE_MAPS)){
     expect(auditCaptureMap(map)).toEqual([]);
-    expect(map.territories).toHaveLength(48);expect(map.regions).toHaveLength(map.id==='ringlands-v3'?4:map.id==='meridian-reach-v1'||map.id==='shattered-reaches-v1'?7:6);
-    expect(new Set(map.territories.map(territory=>territory.name)).size).toBe(48);
+    expect(map.territories).toHaveLength(map.id==='earth-classic-v1'?42:48);expect(map.regions).toHaveLength(map.id==='ringlands-v3'?4:map.id==='meridian-reach-v1'||map.id==='shattered-reaches-v1'?7:6);
+    expect(new Set(map.territories.map(territory=>territory.name)).size).toBe(map.territories.length);
     expect(map.territories.every(territory=>territory.points.length>=4)).toBe(true);
   }
   expect(CAPTURE_MAPS.globe.name).toBe('Atlas Front');
@@ -340,4 +340,36 @@ test('module serialization is independently owned and card draws are private to 
   const own=captureGlobeGameModule.projectState(state,{kind:'actor',actorId:actor});
   const spectator=captureGlobeGameModule.projectState(state,{kind:'spectator'});expect(own.hand).toEqual([]);expect(spectator.hand).toEqual([]);
   expect(spectator).not.toHaveProperty('deck');expect(spectator).not.toHaveProperty('rngState');
+});
+
+
+test.each([2,3,4,5,6,7,8])('classic Earth supports %i seats with 42 territories, 44 canonical cards, and unchanged troop budgets',count=>{
+  const state=create(count,9_001+count,'earth-classic-v1');
+  expect(state.mapId).toBe('earth-classic-v1');expect(state.players).toHaveLength(count);expect(Object.keys(state.territories)).toHaveLength(42);
+  expect(state.deck).toHaveLength(44);expect([...state.deck.map(card=>card.id)].sort((a,b)=>a-b)).toEqual(Array.from({length:44},(_,index)=>index));
+  expect(state.deck.filter(card=>card.symbol==='wild').map(card=>card.id).sort((a,b)=>a-b)).toEqual([42,43]);
+  expect(new Set(state.deck.filter(card=>card.territoryId).map(card=>card.territoryId))).toEqual(new Set(getCaptureMap('earth-classic-v1').territories.map(territory=>territory.id)));
+  const owned=state.players.map(player=>Object.values(state.territories).filter(territory=>territory.owner===player.actorId));
+  expect(owned.map(territories=>territories.reduce((sum,territory)=>sum+territory.troops,0))).toEqual(Array(count).fill(CAPTURE_INITIAL_TROOPS[count]));
+  expect(Math.max(...owned.map(territories=>territories.length))-Math.min(...owned.map(territories=>territories.length))).toBeLessThanOrEqual(1);
+  const neutral=Object.values(state.territories).filter(territory=>territory.owner===CAPTURE_NEUTRAL_ACTOR);
+  expect(neutral).toHaveLength(count===2?14:0);expect(neutral.every(territory=>territory.troops===1)).toBe(true);
+  if(count===2)expect(owned.map(territories=>territories.length)).toEqual([14,14]);
+  expect(validateCaptureState(state).valid).toBe(true);
+  expect(captureGlobeGameModule.deserializeState(captureGlobeGameModule.serializeState(state))).toEqual({valid:true,state});
+});
+
+test('versioned Earth never reinterprets old 48-territory saves or 50-card decks',()=>{
+  const legacy=create(3,71,'globe'),earth=create(3,71,'earth-classic-v1');
+  expect(validateCaptureState({...legacy,mapId:'earth-classic-v1'}).valid).toBe(false);
+  expect(validateCaptureState({...earth,mapId:'globe'}).valid).toBe(false);
+  expect(validateCaptureState({...earth,deck:legacy.deck}).valid).toBe(false);
+  expect(validateCaptureState({...earth,deck:[...earth.deck,{id:44,territoryId:null,symbol:'wild'}]}).valid).toBe(false);
+});
+
+test.each([[2,'e9eaba19'],[3,'2b9f0882'],[8,'c9d70480']] as const)('legacy globe %i-seat seeded state preserves its pre-Earth fingerprint', (count,expected)=>{
+  const state=create(count,71,'globe');let fingerprint=2166136261;
+  for(const character of JSON.stringify(state)){fingerprint^=character.charCodeAt(0);fingerprint=Math.imul(fingerprint,16777619);}
+  expect((fingerprint>>>0).toString(16)).toBe(expected);
+  const omitted=createCaptureGame({seed:71},state.players.map(player=>player.actorId),{random});expect(omitted).toEqual(state);
 });

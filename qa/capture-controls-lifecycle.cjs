@@ -1,7 +1,7 @@
 const {chromium}=require('playwright');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
-const fixture=require('./fixtures/capture-globe-lifecycle.cjs');
-const root=path.resolve(__dirname,'..'),out=path.join(root,'evidence/controls-review');fs.mkdirSync(out,{recursive:true});
+const fixture=require(process.env.CAPTURE_EARTH_LIFECYCLE==='1'?'./fixtures/classic-earth-lifecycle.cjs':'./fixtures/capture-globe-lifecycle.cjs');
+const root=path.resolve(__dirname,'..'),out=path.join(root,process.env.CAPTURE_EARTH_LIFECYCLE==='1'?'evidence/classic-earth-lifecycle':'evidence/controls-review');fs.mkdirSync(out,{recursive:true});
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const button=(p,name)=>p.getByRole('button',{name,exact:typeof name==='string'});
 const click=(p,name)=>button(p,name).click();
@@ -13,7 +13,7 @@ async function mount(browser,width,height,save){const context=await browser.newC
 async function deploy(p,id){await territory(p,id);await p.screenshot({path:path.join(out,'selected-deployment.png')});await click(p,'Deploy all here');await button(p,'Begin attacks').waitFor();}
 (async()=>{const browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH}:{}),headless:true,chromiumSandbox:true,args:['--disable-dev-shm-usage']});try{
  for(const [width,height] of [[360,800],[320,640]]){const {context,p,errors}=await mount(browser,width,height,fixture.offlineSave());
- await click(p,'Reveal Seat 1 turn');await click(p,'Cards');for(const name of fixture.privateCards.seat1)await p.getByRole('radio',{name:`chevron · ${name}`,exact:true}).click();await p.getByRole('radio',{name:'Prairie North',exact:true}).click();await click(p,'Trade selected cards');await click(p,'Deploy troops');await deploy(p,fixture.actions.deploy);await click(p,'Begin attacks');await click(p,'Finish attacks');await territory(p,fixture.actions.fortifyFrom);await territory(p,fixture.actions.fortifyTo);await p.screenshot({path:path.join(out,'fortify-dialog.png')});await click(p,/Confirm \d+ troops/);await button(p,'Reveal Seat 2 turn').waitFor();
+ await click(p,'Reveal Seat 1 turn');await click(p,'Cards');for(const name of fixture.privateCards.seat1)await p.getByRole('radio',{name:`chevron · ${name}`,exact:true}).click();await p.getByRole('radio',{name:process.env.CAPTURE_EARTH_LIFECYCLE==='1'?'Alberta':'Prairie North',exact:true}).click();await click(p,'Trade selected cards');await click(p,'Deploy troops');await deploy(p,fixture.actions.deploy);await click(p,'Begin attacks');await click(p,'Finish attacks');await territory(p,fixture.actions.fortifyFrom);await territory(p,fixture.actions.fortifyTo);await p.screenshot({path:path.join(out,'fortify-dialog.png')});await click(p,/Confirm \d+ troops/);await button(p,'Reveal Seat 2 turn').waitFor();
  await p.reload();await click(p,'Play Capture the Globe');await click(p,'Reveal Seat 2 turn');await click(p,'Deploy troops');await deploy(p,fixture.actions.attackTo);await click(p,'Begin attacks');await click(p,'Finish attacks');await click(p,'End turn');await click(p,'Reveal Seat 1 turn');
  await click(p,'Deploy troops');await deploy(p,fixture.actions.attackFrom);await click(p,'Begin attacks');
  for(let round=0;round<12&&await button(p,/Choose occupation/).count()===0;round++){

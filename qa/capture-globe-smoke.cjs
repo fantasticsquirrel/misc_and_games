@@ -28,7 +28,7 @@ module.exports=async function captureGlobeSmoke(page,viewport,output){
     await page.screenshot({path:path.join(beforeDir,`before-full-${viewport.name}.png`)});
     await page.getByTestId('game-card-capture-globe').screenshot({path:path.join(beforeDir,`before-component-${viewport.name}.png`)});
     await button('Play Capture the Globe').click();await page.getByTestId('capture-map').waitFor();
-    assert.equal(await page.locator(territorySelector).count(),48,'all authored territory controls render');
+    assert.equal(await page.locator(territorySelector).count(),42,'all classic Earth territory controls render');
     const mapBox=await page.getByTestId('capture-map').boundingBox();assert(mapBox&&mapBox.width>200&&mapBox.height>100,'map receives bounded play space');
     for(const name of ['Zoom in','Zoom out','Fit map','Reset map and selection']){const control=page.getByRole('button',{name,exact:true}),box=await control.boundingBox();assert(box&&box.width>=48&&box.height>=48,`${name} keeps a 48px target`);}
     for(const node of await page.getByRole('button').all()){if(!await node.isVisible())continue;const box=await node.boundingBox();assert(box&&box.x>=-1&&box.y>=-1&&box.x+box.width<=viewport.width+1&&box.y+box.height<=viewport.height+1,`${await node.getAttribute('aria-label')} fits ${viewport.name}`);}
@@ -67,7 +67,7 @@ module.exports=async function captureGlobeSmoke(page,viewport,output){
     await page.getByRole('radio',{name:'Meridian Reach',exact:true}).click();await page.getByRole('radio',{name:'Shattered Reaches',exact:true}).click();assert.equal(await page.getByRole('radio',{name:'Ringlands Continents',exact:true}).count(),0,'legacy Ringlands maps are restore-only');await button('8 seats').click();assert.equal(await page.getByText(/^Seat [1-8]$/).count(),8);
     await button('Cancel').click();
     const globeFull=path.join(beforeDir,`after-full-${viewport.name}.png`),globeComponent=path.join(beforeDir,`after-component-${viewport.name}.png`);await screenshotAndCrop(page.getByTestId('capture-map'),globeFull,globeComponent);
-    fs.copyFileSync(globeFull,path.join(beforeDir,`after-globe-full-${viewport.name}.png`));fs.copyFileSync(globeComponent,path.join(beforeDir,`after-globe-component-${viewport.name}.png`));
+    fs.copyFileSync(globeFull,path.join(beforeDir,`after-earth-classic-v1-full-${viewport.name}.png`));fs.copyFileSync(globeComponent,path.join(beforeDir,`after-earth-classic-v1-component-${viewport.name}.png`));
     for(const [mapId,mapName] of [['archipelago','Far Archipelagos'],['meridian-reach-v1','Meridian Reach'],['shattered-reaches-v1','Shattered Reaches']]){
       await button('New').click();await page.getByTestId('board-game-dialog').waitFor();await page.getByRole('radio',{name:mapName,exact:true}).click();await button('Start new match').click();
       await page.getByTestId('capture-map').waitFor();await page.getByText(new RegExp(mapName.toUpperCase())).waitFor();
@@ -86,6 +86,6 @@ module.exports=async function captureGlobeSmoke(page,viewport,output){
       await screenshotAndCrop(page.getByTestId('capture-map'),path.join(beforeDir,`zoom-${mapId}-full-${viewport.name}.png`),path.join(beforeDir,`zoom-${mapId}-component-${viewport.name}.png`));await button('Fit map').click();
     }
     await button('All games').click();await button('Play Capture the Globe').waitFor();
-    return{viewport:viewport.name,territories:48,touch:true,pinch:true,pan:true,wheel:true,fit:true,continentalSelection:true,continentalTouchPinchPanFit:true,setupSeats:[2,8],renderer:'chromium-headless-software',screenshots:{before:true,after:true,component:true,fictionalZoomDetail:true,maps:['globe','archipelago','meridian-reach-v1','shattered-reaches-v1']}};
+    return{viewport:viewport.name,territories:42,touch:true,pinch:true,pan:true,wheel:true,fit:true,continentalSelection:true,continentalTouchPinchPanFit:true,setupSeats:[2,8],renderer:'chromium-headless-software',screenshots:{before:true,after:true,component:true,fictionalZoomDetail:true,maps:['earth-classic-v1','archipelago','meridian-reach-v1','shattered-reaches-v1']}};
   }finally{await cdp.detach();}
 };
