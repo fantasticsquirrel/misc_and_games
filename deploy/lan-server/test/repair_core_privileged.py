@@ -16,7 +16,8 @@ import unittest
 
 SOURCE = Path(__file__).resolve().parents[1] / 'Install'
 ACK = 'I_ACKNOWLEDGE_REPAIR_ON_ORIGINAL_HOST_PRESERVING_EXISTING_DATA_AND_IDENTITIES'
-LEGACY = Path('/must-supply-explicit-legacy-bundle')
+LEGACY = Path(os.environ.get('LGH_TEST_LEGACY_BUNDLE', '/must-supply-explicit-legacy-bundle'))
+PRIVILEGED_TMPDIR = os.environ.get('LGH_TEST_PRIVILEGED_TMPDIR', tempfile.gettempdir())
 
 
 def sha(p):
@@ -26,7 +27,7 @@ def sha(p):
 class RepairProductionTransaction(unittest.TestCase):
     def setUp(self):
         self.assertEqual(os.geteuid(), 0, 'explicit privileged fixture runner only')
-        self.temp = tempfile.TemporaryDirectory(prefix='lgh-repair-core-', dir='/root/.hermes/cache/scratch')
+        self.temp = tempfile.TemporaryDirectory(prefix='lgh-repair-core-', dir=PRIVILEGED_TMPDIR)
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.old = self.root / 'opt/little-game-hub/releases/0.1.14-ae087c077ef8d0b8'
@@ -325,7 +326,7 @@ class RepairPublicationAndRecovery(unittest.TestCase):
     """Real filesystem/journal/state algorithms, isolated from real services."""
     def setUp(self):
         self.assertEqual(os.geteuid(), 0)
-        self.temp = tempfile.TemporaryDirectory(prefix='lgh-repair-core-meta-', dir='/root/.hermes/cache/scratch')
+        self.temp = tempfile.TemporaryDirectory(prefix='lgh-repair-core-meta-', dir=PRIVILEGED_TMPDIR)
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.data = self.root/'var/lib/little-game-hub'
@@ -362,6 +363,30 @@ repair_prove_offline() { [[ ${UNCERTAIN_OFFLINE:-0} != 1 ]]; }
     def run_script(self, script):
         import shlex
         return subprocess.run(['/bin/bash','-c','. '+shlex.quote(str(self.harness))+'; '+script, 'harness', 'help'], env=dict(os.environ,FIXTURE_ROOT=str(self.root),TMPDIR=str(self.root)), text=True,capture_output=True,timeout=15)
+
+    def test_existing_release_requires_immutable_owned_single_link_tree(self):
+        release = self.root/'owned-release'
+        release.mkdir()
+        (release/'.installer-owner').write_text('little-game-hub-lan-installer-v1\n')
+        body = release/'payload.js'
+        body.write_text('// known bytes\n')
+        (release/'.release-manifest.sha256').write_text(f'{sha(body)}  payload.js\n')
+        script = 'validate_installed_release "$ROOT_PREFIX/owned-release"'
+        result = self.run_script(script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        mutations = [
+            ('unowned file', lambda: os.chown(body,65534,65534), lambda: os.chown(body,0,0)),
+            ('writable file', lambda: body.chmod(0o666), lambda: body.chmod(0o644)),
+            ('special mode', lambda: body.chmod(0o4644), lambda: body.chmod(0o644)),
+            ('writable root', lambda: release.chmod(0o777), lambda: release.chmod(0o755)),
+            ('hardlink', lambda: os.link(body,self.root/'other-payload'), lambda: (self.root/'other-payload').unlink()),
+        ]
+        for name, mutate, undo in mutations:
+            with self.subTest(name=name):
+                mutate()
+                result = self.run_script(script)
+                undo()
+                self.assertNotEqual(result.returncode, 0, name)
 
     def test_publication_is_journaled_before_state_and_hash_inode_match(self):
         result = self.run_script('repair_publish_state new "$RELEASES_DIR/new"')

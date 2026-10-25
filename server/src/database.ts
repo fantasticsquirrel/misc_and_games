@@ -55,6 +55,9 @@ export function createProductionPool(config: ProductionDatabaseConfig): Pool {
     password: () => '',
     ssl: false,
     application_name: 'little-game-hub-server',
+    // Exclude the implicit "$user" schema so every unqualified application
+    // relation resolves to the canonical production schema.
+    options: '-c search_path=public',
     max: config.maxConnections,
     min: 0,
     connectionTimeoutMillis: config.connectTimeoutMs,
@@ -76,9 +79,12 @@ const REQUIRED_RELATIONS = [
 
 export async function checkDatabaseReadiness(pool: Pool): Promise<boolean> {
   try {
-    const result = await pool.query<{ migrations: string[]; relations: string[] }>(`
+    const result = await pool.query<{ migrations: string[]; relations: string[]; writable_primary: boolean }>(`
       SELECT
-        ARRAY(SELECT name FROM server_schema_migrations ORDER BY name) AS migrations,
+        NOT pg_is_in_recovery()
+          AND current_setting('transaction_read_only') = 'off'
+          AND current_setting('default_transaction_read_only') = 'off' AS writable_primary,
+        ARRAY(SELECT name FROM public.server_schema_migrations ORDER BY name) AS migrations,
         ARRAY(
           SELECT relation FROM unnest($1::text[]) relation
           WHERE to_regclass('public.' || relation) IS NOT NULL
@@ -87,6 +93,7 @@ export async function checkDatabaseReadiness(pool: Pool): Promise<boolean> {
     `, [REQUIRED_RELATIONS]);
     const row = result.rows[0];
     return !!row
+      && row.writable_primary === true
       && JSON.stringify(row.migrations) === JSON.stringify([...SCHEMA_MIGRATIONS].sort())
       && JSON.stringify(row.relations) === JSON.stringify([...REQUIRED_RELATIONS].sort());
   } catch {

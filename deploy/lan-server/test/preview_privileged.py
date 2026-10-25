@@ -57,7 +57,7 @@ class PreviewTests(unittest.TestCase):
         (bundle / 'payload/docs').mkdir()
         shutil.copy2(INSTALL, bundle / 'Install')
         shutil.copy2(REPO / 'deploy/lan-server/Host', bundle / 'Host')
-        for name in ('cli.js', 'admin-cli.js', 'operations-cli.js', 'schema.js'):
+        for name in ('cli.js', 'admin-cli.js', 'operations-cli.js', 'repair-check-cli.js', 'schema.js'):
             (runtime / 'server/dist/src' / name).write_text('// disposable fixture\n')
         (runtime / 'server/package.json').write_text('{"type":"module"}\n')
         for name in MIGRATIONS:

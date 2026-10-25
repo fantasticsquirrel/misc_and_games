@@ -111,6 +111,16 @@ class RepairCoreGuards(unittest.TestCase):
         p.chmod(0o666)
         self.assertNotEqual(self.pg_check(pg).returncode, 0)
 
+    def test_pg_recovery_and_backup_startup_controls_refused(self):
+        pg = self.pg_fixture()
+        for name in ['standby.signal', 'recovery.signal', 'recovery.conf', 'backup_label', 'backup_label.old', 'backup_manifest']:
+            with self.subTest(name=name):
+                marker = pg/name
+                marker.write_text('')
+                marker.chmod(0o600)
+                self.assertNotEqual(self.pg_check(pg).returncode, 0, name+' can alter startup/recovery posture')
+                marker.unlink()
+
     def test_pg_links_and_hardlinks_refused(self):
         pg = self.pg_fixture()
         outside = self.root / 'outside'
