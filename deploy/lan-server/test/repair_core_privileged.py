@@ -364,6 +364,22 @@ repair_prove_offline() { [[ ${UNCERTAIN_OFFLINE:-0} != 1 ]]; }
         import shlex
         return subprocess.run(['/bin/bash','-c','. '+shlex.quote(str(self.harness))+'; '+script, 'harness', 'help'], env=dict(os.environ,FIXTURE_ROOT=str(self.root),TMPDIR=str(self.root)), text=True,capture_output=True,timeout=15)
 
+    def test_install_release_refuses_dangling_destination_before_staging(self):
+        destination = self.root/'opt/little-game-hub/releases/incoming-dangling'
+        destination.symlink_to('unrelated-missing-target')
+        payload = self.root/'test-payload'
+        (payload/'runtime/node/bin').mkdir(parents=True)
+        (payload/'runtime/node/bin/node').write_text('never executed\n')
+        (payload/'docs').mkdir()
+        (payload/'release.json').write_text('{}\n')
+        before = sorted(str(p.relative_to(destination.parent)) for p in destination.parent.rglob('*'))
+        result = self.run_script('PAYLOAD_DIR="$ROOT_PREFIX/test-payload"; RELEASE_JSON="$PAYLOAD_DIR/release.json"; install_release incoming-dangling')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(destination.is_symlink())
+        self.assertEqual(os.readlink(destination), 'unrelated-missing-target')
+        self.assertEqual(sorted(str(p.relative_to(destination.parent)) for p in destination.parent.rglob('*')), before,
+                         'unknown linked destination must refuse before making a staged release')
+
     def test_existing_release_requires_immutable_owned_single_link_tree(self):
         release = self.root/'owned-release'
         release.mkdir()

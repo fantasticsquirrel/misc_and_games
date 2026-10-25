@@ -1077,13 +1077,13 @@ install_release() {
   local release_id=$1 destination="$RELEASES_DIR/$1" temporary="$RELEASES_DIR/.new-$1-$$" manifest_temporary
   manifest_temporary="$temporary/.release-manifest.incomplete"
   mkdir -p -- "$RELEASES_DIR"
-  if [[ -e $destination ]]; then
+  if [[ -e $destination || -L $destination ]]; then
     validate_installed_release "$destination"
     cmp -s "$destination/release.json" "$RELEASE_JSON" || die 'release identifier collision has different metadata'
     validate_incoming_release_matches "$destination"
     return
   fi
-  [[ ! -e $temporary ]] || die 'temporary release path collision'
+  [[ ! -e $temporary && ! -L $temporary ]] || die 'temporary release path collision'
   mkdir -p -- "$temporary"
   ROLLBACK_NEW_TEMP=$temporary
   printf '%s\n' "$OWNER_MARKER" >"$temporary/.installer-owner"
@@ -1099,7 +1099,9 @@ install_release() {
   find "$temporary" -type d -exec chmod 0755 {} +
   find "$temporary" -type f -exec chmod 0644 {} +
   chmod 0755 "$temporary/node/bin/node"
-  mv -- "$temporary" "$destination"
+  [[ ! -e $destination && ! -L $destination ]] || die 'release destination appeared during staging'
+  mv -T -n -- "$temporary" "$destination"
+  [[ ! -e $temporary && ! -L $temporary ]] || die 'release destination collision at publication'
   ROLLBACK_NEW_TEMP=''
   ROLLBACK_NEW_RELEASE_CREATED=1
 }

@@ -1134,7 +1134,10 @@ def validate_live_process(unit_name: str, user_name: str, group_name: str, execu
             f'{unit_name} has the wrong real UID')
     require(int(status['Gid'].split()[0]) == grp.getgrnam(group_name).gr_gid,
             f'{unit_name} has the wrong real primary GID')
-    require(os.path.realpath(f'/proc/{pid}/exe') == os.path.realpath(executable),
+    # Docker root intentionally lacks CAP_SYS_PTRACE. Inspect executable bytes
+    # as the observed process owner instead of granting the container that cap.
+    observed_executable = run(['readlink', '-f', f'/proc/{pid}/exe'], user=user_name, group=group_name).stdout.strip()
+    require(observed_executable == os.path.realpath(executable),
             f'{unit_name} runs the wrong executable')
 
 

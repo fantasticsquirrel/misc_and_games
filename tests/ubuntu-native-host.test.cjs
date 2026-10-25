@@ -16,9 +16,22 @@ test('privileged host fixtures are explicit and run under sudo in CI, not ordina
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
   assert.match(scripts['test:ubuntu-host-admin'] || '', /python3 -m unittest discover -s deploy\/lan-server\/test -p '\*_privileged\.py' -v/);
   assert.doesNotMatch(scripts.test, /test:ubuntu-host-admin/);
-  assert.match(workflow, /sudo env PATH="\$PATH" npm run test:ubuntu-host-admin/);
+  assert.match(workflow, /sudo env PATH="\$PATH"[\s\S]*?npm run test:ubuntu-host-admin/);
   assert.ok(fs.existsSync(path.join(root, 'deploy/lan-server/test/admin_privileged.py')));
   assert.ok(fs.existsSync(path.join(root, 'deploy/lan-server/test/preview_privileged.py')));
+});
+
+test('privileged repair gate obtains the independently pinned predecessor and executable root-private fixtures', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
+  assert.match(workflow, /gh release download little-game-hub-host-v0\.1\.14-test\.2/);
+  assert.ok(workflow.includes('2b69f086d4554ad41b7acf42a4551d1b42e90657eb2dfa5e395c137e4f0040cb'));
+  assert.match(workflow, /sha256sum --check --strict/);
+  assert.match(workflow, /dpkg-deb --extract/);
+  assert.match(workflow, /LGH_TEST_LEGACY_BUNDLE=/);
+  assert.match(workflow, /LGH_TEST_PRIVILEGED_TMPDIR=/);
+  assert.match(workflow, /\/var\/lib\/lgh-installer-fixtures/);
+  assert.match(workflow, /contents: read/);
+  assert.doesNotMatch(workflow, /permissions:\s*write-all/);
 });
 
 test('desktop onboarding points to one current package and labels old archives historical', () => {
