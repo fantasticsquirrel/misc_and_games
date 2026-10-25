@@ -973,9 +973,12 @@ try { const value=await new IdentityService(pool,hasher).validateSession(token);
 
 
 def database_dump() -> bytes:
+    # PG16 security updates randomize plain-dump \restrict/\unrestrict markers.
+    # Pin only that fixture marker, retaining an exact unfiltered SQL/row comparison.
     result = run([
         PG_BIN / 'pg_dump', f'--host={SOCKET_DIR}', f'--port={DB_PORT}', f'--username={APP_USER}',
         f'--dbname={DB_NAME}', '--format=plain', '--no-owner', '--no-privileges', '--column-inserts',
+        '--restrict-key=LghDisposablePreservationProof',
     ], user=APP_USER, sensitive=True, binary=True, timeout=90)
     return result.stdout
 
@@ -1428,6 +1431,7 @@ def proof_main(arguments: list[str]) -> int:
             psql("DELETE FROM server_schema_migrations WHERE name='006_viewer_membership.sql'")
             require(database_counts()['migrations'] == 5, 'could not establish the negative incomplete ledger')
         dump_before = database_dump()
+        require(database_dump() == dump_before, 'unchanged real PostgreSQL dump is not deterministic')
         identity_before = identity_snapshot()
         retained_before = tree_snapshot([BACKUP_ROOT / 'preexisting-backup'])
         service('stop', 'little-game-hub-db.service')
