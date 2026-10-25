@@ -155,9 +155,12 @@ class RepairCoreGuards(unittest.TestCase):
         pin = 'sha256/'+base64.b64encode(hashlib.sha256(der).digest()).decode()
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                body = b'{"status":"ready"}'
                 self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
-                self.wfile.write(b'{"status":"ready"}')
+                self.wfile.write(body)
             def log_message(self, format, *args):
                 pass
         server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
