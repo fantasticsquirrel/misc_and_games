@@ -52,6 +52,7 @@ class DebPackageTests(unittest.TestCase):
         (self.source / 'deploy/lan-server/Host').write_text('#!/bin/bash\n# fixture\n')
         (self.bundle / 'Host').write_text('#!/bin/bash\n# fixture\n')
         mappings = {
+            'payload/runtime/desktop/repair-recovery.py': 'deploy/lan-server/repair-recovery.py',
             'payload/runtime/desktop/host.py': 'deploy/lan-server/desktop/host.py',
             'payload/runtime/desktop/little-game-hub-host.desktop': 'deploy/lan-server/desktop/little-game-hub-host.desktop',
             'payload/docs/UBUNTU-HOST.md': 'deploy/lan-server/desktop/README.md',
@@ -115,6 +116,13 @@ class DebPackageTests(unittest.TestCase):
         (self.bundle / 'Host').write_text('different but self-consistent Host')
         self.rehash()
         with self.assertRaises(self.module.PackageError):
+            self.module.validate_bundle(self.bundle, self.source)
+
+    def test_rehashed_repair_recovery_helper_must_match_source(self):
+        helper = self.bundle / 'payload/runtime/desktop/repair-recovery.py'
+        helper.write_text('# altered recovery helper despite self-consistent archive\n')
+        self.rehash()
+        with self.assertRaisesRegex(self.module.PackageError, 'bundled first-party file differs from source: payload/runtime/desktop/repair-recovery.py'):
             self.module.validate_bundle(self.bundle, self.source)
 
     def test_forged_source_revision_is_rejected(self):

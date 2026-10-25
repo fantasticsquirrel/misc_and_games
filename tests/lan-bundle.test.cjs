@@ -24,6 +24,7 @@ function fixture(run) {
   const json = (name, value) => write(name, JSON.stringify(value));
   json('release.json', release); json('runtime/runtime-games.json', games); json('runtime/schema-migrations.json', migrations); json('runtime/runtime-protocol.json', { protocolVersion: 3 });
   for (const file of ['server/dist/src/cli.js', 'server/dist/src/admin-cli.js', 'server/dist/src/operations-cli.js', 'server/dist/src/repair-check-cli.js', 'server/dist/src/schema.js', 'server/package.json', 'node/bin/node', 'node/LICENSE']) write(`runtime/${file}`, 'fixture\n');
+  write('runtime/desktop/repair-recovery.py', fs.readFileSync(path.join(__dirname, '../deploy/lan-server/repair-recovery.py')));
   fs.chmodSync(path.join(payload, 'runtime/node/bin/node'), 0o700);
   const checksum = `${release.bundledNodeSha256}  ${release.bundledNodeArchive}\n`;
   write('runtime/node/SHASUMS256.txt', checksum); write('runtime/node/archive.sha256', checksum);
@@ -39,6 +40,12 @@ test('bundle metadata rejects a missing incoming repair checker without weakenin
   const result = check();
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /bundle runtime is incomplete: server\/dist\/src\/repair-check-cli\.js/);
+}));
+test('bundle metadata rejects a missing recovery helper without weakening inventory', () => fixture(({ check, payload }) => {
+  fs.unlinkSync(path.join(payload, 'runtime/desktop/repair-recovery.py'));
+  const result = check();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /bundle runtime is incomplete: desktop\/repair-recovery\.py/);
 }));
 test('bundle metadata rejects old protocol and mismatched games or migration ledger', () => fixture(({ release, json, check }) => {
   for (const mutation of [

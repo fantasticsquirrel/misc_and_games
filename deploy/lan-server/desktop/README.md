@@ -55,3 +55,14 @@ This candidate bundles the official **Node 22.23.4 Linux x64** runtime. Its arch
 This supersedes the earlier 22.23.3 bundle pin; intervening [July 2026 security fixes](https://nodejs.org/en/blog/vulnerability/july-2026-security-releases) include fixes in the supported 22.x line. The application/engine compatibility range and migration/protocol contracts are unchanged. Existing installer-owned older releases remain usable for validated recovery/update; this does not assert that an old runtime is suitable for new deployment.
 
 **Security refresh, October 21, 2026:** the [October security release](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases) is now available. The new candidate pin is 22.23.4, including the official DNS, TLS and Brotli fixes applicable to 22.x. Application-specific exploitability has not been established. This source change does not replace the published 22.23.3 prerelease assets or update installed hosts. See the [runtime refresh verification](../../../docs/multiplayer/RUNTIME-VERIFICATION-2026-10-21.md) for exact candidate evidence and remaining gates.
+
+## Corrected service network enumeration
+
+The corrected candidate permits `AF_NETLINK` alongside the application unit's
+existing `AF_UNIX AF_INET`, so Linux/Node can enumerate the physical LAN interface.
+The database restriction remains `AF_UNIX`; all other sandbox settings remain.
+A strictly validated, cleanly stopped pre-publication test.4 failed repair can be
+reviewed with the existing **Repair existing host…** flow. Original journals and
+snapshots are retained and hash-linked to a successful successor. Unknown,
+changed, multiple or later-stage incomplete transactions still require diagnosis.
+Do not erase host files or bypass unit/ownership checks to retry.

@@ -144,7 +144,7 @@ validate_bundle() {
     --slurpfile migrations "$PAYLOAD_DIR/runtime/schema-migrations.json" \
     '.supportedGames==$games[0] and .schemaMigrations==$migrations[0]' "$RELEASE_JSON" >/dev/null \
     || die 'bundle release metadata does not match its runtime games/migrations'
-  for required in server/dist/src/repair-check-cli.js server/dist/src/cli.js server/dist/src/admin-cli.js server/dist/src/operations-cli.js server/dist/src/schema.js server/package.json node/bin/node node/LICENSE node/SHASUMS256.txt node/archive.sha256; do
+  for required in desktop/repair-recovery.py server/dist/src/repair-check-cli.js server/dist/src/cli.js server/dist/src/admin-cli.js server/dist/src/operations-cli.js server/dist/src/schema.js server/package.json node/bin/node node/LICENSE node/SHASUMS256.txt node/archive.sha256; do
     [[ -f $PAYLOAD_DIR/runtime/$required && ! -L $PAYLOAD_DIR/runtime/$required ]] || die "bundle runtime is incomplete: $required"
   done
   [[ -x $PAYLOAD_DIR/runtime/node/bin/node ]] || die 'bundled Node runtime is not executable'
@@ -993,7 +993,7 @@ WantedBy=multi-user.target
 EOF
 }
 
-render_application_unit() {
+render_legacy_application_unit() {
   cat <<EOF
 # $OWNER_MARKER
 [Unit]
@@ -1036,6 +1036,57 @@ SystemCallArchitectures=native
 [Install]
 WantedBy=multi-user.target
 EOF
+}
+
+
+# Preserve the byte-exact historical template for bounded legacy repair admission.
+# Linux interface enumeration needs local kernel netlink sockets. This does not
+# enable IPv6, packet sockets, or change any other service sandbox restriction.
+render_application_unit() {
+  render_legacy_application_unit | sed 's/^RestrictAddressFamilies=AF_UNIX AF_INET$/RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK/'
+}
+
+snapshot_application_unit() {
+  local destination=$1
+  repair_regular "$APP_UNIT" 0
+  [[ ! -e $destination && ! -L $destination ]] || die 'application unit snapshot collision'
+  cp --preserve=timestamps -- "$APP_UNIT" "$destination" || return
+  chown 0:0 "$destination" || return
+  chmod 0400 "$destination" || return
+  ROLLBACK_APP_UNIT_SHA=$(file_sha "$destination") || return
+  ROLLBACK_APP_UNIT_SNAPSHOT=$destination
+}
+
+migrate_application_unit() {
+  local temporary="$APP_UNIT.new-$$"
+  [[ -n $ROLLBACK_APP_UNIT_SHA && $(file_sha "$APP_UNIT") == "$ROLLBACK_APP_UNIT_SHA" ]] || die 'application unit changed after snapshot'
+  repair_regular "$APP_UNIT" 0
+  if cmp -s "$APP_UNIT" <(render_application_unit); then return; fi
+  cmp -s "$APP_UNIT" <(render_legacy_application_unit) || die 'application unit is not an exact supported template'
+  [[ ! -e $temporary && ! -L $temporary ]] || die 'application unit staging collision'
+  render_application_unit >"$temporary" || return
+  chown 0:0 "$temporary" || return
+  chmod 0644 "$temporary" || return
+  ROLLBACK_NEW_APP_UNIT_SHA=$(file_sha "$temporary") || return
+  mv -T -- "$temporary" "$APP_UNIT" || return
+  service_command daemon-reload
+}
+
+restore_application_unit() {
+  [[ -n $ROLLBACK_APP_UNIT_SHA ]] || return 0
+  repair_regular "$ROLLBACK_APP_UNIT_SNAPSHOT" 0
+  [[ $(file_sha "$ROLLBACK_APP_UNIT_SNAPSHOT") == "$ROLLBACK_APP_UNIT_SHA" ]] || return 1
+  repair_regular "$APP_UNIT" 0
+  local actual temporary="$APP_UNIT.rollback-$$"
+  actual=$(file_sha "$APP_UNIT") || return 1
+  if [[ $actual != "$ROLLBACK_APP_UNIT_SHA" ]]; then
+    [[ -n $ROLLBACK_NEW_APP_UNIT_SHA && $actual == "$ROLLBACK_NEW_APP_UNIT_SHA" ]] || return 1
+    [[ ! -e $temporary && ! -L $temporary ]] || return 1
+    install -p -o 0 -g 0 -m 0644 "$ROLLBACK_APP_UNIT_SNAPSHOT" "$temporary" || return 1
+    mv -T -- "$temporary" "$APP_UNIT" || return 1
+  fi
+  # Reload even when bytes already match: a prior reload may have failed.
+  service_command daemon-reload
 }
 
 write_units() {
@@ -1372,6 +1423,9 @@ safe_remove_tree() {
   rm -rf --one-file-system -- "$target"
 }
 
+ROLLBACK_APP_UNIT_SHA=''
+ROLLBACK_NEW_APP_UNIT_SHA=''
+ROLLBACK_APP_UNIT_SNAPSHOT=''
 ROLLBACK_BACKUP=''
 ROLLBACK_OLD_RELEASE=''
 ROLLBACK_NEW_RELEASE=''
@@ -1426,6 +1480,7 @@ restore_update_management() {
   switch_release "$ROLLBACK_OLD_RELEASE" || return 1
   restore_file_atomically "$ROLLBACK_BACKUP/management-launcher" "$INSTALLED_LAUNCHER" || return 1
   restore_file_atomically "$ROLLBACK_BACKUP/installer-state.json" "$STATE_FILE" || return 1
+  restore_application_unit || return 1
 }
 
 cleanup_new_release_temp() {
@@ -1603,6 +1658,7 @@ perform_update() {
   cp -a -- "$CONFIG_DIR" "$backup/config" || return
   cp -a -- "$STATE_FILE" "$backup/installer-state.json" || return
   cp -a -- "$INSTALLED_LAUNCHER" "$backup/management-launcher" || return
+  snapshot_application_unit "$backup/application-unit" || return
   ROLLBACK_MANAGEMENT_BACKUP_READY=1
   stop_and_verify_owned_services || return
   cp -a --reflink=auto -- "$PGDATA" "$backup/postgresql.incomplete" || return
@@ -1614,6 +1670,7 @@ perform_update() {
   apply_migrations "$release" || return
   verify_database_ledger "$release" || return
   switch_release "$release_id" || return
+  migrate_application_unit || return
   service_command start little-game-hub.service || return
   readiness_check || return
   copy_management_launcher || return
@@ -1624,6 +1681,8 @@ perform_update() {
 
 # This is a bounded compatibility repair, not general state adoption. Its pins
 # were reconstructed independently from the published d436/test.2 Debian archive.
+REPAIR_RESUME_JOURNAL=''
+REPAIR_RESUME_SHA=''
 REPAIR_INPUT=''
 REPAIR_IDENTITIES=''
 REPAIR_PIN=''
@@ -1650,6 +1709,30 @@ repair_regular() {
   (( (8#$mode & 0022) == 0 )) || die "repair input is writable by another identity: $file"
 }
 
+# A successfully completed successor may supersede one byte-identical historical
+# failure. The historical journal and snapshot are never deleted or rewritten.
+repair_journal_superseded() {
+  local original=$1 candidate directory digest
+  digest=$(file_sha "$original") || return 1
+  for directory in "$BACKUP_ROOT"/repair-*; do
+    [[ -d $directory && ! -L $directory && $(stat -c %u -- "$directory") == 0 ]] || continue
+    candidate="$directory/journal.json"
+    [[ $candidate != "$original" && -f $candidate && ! -L $candidate ]] || continue
+    repair_regular "$candidate" 0
+    mode_private "$candidate" || return 1
+    if jq -en --arg sha "$digest" --slurpfile old "$original" --slurpfile new "$candidate" '
+      ($old|length)==1 and ($new|length)==1 and
+      ($old[0].schemaVersion==1 and $old[0].kind=="legacy-partial-repair" and
+       $old[0].phase=="failed-stopped" and $old[0].newRelease=="0.1.14-e809784124688e52") and
+      ($new[0].schemaVersion==1 and $new[0].kind=="legacy-partial-repair" and $new[0].phase=="complete" and
+       $new[0].resumedJournalSha256==$sha and $new[0].oldRelease==$old[0].oldRelease and
+       $new[0].hostFingerprint==$old[0].hostFingerprint and $new[0].identityFingerprint==$old[0].identityFingerprint and
+       ($new[0].expectedStateSha256|type=="string" and test("^[0-9a-f]{64}$")) and
+       ($new[0].snapshotSha256|type=="string" and test("^[0-9a-f]{64}$")))' >/dev/null; then return 0; fi
+  done
+  return 1
+}
+
 assert_no_incomplete_repair() {
   local directory journal
   [[ -d $BACKUP_ROOT && ! -L $BACKUP_ROOT ]] || return 0
@@ -1660,8 +1743,32 @@ assert_no_incomplete_repair() {
     [[ -d $directory && ! -L $directory && $(stat -c %u -- "$directory") == 0 ]] || die 'unsafe repair recovery directory; operator review required'
     repair_regular "$journal" 0
     mode_private "$journal" || die 'unsafe repair journal permissions'
-    jq -e '.schemaVersion==1 and .kind=="legacy-partial-repair" and .phase=="complete"' "$journal" >/dev/null \
-      || die 'incomplete repair journal requires operator diagnosis; automatic retry is forbidden'
+    if [[ -n $REPAIR_RESUME_SHA && $journal == "$REPAIR_RESUME_JOURNAL" && $(file_sha "$journal") == "$REPAIR_RESUME_SHA" ]]; then continue; fi
+    jq -e '.schemaVersion==1 and .kind=="legacy-partial-repair" and .phase=="complete"' "$journal" >/dev/null && continue
+    repair_journal_superseded "$journal" && continue
+    die 'incomplete repair journal requires operator diagnosis; automatic retry is forbidden'
+  done
+}
+
+repair_prepare_resume() {
+  local directory journal result
+  REPAIR_RESUME_JOURNAL=''; REPAIR_RESUME_SHA=''
+  for directory in "$BACKUP_ROOT"/repair-*; do
+    [[ -e $directory || -L $directory ]] || continue
+    journal="$directory/journal.json"
+    [[ $journal == "$REPAIR_JOURNAL" ]] && continue
+    [[ -d $directory && ! -L $directory && $(stat -c %u -- "$directory") == 0 ]] || die 'unsafe repair recovery directory'
+    repair_regular "$journal" 0
+    mode_private "$journal" || die 'unsafe repair journal permissions'
+    jq -e '.schemaVersion==1 and .kind=="legacy-partial-repair" and .phase=="complete"' "$journal" >/dev/null && continue
+    repair_journal_superseded "$journal" && continue
+    [[ -z $REPAIR_RESUME_JOURNAL ]] || die 'multiple incomplete repairs require operator diagnosis'
+    [[ $REPAIR_APP_STATE == inactive && $REPAIR_DB_STATE == inactive ]] || die 'failed-repair review requires both services stopped'
+    repair_prove_offline
+    result=$(python3 -I "$PAYLOAD_DIR/runtime/desktop/repair-recovery.py" "${directory##*/}" "$HOST_ID_SHA256" "$REPAIR_IDENTITIES") \
+      || die 'failed repair is not an eligible unchanged test.4 recovery'
+    REPAIR_RESUME_SHA=$(jq -er '.journalSha256|select(test("^[0-9a-f]{64}$"))' <<<"$result") || die 'invalid recovery evidence response'
+    REPAIR_RESUME_JOURNAL=$journal
   done
 }
 
@@ -1694,7 +1801,7 @@ repair_validate_units() {
     if [[ $unit == little-game-hub.service ]]; then
       path=$APP_UNIT; expected_user=$APP_USER; expected_env=NODE_ENV=production
       expected_exec="$NODE_BIN $CURRENT_LINK/server/dist/src/cli.js start --config $CONFIG_FILE --acknowledgement I_ACKNOWLEDGE_PRIVATE_LAN_LISTENING"
-      cmp -s "$path" <(render_application_unit) || die 'repair application unit differs from the reviewed rendered template'
+      cmp -s "$path" <(render_legacy_application_unit) || die 'repair application unit differs from the reviewed rendered template'
     else
       path=$DB_UNIT; expected_user=$DB_USER; expected_env=''
       expected_exec="$PG_BIN/postgres -D $PGDATA -p $DB_PORT -k $SOCKET_DIR -c listen_addresses= -c unix_socket_group=$SERVICE_GROUP -c unix_socket_permissions=0770"
@@ -1827,6 +1934,7 @@ repair_identity_fingerprint() {
 repair_input_fingerprint() {
   local file
   {
+    printf '%s\n' "$REPAIR_RESUME_JOURNAL" "$REPAIR_RESUME_SHA"
     printf '%s\n' "$LEGACY_MANIFEST_SHA" "$HOST_ID_SHA256" "$APP_UID:$DB_UID:$APP_GID" "$PG_BIN" "$REPAIR_IDENTITIES" \
       "$INTERFACE_NAME" "$BIND_ADDRESS" "$ALLOWED_SUBNET" "$GATEWAY" "$LAN_PORT" "$SERVER_NAME" "$REPAIR_PIN"
     for file in "$APP_UNIT" "$DB_UNIT" "$SYSUSERS_FILE" "$INSTALLED_LAUNCHER" "$CURRENT_LINK" "$PGDATA" "$APP_ROOT" "$RELEASES_DIR" "$DATA_ROOT" "$CONFIG_DIR" "$BACKUP_ROOT"; do
@@ -1865,15 +1973,16 @@ repair_context() {
   local directory
   for directory in "$APP_ROOT" "$CONFIG_DIR" "$DATA_ROOT" "$BACKUP_ROOT"; do repair_regular "$directory/.installer-owner" 0; done
   assert_no_symlink_ancestors "$RELEASES_DIR/$LEGACY_RELEASE/child" 'repair immutable release ancestry'
-  assert_no_incomplete_repair
   repair_validate_legacy_release
   repair_validate_units
   repair_validate_pgdata || die 'repair PGDATA validation failed'
   repair_validate_config files
   REPAIR_IDENTITIES=$(repair_identity_fingerprint)
-  REPAIR_INPUT=$(repair_input_fingerprint)
   REPAIR_APP_STATE=$(repair_service_state little-game-hub.service)
   REPAIR_DB_STATE=$(repair_service_state little-game-hub-db.service)
+  repair_prepare_resume
+  assert_no_incomplete_repair
+  REPAIR_INPUT=$(repair_input_fingerprint)
 }
 
 repair_preview_json() {
@@ -1889,8 +1998,8 @@ repair_journal_phase() {
   [[ -n $REPAIR_JOURNAL && ! -e $temporary && ! -L $temporary ]] || die 'repair journal staging collision'
   jq -n --arg phase "$phase" --arg host "$HOST_ID_SHA256" --arg input "$REPAIR_INPUT" --arg identities "$REPAIR_IDENTITIES" \
     --arg stateSha "$REPAIR_STATE_SHA" --arg stateInode "$REPAIR_STATE_INODE" --arg snapshotSha "$REPAIR_SNAPSHOT_SHA" \
-    --arg old "$LEGACY_RELEASE" --arg new "$ROLLBACK_NEW_RELEASE" \
-    '{schemaVersion:1,kind:"legacy-partial-repair",phase:$phase,hostFingerprint:$host,inputFingerprint:$input,identityFingerprint:$identities,oldRelease:$old,newRelease:$new,expectedStateSha256:$stateSha,expectedStateInode:$stateInode,snapshotSha256:$snapshotSha,originalState:"absent",binding:"operator-confirmed-original-host-new-management-binding"}' >"$temporary"
+    --arg old "$LEGACY_RELEASE" --arg new "$ROLLBACK_NEW_RELEASE" --arg resumed "$REPAIR_RESUME_SHA" \
+    '{resumedJournalSha256:$resumed,schemaVersion:1,kind:"legacy-partial-repair",phase:$phase,hostFingerprint:$host,inputFingerprint:$input,identityFingerprint:$identities,oldRelease:$old,newRelease:$new,expectedStateSha256:$stateSha,expectedStateInode:$stateInode,snapshotSha256:$snapshotSha,originalState:"absent",binding:"operator-confirmed-original-host-new-management-binding"}' >"$temporary"
   chmod 0600 "$temporary"; chown 0:0 "$temporary"
   # fsync the content and containing directory across the atomic rename.
   python3 - "$temporary" "$REPAIR_JOURNAL" <<'PY'
@@ -1914,6 +2023,7 @@ repair_snapshot() {
   tar --compare --file="$REPAIR_SNAPSHOT/recovery.tar" --directory=/
   cp -a -- "$INSTALLED_LAUNCHER" "$REPAIR_SNAPSHOT/management-launcher"
   cp -a -- "$CURRENT_LINK" "$REPAIR_SNAPSHOT/current-link"
+  snapshot_application_unit "$REPAIR_SNAPSHOT/application-unit"
   chown 0:0 "$REPAIR_SNAPSHOT/recovery.tar" "$REPAIR_SNAPSHOT/management-launcher"
   chmod 0400 "$REPAIR_SNAPSHOT/recovery.tar" "$REPAIR_SNAPSHOT/management-launcher"
   REPAIR_SNAPSHOT_SHA=$(file_sha "$REPAIR_SNAPSHOT/recovery.tar")
@@ -1993,6 +2103,7 @@ rollback_repair() {
     install -p -o 0 -g 0 -m 0755 "$REPAIR_SNAPSHOT/management-launcher" "$INSTALLED_LAUNCHER.rollback-$$" || return 1
     mv -T -- "$INSTALLED_LAUNCHER.rollback-$$" "$INSTALLED_LAUNCHER" || return 1
   fi
+  restore_application_unit || return 1
   repair_journal_phase failed-stopped
 }
 
@@ -2065,6 +2176,7 @@ repair_command() {
   [[ ! -e $INSTALLED_LAUNCHER.new && ! -L $INSTALLED_LAUNCHER.new ]] || die 'repair management staging collision'
   copy_management_launcher
   repair_journal_phase starting-application
+  migrate_application_unit
   service_command start little-game-hub.service
   [[ $(repair_service_state little-game-hub-db.service) == active && $(repair_service_state little-game-hub.service) == active ]] || die 'repair requires both services active'
   readiness_check
