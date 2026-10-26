@@ -11,6 +11,7 @@ import base64
 import copy
 from datetime import datetime, timezone
 import ipaddress
+import html
 import json
 import os
 import re
@@ -23,7 +24,7 @@ import threading
 import time
 import unicodedata
 
-OPERATIONS = ('preview', 'setup', 'repair', 'start', 'stop', 'restart', 'status', 'doctor', 'logs', 'pair', 'devices')
+OPERATIONS = ('preview', 'setup', 'repair', 'start', 'stop', 'restart', 'status', 'doctor', 'logs', 'pair', 'devices', 'pairing-requests', 'pairing-approve', 'pairing-deny')
 DEVICE_SNAPSHOT_TTL = 30
 MAX_OUTPUT = 256 * 1024
 MAX_INPUT = 16 * 1024
@@ -56,7 +57,7 @@ class AuthCancelled(HostError):
 
 
 def redact(text):
-    return re.sub(r'pair_[A-Za-z0-9_-]+', '[pairing code removed]', str(text))
+    return re.sub(r'(?:pair|req)_[A-Za-z0-9_-]+', '[pairing code removed]', str(text))
 
 
 def plain(value, name, maximum=256):
@@ -234,11 +235,119 @@ def device_view(snapshot, received_at, *, now=None, monotonic_now=None):
     return summary, rows
 
 
+
+PAIRING_ROW_FIELDS = frozenset(('requestId', 'displayName', 'deviceLabel', 'comparisonCode', 'expiresAt'))
+
+
+def validate_pairing_row(value):
+    if type(value) is not dict or set(value) != PAIRING_ROW_FIELDS:
+        raise HostError('Invalid pending pairing request.')
+    value = copy.deepcopy(value)
+    if (type(value['requestId']) is not str
+            or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', value['requestId'])
+            or type(value['comparisonCode']) is not str or not re.fullmatch(r'[0-9]{6}', value['comparisonCode'])):
+        raise HostError('Invalid pending request identity or comparison code.')
+    for key, maximum in (('displayName', 40), ('deviceLabel', 64)):
+        text = value[key]
+        if (type(text) is not str or not 1 <= len(text) <= maximum or text != text.strip()
+                or text != unicodedata.normalize('NFKC', text)
+                or any(unicodedata.category(c).startswith('C') for c in text)):
+            raise HostError('Invalid pending request name.')
+    device_timestamp(value['expiresAt'])
+    return value
+
+
+def parse_pairing_requests(value):
+    if (type(value) is not dict or set(value) != {'schemaVersion', 'observedAt', 'requests'}
+            or type(value['schemaVersion']) is not int or value['schemaVersion'] != 1
+            or type(value['requests']) is not list or len(value['requests']) > 64):
+        raise HostError('Invalid pending pairing snapshot. Update the host and refresh requests.')
+    observed = device_timestamp(value['observedAt'])
+    if observed > time.time() + 5:
+        raise HostError('Pending pairing snapshot time is in the future.')
+    rows = [validate_pairing_row(row) for row in value['requests']]
+    if (len({row['requestId'] for row in rows}) != len(rows)
+            or len({row['comparisonCode'] for row in rows}) != len(rows)
+            or any(not observed < device_timestamp(row['expiresAt']) <= observed + 305 for row in rows)):
+        raise HostError('Pending pairing snapshot is ambiguous or has invalid expiry.')
+    return dict(schemaVersion=1, observedAt=value['observedAt'], requests=rows)
+
+
+def parse_pairing_decision(value, operation):
+    if (type(value) is not dict or set(value) != {'requestId', 'status'}
+            or type(value['requestId']) is not str
+            or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', value['requestId'])
+            or value['status'] != ('approved' if operation == 'pairing-approve' else 'denied')):
+        raise HostError('The host did not acknowledge the exact pairing decision.')
+    return copy.deepcopy(value)
+
+
+def public_server_metadata(status):
+    """Only freshly checked, non-secret public status may become a printout."""
+    try:
+        host, port, pin = status['address'], status['port'], status['pin']
+        address = ipaddress.IPv4Address(host)
+        if (status['state'] != 'ready' or str(address) != host
+                or not any(address in ipaddress.IPv4Network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
+                or type(port) is not str or not re.fullmatch(r'[1-9][0-9]{3,4}', port)
+                or not 1024 <= int(port) <= 65535 or not valid_pin(pin)):
+            raise ValueError()
+        server_id = 'lgh_' + base64.urlsafe_b64encode(base64.b64decode(pin[7:], validate=True)).decode('ascii').rstrip('=')
+        return dict(host=host, port=int(port), certificatePin=pin, serverId=server_id)
+    except (KeyError, ValueError, TypeError):
+        raise HostError('A ready host with verified public connection details is required. Refresh the host and try again.') from None
+
+
+def server_qr_payload(metadata):
+    # Revalidate even internal callers; never allow an arbitrary credential field.
+    if type(metadata) is not dict or set(metadata) != {'host', 'port', 'certificatePin', 'serverId'}:
+        raise HostError('Invalid public server QR metadata.')
+    checked = public_server_metadata(dict(state='ready', address=metadata['host'], port=str(metadata['port']), pin=metadata['certificatePin']))
+    if type(metadata['port']) is not int or checked != metadata:
+        raise HostError('The public server identity does not match its certificate PIN.')
+    return 'LGHSERVER1:' + json.dumps(checked, separators=(',', ':'), ensure_ascii=True)
+
+
+def qr_matrix(payload):
+    import qrcode
+    qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, border=4, box_size=1)
+    qr.add_data(payload, optimize=0)
+    qr.make(fit=True)
+    return qr.get_matrix()
+
+
+def printable_server_svg(metadata):
+    """Return public-only print content; saving requires the explicit Save action."""
+    matrix = qr_matrix(server_qr_payload(metadata))
+    size = len(matrix)
+    scale, margin = 6, 30
+    width = max(620, size * scale + margin * 2)
+    top, height = 96, size * scale + 330
+    left = (width - size * scale) // 2
+    modules = ''.join(f'<rect x="{left+x*scale}" y="{top+y*scale}" width="{scale}" height="{scale}"/>'
+                      for y, row in enumerate(matrix) for x, dark in enumerate(row) if dark)
+    lines = [
+        ('Little Game Hub — join this host', 34, 24),
+        ('In the Game Hub Android app: Local network → Scan host QR code.', 65, 14),
+        (f"Host: {metadata['host']}:{metadata['port']}", top+size*scale+28, 17),
+        ('Join the same Wi-Fi / LAN and enter your name.', top+size*scale+54, 13),
+        ('Compare the six-digit code with the host before approval.', top+size*scale+76, 13),
+        ('Then enter the room code to join a game.', top+size*scale+98, 13),
+        ('This QR contains no password. Keep the address and identity unchanged.', top+size*scale+132, 13),
+        ('Reprint after an address, port or server-key change.', top+size*scale+154, 13),
+        ('An expired certificate stops connections.', top+size*scale+176, 13),
+    ]
+    labels = ''.join(f'<text x="{width//2}" y="{y}" text-anchor="middle" font-family="sans-serif" font-size="{font}">{html.escape(text)}</text>' for text, y, font in lines)
+    return f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"><rect width="100%" height="100%" fill="white"/><g fill="black">{modules}{labels}</g></svg>\n'
+
+
 def admin_argv(operation):
     if operation not in OPERATIONS:
         raise HostError('Unknown host operation.')
     if operation == 'status':
         return ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/public-status']
+    if operation in ('devices', 'pair'):
+        return ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/device-admin', operation]
     return ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/admin', operation]
 
 
@@ -265,6 +374,10 @@ def validate_payload(operation, payload):
         value = {'displayName': plain(payload['displayName'], 'phone/player name', 64)}
         if not value['displayName'].strip():
             raise HostError('Enter a phone/player name.')
+    elif operation in ('pairing-approve', 'pairing-deny'):
+        if set(payload) != {'request'}:
+            raise HostError('Choose one exact pending request before deciding.')
+        value = {'request': validate_pairing_row(payload['request'])}
     elif payload:
         raise HostError('This operation does not accept arguments.')
     else:
@@ -297,6 +410,10 @@ def decode_reply(operation, returncode, stdout, stderr):
         result['preview'] = validate_preview(result.get('preview'))
     elif operation == 'devices':
         result['devices'] = parse_devices(result.get('devices'))
+    elif operation == 'pairing-requests':
+        result['pairingRequests'] = parse_pairing_requests(result.get('pairingRequests'))
+    elif operation in ('pairing-approve', 'pairing-deny'):
+        result['pairingDecision'] = parse_pairing_decision(result.get('pairingDecision'), operation)
     return result
 
 
@@ -312,7 +429,7 @@ class AdminBackend:
         # (or another mutation) at the outer authorization wrapper.
         # Preview may now include two bounded read-only children (preview and
         # status), plus time for the one system authorization dialog.
-        deadline = (None if operation in ('setup', 'repair', 'start', 'stop', 'restart', 'pair')
+        deadline = (None if operation in ('setup', 'repair', 'start', 'stop', 'restart', 'pair', 'pairing-approve', 'pairing-deny')
                     else time.monotonic() + (300 if operation == 'preview' else 180))
         chunks = {'out': bytearray(), 'err': bytearray()}
         try:
@@ -418,6 +535,15 @@ def pairing_matrix(pairing):
     return qr.get_matrix()
 
 
+def pairing_display_matrix(pairing):
+    # Pycairo alone does not provide the PyGObject draw-signal converter.
+    # Check before connecting a GTK draw callback so a missing bridge uses
+    # the existing manual fallback, rather than failing asynchronously.
+    import gi
+    gi.require_foreign('cairo')
+    return pairing_matrix(pairing)
+
+
 class Controller:
     """Single-flight state machine; only dispatch callbacks mutate completed UI state."""
     def __init__(self, backend, dispatch, changed, launch=None):
@@ -438,6 +564,19 @@ class Controller:
         self.devices = None
         self.devices_received_at = 0
         self.devices_message = ''
+        self.pairing_requests = None
+        self.pairing_requests_message = 'Requests have not been checked.'
+        self.public_qr = None
+        self.public_qr_requested = False
+
+    def request_public_qr(self):
+        if self.busy or not self.installed or self.repair_required:
+            return False
+        self.public_qr_requested = True
+        if not self.request('status'):
+            self.public_qr_requested = False
+            return False
+        return True
 
     def clear_pairing(self):
         self.pairing = None
@@ -462,13 +601,19 @@ class Controller:
                 if type(payload) is not dict or payload or confirmed is not True:
                     raise HostError('Separately confirm repair on the original computer, preserving existing data and identities.')
                 payload = dict(expectedPreview=copy.deepcopy(self.preview), acknowledgement=REPAIR_ACK)
-            elif operation in ('start', 'stop', 'restart', 'pair', 'devices') and not self.installed:
+            elif operation in ('start', 'stop', 'restart', 'pair', 'devices', 'pairing-requests', 'pairing-approve', 'pairing-deny') and not self.installed:
                 raise HostError('Check and set up this host first.')
             if self.repair_required and operation in ('status', 'doctor', 'logs'):
                 if operation != 'status' or not self.repair_readback_pending:
                     raise HostError('The old manager cannot read missing state. Review repair with Check host first.')
             if operation in ('stop', 'restart') and not confirmed:
                 raise HostError(f'Confirm {operation} before interrupting connected players.')
+            if operation in ('pairing-approve', 'pairing-deny'):
+                if confirmed is not True or self.pairing_requests is None:
+                    raise HostError('Refresh requests and explicitly confirm this decision first.')
+                row = payload.get('request')
+                if row not in self.pairing_requests['requests'] or device_timestamp(row['expiresAt']) <= time.time():
+                    raise HostError('That request changed or expired. Refresh requests before deciding.')
             payload = validate_payload(operation, payload)
         except HostError as error:
             self.message = redact(error)
@@ -480,6 +625,12 @@ class Controller:
             self.devices_message = ('Reading private device snapshot — Ubuntu approval is required.'
                                     if operation == 'devices' else 'Host state changed; refresh Devices to check connections.')
         self.clear_pairing()
+        self.public_qr = None
+        if operation != 'status':
+            self.public_qr_requested = False
+        if operation in ('setup', 'repair', 'start', 'stop', 'restart', 'pairing-requests', 'pairing-approve', 'pairing-deny'):
+            self.pairing_requests = None
+            self.pairing_requests_message = 'Refresh requests to see pending guests. Each check and decision needs Ubuntu administrator approval.'
         self.preview = None
         if operation in ('setup', 'repair', 'start', 'stop', 'restart', 'status', 'preview'):
             self.status = parse_status('')
@@ -510,6 +661,10 @@ class Controller:
                         raise HostError('The normal manager status readback after repair was incomplete. Refresh to verify before using host controls.')
                 if operation == 'pair':
                     result = parse_pairing(result['output'])
+                if operation == 'status' and self.public_qr_requested:
+                    result['publicQr'] = public_server_metadata(status)
+                if operation in ('pairing-approve', 'pairing-deny') and result['pairingDecision']['requestId'] != payload['request']['requestId']:
+                    raise HostError('The pairing decision acknowledged a different request.')
             except Exception as exc:
                 error = exc
             self.dispatch(lambda: self._complete(operation, result, status, error))
@@ -519,6 +674,13 @@ class Controller:
     def _complete(self, operation, result, status, error):
         self.busy = False
         if error is not None:
+            self.public_qr_requested = False
+            if operation.startswith('pairing-'):
+                self.pairing_requests = None
+                self.pairing_requests_message = 'Pairing request check or decision was not verified. Refresh requests before retrying; do not assume a device was approved.'
+                self.message = self.pairing_requests_message
+                self.changed()
+                return
             if operation == 'devices':
                 self.devices = None
                 self.devices_message = ('Device authorization was cancelled. Current activity is unknown; use Refresh Devices to retry.'
@@ -541,6 +703,8 @@ class Controller:
             if status is not None:
                 self.status = status
                 if status['state'] != 'ready':
+                    self.pairing_requests = None
+                    self.pairing_requests_message = 'Host readiness is not verified. Refresh requests when the host is ready.'
                     self.devices = None
                     self.devices_message = 'Host readiness is not verified. Current device activity is unknown; refresh Devices when the host is running.'
             if operation == 'preview':
@@ -554,6 +718,13 @@ class Controller:
             elif operation == 'pair':
                 self.pairing = result
                 self.message = 'A one-time code is shown only in the pairing dialog.'
+            elif operation == 'pairing-requests':
+                self.pairing_requests = result['pairingRequests']
+                self.pairing_requests_message = 'Compare the six-digit code on the guest phone before approving. Names alone do not identify a device.'
+                self.message = 'Pending guest requests checked. Nothing was approved automatically.'
+            elif operation in ('pairing-approve', 'pairing-deny'):
+                self.pairing_requests_message = ('This exact request was approved. Only its requesting device can finish pairing.' if operation == 'pairing-approve' else 'This exact request was denied.') + ' Refresh requests to check again.'
+                self.message = self.pairing_requests_message
             elif operation == 'devices':
                 self.devices = result['devices']
                 self.devices_received_at = time.monotonic()
@@ -571,6 +742,9 @@ class Controller:
                                 'stopped': 'The host services are stopped.',
                                 'partial': 'The host is only partially running. Review diagnostics before connecting.',
                                 'unknown': 'Readiness is unknown. Refresh or run diagnostics.'}[self.status['state']]
+        if operation == 'status' and error is None and self.public_qr_requested:
+            self.public_qr = result['publicQr']
+            self.public_qr_requested = False
         self.changed()
 
 
@@ -645,7 +819,7 @@ def make_window(backend=None):
     """Construct actual native widgets; explicit backend injection is for tests only."""
     import gi
     gi.require_version('Gtk', '3.0')
-    from gi.repository import Gtk, GLib, Pango
+    from gi.repository import Gtk, GLib, Pango, GdkPixbuf
 
     class HostWindow(Gtk.Window):
         def __init__(self):
@@ -658,6 +832,9 @@ def make_window(backend=None):
             self.pair_dialog = None
             self.pair_timeout = None
             self.pair_qr_matrix = []
+            self.public_qr_dialog = None
+            self.request_signature = None
+            self.request_decision_buttons = []
             self.devices_timeout = None
             self.buttons = {}
             self.controller = Controller(backend or AdminBackend(), self.dispatch, self.render)
@@ -670,7 +847,7 @@ def make_window(backend=None):
             scroll.add(self.body)
             self.label(self.body, 'Your games, on your network', large=True)
             self.label(self.body, 'Developer test release · Ubuntu 24.04 / Intel–AMD 64-bit\nLAN only. Not an internet service. Real Ubuntu and physical-phone validation are still required.')
-            self.label(self.body, 'Refresh shows basic status without a password in an active local desktop session. Setup, server controls, pairing, Devices and full diagnostics still use Ubuntu’s approval prompt. This app never receives your password or changes router/firewall settings.')
+            self.label(self.body, 'Refresh shows basic status without a password in an active local desktop session. Ubuntu can remember one approval for Devices and pairing for about five minutes in this window. Guest approval requests, setup, server controls and full diagnostics still ask separately. This app never receives your password or changes router/firewall settings.')
             box = self.section('Host status')
             self.state_label = self.label(box, 'Not checked', large=True)
             self.services_label = self.label(box, 'Database: unknown · Application: unknown · HTTPS: unknown')
@@ -707,9 +884,18 @@ def make_window(backend=None):
             self.stop_button = self.button(row, 'S_top…', 'stop')
             self.restart_button = self.button(row, 'R_estart…', 'restart')
             self.pair_button = self.button(row, '_Pair phone…', 'pair')
+            self.printable_button = Gtk.Button.new_with_mnemonic('_Printable server QR…')
+            self.printable_button.connect('clicked', lambda *_: self.controller.request_public_qr())
+            self.controls.pack_start(self.printable_button, False, False, 0)
+            self.requests_area = self.section('Guest pairing requests')
+            self.label(self.requests_area, 'New guests scan the public printed QR in the Game Hub app. Approve only after comparing the same six-digit code on their phone. Names alone are not proof. Each check and decision uses Ubuntu administrator approval; nothing is approved or polled automatically.')
+            self.requests_button = self.button(self.requests_area, 'Refresh pairing _requests…', 'pairing-requests')
+            self.requests_summary = self.label(self.requests_area, '')
+            self.requests_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+            self.requests_area.pack_start(self.requests_rows, False, False, 0)
             self.devices_area = self.section('Devices')
             self.label(self.devices_area, 'Paired means this host remembers the device. The Android app uses HTTPS requests: Recently active means a successful authenticated request in the last 30 seconds, not a continuous connection. Live connection means an authenticated WebSocket at the check. Last seen records observed activity, not proof that a device is online.')
-            self.label(self.devices_area, 'Refresh Devices asks for Ubuntu administrator approval because names are private. Nothing polls or requests passwords automatically; basic Refresh above stays password-free.')
+            self.label(self.devices_area, 'The first Devices refresh or pairing action asks Ubuntu to briefly unlock both private device names and pairing-code creation (usually about five minutes). Anyone controlling this open app can pair during that window; screen locking may not cancel the approval immediately. Nothing polls or requests passwords automatically; basic Refresh above stays password-free.')
             self.devices_button = self.button(self.devices_area, 'Refresh _Devices…', 'devices')
             self.devices_summary = self.label(self.devices_area, '')
             self.devices_store = Gtk.ListStore(str, str, str, str, str)
@@ -755,6 +941,11 @@ def make_window(backend=None):
                 GLib.source_remove(self.devices_timeout)
                 self.devices_timeout = None
             self.controller.devices = None
+            self.controller.pairing_requests = None
+            self.controller.public_qr = None
+            if self.public_qr_dialog is not None:
+                self.public_qr_dialog.destroy()
+                self.public_qr_dialog = None
             self.devices_store.clear()
             if Gtk.main_level():
                 Gtk.main_quit()
@@ -762,6 +953,7 @@ def make_window(backend=None):
         def tick_devices(self):
             # Clock-only rendering: never calls pkexec, the server or network.
             self.render_devices()
+            self.render_requests()
             return True
 
         def render_devices(self):
@@ -775,6 +967,117 @@ def make_window(backend=None):
                 for row in rows:
                     self.devices_store.append(row)
             self.devices_scroll.set_visible(bool(rows))
+
+        def render_requests(self):
+            c = self.controller
+            self.requests_summary.set_text(c.pairing_requests_message)
+            snapshot = c.pairing_requests
+            signature = json.dumps(snapshot, sort_keys=True) if snapshot is not None else None
+            if signature != self.request_signature:
+                self.request_signature = signature
+                for child in self.requests_rows.get_children():
+                    child.destroy()
+                self.request_decision_buttons = []
+                if snapshot is not None and not snapshot['requests']:
+                    self.label(self.requests_rows, 'No pending guests were present at this check. Refresh after a guest requests approval.')
+                for row in snapshot['requests'] if snapshot else []:
+                    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+                    self.requests_rows.pack_start(box, False, False, 0)
+                    self.label(box, f"{row['displayName']} · {row['deviceLabel']}")
+                    self.label(box, f"Compare on guest phone: {row['comparisonCode']} · expires {row['expiresAt']}")
+                    buttons = Gtk.Box(spacing=8)
+                    box.pack_start(buttons, False, False, 0)
+                    for action, text in (('pairing-approve', '_Approve matching device…'), ('pairing-deny', '_Deny request…')):
+                        button = Gtk.Button.new_with_mnemonic(text)
+                        button.connect('clicked', lambda _button, selected=copy.deepcopy(row), operation=action: self.decide_pairing(operation, selected))
+                        buttons.pack_start(button, False, False, 0)
+                        self.request_decision_buttons.append((row['expiresAt'], button))
+                self.requests_rows.show_all()
+            for expiry, button in self.request_decision_buttons:
+                fresh = device_timestamp(expiry) > time.time()
+                button.set_sensitive(not c.busy and fresh and c.installed and not c.repair_required)
+                button.set_tooltip_text(None if fresh else 'This request expired. Ask the guest to request again.')
+
+        def decide_pairing(self, operation, row):
+            if self.controller.busy:
+                return
+            approve = operation == 'pairing-approve'
+            body = (f"Player: {row['displayName']}\nDevice: {row['deviceLabel']}\n\nComparison code: {row['comparisonCode']}\n\n"
+                    + ('Look at the guest’s phone now. Approve only if it shows this exact six-digit code. This approves this single request, not everyone with the printed QR.'
+                       if approve else 'Deny only this request. The guest may submit a new request later.'))
+            if self.confirm('Approve this matching device?' if approve else 'Deny this pairing request?', body,
+                            '_Approve matching device' if approve else '_Deny request'):
+                self.controller.request(operation, {'request': row}, confirmed=True)
+
+        def show_public_qr(self):
+            metadata = copy.deepcopy(self.controller.public_qr)
+            self.controller.public_qr = None
+            try:
+                matrix = qr_matrix(server_qr_payload(metadata))
+            except (ImportError, HostError) as error:
+                self.controller.message = 'Printable QR unavailable: ' + str(error)
+                self.message_label.set_text(self.controller.message)
+                return
+            dialog = Gtk.Dialog(title='Reusable public server QR', transient_for=self, modal=True, destroy_with_parent=True)
+            self.public_qr_dialog = dialog
+            dialog.add_button('_Close', Gtk.ResponseType.CLOSE)
+            dialog.add_button('_Save printable SVG…', Gtk.ResponseType.APPLY)
+            dialog.set_default_response(Gtk.ResponseType.CLOSE)
+            box = dialog.get_content_area()
+            box.set_border_width(24)
+            box.set_spacing(12)
+            self.label(box, 'Print this QR once for guests to scan in the Game Hub Android app. It contains the server address and public identity, never a pairing password.')
+            size, scale = len(matrix), 5
+            pixels = bytearray()
+            for row in matrix:
+                line = b''.join((b'\0\0\0' if dark else b'\xff\xff\xff') * scale for dark in row)
+                pixels.extend(line * scale)
+            pixbuf = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(bytes(pixels)), GdkPixbuf.Colorspace.RGB, False, 8,
+                                                   size * scale, size * scale, size * scale * 3)
+            image = Gtk.Image.new_from_pixbuf(pixbuf)
+            image.get_accessible().set_name('Reusable public server QR, no password. Save printable SVG to print.')
+            box.pack_start(image, False, False, 0)
+            self.label(box, f"Server: {metadata['host']}:{metadata['port']}")
+            self.label(box, 'Guests: join the same Wi-Fi / LAN → Game Hub app → Local network → Scan host QR code → enter your name. Compare the code on the host, approve, then enter the room code.')
+            self.label(box, 'Reusable, not valid forever: reserve the existing IP address through your normal router setup. Reprint if the address, port or server key changes. Certificate expiry also stops connections. This app does not change network settings.')
+            def response(_dialog, response_id):
+                if response_id == Gtk.ResponseType.APPLY:
+                    self.save_public_qr(metadata, dialog)
+                else:
+                    self.public_qr_dialog = None
+                    dialog.destroy()
+            dialog.connect('response', response)
+            dialog.connect('delete-event', lambda *_: (response(dialog, Gtk.ResponseType.CLOSE) or True))
+            dialog.show_all()
+
+        def save_public_qr(self, metadata, parent):
+            chooser = Gtk.FileChooserDialog(title='Save public server QR for printing', transient_for=parent,
+                                            action=Gtk.FileChooserAction.SAVE)
+            chooser.add_button('_Cancel', Gtk.ResponseType.CANCEL)
+            chooser.add_button('_Save new SVG', Gtk.ResponseType.OK)
+            chooser.set_current_name('game-hub-server-qr.svg')
+            response = chooser.run()
+            filename = chooser.get_filename() if response == Gtk.ResponseType.OK else None
+            chooser.destroy()
+            if not filename:
+                return
+            if not filename.lower().endswith('.svg'):
+                filename += '.svg'
+            try:
+                content = printable_server_svg(metadata)
+                fd = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                    stream.write(content)
+            except (OSError, HostError, ImportError) as error:
+                message = Gtk.MessageDialog(transient_for=parent, modal=True, buttons=Gtk.ButtonsType.OK,
+                                            message_type=Gtk.MessageType.ERROR, text='The public QR was not saved.')
+                message.format_secondary_text('Choose a new filename; existing files and links are never replaced. ' + str(error))
+            else:
+                message = Gtk.MessageDialog(transient_for=parent, modal=True, buttons=Gtk.ButtonsType.OK,
+                                            message_type=Gtk.MessageType.INFO, text='Printable public QR saved.')
+                message.format_secondary_text('Open the SVG in your usual browser or image viewer and print it. The file contains no pairing password.')
+            message.run()
+            message.destroy()
 
         def dispatch(self, fn):
             def idle():
@@ -907,7 +1210,10 @@ def make_window(backend=None):
             self.allow_prerequisites.set_sensitive(not c.busy)
             self.controls.set_visible(c.installed)
             self.devices_button.set_sensitive(not c.busy and c.installed and not c.repair_required)
+            self.requests_button.set_sensitive(not c.busy and c.installed and not c.repair_required)
+            self.printable_button.set_sensitive(not c.busy and c.installed and not c.repair_required)
             self.render_devices()
+            self.render_requests()
             self.refresh_button.set_sensitive(not c.busy and (c.installed or c.repair_readback_pending))
             for op in ('doctor', 'logs'):
                 self.buttons[op].set_sensitive(not c.busy and not c.repair_required)
@@ -948,6 +1254,8 @@ def make_window(backend=None):
             self.render_setup_button()
             if c.pairing and self.pair_dialog is None:
                 self.show_pairing()
+            if c.public_qr and self.public_qr_dialog is None:
+                self.show_public_qr()
 
         def show_pairing(self):
             pairing = self.controller.pairing
@@ -966,7 +1274,7 @@ def make_window(backend=None):
             box.set_spacing(14)
             self.label(box, '1. On the phone or tablet, open a game → Local network.\n2. Tap Scan host QR code and point its camera here.\n3. Check the server address on the phone, then tap Link this device.')
             try:
-                self.pair_qr_matrix = pairing_matrix(pairing)
+                self.pair_qr_matrix = pairing_display_matrix(pairing)
             except (ImportError, HostError):
                 self.pair_qr_matrix = []
                 self.label(box, 'QR scanning is unavailable in this host installation. Use the manual details below, or install the complete updated host package.')

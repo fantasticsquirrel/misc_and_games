@@ -194,6 +194,7 @@ await writeFile(
 
 await import(`file://${join(runtime, 'server', 'dist', 'src', 'production-config.js')}`);
 await import(`file://${join(runtime, 'server', 'dist', 'src', 'admin-cli.js')}`);
+await import(`file://${join(runtime, 'server', 'dist', 'src', 'pairing-requests-cli.js')}`);
 await import(`file://${join(runtime, 'server', 'dist', 'src', 'device-status.js')}`);
 await import(`file://${join(runtime, 'server', 'dist', 'src', 'device-status-cli.js')}`);
 await import(`file://${join(runtime, 'server', 'dist', 'src', 'repair-check-cli.js')}`);

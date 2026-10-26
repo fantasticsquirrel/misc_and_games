@@ -8,11 +8,15 @@ import { IdentityService } from './identity.js';
 import { authoritativeGameSettings, GameRegistry } from './modules.js';
 import {
   createRoomCode,
+  normalizeRoomCode,
   randomId,
   secureRandom,
   validRoomCode,
   type SecretHasher,
 } from './security.js';
+
+// Reserve expired/closed codes too: an old invitation must never open another room.
+export const ROOM_CODE_ALLOCATION_ATTEMPTS = 32;
 
 export type RoomRole = 'host' | 'member' | 'viewer';
 export type RoomJoinMode = 'player' | 'viewer';
@@ -64,6 +68,7 @@ export class LobbyService {
     readonly registry: GameRegistry,
     readonly hasher: SecretHasher,
     readonly roomCodeTtlMs = 8 * 60 * 60 * 1_000,
+    private readonly generateRoomCode: () => string = createRoomCode,
   ) {
     if (roomCodeTtlMs < 60_000 || roomCodeTtlMs > 24 * 60 * 60 * 1_000) throw new Error('Invalid room-code TTL');
   }
@@ -72,37 +77,48 @@ export class LobbyService {
     const module = this.registry.get(gameId);
     const authoritativeSettings = authoritativeGameSettings(module, settings);
     requireCaptureMapSupport(gameId, authoritativeSettings, supportedMaps);
-    const roomCode = createRoomCode();
     const roomId = randomId();
-    await transaction(this.pool, async client => {
+    const roomCode = await transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
-      await client.query(
-        `INSERT INTO rooms
-          (id, code_hash, code_expires_at, game_id, settings, status, host_player_id, min_seats, max_seats, max_members)
-         VALUES ($1, $2, $3, $4, $5::jsonb, 'lobby', $6, $7, $8, $9)`,
-        [
-          roomId,
-          this.hasher.hash('room', roomCode),
-          new Date(Date.now() + this.roomCodeTtlMs),
-          gameId,
-          JSON.stringify(authoritativeSettings),
-          session.playerId,
-          module.manifest.playerCount.min,
-          module.manifest.playerCount.max,
-          Math.min(24, module.manifest.playerCount.max + (module.manifest.spectatorPolicy === 'allowed' ? 8 : 0)),
-        ],
-      );
+      let allocatedCode: string | undefined;
+      for (let attempt = 0; attempt < ROOM_CODE_ALLOCATION_ATTEMPTS; attempt += 1) {
+        const candidate = this.generateRoomCode();
+        if (!/^[A-HJ-NP-Z2-9]{4}$/.test(candidate)) throw new Error('Invalid generated room code');
+        // The host database's UNIQUE(code_hash), not a racy preflight SELECT,
+        // arbitrates concurrent reservations. DO NOTHING keeps this transaction usable.
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO rooms
+            (id, code_hash, code_expires_at, game_id, settings, status, host_player_id, min_seats, max_seats, max_members)
+           VALUES ($1, $2, $3, $4, $5::jsonb, 'lobby', $6, $7, $8, $9)
+           ON CONFLICT (code_hash) DO NOTHING RETURNING id`,
+          [
+            roomId,
+            this.hasher.hash('room', candidate),
+            new Date(Date.now() + this.roomCodeTtlMs),
+            gameId,
+            JSON.stringify(authoritativeSettings),
+            session.playerId,
+            module.manifest.playerCount.min,
+            module.manifest.playerCount.max,
+            Math.min(24, module.manifest.playerCount.max + (module.manifest.spectatorPolicy === 'allowed' ? 8 : 0)),
+          ],
+        );
+        if (inserted.rows.length === 1) { allocatedCode = candidate; break; }
+      }
+      if (!allocatedCode) throw new DomainError('room-code-unavailable', 503);
       await client.query(
         `INSERT INTO room_members (room_id, player_id, role) VALUES ($1, $2, 'host')`,
         [roomId, session.playerId],
       );
       await this.identities.assertSessionCurrent(client, session.sessionId);
+      return allocatedCode;
     });
     return { roomCode, room: await this.getRoom(sessionToken, roomId, supportedMaps) };
   }
 
   async joinRoom(sessionToken: string, roomCode: string, mode: RoomJoinMode = 'player', supportedMaps: SupportedCaptureMaps = []): Promise<RoomView> {
     if (mode !== 'player' && mode !== 'viewer') throw new DomainError('invalid-request', 400);
+    roomCode = normalizeRoomCode(roomCode);
     if (!validRoomCode(roomCode)) throw new DomainError('invalid-room-code', 404);
     const roomId = await transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);

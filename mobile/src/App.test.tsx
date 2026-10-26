@@ -293,3 +293,21 @@ test('landscape library wraps cards into a vertical two-column grid without unre
     expect(StyleSheet.flatten(view.getByTestId(`game-card-${id}`).props.style).width).toBe('48.5%');
   }
 });
+
+test('Capture landscape removes hub chrome, keeps safe area, and restores portrait / library navigation',async()=>{
+  const dimensions=jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:1024,height:459,scale:1,fontScale:1});
+  const {store}=setup();const view=render(<App store={store}/>);
+  await press(await view.findByRole('button',{name:'Play Capture the Globe'}));
+  expect(view.queryByTestId('game-header')).toBeNull();
+  expect(StyleSheet.flatten(view.getByTestId('app-page').props.style)).toMatchObject({padding:0,maxWidth:'100%'});
+  expect(view.getByTestId('app-safe')).toBeTruthy();expect(view.getByTestId('capture-landscape-hud')).toBeTruthy();
+  expect(view.queryByTestId('capture-action-panel')).toBeNull();expect(view.queryByTestId('capture-header')).toBeNull();
+  await press(view.getByRole('button',{name:'Menu'}));expect(view.getByRole('button',{name:'All games'})).toBeTruthy();
+  await press(view.getByRole('button',{name:'Close'}));
+  dimensions.mockReturnValue({width:459,height:1024,scale:1,fontScale:1});view.rerender(<App store={store}/>);
+  expect(view.getByTestId('game-header')).toBeTruthy();expect(view.getByTestId('capture-header')).toBeTruthy();
+  expect(view.queryByTestId('capture-landscape-hud')).toBeNull();
+  dimensions.mockReturnValue({width:1024,height:459,scale:1,fontScale:1});view.rerender(<App store={store}/>);
+  await press(view.getByRole('button',{name:'Menu'}));await press(view.getByRole('button',{name:'All games'}));
+  expect(view.getByTestId('game-header')).toBeTruthy();expect(view.getByRole('button',{name:'Play Capture the Globe'})).toBeTruthy();
+});

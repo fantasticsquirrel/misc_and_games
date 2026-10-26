@@ -27,8 +27,8 @@ test('Android hub delegates Back to private Capture panels before exit, then saf
   expect(view.UNSAFE_queryAllByType(Modal)).toHaveLength(0);
   // App registers after the restored child panel, so this exercises App-first dispatch.
   await act(async()=>{expect(dispatchBack()).toBe(true);});
-  expect(view.getByRole('button',{name:'Reveal Seat 1 turn'})).toBeTruthy();expect(view.getByRole('button',{name:'All games'})).toBeEnabled();
-  fireEvent.press(view.getByRole('button',{name:'Reveal Seat 1 turn'}));fireEvent.press(view.getByRole('button',{name:'Cards'}));
+  expect(view.getByRole('button',{name:'Reveal Player 1 turn'})).toBeTruthy();expect(view.getByRole('button',{name:'All games'})).toBeEnabled();
+  fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));fireEvent.press(view.getByRole('button',{name:'Cards'}));
   expect(view.getAllByRole('radio')).toHaveLength(1);expect(view.queryByRole('button',{name:'New'})).toBeNull();
   focus.mockClear();await act(async()=>{expect(dispatchBack()).toBe(true);});
   expect(view.getByRole('button',{name:'Cards'})).toBeEnabled();expect(view.queryByTestId('capture-private-dialog')).toBeNull();expect(focus).toHaveBeenCalledWith(81);
@@ -40,12 +40,12 @@ test('Android hub delegates Back to private Capture panels before exit, then saf
   focus.mockClear();await act(async()=>{expect(dispatchBack()).toBe(true);});expect(view.queryByRole('header',{name:'How to play Capture the Globe'})).toBeNull();expect(view.getByRole('button',{name:'Cards'})).toBeEnabled();expect(focus).toHaveBeenCalledWith(81);
   fireEvent.press(view.getByRole('button',{name:'Cards'}));fireEvent(view.getByTestId('capture-private-heading'),'layout');expect(focus).toHaveBeenCalledWith(81);
   focus.mockClear();act(()=>events.blur!());
-  expect(view.queryAllByRole('radio')).toHaveLength(0);expect(view.getByRole('button',{name:'Reveal Seat 1 turn'})).toBeTruthy();expect(focus).not.toHaveBeenCalled();
+  expect(view.queryAllByRole('radio')).toHaveLength(0);expect(view.getByRole('button',{name:'Reveal Player 1 turn'})).toBeTruthy();expect(focus).not.toHaveBeenCalled();
   // Cards had focused already; the replacement handoff must get a fresh heading focus.
   fireEvent(view.getByTestId('capture-private-heading'),'layout');expect(focus).toHaveBeenCalledTimes(1);expect(focus).toHaveBeenCalledWith(81);
-  await act(async()=>{expect(dispatchBack()).toBe(true);});expect(view.getByRole('button',{name:'Reveal Seat 1 turn'})).toBeTruthy();
+  await act(async()=>{expect(dispatchBack()).toBe(true);});expect(view.getByRole('button',{name:'Reveal Player 1 turn'})).toBeTruthy();
   await act(async()=>{fireEvent.press(view.getByRole('button',{name:'All games'}));await store.flush();});
   expect(view.getByRole('button',{name:'Play Capture the Globe'})).toBeTruthy();expect(dispatchBack()).toBe(false);
   await act(async()=>{fireEvent.press(view.getByRole('button',{name:'Play Capture the Globe'}));});
-  expect(view.getByRole('button',{name:'Reveal Seat 1 turn'})).toBeTruthy();expect(view.queryAllByRole('radio')).toHaveLength(0);
+  expect(view.getByRole('button',{name:'Reveal Player 1 turn'})).toBeTruthy();expect(view.queryAllByRole('radio')).toHaveLength(0);
 });

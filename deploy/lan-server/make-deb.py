@@ -31,7 +31,7 @@ NODE_VERSION = '22.23.4'
 NODE_EXECUTABLE_SHA256 = '94efd062ed066c1a0b332e18249859c905e920eeada5df55d24c99b919629a90'
 SOURCE_INPUTS = ['package.json', 'package-lock.json', 'server', 'packages', 'deploy/lan-server', 'docs/multiplayer/OPERATIONS.md', 'docs/multiplayer/QUICKSTART.md', 'THIRD_PARTY_NOTICES.md']
 GAMES = ['capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1']
-MIGRATIONS = ['001_phase_b.sql', '002_match_lifecycle.sql', '003_operations_readiness.sql', '004_capture_globe.sql', '005_multiplayer_consent.sql', '006_viewer_membership.sql']
+MIGRATIONS = ['001_phase_b.sql', '002_match_lifecycle.sql', '003_operations_readiness.sql', '004_capture_globe.sql', '005_multiplayer_consent.sql', '006_viewer_membership.sql', '007_pairing_requests.sql']
 DESKTOP = '''[Desktop Entry]
 Version=1.0
 Type=Application
@@ -69,6 +69,17 @@ POLICY = '''<?xml version="1.0" encoding="UTF-8"?>
       <allow_active>yes</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/little-game-hub-host/public-status</annotate>
+  </action>
+  <action id="com.fantasticsquirrel.little-game-hub-host.devices">
+    <description>Read private device names and create one-time pairing codes</description>
+    <message>Administrator approval briefly unlocks Devices refresh and pairing-code creation in this host window (usually about five minutes).</message>
+    <icon_name>applications-games</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/little-game-hub-host/device-admin</annotate>
   </action>
 </policyconfig>
 '''
@@ -163,7 +174,7 @@ def validate_source_runtime(bundle: Path, source_root: Path, metadata: dict) -> 
     for bundled, original in mappings.items():
         if (bundle / bundled).read_bytes() != (source_root / original).read_bytes():
             raise PackageError('bundled first-party file differs from source: ' + bundled)
-    required = ['server/dist/src/cli.js', 'server/dist/src/admin-cli.js', 'server/dist/src/device-status-cli.js', 'server/dist/src/device-status.js', 'server/dist/src/operations-cli.js', 'server/dist/src/repair-check-cli.js', 'server/dist/src/schema.js', 'server/dist/src/modules.js', 'server/package.json', 'schema-migrations.json', 'runtime-games.json', 'runtime-protocol.json', 'runtime-dependencies.json']
+    required = ['server/dist/src/cli.js', 'server/dist/src/admin-cli.js', 'server/dist/src/pairing-requests-cli.js', 'server/dist/src/device-status-cli.js', 'server/dist/src/device-status.js', 'server/dist/src/operations-cli.js', 'server/dist/src/repair-check-cli.js', 'server/dist/src/schema.js', 'server/dist/src/modules.js', 'server/package.json', 'schema-migrations.json', 'runtime-games.json', 'runtime-protocol.json', 'runtime-dependencies.json']
     required += ['server/migrations/' + name for name in MIGRATIONS]
     for name in required:
         if not (bundle / 'payload/runtime' / name).is_file():
@@ -260,7 +271,7 @@ def validate_bundle(bundle: Path, source_root: Path) -> dict:
             raise PackageError('bundle is not the reviewed protocol-3 runtime/game/migration candidate')
         package_version(metadata)
         validate_source_runtime(bundle, source_root, metadata)
-        for name in ('gui.py', 'admin', 'public-status'):
+        for name in ('gui.py', 'admin', 'public-status', 'device-admin'):
             path = source_root / 'deploy/lan-server/desktop' / name
             if not path.is_file() or path.is_symlink() or path.stat().st_mode & 0o022:
                 raise PackageError('missing/unsafe graphical package source: ' + name)
@@ -291,7 +302,8 @@ def build_package(bundle: Path, source_root: Path, output: Path) -> Path:
     gui_bytes = (desktop / 'gui.py').read_bytes()
     admin_bytes = (desktop / 'admin').read_bytes()
     status_bytes = (desktop / 'public-status').read_bytes()
-    identity = hashlib.sha256((bundle / 'MANIFEST.sha256').read_bytes() + gui_bytes + admin_bytes + status_bytes + Path(__file__).read_bytes()).hexdigest()
+    device_bytes = (desktop / 'device-admin').read_bytes()
+    identity = hashlib.sha256((bundle / 'MANIFEST.sha256').read_bytes() + gui_bytes + admin_bytes + status_bytes + device_bytes + Path(__file__).read_bytes()).hexdigest()
     version = package_version(metadata, identity)
     output.mkdir(parents=True, exist_ok=True)
     target = output / f'{PACKAGE}_{version}_amd64.deb'
@@ -306,6 +318,7 @@ def build_package(bundle: Path, source_root: Path, output: Path) -> Path:
         (base / 'gui.py').write_bytes(gui_bytes)
         (base / 'admin').write_bytes(admin_bytes)
         (base / 'public-status').write_bytes(status_bytes)
+        (base / 'device-admin').write_bytes(device_bytes)
         # Preserve the exact former terminal-launcher template for safe per-user migration.
         old_template = desktop / 'little-game-hub-host.desktop'
         if old_template.is_file():
@@ -328,6 +341,7 @@ def build_package(bundle: Path, source_root: Path, output: Path) -> Path:
             'guiSha256': hashlib.sha256(gui_bytes).hexdigest(),
             'adminSha256': hashlib.sha256(admin_bytes).hexdigest(),
             'publicStatusSha256': hashlib.sha256(status_bytes).hexdigest(),
+            'deviceAdminSha256': hashlib.sha256(device_bytes).hexdigest(),
             'packagerSha256': digest(Path(__file__)),
             'verifiedSourceInputsSha256': verified_inputs,
             'sourceVerification': 'Git revision/tree state, first-party source byte mapping, canonical runtime reassembly and independently pinned official Node executable',
@@ -344,7 +358,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: Little Game Hub developers <fantasticsquirrel@users.noreply.github.com>
 Installed-Size: {size_kib}
-Depends: python3 (>= 3.12), python3-gi, python3-qrcode (>= 7.4.2), gir1.2-gtk-3.0, pkexec, polkitd, jq, openssl, curl, iproute2, util-linux, systemd
+Depends: python3 (>= 3.12), python3-gi, python3-gi-cairo, python3-qrcode (>= 7.4.2), gir1.2-gtk-3.0, pkexec, polkitd, jq, openssl, curl, iproute2, util-linux, systemd
 Description: Graphical private-LAN host setup for Little Game Hub (test candidate)
  Ubuntu 24.04 amd64 desktop setup and host controls for Capture the Globe,
  Checkers and Chess. Server deployment requires separate first-run approval.
@@ -357,7 +371,7 @@ Description: Graphical private-LAN host setup for Little Game Hub (test candidat
             path.chmod(0o755 if path.is_dir() else 0o644)
         for relative in bundle_executables:
             (base / 'bundle' / relative).chmod(0o755)
-        for path in (stage / 'usr/bin/little-game-hub-host', base / 'admin', base / 'public-status', base / 'bundle/Install', base / 'bundle/Host', base / 'bundle/payload/runtime/node/bin/node'):
+        for path in (stage / 'usr/bin/little-game-hub-host', base / 'admin', base / 'public-status', base / 'device-admin', base / 'bundle/Install', base / 'bundle/Host', base / 'bundle/payload/runtime/node/bin/node'):
             path.chmod(0o755)
         if source_fingerprint(source_root) != verified_inputs:
             raise PackageError('source changed during package assembly')

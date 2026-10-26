@@ -7,7 +7,8 @@ import { GlobeMap } from './GlobeMap';
 import Screen from './Screen';
 
 const random = { integer: () => 91 };
-afterEach(() => { cleanup(); jest.restoreAllMocks(); });
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => { cleanup(); jest.restoreAllMocks(); jest.useRealTimers(); });
 function fixture(options: { phase?: CaptureState['phase']; targetTroops?: number } = {}) {
   const base = createCaptureGame({ mapId: 'globe', seed: 91 }, ['seat_1', 'seat_2', 'seat_3'], { random });
   const map = getCaptureMap(base.mapId), from = map.territories[0]!, to = map.territories.find(item => item.id === from.adjacent[0])!;
@@ -33,7 +34,7 @@ test('guides a complete cards, split deployment, attack, occupation and fortific
   const { view, from, to, distant } = fixture();
   const press = (label: string) => fireEvent.press(view.getByRole('button', { name: label }));
   const territory = (id: string) => fireEvent.press(view.getByTestId(`territory-${id}`));
-  expect(view.getByTestId('capture-seat-identity')).toHaveTextContent('Your turn · S1 · Rust');
+  expect(view.getByTestId('capture-seat-identity')).toHaveTextContent('Your turn · P1 · Rust');
   expect(view.getByTestId('selection-summary')).toHaveTextContent(/No cards to trade.*Deploy troops/);
   expect(view.queryByRole('button', { name: 'Resign' })).toBeNull();
   territory(to.id);
@@ -50,7 +51,9 @@ test('guides a complete cards, split deployment, attack, occupation and fortific
   press('Confirm 2 troops');
   expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('12');
   expect(view.queryByRole('button', { name: 'Begin attacks' })).toBeNull();
-  territory(from.id); press('Deploy all here'); press('Begin attacks');
+  territory(from.id); press('Deploy all here');
+  expect(view.queryByRole('button', { name: 'Begin attacks' })).toBeNull();
+  expect(view.getByRole('button', { name: 'Finish attacks' })).toBeEnabled();
   territory(from.id);
   expect(view.getByTestId('capture-next-action')).toHaveTextContent(new RegExp(`From ${from.name}`));
   territory(distant.id);
@@ -61,20 +64,24 @@ test('guides a complete cards, split deployment, attack, occupation and fortific
   press('Close');
   expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('13');
   territory(to.id); press('Confirm 3 dice');
+  expect(view.getByTestId('capture-battle-result').props.accessibilityLabel).toContain('Attackers lost 0  ·  Defenders lost 1');
+  expect(view.getByTestId('capture-battle-result').props.accessibilityLabel).toContain('Defences cleared — occupy to capture');
   expect(view.getByTestId('selection-summary')).toHaveTextContent(new RegExp(`Captured ${to.name}`));
   const occupation = view.getByRole('button', { name: /^Choose occupation/ });
   fireEvent.press(occupation);
   expect(view.getByText(`Occupy ${to.name} from ${from.name}.`)).toBeTruthy();
   press('Confirm 3 troops');
-  expect(view.getByTestId(`capture-owner-${to.id}`)).toHaveTextContent('S1');
+  expect(view.getByTestId('capture-battle-result').props.accessibilityLabel).toContain(`CAPTURED: ${to.name}`);
+  expect(view.getByTestId('capture-battle-result').props.accessibilityLabel).toContain('Defenders lost 1');
+  expect(view.getByTestId(`capture-owner-${to.id}`)).toHaveTextContent('P1');
   expect(view.getByTestId(`capture-troops-${to.id}`)).toHaveTextContent('3');
   press('Finish attacks'); territory(from.id); territory(to.id);
   expect(view.getByText(`Fortify: ${from.name} → ${to.name}.`)).toBeTruthy();
   expect(view.getByText(/Confirming this move ends your turn/)).toBeTruthy();
   press('Minimum'); press('Confirm 1 troops');
   expect(view.getByTestId(`capture-troops-${to.id}`)).toHaveTextContent('4');
-  expect(view.getByText(/Turn 2 · Seat 2/)).toBeTruthy();
-  expect(view.getByRole('button', { name: 'Run computer turn' })).toBeEnabled();
+  expect(view.getByText(/Turn 2 · Player 2/)).toBeTruthy();
+  expect(view.getByRole('button', { name: 'Computer moving…' })).toBeDisabled();
 });
 
 test('cancel and repeated stale amount confirmations cannot deploy twice', () => {
@@ -97,17 +104,16 @@ test('one-troop sources explain the rule and the player can skip attack and fort
   fireEvent.press(view.getByRole('button', { name: 'Deploy troops' }));
   fireEvent.press(view.getByTestId(`territory-${from.id}`));
   fireEvent.press(view.getByRole('button', { name: 'Deploy all here' }));
-  fireEvent.press(view.getByRole('button', { name: 'Begin attacks' }));
   fireEvent.press(view.getByTestId(`territory-${lone.id}`));
   expect(view.getByTestId('capture-next-action')).toHaveTextContent(/must keep its last troop/);
   expect(view.UNSAFE_getByType(GlobeMap).props.legalTargets).toEqual([]);
   fireEvent.press(view.getByRole('button', { name: 'Finish attacks' }));
   expect(view.getByTestId('selection-summary')).toHaveTextContent(/End turn without moving/);
   fireEvent.press(view.getByRole('button', { name: 'End turn' }));
-  expect(view.getByText(/Turn 2 · Seat 2/)).toBeTruthy();
-  // Computer/paused turns still allow read-only inspection, without exposing human actions.
-  fireEvent.press(view.getByTestId(`territory-${from.id}`));
-  expect(view.getByTestId('selection-summary')).toHaveTextContent(new RegExp(from.name));
+  expect(view.getByText(/Turn 2 · Player 2/)).toBeTruthy();
+  // Live computers start automatically; no human readiness or action is offered.
+  expect(view.getByRole('button', { name: 'Computer moving…' })).toBeDisabled();
+  expect(view.UNSAFE_getByType(GlobeMap).props.disabled).toBe(true);
   expect(view.queryByRole('button', { name: 'Deploy troops' })).toBeNull();
 });
 

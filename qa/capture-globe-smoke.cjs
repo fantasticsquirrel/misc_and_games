@@ -2,6 +2,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const {PNG}=require('pngjs');
+const {captureControl,clickCaptureControl,closeCaptureReadingControls}=require('./capture-control-helpers.cjs');
 
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const territorySelector='[role="button"][data-testid^="territory-"]';
@@ -27,26 +28,30 @@ module.exports=async function captureGlobeSmoke(page,viewport,output){
     const beforeDir=path.join(output,'capture-globe');fs.mkdirSync(beforeDir,{recursive:true});
     await page.screenshot({path:path.join(beforeDir,`before-full-${viewport.name}.png`)});
     await page.getByTestId('game-card-capture-globe').screenshot({path:path.join(beforeDir,`before-component-${viewport.name}.png`)});
-    await button('Play Capture the Globe').click();await page.getByTestId('capture-map').waitFor();
+    await clickCaptureControl(page,'Play Capture the Globe');await page.getByTestId('capture-map').waitFor();
     assert.equal(await page.locator(territorySelector).count(),42,'all classic Earth territory controls render');
     const mapBox=await page.getByTestId('capture-map').boundingBox();assert(mapBox&&mapBox.width>200&&mapBox.height>100,'map receives bounded play space');
+    await captureControl(page,'Zoom in');
     for(const name of ['Zoom in','Zoom out','Fit map','Reset map and selection']){const control=page.getByRole('button',{name,exact:true}),box=await control.boundingBox();assert(box&&box.width>=48&&box.height>=48,`${name} keeps a 48px target`);}
     for(const node of await page.getByRole('button').all()){if(!await node.isVisible())continue;const box=await node.boundingBox();assert(box&&box.x>=-1&&box.y>=-1&&box.x+box.width<=viewport.width+1&&box.y+box.height<=viewport.height+1,`${await node.getAttribute('aria-label')} fits ${viewport.name}`);}
+    await closeCaptureReadingControls(page);
     const scrollables=await page.evaluate(()=>[...document.querySelectorAll('*')].filter(el=>el.clientHeight>0&&el.scrollHeight>el.clientHeight+2&&/auto|scroll/.test(getComputedStyle(el).overflowY)).map(el=>el.getAttribute('data-testid')||el.tagName));
     assert.deepEqual(scrollables,[],'Capture gameplay has no nested scrolling surface');
 
-    await button('Deploy troops').click();
-    const ownedHit=await exposedTerritoryHit(page,`${territorySelector}[aria-label*="seat 1"]`);
+    await clickCaptureControl(page,'Deploy troops');
+    const ownedHit=await exposedTerritoryHit(page,`${territorySelector}[aria-label*="player 1"]`);
     assert(ownedHit&&ownedHit.testId&&ownedHit.label,'an owned territory has a peer-unobscured coordinate target');
     assert(ownedHit.width>=48&&ownedHit.height>=48,'territory keeps a 48px target');
     const owned=page.getByTestId(ownedHit.testId),beforeTap=ownedHit.label,deployAll=button('Deploy all here');
     await touch(cdp,'touchStart',[{id:41,x:ownedHit.x,y:ownedHit.y}]);await touch(cdp,'touchEnd',[]);
+    const deployControl=await captureControl(page,'Deploy all here');
     await page.waitForFunction(id=>{const territory=document.querySelector(`[role="button"][data-testid="${id}"]`),deploy=document.querySelector('[role="button"][aria-label="Deploy all here"]');
       return territory&&[...territory.children].some(child=>{const style=getComputedStyle(child);return parseFloat(style.borderTopWidth)>0&&style.borderTopColor==='rgb(255, 243, 196)';})&&deploy instanceof HTMLButtonElement&&!deploy.disabled&&deploy.getAttribute('aria-disabled')!=='true';},ownedHit.testId);
-    assert.equal(await owned.getAttribute('aria-label'),beforeTap,'selection does not deploy before confirmation');assert(await deployAll.isEnabled());await deployAll.click();
+    assert.equal(await owned.getAttribute('aria-label'),beforeTap,'selection does not deploy before confirmation');assert(await deployControl.isEnabled());await deployControl.click();
     await page.waitForFunction(({id,before})=>document.querySelector(`[role="button"][data-testid="${id}"]`)?.getAttribute('aria-label')!==before,{id:ownedHit.testId,before:beforeTap});
     const labelsAfterTap=await page.locator(territorySelector).evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));
 
+    await closeCaptureReadingControls(page);
     const x=mapBox.x+mapBox.width*.48,y=mapBox.y+mapBox.height*.5,span=Math.min(55,mapBox.width*.18);
     await touch(cdp,'touchStart',[{id:51,x:x-span,y},{id:52,x:x+span,y}]);
     for(let step=1;step<=5;step+=1)await touch(cdp,'touchMove',[{id:51,x:x-span-step*12,y},{id:52,x:x+span+step*12,y}]);
@@ -60,32 +65,32 @@ module.exports=async function captureGlobeSmoke(page,viewport,output){
     assert.deepEqual(await visiblySelectedTerritories(page),[],'pan release leaves every territory unselected');
     assert.deepEqual(await page.evaluate(()=>[window.scrollX,window.scrollY]),scrollBefore,'pan does not move the page');
     await page.mouse.move(x,y);await page.mouse.wheel(0,-300);await pause(40);assert.deepEqual(await page.evaluate(()=>[window.scrollX,window.scrollY]),scrollBefore,'wheel zoom does not scroll the page');
-    await button('Fit map').click();const fitted=await matrix(page);assert(Math.abs(fitted.a-1)<.01&&Math.abs(fitted.e)<.01&&Math.abs(fitted.f)<.01,'Fit restores the bounded map transform');
-    await button('Reset map and selection').click();
+    await clickCaptureControl(page,'Fit map');const fitted=await matrix(page);assert(Math.abs(fitted.a-1)<.01&&Math.abs(fitted.e)<.01&&Math.abs(fitted.f)<.01,'Fit restores the bounded map transform');
+    await clickCaptureControl(page,'Reset map and selection');await closeCaptureReadingControls(page);
 
-    await button('New').click();await page.getByTestId('board-game-dialog').waitFor();for(let count=2;count<=8;count+=1)assert(await button(`${count} seats`).isVisible());
-    await page.getByRole('radio',{name:'Meridian Reach',exact:true}).click();await page.getByRole('radio',{name:'Shattered Reaches',exact:true}).click();assert.equal(await page.getByRole('radio',{name:'Ringlands Continents',exact:true}).count(),0,'legacy Ringlands maps are restore-only');await button('8 seats').click();assert.equal(await page.getByText(/^Seat [1-8]$/).count(),8);
-    await button('Cancel').click();
+    await closeCaptureReadingControls(page);await clickCaptureControl(page,'New');await page.getByTestId('board-game-dialog').waitFor();for(let count=2;count<=8;count+=1)assert(await button(`${count} players`).isVisible());
+    await page.getByRole('radio',{name:'Meridian Reach',exact:true}).click();await page.getByRole('radio',{name:'Shattered Reaches',exact:true}).click();assert.equal(await page.getByRole('radio',{name:'Ringlands Continents',exact:true}).count(),0,'legacy Ringlands maps are restore-only');await clickCaptureControl(page,'8 players');assert.equal(await page.getByText(/^Player [1-8]$/).count(),8);
+    await clickCaptureControl(page,'Cancel');
     const globeFull=path.join(beforeDir,`after-full-${viewport.name}.png`),globeComponent=path.join(beforeDir,`after-component-${viewport.name}.png`);await screenshotAndCrop(page.getByTestId('capture-map'),globeFull,globeComponent);
     fs.copyFileSync(globeFull,path.join(beforeDir,`after-earth-classic-v1-full-${viewport.name}.png`));fs.copyFileSync(globeComponent,path.join(beforeDir,`after-earth-classic-v1-component-${viewport.name}.png`));
     for(const [mapId,mapName] of [['archipelago','Far Archipelagos'],['meridian-reach-v1','Meridian Reach'],['shattered-reaches-v1','Shattered Reaches']]){
-      await button('New').click();await page.getByTestId('board-game-dialog').waitFor();await page.getByRole('radio',{name:mapName,exact:true}).click();await button('Start new match').click();
-      await page.getByTestId('capture-map').waitFor();await page.getByText(new RegExp(mapName.toUpperCase())).waitFor();
+      await closeCaptureReadingControls(page);await clickCaptureControl(page,'New');await page.getByTestId('board-game-dialog').waitFor();await page.getByRole('radio',{name:mapName,exact:true}).click();await clickCaptureControl(page,'Start new match');
+      await page.getByTestId('capture-map').waitFor();assert((await page.getByTestId('capture-map').getAttribute('aria-label')).includes(mapName));
       assert.equal(await page.locator(territorySelector).count(),48,`${mapName} renders all controls`);for(const control of await page.locator(territorySelector).all()){const box=await control.boundingBox();assert(box&&box.width>=48&&box.height>=48,`${mapName} territory keeps a 48px target`);}
       await screenshotAndCrop(page.getByTestId('capture-map'),path.join(beforeDir,`after-${mapId}-full-${viewport.name}.png`),path.join(beforeDir,`after-${mapId}-component-${viewport.name}.png`));
       if(mapId==='meridian-reach-v1'||mapId==='shattered-reaches-v1'){
-        await button('Deploy troops').click();const continentalHit=await exposedTerritoryHit(page,`${territorySelector}[aria-label*="seat 1"]`);assert(continentalHit?.testId,'continental territory exposes a touch point');
+        await clickCaptureControl(page,'Deploy troops');const continentalHit=await exposedTerritoryHit(page,`${territorySelector}[aria-label*="player 1"]`);assert(continentalHit?.testId,'continental territory exposes a touch point');
         await touch(cdp,'touchStart',[{id:71,x:continentalHit.x,y:continentalHit.y}]);await touch(cdp,'touchEnd',[]);await page.waitForFunction(id=>[...document.querySelector(`[data-testid="${id}"]`)?.children??[]].some(child=>{const style=getComputedStyle(child);return parseFloat(style.borderTopWidth)>0&&style.borderTopColor==='rgb(255, 243, 196)';}),continentalHit.testId);
         const selectedBeforeGesture=await visiblySelectedTerritories(page);assert.deepEqual(selectedBeforeGesture,[continentalHit.testId]);await screenshotAndCrop(page.getByTestId('capture-map'),path.join(beforeDir,`selected-${mapId}-full-${viewport.name}.png`),path.join(beforeDir,`selected-${mapId}-component-${viewport.name}.png`));
         const continentalBox=await page.getByTestId('capture-map').boundingBox();assert(continentalBox);const cx=continentalBox.x+continentalBox.width*.5,cy=continentalBox.y+continentalBox.height*.5,cspan=Math.min(52,continentalBox.width*.17);
         await touch(cdp,'touchStart',[{id:72,x:cx-cspan,y:cy},{id:73,x:cx+cspan,y:cy}]);for(let step=1;step<=4;step+=1)await touch(cdp,'touchMove',[{id:72,x:cx-cspan-step*11,y:cy},{id:73,x:cx+cspan+step*11,y:cy}]);await touch(cdp,'touchEnd',[]);await pause(40);const continentalPinch=await matrix(page);assert(continentalPinch.a>1,'continental two-contact pinch zooms');assert.deepEqual(await visiblySelectedTerritories(page),selectedBeforeGesture,'continental pinch preserves the existing selection without accepting another tap');
         await touch(cdp,'touchStart',[{id:74,x:cx,y:cy}]);for(let step=1;step<=4;step+=1)await touch(cdp,'touchMove',[{id:74,x:cx+step*18,y:cy+step*7}]);await touch(cdp,'touchEnd',[]);await pause(40);const continentalPan=await matrix(page);assert(Math.hypot(continentalPan.e-continentalPinch.e,continentalPan.f-continentalPinch.f)>5,'continental one-contact pan translates');assert.deepEqual(await visiblySelectedTerritories(page),selectedBeforeGesture,'continental pan preserves selection without accepting another tap');
-        await button('Fit map').click();const continentalFit=await matrix(page);assert(Math.abs(continentalFit.a-1)<.01&&Math.abs(continentalFit.e)<.01&&Math.abs(continentalFit.f)<.01,'continental Fit restores the fitted transform');await button('Reset map and selection').click();assert.deepEqual(await visiblySelectedTerritories(page),[]);
+        await clickCaptureControl(page,'Fit map');const continentalFit=await matrix(page);assert(Math.abs(continentalFit.a-1)<.01&&Math.abs(continentalFit.e)<.01&&Math.abs(continentalFit.f)<.01,'continental Fit restores the fitted transform');await clickCaptureControl(page,'Reset map and selection');await closeCaptureReadingControls(page);assert.deepEqual(await visiblySelectedTerritories(page),[]);
       }
-      await button('Zoom in').click();await button('Zoom in').click();await pause(40);const detail=await matrix(page);assert(detail.a>1.4&&detail.a<1.45,`${mapName} detail evidence uses the expected 1.44x zoom`);
-      await screenshotAndCrop(page.getByTestId('capture-map'),path.join(beforeDir,`zoom-${mapId}-full-${viewport.name}.png`),path.join(beforeDir,`zoom-${mapId}-component-${viewport.name}.png`));await button('Fit map').click();
+      await clickCaptureControl(page,'Zoom in');await clickCaptureControl(page,'Zoom in');await pause(40);const detail=await matrix(page);assert(detail.a>1.4&&detail.a<1.45,`${mapName} detail evidence uses the expected 1.44x zoom`);
+      await closeCaptureReadingControls(page);await screenshotAndCrop(page.getByTestId('capture-map'),path.join(beforeDir,`zoom-${mapId}-full-${viewport.name}.png`),path.join(beforeDir,`zoom-${mapId}-component-${viewport.name}.png`));await clickCaptureControl(page,'Fit map');
     }
-    await button('All games').click();await button('Play Capture the Globe').waitFor();
+    await clickCaptureControl(page,'All games');await button('Play Capture the Globe').waitFor();
     return{viewport:viewport.name,territories:42,touch:true,pinch:true,pan:true,wheel:true,fit:true,continentalSelection:true,continentalTouchPinchPanFit:true,setupSeats:[2,8],renderer:'chromium-headless-software',screenshots:{before:true,after:true,component:true,fictionalZoomDetail:true,maps:['earth-classic-v1','archipelago','meridian-reach-v1','shattered-reaches-v1']}};
   }finally{await cdp.detach();}
 };

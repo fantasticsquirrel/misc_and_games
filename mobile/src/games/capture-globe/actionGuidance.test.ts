@@ -4,7 +4,7 @@ import { CAPTURE_SEAT_COLORS, CAPTURE_SEAT_COLOR_NAMES, captureActionGuidance, c
 const state = createCaptureGame({ mapId: 'globe', seed: 91 }, ['seat_1', 'seat_2'], { random: { integer: () => 91 } });
 const map = getCaptureMap(state.mapId), source = map.territories[0]!, enemy = map.territories.find(item => !source.adjacent.includes(item.id) && item.id !== source.id)!;
 
-test('turn labels and seat names match the map palette without using color alone', () => {
+test('turn labels and player names match the map palette without using color alone', () => {
   expect(CAPTURE_SEAT_COLORS).toHaveLength(8);
   expect(CAPTURE_SEAT_COLOR_NAMES).toHaveLength(8);
   expect(['trade', 'deploy', 'attack', 'occupy', 'fortify', 'completed'].map(phase => captureTurnStep(phase as typeof state.phase))).toEqual([0, 1, 2, 2, 3, -1]);

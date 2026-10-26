@@ -35,7 +35,7 @@ export function captureActionGuidance(
       if (territory && territory.troops >= CAPTURE_MAX_TROOPS) return `${name(inspected!)} is full. Select another of your territories.`;
       if (source && CAPTURE_MAX_TROOPS - state.territories[source]!.troops < state.reinforcements) return `Only ${CAPTURE_MAX_TROOPS - state.territories[source]!.troops} more troops fit in ${name(source)}. Choose amount, then deploy the rest elsewhere.`;
       return source ? `Deploy to ${name(source)}: choose an amount or Deploy all here.`
-        : `Select your territory to deploy ${state.reinforcements} troops. Your markers show your seat number.`;
+        : `Select your territory to deploy ${state.reinforcements} troops. Your markers show your player number.`;
     case 'attack':
       if (source) {
         if (inspected && inspected !== source && territory?.owner === actorId && territory.troops < 2) return `${name(inspected)} must keep its last troop. Attack from ${name(source)}, or choose another source with 2+ troops.`;

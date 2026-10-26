@@ -7,6 +7,7 @@ import { Button, Copy, colors, styles } from './components/ui';
 import { isBreakoutScoreKey } from './games/breakout/engine';
 import { isKaleidriftScoreKey } from './games/kaleidrift/engine';
 import { gameModules } from './games/registry';
+import { useCaptureLandscape } from './games/capture-globe/landscape';
 import type { SessionParticipant, SessionRegistrar } from './games/session';
 import { isSnakeDifficultyScoreKey } from './games/snake/modes';
 import { createStore, type GameStore } from './storage/store';
@@ -57,7 +58,9 @@ export default function App({ store = localStore, multiplayer }: { store?: GameS
   }, [selection, store]);
   const [systemBackSignal, setSystemBackSignal] = useState(0);
   const active = gameModules.find(game => game.id === activeId);
+  const captureLandscape = useCaptureLandscape() && activeId === 'capture-globe';
   const immersive = active?.immersive === true;
+  const fullMap = immersive || captureLandscape;
   const { width, fontScale } = useWindowDimensions();
   const wideGrid = width >= 680 && fontScale < 1.5;
   useEffect(() => { void store.hydrate(); }, [store]);
@@ -83,10 +86,10 @@ export default function App({ store = localStore, multiplayer }: { store?: GameS
     setSystemBackSignal(0);
     setSelection({ id, owner: ++owner.current });
   }
-  return <SafeAreaProvider><SafeAreaView testID="app-safe" style={[local.safe, immersive && local.immersiveSafe]}>
-    <StatusBar style={immersive ? "light" : "dark"}/>
-    <View testID="app-page" style={[local.page, immersive && local.immersivePage]}>
-      {!immersive && <View testID="game-header" style={local.brand}>
+  return <SafeAreaProvider><SafeAreaView testID="app-safe" style={[local.safe, fullMap && local.immersiveSafe]}>
+    <StatusBar style={fullMap ? "light" : "dark"}/>
+    <View testID="app-page" style={[local.page, fullMap && local.immersivePage]}>
+      {!fullMap && <View testID="game-header" style={local.brand}>
         {width >= 500 && <View accessible={false} style={local.mark}>{[colors.teal,'#ddb271','#97bda6','#d6e4e9'].map(c => <View key={c} style={{ width: 13, height: 13, borderRadius: 4, backgroundColor: c }}/>)}</View>}
         <Copy accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2} style={local.brandName}>Little Game Hub</Copy>
         {active && <Button label="All games" secondary disabled={exiting} onPress={exitGame}/>}

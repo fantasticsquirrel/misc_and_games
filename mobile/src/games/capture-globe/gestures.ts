@@ -1,5 +1,6 @@
 export interface MapTransform { readonly scale:number; readonly x:number; readonly y:number }
 export interface MapSize { readonly width:number; readonly height:number }
+export interface MapBounds { readonly minX:number; readonly minY:number; readonly maxX:number; readonly maxY:number }
 export interface TouchPoint { readonly id:number|string; readonly x:number; readonly y:number }
 export interface GestureStart { readonly transform:MapTransform; readonly points:readonly TouchPoint[] }
 
@@ -7,6 +8,28 @@ export const MIN_MAP_SCALE=1;
 export const MAX_MAP_SCALE=6;
 export const TAP_SLOP=8;
 const finite=(value:number,fallback:number)=>Number.isFinite(value)?value:fallback;
+/** Frame public turn activity, not the player's selection. Coordinates are map-local. */
+export function frameMapBounds(bounds:MapBounds,viewport:MapSize,map:MapSize,options:{bottomInset?:number}={}):MapTransform{
+  const fit={scale:1,x:0,y:0};
+  if(![viewport.width,viewport.height,map.width,map.height].every(Number.isFinite)||viewport.width<=1||viewport.height<=1||map.width<=0||map.height<=0
+    ||![bounds.minX,bounds.minY,bounds.maxX,bounds.maxY].every(Number.isFinite)
+    ||bounds.maxX<bounds.minX||bounds.maxY<bounds.minY)return fit;
+  // A wrap-edge battle (e.g. Alaska–Kamchatka) cannot be cropped into one panel.
+  // Keep both sides visible instead of following an invented center in the ocean.
+  if(bounds.maxX-bounds.minX>map.width*.65)return fit;
+  const fitScale=Math.min(viewport.width/map.width,viewport.height/map.height);
+  const content={width:map.width*fitScale,height:map.height*fitScale};
+  const top=Math.min(80,viewport.height*.3),side=Math.min(28,viewport.width*.08);
+  const preferredBottom=options.bottomInset===undefined?Math.min(72,viewport.height*.25):Math.max(0,finite(options.bottomInset,72));
+  // Never reserve the entire short viewport for overlays. Large/seam targets may
+  // still need full fit; preserving both territories is preferable to cropping.
+  const bottom=Math.min(preferredBottom,Math.max(0,viewport.height-top-Math.min(48,viewport.height*.3)));
+  const width=Math.max(1,(bounds.maxX-bounds.minX)*fitScale),height=Math.max(1,(bounds.maxY-bounds.minY)*fitScale);
+  const scale=Math.max(1,Math.min(3,(viewport.width-2*side)/width,(viewport.height-top-bottom)/height));
+  const centerX=((bounds.minX+bounds.maxX)/2-map.width/2)*fitScale;
+  const centerY=((bounds.minY+bounds.maxY)/2-map.height/2)*fitScale;
+  return clampMapTransform({scale,x:-centerX*scale,y:(top-bottom)/2-centerY*scale},viewport,content);
+}
 /** The artwork, not the letterboxed canvas, determines the pan limits. */
 export function clampMapTransform(transform:MapTransform,viewport:MapSize,content:MapSize=viewport):MapTransform{
   const scale=Math.min(MAX_MAP_SCALE,Math.max(MIN_MAP_SCALE,finite(transform.scale,1)));

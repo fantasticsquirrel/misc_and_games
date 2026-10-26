@@ -66,3 +66,16 @@ test('a stale confirmation callback cannot link a QR after choosing to rescan', 
   fireEvent.press(view.getByRole('button', {name: 'Scan a different QR'}));fireEvent.press(oldButton);
   expect(view.onConfirm).not.toHaveBeenCalled();expect(view.getByTestId('pairing-camera')).toBeTruthy();view.unmount();
 });
+
+test('public reusable QR pauses for review without expiry or automatic pairing', () => {
+  jest.useFakeTimers();const view = setup();
+  const metadata = {host: '192.168.1.10', port: 8443, certificatePin: `sha256/${'A'.repeat(43)}=`, serverId: `lgh_${'A'.repeat(43)}`};
+  fireEvent(view.getByTestId('pairing-camera'), 'onBarcodeScanned', {data: 'LGHSERVER1:' + JSON.stringify(metadata)});
+  expect(view.queryByTestId('pairing-camera')).toBeNull();expect(view.getByText(/contains no password/)).toBeTruthy();
+  expect(view.queryByText(/QR expires/)).toBeNull();expect(view.onConfirm).not.toHaveBeenCalled();
+  act(() => jest.advanceTimersByTime(901_000));
+  fireEvent.press(view.getByRole('button', {name: 'Connect to host'}));
+  expect(view.onConfirm).toHaveBeenCalledTimes(1);
+  expect(view.onConfirm.mock.calls[0][0]).toEqual({connection: {host: metadata.host, port: metadata.port, certificatePin: metadata.certificatePin}, serverId: metadata.serverId});
+  expect(JSON.stringify(view.onConfirm.mock.calls[0])).not.toContain('pair_');view.unmount();
+});

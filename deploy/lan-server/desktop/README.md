@@ -33,7 +33,7 @@ The shortcut follows the installed `current` release symlink across updates and 
 - If an operation fails or is interrupted, the panel reports the error and leaves diagnostics available. A partial start can leave the database or application running; it never claims success from exit/error alone. Check diagnostics before retrying. Do not delete state to get past a guard.
 - A changed DHCP address, multiple default routes, VPN/virtual/default interface, public address, or changed machine identity is refused. Use the recorded trusted physical LAN and reserve its address in DHCP through your normal admin process. The panel does not change any firewall, router, VPN, account-security setting, or network configuration.
 
-The panel is a convenience wrapper, not a release gate waiver. A fresh real Ubuntu desktop install, administrator/desktop trust prompts, real systemd/PostgreSQL start-stop-restart, persistent data/TLS checks across restart/reboot/update, firewall/router review, and matching physical Android-phone pairing/gameplay still require target-host validation. Protocol 3, all three games, migration 006, and the existing dependency-advisory gates remain unchanged.
+The panel is a convenience wrapper, not a release gate waiver. A fresh real Ubuntu desktop install, administrator/desktop trust prompts, real systemd/PostgreSQL start-stop-restart, persistent data/TLS checks across restart/reboot/update, firewall/router review, and matching physical Android-phone pairing/gameplay still require target-host validation. Protocol 3, all three games, and the existing dependency-advisory gates remain unchanged. Normal fresh/update flows add migration 007 for bounded guest approval; the historical repair path retains its separate original-six-migration guard.
 
 ## Developer tests
 
@@ -62,7 +62,42 @@ The corrected candidate permits `AF_NETLINK` alongside the application unit's
 existing `AF_UNIX AF_INET`, so Linux/Node can enumerate the physical LAN interface.
 The database restriction remains `AF_UNIX`; all other sandbox settings remain.
 A strictly validated, cleanly stopped pre-publication test.4 failed repair can be
-reviewed with the existing **Repair existing host…** flow. Original journals and
+reviewed with the six-migration repair package's **Repair existing host…** flow,
+before a normal update to this seven-migration candidate. Original journals and
 snapshots are retained and hash-linked to a successful successor. Unknown,
 changed, multiple or later-stage incomplete transactions still require diagnosis.
 Do not erase host files or bypass unit/ownership checks to retry.
+
+## Reusable printed QR and guest approval (matching updated app required)
+
+Use **Printable server QR…** on a ready host, then **Save printable SVG…**.
+The host freshly reads its public address, port and certificate identity; the
+saved QR contains no pairing password or guest credential. Open the saved SVG
+in your usual browser/image viewer and print it. This code is for the scanner
+inside the Game Hub Android app, not a web link or a Wi-Fi configuration code.
+
+A new guest joins the same Wi-Fi/LAN, scans it in **Local network → Scan host QR
+code**, and requests approval with their name and device label. Use **Refresh
+pairing requests…** and compare the **six-digit comparison code on that guest's
+phone** with the exact request shown on the host. A name by itself is not device
+identity. Choose **Approve matching device…** only when they match, or deny the
+request. Each request check and decision retains the full Ubuntu administrator
+authorization prompt; nothing polls, approves, or generates credentials silently.
+Requests expire after five minutes. Only the requesting device can complete an
+approved request; a photographed printout grants no lasting access. Already
+paired devices use their existing saved credentials. The old five-minute,
+single-use **Pair phone…** QR remains available unchanged.
+
+After pairing, guests join a game separately with its room code. The printout is
+reusable while the **same private IP address, port and server key** remain in use.
+Reserve the existing address through your normal router administration; this app
+does not change DHCP, DNS, router/firewall settings or certificates. Reprint after
+an IP/port/key change. Certificate expiry also stops connections. Hostnames and
+mDNS are not supported by this numeric-IP, exact-IP-SAN trust model.
+
+This candidate adds reviewed migration `007_pairing_requests.sql` on normal fresh
+installation/update. The special historical failed-repair flow deliberately
+retains its exact original-six-migration guard: repair that historical host with
+the reviewed six-migration repair release first, then use the ordinary update
+flow. A seven-migration candidate refuses that special repair before mutation;
+it does not silently migrate or weaken the recovery guard.

@@ -133,8 +133,8 @@ class DevicesAuthorizationTests(unittest.TestCase):
         with patch.object(admin.os, 'geteuid', return_value=0), patch.object(admin, 'validate_paths'):
             return admin.handle('devices', {} if request is None else request, runner=runner)
 
-    def test_devices_reuses_admin_action_not_public_status(self):
-        self.assertEqual(gui.admin_argv('devices'), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/admin', 'devices'])
+    def test_devices_uses_scoped_device_action_not_public_status(self):
+        self.assertEqual(gui.admin_argv('devices'), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/device-admin', 'devices'])
         self.assertEqual(gui.admin_argv('status'), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/public-status'])
         result = self.handle()
         self.assertTrue(result['ok'])
@@ -178,7 +178,7 @@ class DevicesAuthorizationTests(unittest.TestCase):
 
     def test_manager_has_readonly_lock_fixed_service_user_cli_no_config(self):
         source = (ROOT / 'Install').read_text()
-        self.assertIn('preview|status|doctor|devices|logs) flock -n -s', source)
+        self.assertIn('preview|status|doctor|devices|pairing-requests|logs) flock -n -s', source)
         start = source.index('devices_command() {')
         function = source[start:source.index('\n}\n', start) + 3]
         self.assertIn('(($# == 0))', function)

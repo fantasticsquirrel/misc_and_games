@@ -79,7 +79,7 @@ test('a saved game completes trade, deployment, fortification, conquest, victory
   reject('seat_1', { type: 'finish-deploy' }, 'deployment-required');
   reject('seat_1', { type: 'deploy', territoryId: 'northreach-5', troops: 1 }, 'invalid-deployment');
   await perform('seat_1', { type: 'deploy', territoryId: 'northreach-4', troops: state.reinforcements });
-  await perform('seat_1', { type: 'finish-deploy' });
+  expect(state.phase).toBe('attack');
   reject('seat_1', { type: 'attack', from: 'northreach-4', to: 'northreach-1', dice: 3 }, 'invalid-attack');
   await perform('seat_1', { type: 'end-attack' });
   await perform('seat_1', { type: 'fortify', from: 'northreach-1', to: 'northreach-3', troops: 3 });
@@ -90,7 +90,7 @@ test('a saved game completes trade, deployment, fortification, conquest, victory
 
   await perform('seat_2', { type: 'begin-deploy' });
   await perform('seat_2', { type: 'deploy', territoryId: 'northreach-5', troops: state.reinforcements });
-  await perform('seat_2', { type: 'finish-deploy' });
+  expect(state.phase).toBe('attack');
   await perform('seat_2', { type: 'end-attack' });
   await perform('seat_2', { type: 'end-turn' });
   expect(currentCaptureActor(state)).toBe('seat_1');
@@ -98,7 +98,7 @@ test('a saved game completes trade, deployment, fortification, conquest, victory
 
   await perform('seat_1', { type: 'begin-deploy' });
   await perform('seat_1', { type: 'deploy', territoryId: 'northreach-4', troops: state.reinforcements });
-  await perform('seat_1', { type: 'finish-deploy' });
+  expect(state.phase).toBe('attack');
   for (let battle = 0; battle < 10 && state.phase === 'attack'; battle += 1) {
     await perform('seat_1', { type: 'attack', from: 'northreach-4', to: 'northreach-5', dice: 3 });
   }

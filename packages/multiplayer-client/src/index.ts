@@ -21,9 +21,9 @@ export interface RequestTransport {
   cancelAll(): void;
 }
 export interface StoredCredentials { readonly deviceCredential: string; readonly sessionToken: string; readonly sessionExpiresAt: string; readonly playerId: string; readonly displayName: string }
-export interface CredentialVault { load(key: string): Promise<StoredCredentials | null>; save(key: string, credentials: StoredCredentials): Promise<void>; remove(key: string): Promise<void> }
+export interface CredentialVault { load(key: string): Promise<StoredCredentials | null>; save(key: string, credentials: StoredCredentials): Promise<void>; remove(key: string): Promise<void>; removeIfMatches?(key: string, deviceCredential: string): Promise<void> }
 export interface ServerGameManifest { readonly gameId: string; readonly moduleVersion: string; readonly rulesVersion: string; readonly stateSchemaVersion: string; readonly playerCount: { readonly min: number; readonly max: number }; readonly spectatorPolicy: string; readonly clientCapabilities: readonly string[] }
-export interface ServerIdentity { readonly protocolVersion: typeof APP_PROTOCOL_VERSION; readonly serverId: string; readonly serverName: string; readonly certificatePin: string; readonly games: readonly ServerGameManifest[] }
+export interface ServerIdentity { readonly protocolVersion: typeof APP_PROTOCOL_VERSION; readonly serverId: string; readonly serverName: string; readonly certificatePin: string; readonly games: readonly ServerGameManifest[]; readonly pairingApproval?: boolean }
 export interface RoomMember { readonly playerId: string; readonly displayName: string; readonly role: 'host' | 'member' | 'viewer'; readonly ready: boolean; readonly seatIndex: number | null; readonly actorId: string | null }
 export interface RoomSeat { readonly seatIndex:number; readonly actorId:string; readonly kind:'human'|'computer'; readonly playerId:string|null; readonly displayName:string; readonly ready:boolean; readonly aiLevel:1|2|3|4|5|null }
 export interface RoomView { readonly id: string; readonly gameId: string; readonly status: 'lobby' | 'started' | 'closed'; readonly hostPlayerId: string; readonly members: readonly RoomMember[]; readonly seats:readonly RoomSeat[]; readonly minSeats: number; readonly maxSeats: number; readonly matchId?: string }
@@ -42,15 +42,17 @@ export interface MatchView {
 export type LifecycleActionType = 'resign' | 'draw.offer' | 'draw.accept' | 'draw.decline' | 'rematch.offer' | 'rematch.accept' | 'rematch.decline';
 export type LifecycleAction = { readonly type: Exclude<LifecycleActionType, 'rematch.offer'> } | { readonly type: 'rematch.offer'; readonly swapSeats: boolean };
 export interface PendingCommand { readonly commandId: string; readonly commandType: 'game.action' | 'match.lifecycle' | 'match.computers.advance'; readonly matchId: string; readonly expectedRevision: number; readonly action: { readonly type: string; readonly [key: string]: Json }; readonly state: 'sending' | 'uncertain' | 'reconciling' }
+export interface PairingRequestView { readonly requestId: string; readonly comparisonCode: string; readonly displayName: string; readonly deviceLabel: string; readonly expiresAt: string; readonly status: 'pending' | 'approved' | 'denied' | 'cancelled' | 'completed' }
+interface PendingPairingRequest extends PairingRequestView { readonly requestProof: string }
 export interface ClientSnapshot {
-  readonly stage: 'setup' | 'connecting' | 'pairing-required' | 'home' | 'lobby' | 'match'; readonly connectivity: 'offline' | 'connecting' | 'connected' | 'reconnecting' | 'paused';
+  readonly stage: 'setup' | 'connecting' | 'pairing-required' | 'pairing-pending' | 'home' | 'lobby' | 'match'; readonly connectivity: 'offline' | 'connecting' | 'connected' | 'reconnecting' | 'paused';
   readonly connection: ServerConnection | null; readonly gameId: SupportedGameId | null; readonly server: ServerIdentity | null; readonly identity: { readonly playerId: string; readonly displayName: string } | null;
   readonly matches: readonly ResumableMatch[]; readonly matchesNextCursor: DiscoveryCursor | null; readonly rooms: readonly ResumableRoom[]; readonly roomsNextCursor: DiscoveryCursor | null; readonly room: RoomView | null; readonly roomCode: string | null; readonly match: MatchView | null;
-  readonly pending: PendingCommand | null; readonly notice: string | null; readonly error: string | null;
+  readonly pairingRequest: PairingRequestView | null; readonly pending: PendingCommand | null; readonly notice: string | null; readonly error: string | null;
 }
 export class ClientError extends Error { constructor(readonly code: string, readonly status = 0) { super(code); this.name = 'ClientError'; } }
 
-const INITIAL: ClientSnapshot = { stage: 'setup', connectivity: 'offline', connection: null, gameId: null, server: null, identity: null, matches: [], matchesNextCursor: null, rooms: [], roomsNextCursor: null, room: null, roomCode: null, match: null, pending: null, notice: null, error: null };
+const INITIAL: ClientSnapshot = { stage: 'setup', connectivity: 'offline', connection: null, gameId: null, server: null, identity: null, matches: [], matchesNextCursor: null, rooms: [], roomsNextCursor: null, room: null, roomCode: null, match: null, pairingRequest: null, pending: null, notice: null, error: null };
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 function exact(value: Record<string, unknown>, keys: readonly string[]): boolean { return Object.keys(value).every(key => keys.includes(key)); }
 function strings(value: unknown): value is string[] { return Array.isArray(value) && value.length <= 16 && value.every(item => typeof item === 'string' && ACTOR.test(item)); }
@@ -93,7 +95,26 @@ function parseServerIdentity(body: unknown, expectedPin: string): ServerIdentity
       || !Array.isArray(value.clientCapabilities) || value.clientCapabilities.some(item => typeof item !== 'string' || item.length > 64)) throw new ClientError('invalid-server-capabilities');
     return value as unknown as ServerGameManifest;
   });
-  return { protocolVersion: APP_PROTOCOL_VERSION, serverId: body.serverId, serverName: body.serverName, certificatePin: expectedPin, games };
+  if (body.pairingApproval !== undefined && typeof body.pairingApproval !== 'boolean') throw new ClientError('invalid-server-capabilities');
+  return { protocolVersion: APP_PROTOCOL_VERSION, serverId: body.serverId, serverName: body.serverName, certificatePin: expectedPin, games, ...(body.pairingApproval === true ? {pairingApproval: true} : {}) };
+}
+function parsePairingRequest(body: unknown, secret: boolean): PairingRequestView | PendingPairingRequest {
+  const keys = ['requestId', 'comparisonCode', 'displayName', 'deviceLabel', 'expiresAt', 'status', ...(secret ? ['requestProof'] : [])];
+  if (!record(body) || Object.keys(body).length !== keys.length || !exact(body, keys)
+    || typeof body.requestId !== 'string' || !UUID.test(body.requestId)
+    || typeof body.comparisonCode !== 'string' || !/^\d{6}$/.test(body.comparisonCode)
+    || typeof body.displayName !== 'string' || !body.displayName.trim() || body.displayName.length > 40 || /\p{C}/u.test(body.displayName) || body.displayName !== body.displayName.normalize('NFKC').trim().replace(/\s+/gu, ' ')
+    || typeof body.deviceLabel !== 'string' || !body.deviceLabel.trim() || body.deviceLabel.length > 64 || /\p{C}/u.test(body.deviceLabel) || body.deviceLabel !== body.deviceLabel.normalize('NFKC').trim().replace(/\s+/gu, ' ')
+    || typeof body.expiresAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(body.expiresAt)
+    || !Number.isFinite(Date.parse(body.expiresAt)) || new Date(body.expiresAt).toISOString() !== body.expiresAt
+    || !['pending', 'approved', 'denied', 'cancelled', 'completed'].includes(String(body.status))
+    || secret && (body.status !== 'pending' || typeof body.requestProof !== 'string' || !/^req_[A-Za-z0-9_-]{43}$/.test(body.requestProof))) throw new ClientError('invalid-pairing-request-response');
+  // Reconstruct public data; never copy a proof into the observable snapshot.
+  const view: PairingRequestView = {requestId: body.requestId, comparisonCode: body.comparisonCode, displayName: body.displayName, deviceLabel: body.deviceLabel, expiresAt: body.expiresAt, status: body.status as PairingRequestView['status']};
+  return secret ? {...view, requestProof: body.requestProof as string} : view;
+}
+function publicPairingRequest(request: PairingRequestView): PairingRequestView {
+  return {requestId: request.requestId, comparisonCode: request.comparisonCode, displayName: request.displayName, deviceLabel: request.deviceLabel, expiresAt: request.expiresAt, status: request.status};
 }
 function requireSupported(identity: ServerIdentity, gameId: SupportedGameId): void {
   const expected = SUPPORTED_GAMES[gameId], actual = identity.games.find(game => game.gameId === gameId);
@@ -331,9 +352,18 @@ function publicMessage(error: unknown): string {
     'session-expired': 'This session expired and could not be renewed. Choose the server again to reconnect securely.', 'pairing-required': 'Enter the one-time pairing code shown by the server operator.',
     'authentication-required': 'This device is no longer paired at this address. Choose the server and ask its operator for a fresh pairing code.', 'invalid-pairing-code': 'That pairing code was not accepted.',
     'pairing-code-expired': 'That pairing code expired. On the host, choose Pair phone again, then scan the new QR code or enter its manual details.',
+    'pairing-cleanup-unconfirmed': 'A previous approval could not be safely cleared from this device. No saved credential was sent. Ask the host operator to review this device and check device storage before pairing again.',
+    'pairing-storage-unavailable': 'Safe device storage is unavailable in this app. Use an updated app before requesting host approval.',
+    'pairing-approval-unavailable': 'This host needs an update for printed QR approval. Ask its operator for a fresh one-time pairing QR instead.',
+    'invalid-pairing-request': 'This approval request expired or is no longer available. Ask the host before sending a new request.',
+    'invalid-pairing-request-response': 'The host returned an unexpected approval response. The request was stopped; ask the host before trying again.',
+    'pairing-request-not-approved': 'This device has not been approved yet. Compare the code on the host.',
+    'pairing-request-completed': 'This approval request was already used. Its result is uncertain on this device; ask the host to review it before requesting approval again.',
+    'invalid-pairing-name': 'Enter your name (up to 40 characters) and a device name (up to 64 characters).',
     'pairing-code-consumed': 'That pairing code has already linked a device. On the host, choose Pair phone again for a new QR code.',
     'origin-forbidden': 'This app origin is not allowed by the server.', 'rate-limited': 'Too many requests. Wait a moment and try again.',
     'invalid-room-code': 'That room code was not accepted. Check the code with the host.',
+    'room-code-unavailable': 'The server could not allocate a room code. Please try creating the room again.',
     'room-code-expired': 'That room code has expired. Ask the host for a code for a new room.',
     'rematch-unavailable': 'The rematch is not available to watch yet. Refresh this game and try again after the players start it.',
     'room-capacity-reached': 'This room has reached its member limit. Ask the host to make space or share a different room code.',
@@ -357,6 +387,10 @@ export class LanMultiplayerClient {
   #pollOwner: symbol | null = null;
   #roomRead = 0;
   #recovery: { context: OperationContext; navigation: number; promise: Promise<void> } | null = null;
+  #approval: {context: OperationContext; navigation: number; request: PendingPairingRequest | null; issuedCredential: {key: string; credential: string} | null; busy: boolean} | null = null;
+  #approvalTimer: ReturnType<typeof setTimeout> | null = null;
+  #approvalExpiryTimer: ReturnType<typeof setTimeout> | null = null;
+  readonly #abandonedCredentials = new Set<string>();
   #paused = false;
   #authenticationRequired = false;
   #pendingByMatch = new Map<string, PendingCommand>();
@@ -366,7 +400,7 @@ export class LanMultiplayerClient {
     readonly commandId: () => string = () => { const randomUUID = globalThis.crypto?.randomUUID?.bind(globalThis.crypto); return `cmd_${randomUUID ? randomUUID().replaceAll('-', '_') : `${Date.now()}_${Math.random().toString(36).slice(2)}`}`; }, readonly pollMs = 2_500) {}
   getSnapshot = (): ClientSnapshot => this.#snapshot;
   subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => this.#listeners.delete(listener); };
-  #nextNavigation(): number { this.#pollOwner = null; this.#recovery = null; this.#roomRead += 1; this.#stopPolling(); return ++this.#navigation; }
+  #nextNavigation(): number { this.#discardApproval(); this.#pollOwner = null; this.#recovery = null; this.#roomRead += 1; this.#stopPolling(); return ++this.#navigation; }
   #publish(patch: Partial<ClientSnapshot>): void { this.#snapshot = { ...this.#snapshot, ...patch }; this.#listeners.forEach(listener => listener()); }
   #assert(context: OperationContext, allowPaused = false): void { if (this.#context !== context || context.generation !== this.#generation || (!allowPaused && this.#paused)) throw new ClientError('stale-operation'); }
   #assertView(context: OperationContext, navigation: number, stage?: ClientSnapshot['stage'], id?: string): void {
@@ -459,6 +493,13 @@ export class LanMultiplayerClient {
       const storedValue = await this.vault.load(vaultKey); this.#assertView(context, navigation, 'connecting');
       const stored = storedValue ? parseCredentials(storedValue) : null;
       if (stored) {
+        if (this.#abandonedCredentials.has(`${vaultKey}\0${stored.deviceCredential}`)) {
+          if (this.vault.removeIfMatches) {
+            try { await this.vault.removeIfMatches(vaultKey, stored.deviceCredential); this.#abandonedCredentials.delete(`${vaultKey}\0${stored.deviceCredential}`); }
+            catch { /* Keep this exact identity blocked in this running client. */ }
+          }
+          throw new ClientError('pairing-cleanup-unconfirmed');
+        }
         context.credentials = stored;
         try { await this.#resumeCredentials(context, stored); }
         catch (error) {
@@ -468,7 +509,7 @@ export class LanMultiplayerClient {
       }
       this.#assertView(context, navigation, 'connecting'); this.#publish({ server: identity });
       if (!context.credentials) {
-        if (!pairingCode?.trim()) { this.#publish({ stage: 'pairing-required', connectivity: 'connected', error: publicMessage(new ClientError('pairing-required')) }); return; }
+        if (!pairingCode?.trim()) { this.#publish({ stage: 'pairing-required', connectivity: 'connected', error: identity.pairingApproval ? 'Request approval on the host, or enter a fresh one-time pairing code.' : publicMessage(new ClientError('pairing-required')) }); return; }
         await this.#pair(context, pairingCode, deviceLabel);
       }
       this.#assert(context); await this.#refreshMatches(context, navigation, 'connecting');
@@ -478,8 +519,120 @@ export class LanMultiplayerClient {
       if (!(error instanceof ClientError && error.code === 'stale-operation')) throw error;
     }
   }
+  #stopApprovalTimer(): void { if (this.#approvalTimer) clearTimeout(this.#approvalTimer); this.#approvalTimer = null; }
+  #cancelApprovalOnServer(context: OperationContext, request: PendingPairingRequest): void {
+    // Deliberately bypass operation-view assertions only for best-effort cancellation.
+    // No secret in paths, query strings, diagnostics, or persistent storage.
+    let cancellation: RequestTransport;
+    try { cancellation = this.createTransport(context.connection); } catch { return; }
+    void Promise.resolve().then(() => cancellation.request({method: 'POST', path: '/v1/pairing-requests/cancel', body: {requestId: request.requestId, requestProof: request.requestProof}})).catch(() => undefined).finally(() => { try { cancellation.cancelAll(); } catch { /* Best effort only. */ } });
+  }
+  #finishApproval(): void { this.#stopApprovalTimer(); if (this.#approvalExpiryTimer) clearTimeout(this.#approvalExpiryTimer); this.#approvalExpiryTimer = null; this.#approval = null; }
+  #blockAbandonedCredential(key: string, credential: string): void {
+    // New requests stop at the bound; never evict a blocked exact credential or block another host.
+    this.#abandonedCredentials.add(`${key}\0${credential}`);
+  }
+  #warnUnconfirmedCleanup(context: OperationContext): void {
+    const current = this.#snapshot.connection;
+    if (!current || current.host !== context.connection.host || current.port !== context.connection.port || current.certificatePin !== context.connection.certificatePin || this.#snapshot.identity) return;
+    const warning = 'Device-storage cleanup could not be confirmed. Ask the host operator to review the previously approved device before trying again. That exact credential is blocked in this running app.';
+    if (!this.#snapshot.notice?.includes(warning)) this.#publish({notice: this.#snapshot.notice ? `${this.#snapshot.notice} ${warning}` : warning});
+  }
+  #discardApproval(): void {
+    const previous = this.#approval; if (previous?.issuedCredential) this.#blockAbandonedCredential(previous.issuedCredential.key, previous.issuedCredential.credential); this.#finishApproval();
+    if (previous?.request) this.#cancelApprovalOnServer(previous.context, previous.request);
+  }
+  cancelPairingRequest(): void {
+    if (!this.#approval && this.#snapshot.stage !== 'pairing-pending') return;
+    this.#nextNavigation(); this.#context?.transport.cancelAll();
+    this.#publish({stage: this.#context ? 'pairing-required' : 'setup', pairingRequest: null, error: null, notice: 'Approval was stopped here and cleanup is being attempted. If the host already approved, ask the host operator to review this device before requesting again.'});
+  }
+  async requestPairingApproval(displayName: string, deviceLabel = 'Android device'): Promise<void> {
+    const context = this.#context;
+    if (!context || context.credentials || this.#snapshot.stage !== 'pairing-required' || this.#approval) return;
+    const navigation = this.#navigation;
+    try {
+      this.#assertView(context, navigation, 'pairing-required');
+      if (!this.#snapshot.server?.pairingApproval) throw new ClientError('pairing-approval-unavailable');
+      if (!this.vault.removeIfMatches) throw new ClientError('pairing-storage-unavailable');
+      if (this.#abandonedCredentials.size >= 64) throw new ClientError('pairing-cleanup-unconfirmed');
+      if (/\p{C}/u.test(displayName + deviceLabel)) throw new ClientError('invalid-pairing-name');
+      const name = displayName.normalize('NFKC').trim().replace(/\s+/gu, ' '), label = deviceLabel.normalize('NFKC').trim().replace(/\s+/gu, ' ');
+      if (!name || name.length > 40 || !label || label.length > 64 || /\p{C}/u.test(name + label)) throw new ClientError('invalid-pairing-name');
+      const pending = {context, navigation, request: null as PendingPairingRequest | null, issuedCredential: null as {key: string; credential: string} | null, busy: true};
+      this.#approval = pending; this.#publish({stage: 'pairing-pending', pairingRequest: null, error: null, notice: null});
+      // Read a late creation response so an abandoned request can be cancelled.
+      const response = await context.transport.request({method: 'POST', path: '/v1/pairing-requests', body: {displayName: name, deviceLabel: label}});
+      const request = parsePairingRequest(this.#body(response), true) as PendingPairingRequest;
+      if (this.#approval !== pending || this.#paused || this.#context !== context || this.#navigation !== navigation) { this.#cancelApprovalOnServer(context, request); return; }
+      pending.request = request;
+      const remaining = Date.parse(request.expiresAt) - Date.now();
+      if (request.displayName !== name || request.deviceLabel !== label || remaining <= 0 || remaining > 15 * 60_000) throw new ClientError('invalid-pairing-request-response');
+      this.#approvalExpiryTimer = setTimeout(() => {
+        if (this.#approval !== pending) return;
+        this.#discardApproval(); this.#publish({stage: 'pairing-required', pairingRequest: null, error: publicMessage(new ClientError('invalid-pairing-request'))});
+      }, remaining);
+      pending.busy = false; this.#publish({pairingRequest: publicPairingRequest(request), connectivity: 'connected'}); this.#scheduleApprovalPoll();
+    } catch (error) {
+      if (this.#context !== context || this.#navigation !== navigation || this.#paused) return;
+      this.#discardApproval(); this.#publish({stage: 'pairing-required', pairingRequest: null, error: publicMessage(error)}); throw error;
+    }
+  }
+  #scheduleApprovalPoll(): void {
+    this.#stopApprovalTimer(); const pending = this.#approval;
+    if (!pending?.request || pending.busy || this.#paused) return;
+    const remaining = Date.parse(pending.request.expiresAt) - Date.now();
+    if (remaining <= 0) { this.#discardApproval(); this.#publish({stage: 'pairing-required', pairingRequest: null, error: publicMessage(new ClientError('invalid-pairing-request'))}); return; }
+    const interval = Math.max(2_000, this.pollMs);
+    if (remaining > interval) this.#approvalTimer = setTimeout(() => void this.#pollApproval(), interval);
+  }
+  async #pollApproval(): Promise<void> {
+    this.#approvalTimer = null; const pending = this.#approval;
+    if (!pending?.request || pending.busy || this.#paused) return;
+    const {context, navigation, request} = pending;
+    if (Date.parse(request.expiresAt) <= Date.now()) { this.#scheduleApprovalPoll(); return; }
+    pending.busy = true;
+    let completing = false;
+    let issuedCredential: {key: string; credential: string} | null = null;
+    try {
+      this.#assertView(context, navigation, 'pairing-pending');
+      const body = {requestId: request.requestId, requestProof: request.requestProof};
+      const status = parsePairingRequest(await this.#raw(context, 'POST', '/v1/pairing-requests/status', body, false), false);
+      if (this.#approval !== pending) return;
+      if (status.requestId !== request.requestId || status.comparisonCode !== request.comparisonCode || status.displayName !== request.displayName
+        || status.deviceLabel !== request.deviceLabel || status.expiresAt !== request.expiresAt) throw new ClientError('invalid-pairing-request-response');
+      this.#publish({pairingRequest: publicPairingRequest(status), connectivity: 'connected', error: null});
+      if (status.status === 'pending') return;
+      if (status.status !== 'approved') {
+        this.#finishApproval(); this.#publish({stage: 'pairing-required', pairingRequest: null, notice: status.status === 'denied' ? 'The host declined this request. Check with the host before trying again.' : status.status === 'cancelled' ? 'This approval request was cancelled.' : null, error: status.status === 'completed' ? publicMessage(new ClientError('pairing-request-completed')) : null}); return;
+      }
+      completing = true;
+      const next = parseCredentials(await this.#raw(context, 'POST', '/v1/pairing-requests/complete', body, false));
+      if (next.displayName !== request.displayName) throw new ClientError('invalid-pairing-request-response');
+      this.#assertView(context, navigation, 'pairing-pending'); if (this.#approval !== pending) return;
+      const vaultKey = context.vaultKey; if (!vaultKey) throw new ClientError('invalid-pairing-request-response');
+      // Approval proof is never persisted; only normal post-approval credentials are.
+      issuedCredential = {key: vaultKey, credential: next.deviceCredential}; pending.issuedCredential = issuedCredential;
+      await this.vault.save(vaultKey, next); this.#assertView(context, navigation, 'pairing-pending'); if (this.#approval !== pending) throw new ClientError('stale-operation');
+      context.credentials = next; issuedCredential = null; pending.issuedCredential = null; this.#authenticationRequired = false; this.#finishApproval();
+      this.#publish({stage: 'home', pairingRequest: null, identity: {playerId: next.playerId, displayName: next.displayName}, error: null, notice: 'The host approved this device.'});
+      try { await this.#refreshMatches(context, navigation, 'home'); }
+      catch (refreshError) { this.#reportFailure(context, navigation, refreshError); }
+    } catch (error) {
+      if (issuedCredential) {
+        this.#blockAbandonedCredential(issuedCredential.key, issuedCredential.credential);
+        try { await this.vault.removeIfMatches!(issuedCredential.key, issuedCredential.credential); this.#abandonedCredentials.delete(`${issuedCredential.key}\0${issuedCredential.credential}`); pending.issuedCredential = null; }
+        catch { this.#warnUnconfirmedCleanup(context); }
+      }
+      if (this.#approval !== pending || this.#context !== context || this.#navigation !== navigation || this.#paused) return;
+      const terminal = completing || error instanceof ClientError && (error.status >= 400 && error.status < 500 && error.status !== 429 || error.code === 'invalid-pairing-request-response');
+      if (terminal) {
+        this.#discardApproval(); this.#publish({stage: 'pairing-required', pairingRequest: null, error: completing ? 'The approval result could not be confirmed. Do not keep retrying. Ask the host to review this device before making a new request.' : publicMessage(error)});
+      } else this.#publish({connectivity: 'reconnecting', error: publicMessage(error)});
+    } finally { if (this.#approval === pending) { pending.busy = false; this.#scheduleApprovalPoll(); } }
+  }
   async pair(pairingCode: string, deviceLabel = 'Android device'): Promise<void> {
-    const context = this.#context; if (!context) return; const navigation = this.#navigation;
+    const context = this.#context; if (!context || this.#snapshot.stage !== 'pairing-required' || this.#approval) return; const navigation = this.#navigation;
     try { await this.#pair(context, pairingCode, deviceLabel); this.#assertView(context, navigation, 'pairing-required'); await this.#refreshMatches(context, navigation, 'pairing-required'); }
     catch (error) { if (this.#context === context && navigation === this.#navigation) this.#publish({ error: publicMessage(error) }); if (!(error instanceof ClientError && error.code === 'stale-operation')) throw error; }
   }
@@ -558,8 +711,18 @@ export class LanMultiplayerClient {
       this.#publish({ error: publicMessage(error) });
       throw error;
     }
-    const value = await this.#raw(context, 'POST', '/v1/rooms', { gameId, settings }, true, () => this.#assertView(context, navigation, 'home')); this.#assertView(context, navigation, 'home');
-    if (!record(value) || typeof value.roomCode !== 'string' || !/^[A-HJ-NP-Z2-9]{10}$/.test(value.roomCode)) throw new ClientError('invalid-room-response');
+    let value: unknown;
+    try {
+      value = await this.#raw(context, 'POST', '/v1/rooms', { gameId, settings }, true, () => this.#assertView(context, navigation, 'home'));
+    } catch (error) {
+      if (error instanceof ClientError && error.code === 'room-code-unavailable') {
+        this.#assertView(context, navigation, 'home');
+        this.#publish({ error: publicMessage(error) });
+      }
+      throw error;
+    }
+    this.#assertView(context, navigation, 'home');
+    if (!record(value) || typeof value.roomCode !== 'string' || !/^(?:[A-HJ-NP-Z2-9]{4}|[A-HJ-NP-Z2-9]{10})$/.test(value.roomCode)) throw new ClientError('invalid-room-response');
     const room = parseRoom(value.room, gameId);
     if (room.status !== 'lobby' || room.hostPlayerId !== context.credentials?.playerId) throw new ClientError('invalid-room-response');
     this.#publish({ stage: 'lobby', room, roomCode: value.roomCode, error: null, notice: 'Room created. Share the room code with the other player.' }); this.#schedulePoll();
@@ -571,6 +734,8 @@ export class LanMultiplayerClient {
     if (mode !== 'player' && mode !== 'viewer') throw new ClientError('invalid-room-response');
     const navigation = this.#nextNavigation();
     try {
+      roomCode = roomCode.trim().replace(/[a-z]/g, character => character.toUpperCase());
+      if (!/^(?:[A-HJ-NP-Z2-9]{4}|[A-HJ-NP-Z2-9]{10})$/.test(roomCode)) throw new ClientError('invalid-room-code');
       const room = parseRoom(await this.#raw(context, 'POST', '/v1/rooms/join', { roomCode, ...(mode === 'viewer' ? { mode } : {}) }, true, () => this.#assertView(context, navigation, 'home')), gameId);
       this.#assertView(context, navigation, 'home');
       const member = room.members.find(item => item.playerId === context.credentials?.playerId);
@@ -776,9 +941,9 @@ export class LanMultiplayerClient {
     } finally { if (this.#deliveryOwners.get(pending.matchId) === owner) this.#deliveryOwners.delete(pending.matchId); }
   }
   pause(): void {
-    if (this.#paused) return; this.#paused = true; this.#pollOwner = null; this.#roomRead += 1; this.#recovery = null; this.#generation += 1; if (this.#context) this.#context = { ...this.#context, generation: this.#generation };
-    this.#context?.transport.cancelAll(); this.#deliveryOwners.clear(); this.#stopPolling(); const pending = this.#snapshot.pending ? { ...this.#snapshot.pending, state: 'uncertain' as const } : null;
-    if (pending) this.#pendingByMatch.set(pending.matchId, pending); this.#publish({ stage: this.#snapshot.stage === 'connecting' ? 'setup' : this.#snapshot.stage, connectivity: 'paused', pending, notice: 'Local network play is paused. The match stays on the server.' });
+    if (this.#paused) return; const wasApproval = !!this.#approval || this.#snapshot.stage === 'pairing-pending'; const abandonedApproval = this.#approval; if (abandonedApproval?.issuedCredential) this.#blockAbandonedCredential(abandonedApproval.issuedCredential.key, abandonedApproval.issuedCredential.credential); this.#finishApproval(); this.#paused = true; this.#pollOwner = null; this.#roomRead += 1; this.#recovery = null; this.#generation += 1; if (this.#context) this.#context = { ...this.#context, generation: this.#generation };
+    this.#context?.transport.cancelAll(); if (abandonedApproval?.request) this.#cancelApprovalOnServer(abandonedApproval.context, abandonedApproval.request); this.#deliveryOwners.clear(); this.#stopPolling(); const pending = this.#snapshot.pending ? { ...this.#snapshot.pending, state: 'uncertain' as const } : null;
+    if (pending) this.#pendingByMatch.set(pending.matchId, pending); this.#publish({ stage: wasApproval ? 'pairing-required' : this.#snapshot.stage === 'connecting' ? 'setup' : this.#snapshot.stage, pairingRequest: null, connectivity: 'paused', pending, notice: wasApproval ? 'Approval stopped when the app paused and cleanup is being attempted. If already approved, ask the host operator to review this device before requesting again.' : 'Local network play is paused. The match stays on the server.' });
   }
   async resume(): Promise<void> {
     if (!this.#paused && this.#snapshot.connectivity !== 'reconnecting') return;
@@ -817,7 +982,7 @@ export class LanMultiplayerClient {
     this.#nextNavigation(); context?.transport.cancelAll(); this.#deliveryOwners.clear();
     for (const [matchId, pending] of this.#pendingByMatch) if (pending.state !== 'uncertain') this.#pendingByMatch.set(matchId, { ...pending, state: 'uncertain' });
     const navigation = this.#navigation;
-    this.#publish({ gameId, stage: context?.credentials ? 'home' : identity ? 'pairing-required' : 'setup', room: null, roomCode: null, match: null, pending: null, matches: [], matchesNextCursor: null, rooms: [], roomsNextCursor: null, notice: null, error: null });
+    this.#publish({ gameId, stage: context?.credentials ? 'home' : identity ? 'pairing-required' : 'setup', room: null, roomCode: null, match: null, pairingRequest: null, pending: null, matches: [], matchesNextCursor: null, rooms: [], roomsNextCursor: null, notice: null, error: null });
     if (context?.credentials) {
       try { await this.#refreshMatches(context, navigation, 'home'); }
       catch (error) { if (this.#reportFailure(context, navigation, error)) throw error; }
@@ -827,7 +992,7 @@ export class LanMultiplayerClient {
   leaveScreen(): void {
     this.#nextNavigation(); this.#deliveryOwners.clear(); this.#context?.transport.cancelAll();
     for (const [matchId, pending] of this.#pendingByMatch) if (pending.state !== 'uncertain') this.#pendingByMatch.set(matchId, { ...pending, state: 'uncertain' });
-    this.#publish({ stage: this.#context?.credentials ? 'home' : 'setup', room: null, roomCode: null, match: null, pending: null, notice: 'You left the screen without resigning. The server keeps the match available.', error: null });
+    this.#publish({ stage: this.#context?.credentials ? 'home' : 'setup', room: null, roomCode: null, match: null, pairingRequest: null, pending: null, notice: 'You left the screen without resigning. The server keeps the match available.', error: null });
   }
   changeServer(): void {
     this.#nextNavigation(); this.#generation += 1; const old = this.#context; this.#context = null; old?.transport.cancelAll();
@@ -864,5 +1029,5 @@ export class LanMultiplayerClient {
 
 export function createMemoryVault(): CredentialVault {
   const values = new Map<string, StoredCredentials>();
-  return { async load(key) { return values.get(key) ?? null; }, async save(key, value) { values.set(key, { ...value }); }, async remove(key) { values.delete(key); } };
+  return { async load(key) { return values.get(key) ?? null; }, async save(key, value) { values.set(key, { ...value }); }, async remove(key) { values.delete(key); }, async removeIfMatches(key, deviceCredential) { if (values.get(key)?.deviceCredential === deviceCredential) values.delete(key); } };
 }

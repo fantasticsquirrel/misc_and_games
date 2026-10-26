@@ -1,12 +1,14 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { PanResponder, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type TextProps, type ViewStyle } from 'react-native';
 import type { Direction } from '../games/2048/engine';
+import { capturePlayerDarkColor, useCapturePlayerColor } from '../games/capture-globe/CapturePlayerTheme';
 
 export const colors = { paper: '#f7f5ef', ink: '#243b44', muted: '#53656a', teal: '#276f65', mint: '#dceee4', peach: '#f5d6b8', blue: '#dbe8f4', line: '#dce3df', white: '#ffffff' };
 export function Copy({ style, ...props }: TextProps) { return <Text {...props} style={[styles.copy, style]} />; }
 export function Button({ label, onPress, secondary = false, disabled = false }: { label: string; onPress: () => void; secondary?: boolean; disabled?: boolean }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.button, secondary && styles.secondary, disabled && { opacity: 0.45 }, pressed && !disabled && { opacity: 0.8 }]}>
-    <Copy maxFontSizeMultiplier={1.3} style={[styles.buttonText, secondary && { color: colors.ink }]}>{label}</Copy>
+  const playerColor=useCapturePlayerColor();
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.button, secondary && styles.secondary, playerColor && { backgroundColor: secondary ? playerColor+'22' : capturePlayerDarkColor(playerColor), borderColor:playerColor, borderWidth:2 }, disabled && { opacity: 0.45 }, pressed && !disabled && { opacity: 0.8 }]}>
+    <Copy maxFontSizeMultiplier={1.3} style={[styles.buttonText, secondary && { color: colors.ink }, playerColor && {color:secondary?capturePlayerDarkColor(playerColor):'#ffffff'}]}>{label}</Copy>
   </Pressable>;
 }
 export function Stats({ score, best, unit = 'SCORE', compact=false }: { score: number; best: number; unit?: string; compact?: boolean }) {

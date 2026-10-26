@@ -3,8 +3,9 @@ import importlib.util
 import json
 from pathlib import Path
 import time
+import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 PATH = Path(__file__).resolve().parents[1] / 'desktop' / 'gui.py'
 spec = importlib.util.spec_from_file_location('lgh_qr_gui', PATH)
@@ -85,6 +86,33 @@ class PairingQrTests(unittest.TestCase):
         decoded = zxingcpp.read_barcode(255 - image * 255)
         self.assertIsNotNone(decoded)
         self.assertEqual(decoded.text, gui.pairing_payload(pairing))
+
+    def test_display_checks_cairo_bridge_before_encoding(self):
+        calls = []
+        bridge = types.SimpleNamespace(require_foreign=lambda name: calls.append(('bridge', name)))
+        matrix = [[False, True], [True, False]]
+        def encode(pairing):
+            calls.append(('encode', pairing))
+            return matrix
+        pairing = gui.parse_pairing(response())
+        with patch.dict('sys.modules', {'gi': bridge}), patch.object(gui, 'pairing_matrix', side_effect=encode):
+            self.assertIs(gui.pairing_display_matrix(pairing), matrix)
+        self.assertEqual(calls, [('bridge', 'cairo'), ('encode', pairing)])
+
+    def test_missing_cairo_bridge_raises_before_building_secret_matrix(self):
+        bridge = types.SimpleNamespace(require_foreign=Mock(side_effect=ImportError("No module named 'gi._gi_cairo'")))
+        pairing = gui.parse_pairing(response())
+        with patch.dict('sys.modules', {'gi': bridge}), patch.object(gui, 'pairing_matrix') as encoder:
+            with self.assertRaises(ImportError):
+                gui.pairing_display_matrix(pairing)
+        bridge.require_foreign.assert_called_once_with('cairo')
+        encoder.assert_not_called()
+
+    def test_missing_gi_retains_the_same_manual_fallback_error(self):
+        with patch.dict('sys.modules', {'gi': None}), patch.object(gui, 'pairing_matrix') as encoder:
+            with self.assertRaises(ImportError):
+                gui.pairing_display_matrix(gui.parse_pairing(response()))
+        encoder.assert_not_called()
 
 
 if __name__ == '__main__':

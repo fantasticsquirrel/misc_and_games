@@ -8,7 +8,7 @@ import { requirePersistedCaptureMapSupport, type SupportedCaptureMaps } from './
 import { IdentityService, type AuthenticatedSession } from './identity.js';
 import type { RoomRole } from './lobby.js';
 import { authoritativeGameSettings, GameRegistry, type RegisteredGameModule } from './modules.js';
-import { createRoomCode, randomId, secureRandom, stableJson, type SecretHasher } from './security.js';
+import { randomId, secureRandom, stableJson, type SecretHasher } from './security.js';
 
 const MAX_RECONCILE_EVENTS = 256;
 
@@ -684,7 +684,6 @@ export class MatchCoordinator {
     if (outcome.status !== 'ongoing') throw new Error('Game module returned terminal rematch state');
     const roomId = randomId();
     const matchId = randomId();
-    const code = createRoomCode();
     const playersByJoin = seats.filter(seat => seat.seat_kind === 'human').sort((left, right) =>
       left.joined_at!.getTime() - right.joined_at!.getTime() || left.player_id!.localeCompare(right.player_id!));
     const seatedPlayers = new Set(assignedPlayers);
@@ -695,7 +694,9 @@ export class MatchCoordinator {
         (id, code_hash, code_expires_at, game_id, settings, status, host_player_id,
          min_seats, max_seats, max_members, started_at)
        VALUES ($1, $2, clock_timestamp(), $3, $4::jsonb, 'started', $5, $6, $7, $8, clock_timestamp())`,
-      [roomId, this.hasher.hash('room', code), original.game_id, JSON.stringify(originalRoom.settings),
+      // Rematches are not code-joinable. Keep their hash outside the short-code
+      // namespace without weakening any credential or spending a reserved code.
+      [roomId, this.hasher.hash('room', `rematch:${roomId}`), original.game_id, JSON.stringify(originalRoom.settings),
         hostPlayerId, originalRoom.min_seats, originalRoom.max_seats, originalRoom.max_members],
     );
     for (const playerId of new Set(assignedPlayers.filter((id): id is string => id !== null))) {

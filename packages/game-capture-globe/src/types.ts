@@ -2,6 +2,8 @@ export type CaptureMapId = 'earth-classic-v1' | 'globe' | 'archipelago' | 'ringl
 export type CaptureSymbol = 'chevron' | 'diamond' | 'circle' | 'wild';
 export type CapturePhase = 'trade' | 'deploy' | 'attack' | 'occupy' | 'fortify' | 'completed';
 export type CaptureAiLevel = 1 | 2 | 3 | 4 | 5;
+/** Private canonical policy identity, not player-facing difficulty or metadata. */
+export type CaptureAiPersonality = 'guardian' | 'expansionist' | 'opportunist' | 'planner';
 
 export interface CapturePoint { readonly x: number; readonly y: number }
 export interface CapturePolygonGeometry {
@@ -62,6 +64,8 @@ export interface PendingOccupation {
 }
 export interface CaptureState {
   readonly mapId: CaptureMapId;
+  /** Optional only for historical schema-1 saves; validation fills stable defaults. Never projected. */
+  readonly aiPersonalities?: Readonly<Record<string, CaptureAiPersonality>>;
   readonly players: readonly CapturePlayer[];
   readonly territories: Readonly<Record<string, CaptureTerritoryState>>;
   readonly turnIndex: number;
