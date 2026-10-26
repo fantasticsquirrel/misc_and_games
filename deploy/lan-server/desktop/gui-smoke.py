@@ -433,6 +433,28 @@ class WidgetSmoke(unittest.TestCase):
         self.assertIsNone(self.window.controller.pairing)
         self.assertIn('expired', self.window.message_label.get_text())
 
+    def test_missing_cairo_bridge_keeps_manual_pairing_usable(self):
+        self.current()
+        self.respond('Pair a phone', Gtk.ResponseType.OK, 'Smoke phone')
+        with patch.object(gi, 'require_foreign', side_effect=ImportError("No module named 'gi._gi_cairo'")):
+            self.click(self.window.pair_button)
+        self.assertIsNotNone(self.window.pair_dialog)
+        self.assertEqual(self.window.pair_qr_matrix, [])
+        self.assertEqual(self.window.pair_code_label.get_text(), PAIR_CODE)
+        def descendants(widget):
+            yield widget
+            if isinstance(widget, Gtk.Container):
+                for child in widget.get_children():
+                    yield from descendants(child)
+        widgets = list(descendants(self.window.pair_dialog))
+        self.assertFalse(any(isinstance(widget, Gtk.DrawingArea) for widget in widgets))
+        self.assertTrue(any(isinstance(widget, Gtk.Expander) and widget.get_expanded() for widget in widgets))
+        self.assertTrue(any(isinstance(widget, Gtk.Label) and 'QR scanning is unavailable' in widget.get_text() for widget in widgets))
+        self.assertNotIn(PAIR_CODE, self.window.controller.details + self.window.controller.message)
+        self.window.pair_dialog.response(Gtk.ResponseType.CLOSE)
+        self.assertIsNone(self.window.controller.pairing)
+        self.assertIsNone(self.window.pair_dialog)
+
     def test_legacy_migration_widget_requires_explicit_confirmation(self):
         self.window.destroy()
         self.migration.return_value = 'known'

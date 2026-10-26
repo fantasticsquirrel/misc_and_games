@@ -13,6 +13,7 @@ const entries = [
   { filename: 'operations-cli.js', refusal: /Operation refused: Operation and explicit option\/value pairs are required/ },
   { filename: 'repair-check-cli.js', refusal: /Repair validation refused: Usage:/ },
   { filename: 'device-status-cli.js', refusal: /Devices snapshot unavailable/ },
+  { filename: 'pairing-requests-cli.js', refusal: /Pairing approval refused/ },
 ] as const;
 
 for (const entry of entries) {
@@ -43,7 +44,7 @@ for (const entry of entries) {
   }
 }
 
-for (const filename of ['cli.js', 'admin-cli.js', 'repair-check-cli.js', 'device-status-cli.js']) {
+for (const filename of ['cli.js', 'admin-cli.js', 'repair-check-cli.js', 'device-status-cli.js', 'pairing-requests-cli.js']) {
   test(`${filename} may be imported without executing a command`, () => {
     const executable = join(sourceDirectory, filename);
     const result = spawnSync(process.execPath, [

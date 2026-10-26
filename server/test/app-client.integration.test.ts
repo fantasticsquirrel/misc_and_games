@@ -347,7 +347,8 @@ test('exact-loopback TLS client starts every two-to-eight-seat Capture mix and s
       const projection=match.state as {reinforcements:number;territories:Record<string,{owner:string}>};
       const territoryId=Object.entries(projection.territories).find(([,territory])=>territory.owner==='seat_1')![0];
       await captureClient.sendAction({type:'deploy',territoryId,troops:projection.reinforcements});
-      await captureClient.sendAction({type:'finish-deploy'});await captureClient.sendAction({type:'end-attack'});await captureClient.sendAction({type:'end-turn'});
+      assert.equal((captureClient.getSnapshot().match!.state as {phase:string}).phase,'attack');
+      await captureClient.sendAction({type:'end-attack'});await captureClient.sendAction({type:'end-turn'});
       if(seatCount===2)transport.dropNextBotAck=true;
       await captureClient.advanceComputers();
       if(seatCount===2){assert.equal(captureClient.getSnapshot().pending?.state,'uncertain');

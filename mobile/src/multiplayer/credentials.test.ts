@@ -47,3 +47,13 @@ test('malformed or future-version saved server metadata is ignored', async () =>
   (SecureStore.getItemAsync as jest.Mock).mockResolvedValueOnce('{"version":1,"profiles":[{"connection":{"host":"internet.example"}}]}');
   expect(await loadServerProfiles()).toEqual([]);
 });
+
+test('conditional credential cleanup is serialized and never removes a newer pairing', async () => {
+  const first = createCredentialVault(), second = createCredentialVault();
+  const older = {...credential, deviceCredential: 'old-device'}, newer = {...credential, deviceCredential: 'new-device'};
+  await first.save('approval-cleanup', older);
+  await Promise.all([second.save('approval-cleanup', newer), first.removeIfMatches!('approval-cleanup', older.deviceCredential)]);
+  expect(await first.load('approval-cleanup')).toEqual(newer);
+  await first.removeIfMatches!('approval-cleanup', newer.deviceCredential);
+  expect(await first.load('approval-cleanup')).toBeNull();
+});

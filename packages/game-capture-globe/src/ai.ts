@@ -1,7 +1,9 @@
 import type { ApplyActionContext } from '@little-game-hub/game-core';
-import { applyCaptureAction, availableCaptureTradeSets, CAPTURE_MAX_TROOPS, currentCaptureActor } from './engine.js';
+import { applyCaptureAction, availableCaptureTradeSets, CAPTURE_MAX_TROOPS, CAPTURE_NEUTRAL_ACTOR, currentCaptureActor, reinforcementFor } from './engine.js';
 import { getCaptureMap } from './maps.js';
-import type { CaptureAction, CaptureAiBudget, CaptureAiLevel, CaptureState } from './types.js';
+import { readCaptureAiPersonality } from './personality.js';
+import { estimateCaptureCombat } from './ai-combat.js';
+import type { CaptureAction, CaptureAiBudget, CaptureAiLevel, CaptureAiPersonality, CaptureState } from './types.js';
 
 export const CAPTURE_AI_BUDGETS:Readonly<Record<CaptureAiLevel,CaptureAiBudget>>={
   1:{maxCandidates:48,maxRolloutActions:0,maxTurnActions:20},
@@ -20,6 +22,17 @@ export interface CaptureAiDecision {
 }
 
 const STRATEGIES=['novice-random','cautious-survival','tactical-odds','strategic-regions','expert-rollout'] as const;
+/** Tendencies are independent of difficulty. Every profile shares the same safety gates. */
+const PROFILES:Readonly<Record<CaptureAiPersonality,{
+  reserve:number;confidence:number;exposureAllowance:number;region:number;card:number;elimination:number;defense:number;
+}>>={
+  guardian:{reserve:0.60,confidence:0.78,exposureAllowance:0,region:1.05,card:0.85,elimination:0.9,defense:1.35},
+  expansionist:{reserve:0.36,confidence:0.66,exposureAllowance:1,region:0.85,card:1,elimination:1,defense:0.85},
+  opportunist:{reserve:0.45,confidence:0.73,exposureAllowance:0.5,region:0.9,card:1.45,elimination:1.3,defense:1},
+  planner:{reserve:0.49,confidence:0.72,exposureAllowance:0.5,region:1.4,card:1,elimination:1.05,defense:1.1},
+};
+type Profile=typeof PROFILES[CaptureAiPersonality];
+type PublicCardCounts=ReadonlyMap<string,number>;
 function hash(value:string):number{let result=2166136261;for(let index=0;index<value.length;index+=1){result^=value.charCodeAt(index);result=Math.imul(result,16777619);}return result>>>0;}
 function policySeed(state:CaptureState,actorId:string,salt:string):number{
   const map=getCaptureMap(state.mapId),own=state.players.find(player=>player.actorId===actorId)?.cards??[];
@@ -30,9 +43,11 @@ function policySeed(state:CaptureState,actorId:string,salt:string):number{
   return hash(`${state.mapId}|${state.turnIndex}|${state.phase}|${state.reinforcements}|${state.turnNumber}|${state.tradeCount}|${state.cardBonusesThisTurn}|${pending}|${publicPlayers}|${board}|${hand}|${actorId}|${salt}`)||0x9e3779b9;
 }
 function policyState(state:CaptureState,actorId:string,salt:string):CaptureState{
-  /* This is the hard information boundary for every policy and rollout. */
+  // Hard information boundary: never read opposing card identities, the real
+  // deck, battle RNG, or other seats' private personalities in policy/rollouts.
   return{...state,
     players:state.players.map(player=>({...player,cards:player.actorId===actorId?player.cards.map(card=>({...card})):[]})),
+    aiPersonalities:{[actorId]:readCaptureAiPersonality(state,actorId)},
     territories:Object.fromEntries(Object.entries(state.territories).map(([id,territory])=>[id,{...territory}])),
     pendingOccupation:state.pendingOccupation?{...state.pendingOccupation}:null,
     resumePhase:null,fortifiedThisTurn:false,deck:[],discard:[],rngState:policySeed(state,actorId,salt),rngDraws:0,resignedActors:[],
@@ -40,123 +55,262 @@ function policyState(state:CaptureState,actorId:string,salt:string):CaptureState
 }
 function pick<T>(values:readonly T[],state:CaptureState,actorId:string,salt:string):T{return values[policySeed(state,actorId,salt)%values.length]!;}
 function owned(state:CaptureState,actorId:string){return Object.entries(state.territories).filter(([,territory])=>territory.owner===actorId);}
-function borderScore(state:CaptureState,id:string):number{const map=getCaptureMap(state.mapId),territory=map.territories.find(item=>item.id===id)!;return territory.adjacent.filter(adjacent=>state.territories[adjacent]!.owner!==state.territories[id]!.owner).length;}
-function enemyThreat(state:CaptureState,id:string):number{
-  const map=getCaptureMap(state.mapId),territory=map.territories.find(item=>item.id===id)!;
-  return territory.adjacent.reduce((largest,adjacent)=>state.territories[adjacent]!.owner===state.territories[id]!.owner?largest:Math.max(largest,state.territories[adjacent]!.troops),0);
+const mapDefinitions=new Map<string,Map<string,ReturnType<typeof getCaptureMap>['territories'][number]>>();
+function definition(state:CaptureState,id:string){
+  let definitions=mapDefinitions.get(state.mapId);
+  if(!definitions){definitions=new Map(getCaptureMap(state.mapId).territories.map(item=>[item.id,item]));mapDefinitions.set(state.mapId,definitions);}
+  return definitions.get(id)!;
 }
-function regionNeed(state:CaptureState,actorId:string,id:string):number{const map=getCaptureMap(state.mapId),territory=map.territories.find(item=>item.id===id)!,region=map.regions.find(item=>item.id===territory.regionId)!;return region.territoryIds.filter(item=>state.territories[item]!.owner!==actorId).length;}
-function connected(state:CaptureState,actorId:string,from:string,to:string):boolean{
-  const map=getCaptureMap(state.mapId),byId=new Map(map.territories.map(territory=>[territory.id,territory]));const seen=new Set([from]),queue=[from];
-  while(queue.length){const current=queue.shift()!;if(current===to)return true;for(const next of byId.get(current)?.adjacent??[])if(!seen.has(next)&&state.territories[next]?.owner===actorId){seen.add(next);queue.push(next);}}return false;
+const pressureIncomeCache=new WeakMap<CaptureState,ReadonlyMap<string,number>>();
+function pressureIncome(state:CaptureState):ReadonlyMap<string,number>{
+  let result=pressureIncomeCache.get(state);
+  if(!result){
+    const frontierCounts=new Map<string,number>();
+    for(const territory of getCaptureMap(state.mapId).territories){
+      const owner=state.territories[territory.id]!.owner;
+      if(territory.adjacent.some(id=>state.territories[id]!.owner!==owner))frontierCounts.set(owner,(frontierCounts.get(owner)??0)+1);
+    }
+    result=new Map(state.players.map(player=>[player.actorId,Math.min(3,reinforcementFor(state,player.actorId)/Math.max(1,frontierCounts.get(player.actorId)??0))]));
+    pressureIncomeCache.set(state,result);
+  }return result;
 }
-const EXPECTED_COMBAT_SWING:Readonly<Record<string,number>>={'1:1':-0.1667,'2:1':0.1574,'3:1':0.3194,'1:2':-0.4907,'2:2':-0.4414,'3:2':0.1582};
-const EXPERT_ROLLOUT_OVERRIDE_MARGIN=30; // One territory in rolloutValue; noisy marginal deviations keep the Strategic fallback.
-type AttackOption={from:string;to:string;maxDice:number;delta:number;regionNeed:number;expectedSwing:number;defenderTerritories:number};
-function attacks(state:CaptureState,actorId:string,drawBudget=5):AttackOption[]{
-  const map=getCaptureMap(state.mapId),result:AttackOption[]=[],territoryCounts=new Map(state.players.map(player=>[player.actorId,0]));
-  for(const territory of Object.values(state.territories))if(territoryCounts.has(territory.owner))territoryCounts.set(territory.owner,territoryCounts.get(territory.owner)!+1);
-  for(const definition of map.territories){const from=state.territories[definition.id]!;if(from.owner!==actorId||from.troops<=1)continue;
-    for(const toId of definition.adjacent){const to=state.territories[toId]!;if(to.owner===actorId)continue;const defenseDice=Math.min(2,to.troops),maxDice=Math.min(3,from.troops-1,drawBudget-defenseDice);if(maxDice<1)continue;
-      result.push({from:definition.id,to:toId,maxDice,delta:from.troops-to.troops,regionNeed:regionNeed(state,actorId,toId),expectedSwing:EXPECTED_COMBAT_SWING[`${maxDice}:${defenseDice}`]!,defenderTerritories:territoryCounts.get(to.owner)??map.territories.length});}}
-  return result;
+function borderScore(state:CaptureState,id:string):number{return definition(state,id).adjacent.filter(adjacent=>state.territories[adjacent]!.owner!==state.territories[id]!.owner).length;}
+function regionNeed(state:CaptureState,actorId:string,id:string):number{
+  const region=getCaptureMap(state.mapId).regions.find(item=>item.id===definition(state,id).regionId)!;
+  return region.territoryIds.filter(item=>state.territories[item]!.owner!==actorId).length;
 }
-function fortifications(state:CaptureState,actorId:string,limit:number):Array<{from:string;to:string;troops:number;score:number}>{
-  const own=owned(state,actorId),result:Array<{from:string;to:string;troops:number;score:number}>=[];
-  const targets=own.filter(([id])=>borderScore(state,id)>0),sources=own.filter(([,territory])=>territory.troops>1);
-  for(const [from,fromState] of sources){
-    const sourceBorder=borderScore(state,from),sourceThreat=enemyThreat(state,from),reserve=sourceBorder>0?sourceThreat+1:1,movable=fromState.troops-reserve;
-    if(movable<=0)continue;
-    for(const [to,toState] of targets){
-      if(from===to||toState.troops>=CAPTURE_MAX_TROOPS||!connected(state,actorId,from,to))continue;
-      const threat=enemyThreat(state,to),deficit=Math.max(1,threat+1-toState.troops),troops=Math.min(movable,deficit,CAPTURE_MAX_TROOPS-toState.troops);
-      const score=threat*6-toState.troops*2+borderScore(state,to)*5+(sourceBorder===0?24:0)+Math.min(20,movable);
-      result.push({from,to,troops,score});
+function heldRegionBonus(state:CaptureState,actorId:string,id:string):number{
+  const region=getCaptureMap(state.mapId).regions.find(item=>item.id===definition(state,id).regionId)!;
+  return region.territoryIds.every(item=>state.territories[item]!.owner===actorId)?region.bonus:0;
+}
+/** Threats use public armies/income only. Neutrals cannot attack. A shared enemy
+ * stack is not summed once per border; the strongest plus a fraction of the next
+ * is a deliberately bounded estimate, not an assumption about opponents' moves. */
+function pressure(state:CaptureState,actorId:string,id:string,captured?:string):number{
+  const threats=definition(state,id).adjacent.filter(next=>next!==captured).flatMap(next=>{
+    const enemy=state.territories[next]!;
+    if(enemy.owner===actorId||enemy.owner===CAPTURE_NEUTRAL_ACTOR)return[];
+    const income=pressureIncome(state).get(enemy.owner)??0;
+    return[Math.max(0,enemy.troops-1)+income*0.5];
+  }).sort((a,b)=>b-a);
+  return (threats[0]??0)+(threats[1]??0)*0.2;
+}
+function reserve(state:CaptureState,actorId:string,id:string,profile:Profile,captured?:string):number{
+  return 1+Math.ceil(pressure(state,actorId,id,captured)*profile.reserve);
+}
+function connectedComponents(state:CaptureState,actorId:string):Map<string,number>{
+  const components=new Map<string,number>();let component=0;
+  for(const [id] of owned(state,actorId)){
+    if(components.has(id))continue;const queue=[id];components.set(id,component);
+    for(let index=0;index<queue.length;index+=1)for(const next of definition(state,queue[index]!).adjacent){
+      if(state.territories[next]?.owner===actorId&&!components.has(next)){components.set(next,component);queue.push(next);}
+    }component+=1;
+  }return components;
+}
+
+type AttackOption={from:string;to:string;maxDice:number;win:number;loss:number;score:number;tacticalScore:number;regionNeed:number;reserveFrom:number;reserveTo:number};
+function attackOption(state:CaptureState,actorId:string,fromId:string,toId:string,profile:Profile,cards:PublicCardCounts,drawBudget:number):AttackOption|null{
+  const from=state.territories[fromId]!,to=state.territories[toId]!;
+  const reserveFrom=reserve(state,actorId,fromId,profile,toId),reserveTo=reserve(state,actorId,toId,profile,toId);
+  const available=from.troops-reserveFrom,defenseDice=Math.min(2,to.troops);
+  const maxDice=Math.min(3,available,drawBudget-defenseDice);
+  if(maxDice<1)return null;
+  const estimate=estimateCaptureCombat(available,to.troops),map=getCaptureMap(state.mapId);
+  const region=map.regions.find(item=>item.id===definition(state,toId).regionId)!,need=regionNeed(state,actorId,toId);
+  const defenderTerritories=to.owner===CAPTURE_NEUTRAL_ACTOR?Infinity:owned(state,to.owner).length;
+  const eliminates=defenderTerritories===1,wins=eliminates&&state.players.filter(player=>!player.eliminated).length===2;
+  const completes=need===1,denies=to.owner!==CAPTURE_NEUTRAL_ACTOR&&region.territoryIds.every(id=>state.territories[id]!.owner===to.owner);
+  const firstCard=state.conqueredThisTurn?0:(3.2+Math.min(4,cards.get(actorId)??0)*0.35)*profile.card;
+  const nextIncome=owned(state,actorId).length%3===2?1.6:0;
+  const territoryReward=2.5+nextIncome;
+  const regionReward=(completes?region.bonus*2.8:region.bonus/(need+1)*0.8)*profile.region+(denies?region.bonus*1.1:0);
+  const eliminationReward=eliminates?(5+Math.min(8,cards.get(to.owner)??0)*2)*profile.elimination:0;
+  const shortage=Math.max(0,reserveTo-estimate.survivors/Math.max(estimate.win,0.001));
+  const expansionCost=Math.max(0,definition(state,toId).adjacent.filter(id=>id!==fromId&&state.territories[id]!.owner!==actorId).length-1)*0.35;
+  // An ample campaigning army can afford an expensive breakthrough; a tiny
+  // army cannot. Pricing losses only as raw troops makes large late-game
+  // stacks hoard forever even when an attack costs a small fraction of them.
+  const lossCost=estimate.loss*1.15/(1+Math.max(0,available-reserveTo)/12);
+  const tacticalScore=estimate.win*(territoryReward+firstCard+eliminationReward+(wins?1000:0))-lossCost-shortage*2.4-expansionCost;
+  const score=tacticalScore+estimate.win*regionReward;
+  // Expected profit alone must not buy a suicidal attack. Preserve the old
+  // frontier, and normally enough expected survivors to hold the new one too.
+  // A decisive region/elimination gets at most one extra troop of flexibility.
+  const allowance=profile.exposureAllowance+(completes||eliminates?1:0);
+  if(estimate.win<profile.confidence||(!wins&&shortage>allowance)||score<(state.conqueredThisTurn?0.8:0.2))return null;
+  return{from:fromId,to:toId,maxDice,win:estimate.win,loss:estimate.loss,score,tacticalScore,regionNeed:need,reserveFrom,reserveTo};
+}
+function attacks(state:CaptureState,actorId:string,profile:Profile,cards:PublicCardCounts,limit:number,drawBudget=5):{options:AttackOption[];evaluated:number}{
+  const legal:Array<{from:string;to:string;priority:number}>=[];
+  for(const from of getCaptureMap(state.mapId).territories){
+    const source=state.territories[from.id]!;
+    if(source.owner!==actorId||source.troops<=1)continue;
+    for(const to of from.adjacent){
+      const target=state.territories[to]!;
+      if(target.owner===actorId||drawBudget<=Math.min(2,target.troops))continue;
+      legal.push({from:from.id,to,priority:source.troops/(target.troops+1)});
     }
   }
-  return result.sort((a,b)=>b.score-a.score||b.troops-a.troops||a.from.localeCompare(b.from)||a.to.localeCompare(b.to)).slice(0,limit);
+  // Cheap graph scan, then at most maxCandidates full risk/benefit evaluations.
+  // Preselection favors usable armies, not the map's arbitrary territory order.
+  const shortlisted=legal.sort((a,b)=>b.priority-a.priority||a.from.localeCompare(b.from)||a.to.localeCompare(b.to)).slice(0,limit);
+  const options=shortlisted.flatMap(({from,to})=>{const option=attackOption(state,actorId,from,to,profile,cards,drawBudget);return option?[option]:[];});
+  return{options,evaluated:shortlisted.length};
+}
+function bestOffense(state:CaptureState,actorId:string,id:string,extra:number,profile:Profile,cards:PublicCardCounts):number{
+  const current=state.territories[id]!;
+  const reinforced={...state,territories:{...state.territories,[id]:{...current,troops:Math.min(CAPTURE_MAX_TROOPS,current.troops+extra)}}};
+  let best=0;
+  for(const to of definition(state,id).adjacent)if(state.territories[to]!.owner!==actorId)best=Math.max(best,attackOption(reinforced,actorId,id,to,profile,cards,5)?.score??0);
+  return best;
+}
+function fortifications(state:CaptureState,actorId:string,profile:Profile,cards:PublicCardCounts,limit:number):{moves:Array<{from:string;to:string;troops:number;score:number}>;evaluated:number}{
+  const own=owned(state,actorId),components=connectedComponents(state,actorId);
+  const targets=own.filter(([id])=>borderScore(state,id)>0);
+  const legal:Array<{from:string;to:string;amount:number;deficit:number;sourceBorder:number;priority:number}>=[];
+  for(const [from,fromState] of own){
+    const sourceBorder=borderScore(state,from),movable=fromState.troops-reserve(state,actorId,from,profile);
+    if(movable<=0)continue;
+    for(const [to,toState] of targets){
+      if(from===to||toState.troops>=CAPTURE_MAX_TROOPS||components.get(from)!==components.get(to))continue;
+      const deficit=Math.max(0,reserve(state,actorId,to,profile)-toState.troops),amount=Math.min(movable,CAPTURE_MAX_TROOPS-toState.troops);
+      legal.push({from,to,amount,deficit,sourceBorder,priority:Math.min(amount,deficit)*(3+heldRegionBonus(state,actorId,to))+(sourceBorder===0?6:0)+Math.min(12,amount)*0.2});
+    }
+  }
+  const shortlisted=legal.sort((a,b)=>b.priority-a.priority||a.from.localeCompare(b.from)||a.to.localeCompare(b.to)).slice(0,limit);
+  const result=shortlisted.flatMap(({from,to,amount,deficit,sourceBorder})=>{
+    const offense=bestOffense(state,actorId,to,amount,profile,cards)-bestOffense(state,actorId,to,0,profile,cards);
+    // Do not transfer a useful attack stack sideways just to expose its source.
+    const lostOffense=sourceBorder?bestOffense(state,actorId,from,0,profile,cards):0;
+    const score=Math.min(amount,deficit)*(3+heldRegionBonus(state,actorId,to))*profile.defense+offense-lostOffense+(sourceBorder===0?Math.min(6,amount):0);
+    const troops=offense>0||sourceBorder===0?amount:Math.min(amount,deficit);
+    return troops>0&&score>0?[{from,to,troops,score}]:[];
+  });
+  return{moves:result.sort((a,b)=>b.score-a.score||b.troops-a.troops||a.from.localeCompare(b.from)||a.to.localeCompare(b.to)),evaluated:shortlisted.length};
+}
+function occupation(state:CaptureState,actorId:string,profile:Profile):number{
+  const pending=state.pendingOccupation!,total=state.territories[pending.from]!.troops;
+  const fromReserve=reserve(state,actorId,pending.from,profile,pending.to),toReserve=reserve(state,actorId,pending.to,profile,pending.to);
+  const sourceFront=pressure(state,actorId,pending.from,pending.to),targetFront=pressure(state,actorId,pending.to,pending.to);
+  let desired:number;
+  if(sourceFront===0)desired=pending.maximum;
+  else if(targetFront===0)desired=pending.minimum;
+  else if(total>=fromReserve+toReserve){
+    const surplus=total-fromReserve-toReserve;
+    // Keep both fronts funded; direct spare troops toward the stronger pressure.
+    desired=toReserve+Math.round(surplus*targetFront/(sourceFront+targetFront));
+  }else desired=Math.round(total*toReserve/(fromReserve+toReserve));
+  return Math.max(pending.minimum,Math.min(pending.maximum,desired));
 }
 function bonusForTrade(state:CaptureState,actorId:string,ids:readonly number[],level:CaptureAiLevel):string|null{
   if(state.cardBonusesThisTurn>0)return null;const player=state.players[state.turnIndex]!;
   const matches=ids.map(id=>player.cards.find(card=>card.id===id)?.territoryId).filter((id):id is string=>!!id&&state.territories[id]?.owner===actorId&&state.territories[id]!.troops<=CAPTURE_MAX_TROOPS-2);
   if(!matches.length)return null;return [...matches].sort((left,right)=>level<=2?left.localeCompare(right):borderScore(state,right)-borderScore(state,left)||left.localeCompare(right))[0]!;
 }
-function rolloutValue(state:CaptureState,actorId:string):number{
-  if(state.winner===actorId)return 1_000_000;const map=getCaptureMap(state.mapId),mine=owned(state,actorId),troops=mine.reduce((sum,[,territory])=>sum+territory.troops,0);
-  const regions=map.regions.filter(region=>region.territoryIds.every(id=>state.territories[id]?.owner===actorId)).reduce((sum,region)=>sum+region.bonus,0);
-  const enemyTroops=Object.values(state.territories).reduce((sum,territory)=>sum+(territory.owner!==actorId?territory.troops:0),0);return mine.length*30+troops*3+regions*12-enemyTroops;
+function rolloutValue(state:CaptureState,actorId:string,profile:Profile):number{
+  if(state.winner===actorId)return 1_000_000;
+  const mine=owned(state,actorId),troops=mine.reduce((sum,[,territory])=>sum+territory.troops,0);
+  const exposed=mine.reduce((sum,[id,territory])=>sum+Math.max(0,reserve(state,actorId,id,profile)-territory.troops)*(1+heldRegionBonus(state,actorId,id)*0.3),0);
+  const enemyTroops=Object.values(state.territories).reduce((sum,territory)=>sum+(territory.owner!==actorId?territory.troops:0),0);
+  // Diminishing troop value prevents Expert from preferring an ever-growing
+  // one-territory fortress to economically useful expansion.
+  return mine.length*8+Math.sqrt(troops)*20+reinforcementFor(state,actorId)*6-exposed*3*profile.defense-enemyTroops*0.3+(state.conqueredThisTurn?4*profile.card:0);
 }
-function strategicAttack(options:readonly AttackOption[]):AttackOption|undefined{
-  return options.filter(option=>option.delta>=-1&&(option.regionNeed<=2||option.expectedSwing>=0)).sort((a,b)=>a.regionNeed-b.regionNeed||a.defenderTerritories-b.defenderTerritories||b.delta-a.delta||a.from.localeCompare(b.from)||a.to.localeCompare(b.to))[0];
-}
-function expertAttackScore(option:AttackOption):number{
-  const elimination=Math.max(0,4-option.defenderTerritories)*24;
-  return option.expectedSwing*12+option.delta*3+(10-option.regionNeed)*2+elimination;
-}
-function expertDeploymentScore(state:CaptureState,actorId:string,id:string,reinforcements:number):number{
-  const map=getCaptureMap(state.mapId),definition=map.territories.find(territory=>territory.id===id)!,from=state.territories[id]!;
-  return definition.adjacent.reduce((best,toId)=>{const to=state.territories[toId]!;if(to.owner===actorId)return best;
-    const defenderTerritories=Object.values(state.territories).filter(territory=>territory.owner===to.owner).length;
-    const score=(from.troops+reinforcements-to.troops)*3+(12-regionNeed(state,actorId,toId))*4+Math.max(0,4-defenderTerritories)*24;
-    return Math.max(best,score);
-  },-Infinity);
-}
-function attackRollout(source:CaptureState,actorId:string,action:CaptureAction,maxActions:number,seedSalt:string):{value:number;actions:number}{
-  let current=policyState(source,actorId,seedSalt),actions=0,next:CaptureAction|null=action;const rolloutBudget:CaptureAiBudget={maxCandidates:48,maxRolloutActions:0,maxTurnActions:Math.max(1,maxActions)};
+function attackRollout(source:CaptureState,actorId:string,action:CaptureAction,maxActions:number,seedSalt:string,cards:PublicCardCounts,profile:Profile):{value:number;actions:number;conclusive:boolean}{
+  let current=policyState(source,actorId,seedSalt),actions=0,next:CaptureAction|null=action;
+  const rolloutBudget:CaptureAiBudget={maxCandidates:48,maxRolloutActions:0,maxTurnActions:Math.max(1,maxActions)};
   while(next&&actions<maxActions&&currentCaptureActor(current)===actorId&&current.phase!=='completed'){
-    const result=applyCaptureAction(current,actorId,next,{commandId:`rollout_${actions}`,nowMs:0,random:{integer:()=>0}});if(!result.accepted)break;current=result.state;actions+=1;if(actions>=maxActions)break;
-    next=chooseCaptureAiAction(current,actorId,3,rolloutBudget)?.action??null;
-  }return{value:rolloutValue(current,actorId),actions};
+    // A successful roll must have room for its mandatory occupation. Otherwise
+    // horizon parity wrongly charges its losses but credits no capture.
+    if(next.type==='attack'&&maxActions-actions<2)break;
+    const result=applyCaptureAction(current,actorId,next,{commandId:`rollout_${actions}`,nowMs:0,random:{integer:()=>0}});
+    if(!result.accepted)break;current=result.state;actions+=1;
+    // Score on this turn's board, before another player's income distorts the
+    // comparison. Unknown enemy hands are never fabricated for transferred sets.
+    if(currentCaptureActor(current)!==actorId||current.phase==='fortify'||action.type==='attack'&&current.territories[action.to]!.owner===actorId)break;
+    next=chooseDecision(current,actorId,3,rolloutBudget,cards)?.action??null;
+  }
+  // Occupations are ordinary counted actions; no hidden work exceeds the cap.
+  const conclusive=action.type!=='attack'||current.phase==='fortify'||current.phase==='completed'||current.territories[action.to]!.owner===actorId;
+  return{value:rolloutValue(current,actorId,profile),actions,conclusive};
 }
 
 export function chooseCaptureAiAction(canonical:CaptureState,actorId:string,level:CaptureAiLevel,budget:CaptureAiBudget=CAPTURE_AI_BUDGETS[level]):CaptureAiDecision|null{
+  return chooseDecision(canonical,actorId,level,budget,new Map(canonical.players.map(player=>[player.actorId,player.cards.length])));
+}
+function chooseDecision(canonical:CaptureState,actorId:string,level:CaptureAiLevel,budget:CaptureAiBudget,cards:PublicCardCounts):CaptureAiDecision|null{
   if(currentCaptureActor(canonical)!==actorId||canonical.phase==='completed')return null;
-  const state=policyState(canonical,actorId,'decision'),cap=Math.max(1,Math.min(budget.maxCandidates,CAPTURE_AI_BUDGETS[level].maxCandidates)),strategy=STRATEGIES[level-1]!;let candidates=0,rollout=0,rolloutCandidates=0;
-  const decision=(action:CaptureAction):CaptureAiDecision=>({action,candidatesEvaluated:candidates,rolloutActions:rollout,rolloutCandidates,strategy});const player=state.players[state.turnIndex]!;
+  const state=policyState(canonical,actorId,'decision'),profile=PROFILES[readCaptureAiPersonality(state,actorId)];
+  const cap=Math.max(1,Math.min(budget.maxCandidates,CAPTURE_AI_BUDGETS[level].maxCandidates)),strategy=STRATEGIES[level-1]!;
+  let candidates=0,rollout=0,rolloutCandidates=0;
+  const decision=(action:CaptureAction):CaptureAiDecision=>({action,candidatesEvaluated:candidates,rolloutActions:rollout,rolloutCandidates,strategy});
+  const player=state.players[state.turnIndex]!;
   if(state.phase==='trade'){
-    const sets=availableCaptureTradeSets(state,actorId).slice(0,cap);candidates=sets.length;if(sets.length&&(player.cards.length>=5||level>=3)){
+    const sets=availableCaptureTradeSets(state,actorId).slice(0,cap);candidates=sets.length;
+    if(sets.length&&(player.cards.length>=5||level>=3)){
       const score=(ids:readonly number[])=>ids.reduce((sum,id)=>{const card=player.cards.find(item=>item.id===id)!;return sum+(card.territoryId&&state.territories[card.territoryId]?.owner===actorId?1:0);},0);
       const selected=level===1?pick(sets,state,actorId,'trade'):[...sets].sort((a,b)=>(level===2?score(a)-score(b):score(b)-score(a))||a.join(',').localeCompare(b.join(',')))[0]!;
       return decision({type:'trade',cardIds:selected,bonusTerritoryId:bonusForTrade(state,actorId,selected,level)});
     }return player.cards.length<5?decision({type:'begin-deploy'}):null;
   }
   if(state.phase==='deploy'){
-    if(state.reinforcements===0)return decision({type:'finish-deploy'});const territories=owned(state,actorId).filter(([,territory])=>territory.troops<CAPTURE_MAX_TROOPS).slice(0,cap);candidates=territories.length;if(!territories.length)return null;let chosen=territories[0]!;
-    if(level===1)chosen=pick(territories,state,actorId,'deploy');else if(level===2)chosen=[...territories].sort((a,b)=>a[1].troops-b[1].troops||borderScore(state,b[0])-borderScore(state,a[0]))[0]!;
-    else if(level===3)chosen=[...territories].sort((a,b)=>(borderScore(state,b[0])*3+b[1].troops)-(borderScore(state,a[0])*3+a[1].troops))[0]!;
-    else if(level===4)chosen=[...territories].sort((a,b)=>(regionNeed(state,actorId,a[0])*8-borderScore(state,a[0])*3+a[1].troops)-(regionNeed(state,actorId,b[0])*8-borderScore(state,b[0])*3+b[1].troops))[0]!;
-    else chosen=[...territories].sort((a,b)=>expertDeploymentScore(state,actorId,b[0],state.reinforcements)-expertDeploymentScore(state,actorId,a[0],state.reinforcements)||a[0].localeCompare(b[0]))[0]!;
-    if(level===2){const frontiers=territories.filter(([id])=>borderScore(state,id)>0);if(frontiers.length)chosen=[...frontiers].sort((a,b)=>(a[1].troops-enemyThreat(state,a[0]))-(b[1].troops-enemyThreat(state,b[0]))||a[0].localeCompare(b[0]))[0]!;}
-    return decision({type:'deploy',territoryId:chosen[0],troops:Math.min(state.reinforcements,CAPTURE_MAX_TROOPS-chosen[1].troops)});
+    if(state.reinforcements===0)return decision({type:'finish-deploy'});
+    const territories=owned(state,actorId).filter(([,territory])=>territory.troops<CAPTURE_MAX_TROOPS).slice(0,cap);candidates=territories.length;
+    if(!territories.length)return null;
+    const placements=territories.map(([id,territory])=>{
+      const deficit=Math.max(0,reserve(state,actorId,id,profile)-territory.troops),region=heldRegionBonus(state,actorId,id);
+      const offense=bestOffense(state,actorId,id,state.reinforcements,profile,cards);
+      const defense=Math.min(state.reinforcements,deficit)*(1.8+region*0.6)*profile.defense;
+      const score=defense+offense*(level<=2?0.45:level===3?0.75:1)+borderScore(state,id)*0.1;
+      const amount=deficit>0&&defense>offense&&deficit<state.reinforcements?deficit:state.reinforcements;
+      return{id,score,amount:Math.min(amount,CAPTURE_MAX_TROOPS-territory.troops)};
+    }).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));
+    // Novice is less focused, not oblivious to threats or stranded inland troops.
+    const chosen=level===1?pick(placements.slice(0,Math.min(3,placements.length)),state,actorId,'deploy'):placements[0]!;
+    return decision({type:'deploy',territoryId:chosen.id,troops:chosen.amount});
   }
-  if(state.phase==='occupy'){candidates=Math.min(cap,state.pendingOccupation!.maximum-state.pendingOccupation!.minimum+1);const amount=level<=2?state.pendingOccupation!.minimum:level===3?Math.ceil((state.pendingOccupation!.minimum+state.pendingOccupation!.maximum)/2):state.pendingOccupation!.maximum;return decision({type:'occupy',troops:amount});}
+  if(state.phase==='occupy'){
+    candidates=Math.min(cap,state.pendingOccupation!.maximum-state.pendingOccupation!.minimum+1);
+    return decision({type:'occupy',troops:occupation(state,actorId,profile)});
+  }
   if(state.phase==='attack'){
-    const options=attacks(state,actorId,Math.min(5,Number.MAX_SAFE_INTEGER-canonical.rngDraws)).slice(0,cap);candidates=options.length;if(!options.length)return decision({type:'end-attack'});let selected:AttackOption|undefined;
+    const evaluated=attacks(state,actorId,profile,cards,cap,Math.min(5,Number.MAX_SAFE_INTEGER-canonical.rngDraws));
+    const options=evaluated.options.sort((a,b)=>b.score-a.score||a.from.localeCompare(b.from)||a.to.localeCompare(b.to));
+    candidates=evaluated.evaluated;if(!options.length)return decision({type:'end-attack'});
+    let selected:AttackOption|undefined;
     if(level===1){if(policySeed(state,actorId,'stop')%5===0)return decision({type:'end-attack'});selected=pick(options,state,actorId,'attack');}
-    else if(level===2)selected=options.filter(option=>option.delta>=2).sort((a,b)=>b.delta-a.delta||b.expectedSwing-a.expectedSwing)[0];
-    else if(level===3)selected=options.filter(option=>option.delta+option.expectedSwing>=0).sort((a,b)=>b.expectedSwing-a.expectedSwing||b.delta-a.delta||b.maxDice-a.maxDice)[0];
-    else if(level===4)selected=strategicAttack(options);
-    else {
-      const safe=options.filter(option=>option.delta>=-1&&(option.regionNeed<=2||option.expectedSwing>=0)),strategic=strategicAttack(options);
-      const ranked=[...safe].sort((a,b)=>expertAttackScore(b)-expertAttackScore(a)||a.from.localeCompare(b.from)||a.to.localeCompare(b.to));
-      const evaluated=ranked.slice(0,Math.min(ranked.length,4,budget.maxRolloutActions));
-      if(strategic&&!evaluated.includes(strategic)){if(evaluated.length===4)evaluated.pop();evaluated.push(strategic);}
-      let remaining=budget.maxRolloutActions,best=-Infinity,strategicScore=-Infinity,remainingTrials=evaluated.length*2;
-      for(const option of evaluated){let total=0,ran=false;
-        for(let sample=0;sample<2&&remaining>0;sample+=1){const slice=Math.max(1,Math.floor(remaining/remainingTrials)),trial=attackRollout(state,actorId,{type:'attack',from:option.from,to:option.to,dice:option.maxDice},slice,`sample:${sample}`);
-          rollout+=trial.actions;remaining-=trial.actions;remainingTrials-=1;total+=trial.value;ran||=trial.actions>0;}
-        if(ran)rolloutCandidates+=1;const score=total/2+expertAttackScore(option);if(option===strategic)strategicScore=score;if(score>best){best=score;selected=option;}
+    else if(level===2)selected=[...options].sort((a,b)=>b.win-a.win||a.loss-b.loss||b.score-a.score)[0];
+    else if(level===3)selected=[...options].sort((a,b)=>b.tacticalScore-a.tacticalScore||b.score-a.score)[0];
+    else selected=options[0];
+    if(level===5&&budget.maxRolloutActions>=6){
+      // HOLD is a real candidate. Two paired samples use an independent policy
+      // RNG and a fixed budget; rollouts can never override the common safe pool.
+      const evaluated=options.slice(0,Math.min(3,Math.floor((budget.maxRolloutActions-2)/4)));
+      let remaining=Math.min(budget.maxRolloutActions,CAPTURE_AI_BUDGETS[5].maxRolloutActions),trials=(evaluated.length+1)*2;
+      const scores:Array<{option:AttackOption|undefined;score:number}>=[];let inconclusive=false;
+      for(const option of [undefined,...evaluated]){
+        let total=0,samples=0;
+        for(let sample=0;sample<2&&remaining>0;sample+=1){
+          const slice=Math.max(option?2:1,Math.floor(remaining/trials)),action:CaptureAction=option?{type:'attack',from:option.from,to:option.to,dice:option.maxDice}:{type:'end-attack'};
+          const result=attackRollout(state,actorId,action,slice,`sample:${sample}`,cards,profile);
+          rollout+=result.actions;remaining-=result.actions;trials-=1;total+=result.value;samples+=1;inconclusive||=!result.conclusive;
+        }
+        if(samples){rolloutCandidates+=1;scores.push({option,score:total/samples+(option?.score??0)*0.25});}
       }
-      selected??=strategic;
-      if(strategic&&selected!==strategic&&best<strategicScore+EXPERT_ROLLOUT_OVERRIDE_MARGIN)selected=strategic;
+      scores.sort((a,b)=>b.score-a.score);
+      // A short horizon is not evidence against a longer, affordable battle.
+      // Only compare completed conquests/voluntary retreats against HOLD; when
+      // any sample runs out of time mid-battle, retain the safe strategic choice.
+      if(scores.length&&!inconclusive)selected=scores[0]!.option;
     }
-    const dice=selected?(level===1?1+policySeed(state,actorId,`dice:${selected.from}:${selected.to}`)%selected.maxDice:selected.maxDice):1;
-    return decision(selected?{type:'attack',from:selected.from,to:selected.to,dice}:{type:'end-attack'});
+    return decision(selected?{type:'attack',from:selected.from,to:selected.to,dice:selected.maxDice}:{type:'end-attack'});
   }
-  // Reserve the worst-case shuffle and secure selection without inspecting the hidden deck.
+  // Reserve worst-case shuffle/secure selection without inspecting hidden deck.
   if(canonical.turnNumber===Number.MAX_SAFE_INTEGER||canonical.rngDraws>Number.MAX_SAFE_INTEGER-(canonical.conqueredThisTurn?getCaptureMap(canonical.mapId).territories.length+2:0))return null;
-  const moves=fortifications(state,actorId,cap);candidates=moves.length;if(level===1&&moves.length&&policySeed(state,actorId,'fortify')%3===0){const move=pick(moves,state,actorId,'fortify-pick');return decision({type:'fortify',from:move.from,to:move.to,troops:1});}
-  if(level>=2&&moves.length){const move=[...moves].sort((a,b)=>b.score-a.score)[0]!;if(move.score>0||level>=4)return decision({type:'fortify',from:move.from,to:move.to,troops:move.troops});}return decision({type:'end-turn'});
+  const fortify=fortifications(state,actorId,profile,cards,cap),moves=fortify.moves;candidates=fortify.evaluated;
+  if(level===1&&moves.length&&policySeed(state,actorId,'fortify')%3===0){const move=pick(moves,state,actorId,'fortify-pick');return decision({type:'fortify',from:move.from,to:move.to,troops:move.troops});}
+  if(level>=2&&moves.length){const move=moves[0]!;return decision({type:'fortify',from:move.from,to:move.to,troops:move.troops});}
+  return decision({type:'end-turn'});
 }
 
 export function runCaptureAiTurn(state:CaptureState,actorId:string,level:CaptureAiLevel,commandPrefix='ai',maxActions=CAPTURE_AI_BUDGETS[level].maxTurnActions):{readonly state:CaptureState;readonly actions:number;readonly candidates:number;readonly rollouts:number;readonly rolloutCandidates:number;readonly complete:boolean}{

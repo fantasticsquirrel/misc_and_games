@@ -14,6 +14,7 @@ readonly DB_NAME='little_game_hub'
 readonly DB_PORT='55432'
 readonly DEFAULT_PORT='8443'
 readonly PAIR_ACK='I_ACKNOWLEDGE_LOCAL_PAIRING_CODE'
+readonly PAIR_APPROVAL_ACK='I_ACKNOWLEDGE_LOCAL_PAIRING_APPROVAL'
 readonly TEST_ACK='I_ACKNOWLEDGE_DISPOSABLE_FAKE_HOST'
 readonly REPAIR_ACK='I_ACKNOWLEDGE_REPAIR_ON_ORIGINAL_HOST_PRESERVING_EXISTING_DATA_AND_IDENTITIES'
 readonly LEGACY_REVISION='d436cbf3137cc786ca12f1aa7be68136ba9c7dd1'
@@ -82,7 +83,7 @@ CREATECLUSTER_GUARD_ACTIVE=0
 COMMAND=${1:-help}
 shift || true
 case "$COMMAND" in
-  preview|install|update|repair|start|stop|restart|status|doctor|pair|devices|logs|uninstall|help|--help|-h) ;;
+  preview|install|update|repair|start|stop|restart|status|doctor|pair|devices|pairing-requests|pairing-approve|pairing-deny|logs|uninstall|help|--help|-h) ;;
   *) die "unknown command '$COMMAND' (use help)" ;;
 esac
 
@@ -134,7 +135,7 @@ validate_bundle() {
     and (.sourceDateEpoch|type)=="number" and .sourceDateEpoch>=0 and .sourceDateEpoch==(.sourceDateEpoch|floor)
     and (.sourceTreeState=="clean" or .sourceTreeState=="modified")' "$RELEASE_JSON" >/dev/null \
     || die 'bundle release metadata is invalid'
-  jq -e '.==["001_phase_b.sql","002_match_lifecycle.sql","003_operations_readiness.sql","004_capture_globe.sql","005_multiplayer_consent.sql","006_viewer_membership.sql"]' \
+  jq -e '.==["001_phase_b.sql","002_match_lifecycle.sql","003_operations_readiness.sql","004_capture_globe.sql","005_multiplayer_consent.sql","006_viewer_membership.sql","007_pairing_requests.sql"]' \
     "$PAYLOAD_DIR/runtime/schema-migrations.json" >/dev/null || die 'bundle migration ledger is not the reviewed production ledger'
   jq -e 'type=="array" and .==["capture-globe.conquest.v1","checkers.american.v1","chess.casual.v1"]' \
     "$PAYLOAD_DIR/runtime/runtime-games.json" >/dev/null || die 'bundle production game registry is not the reviewed Capture/Checkers/Chess set'
@@ -144,7 +145,7 @@ validate_bundle() {
     --slurpfile migrations "$PAYLOAD_DIR/runtime/schema-migrations.json" \
     '.supportedGames==$games[0] and .schemaMigrations==$migrations[0]' "$RELEASE_JSON" >/dev/null \
     || die 'bundle release metadata does not match its runtime games/migrations'
-  for required in desktop/repair-recovery.py server/dist/src/repair-check-cli.js server/dist/src/cli.js server/dist/src/admin-cli.js server/dist/src/device-status-cli.js server/dist/src/device-status.js server/dist/src/operations-cli.js server/dist/src/schema.js server/package.json node/bin/node node/LICENSE node/SHASUMS256.txt node/archive.sha256; do
+  for required in desktop/repair-recovery.py server/dist/src/repair-check-cli.js server/dist/src/cli.js server/dist/src/admin-cli.js server/dist/src/pairing-requests-cli.js server/dist/src/device-status-cli.js server/dist/src/device-status.js server/dist/src/operations-cli.js server/dist/src/schema.js server/package.json node/bin/node node/LICENSE node/SHASUMS256.txt node/archive.sha256; do
     [[ -f $PAYLOAD_DIR/runtime/$required && ! -L $PAYLOAD_DIR/runtime/$required ]] || die "bundle runtime is incomplete: $required"
   done
   [[ -x $PAYLOAD_DIR/runtime/node/bin/node ]] || die 'bundled Node runtime is not executable'
@@ -235,7 +236,7 @@ acquire_installer_lock() {
         return
       fi
       ;;
-    status|doctor|devices|logs)
+    status|doctor|devices|pairing-requests|logs)
       [[ -e $LOCK_FILE || -L $LOCK_FILE ]] || die 'installer lock is missing; status, doctor, devices and logs are read-only'
       # Ubuntu's canonical /run/lock is root-owned and sticky (1777). Permit
       # only that exact directory; lock-file owner/type/mode checks below remain.
@@ -257,8 +258,8 @@ acquire_installer_lock() {
   [[ $(<"$LOCK_FILE") == "$OWNER_MARKER" ]] || die 'installer lock belongs to another application'
   exec {LOCK_FD}<"$LOCK_FILE"
   case "$COMMAND" in
-    preview|status|doctor|devices|logs) flock -n -s "$LOCK_FD" || die 'another installer operation is in progress' ;;
-    install|update|repair|start|stop|restart|pair|uninstall) flock -n -x "$LOCK_FD" || die 'another installer operation is in progress' ;;
+    preview|status|doctor|devices|pairing-requests|logs) flock -n -s "$LOCK_FD" || die 'another installer operation is in progress' ;;
+    install|update|repair|start|stop|restart|pair|pairing-approve|pairing-deny|uninstall) flock -n -x "$LOCK_FD" || die 'another installer operation is in progress' ;;
   esac
 }
 
@@ -1802,7 +1803,7 @@ repair_validate_legacy_release() {
     if [[ -f $path ]]; then [[ $(stat -c %h -- "$path") == 1 ]] || die 'repair release contains a hard-linked file'; fi
   done < <(find "$release" -print)
   validate_installed_release "$release"
-  cmp -s "$release/schema-migrations.json" "$PAYLOAD_DIR/runtime/schema-migrations.json" || die 'repair requires exactly the original six migrations'
+  cmp -s "$release/schema-migrations.json" "$PAYLOAD_DIR/runtime/schema-migrations.json" || die 'repair requires exactly the original six migrations; use the reviewed six-migration repair release first, then perform a normal update. No repair changes were made'
   assert_historical_migrations_unchanged "$release" "$PAYLOAD_DIR/runtime"
 }
 
@@ -2489,6 +2490,29 @@ devices_command() {
     "$NODE_BIN" "$CURRENT_LINK/server/dist/src/device-status-cli.js"
 }
 
+
+pairing_requests_command() {
+  local action=$1
+  shift
+  (($# == 0)) || die 'pairing request actions accept no options; decisions use the reviewed JSON row on stdin'
+  load_installed_context
+  [[ $(state_value installed) == true ]] || die 'pairing requests unavailable while uninstalled'
+  (( TEST_MODE == 0 )) || die 'fake-host mode has no live pairing requests'
+  readiness_check_once >/dev/null 2>&1 || die 'server is not ready; no pairing decision was made'
+  local mode
+  case "$action" in
+    pairing-requests) mode=list ;;
+    pairing-approve) mode=approve ;;
+    pairing-deny) mode=deny ;;
+    *) die 'unsupported pairing request action' ;;
+  esac
+  # Fixed config and service account; no LAN administration endpoint or caller
+  # path. The CLI bounds stdin and atomically matches every reviewed row field.
+  run_as_app timeout --signal=TERM --kill-after=2s 8s \
+    "$NODE_BIN" "$CURRENT_LINK/server/dist/src/pairing-requests-cli.js" "$mode" \
+    --config "$CONFIG_FILE" --acknowledgement "$PAIR_APPROVAL_ACK"
+}
+
 pair_command() {
   (($# == 1)) || die "usage: sudo $INSTALLED_LAUNCHER pair 'Player name'"
   local display_name=$1 output code expires
@@ -2570,6 +2594,8 @@ After installation:
   sudo $INSTALLED_LAUNCHER devices  (private read-only connection snapshot)
   sudo $INSTALLED_LAUNCHER logs
   sudo $INSTALLED_LAUNCHER pair 'Player name'
+  sudo $INSTALLED_LAUNCHER pairing-requests  (private pending guest requests)
+  # Use the graphical host to review and approve/deny the exact matching request.
   sudo $INSTALLED_LAUNCHER uninstall [--yes]
 
 The artifact supplies its own verified official Node 22 runtime. Optional package
@@ -2587,11 +2613,11 @@ trap 'handle_signal HUP 129' HUP
 
 require_bootstrap_tools
 case "$COMMAND" in
-  start|stop|restart|status|doctor|pair|devices|logs|uninstall) require_runtime_tools ;;
+  start|stop|restart|status|doctor|pair|devices|pairing-requests|pairing-approve|pairing-deny|logs|uninstall) require_runtime_tools ;;
 esac
 
 case "$COMMAND" in
-  preview|install|update|repair|start|stop|restart|status|doctor|pair|devices|logs|uninstall) acquire_command_lock ;;
+  preview|install|update|repair|start|stop|restart|status|doctor|pair|devices|pairing-requests|pairing-approve|pairing-deny|logs|uninstall) acquire_command_lock ;;
 esac
 
 case "$COMMAND" in
@@ -2604,6 +2630,7 @@ case "$COMMAND" in
   doctor) doctor_command "$@" ;;
   pair) pair_command "$@" ;;
   devices) devices_command "$@" ;;
+  pairing-requests|pairing-approve|pairing-deny) pairing_requests_command "$COMMAND" "$@" ;;
   uninstall) uninstall_command "$@" ;;
   help|--help|-h) show_help ;;
 esac

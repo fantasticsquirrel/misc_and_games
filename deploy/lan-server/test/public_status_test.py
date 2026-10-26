@@ -129,23 +129,25 @@ class PublicStatusTests(unittest.TestCase):
         with patch.object(Path, 'lstat', autospec=True, side_effect=lambda path: good_file if path == target else good_dir):
             public.trusted_executable(target)
 
-    def test_gui_routes_only_refresh_to_public_helper_and_every_other_action_to_admin(self):
+    def test_gui_keeps_public_status_device_management_and_general_admin_separate(self):
         self.assertEqual(gui.admin_argv('status'), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/public-status'])
-        for operation in set(gui.OPERATIONS) - {'status'}:
+        for operation in ('devices', 'pair'):
+            self.assertEqual(gui.admin_argv(operation), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/device-admin', operation])
+        for operation in set(gui.OPERATIONS) - {'status', 'devices', 'pair'}:
             self.assertEqual(gui.admin_argv(operation), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/admin', operation])
 
-    def test_policy_has_exact_separate_scope_and_no_cached_or_general_authority(self):
+    def test_policy_retains_only_device_authority_never_general_admin(self):
         actions = {action.get('id'): action for action in ET.fromstring(builder.POLICY).findall('action')}
         base = 'com.fantasticsquirrel.little-game-hub-host.'
-        self.assertEqual(set(actions), {base + 'manage', base + 'status'})
-        for name, authorization, executable in [('manage', 'auth_admin', 'admin'), ('status', 'yes', 'public-status')]:
+        self.assertEqual(set(actions), {base + 'manage', base + 'status', base + 'devices'})
+        for name, authorization, executable in [('manage', 'auth_admin', 'admin'), ('status', 'yes', 'public-status'), ('devices', 'auth_admin_keep', 'device-admin')]:
             action = actions[base + name]
             self.assertEqual(action.findtext('defaults/allow_any'), 'no')
             self.assertEqual(action.findtext('defaults/allow_inactive'), 'no')
             self.assertEqual(action.findtext('defaults/allow_active'), authorization)
             self.assertEqual([(entry.get('key'), entry.text) for entry in action.findall('annotate')],
                              [('org.freedesktop.policykit.exec.path', '/usr/lib/little-game-hub-host/' + executable)])
-        self.assertNotIn('_keep', builder.POLICY)
+        self.assertEqual(builder.POLICY.count('_keep'), 1)
         self.assertNotIn('sudoers', builder.POLICY)
 
 

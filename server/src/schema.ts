@@ -8,6 +8,7 @@ export const SCHEMA_MIGRATIONS = [
   '004_capture_globe.sql',
   '005_multiplayer_consent.sql',
   '006_viewer_membership.sql',
+  '007_pairing_requests.sql',
 ] as const;
 
 export async function applySchema(pool: Pool): Promise<void> {

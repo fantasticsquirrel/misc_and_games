@@ -70,33 +70,32 @@ test('computer advancement is explicit, bounded, atomic, durable across service 
   for(const [id,action] of [
     ['human_begin',{type:'begin-deploy'}],
     ['human_deploy',{type:'deploy',territoryId,troops:reinforcement}],
-    ['human_finish',{type:'finish-deploy'}],
     ['human_attack_done',{type:'end-attack'}],
     ['human_turn_done',{type:'end-turn'}],
   ] as const){const result=await match.coordinator.executeAction(match.host.sessionToken,gameAction(match.matchId,id,revision,action));assert.equal(result.status,'accepted');if(result.status==='accepted')revision=result.revision;}
   const before=await services.pool.query<{revision:number;canonical_state:unknown}>(
     'SELECT revision,canonical_state FROM matches WHERE id=$1',[match.matchId],
   );
-  assert.equal(before.rows[0]!.revision,5,'no background worker may advance the bot');
+  assert.equal(before.rows[0]!.revision,revision,'no background worker may advance the bot');
   await assert.rejects(
-    match.coordinator.advanceComputers(match.spectator.sessionToken,advance(match.matchId,'spectator_cannot_advance',5)),
+    match.coordinator.advanceComputers(match.spectator.sessionToken,advance(match.matchId,'spectator_cannot_advance',revision)),
     (error:unknown)=>(error as {code?:string}).code==='match-membership-required',
   );
-  const first=await match.coordinator.advanceComputers(match.host.sessionToken,advance(match.matchId,'bot_receipt',5));
+  const first=await match.coordinator.advanceComputers(match.host.sessionToken,advance(match.matchId,'bot_receipt',revision));
   assert.equal(first.status,'accepted');if(first.status!=='accepted')return;
-  assert(first.actions>0&&first.actions<=20);assert.equal(first.revision,6);
+  assert(first.actions>0&&first.actions<=20);assert.equal(first.revision,revision+1);
   const after=await services.pool.query<{revision:number;receipts:string;events:string}>(
     `SELECT revision,
        (SELECT count(*) FROM bot_advance_receipts WHERE match_id=$1)::text AS receipts,
-       (SELECT count(*) FROM match_events WHERE match_id=$1 AND revision=6)::text AS events
-       FROM matches WHERE id=$1`,[match.matchId],
+       (SELECT count(*) FROM match_events WHERE match_id=$1 AND revision=$2)::text AS events
+       FROM matches WHERE id=$1`,[match.matchId,first.revision],
   );
-  assert.equal(after.rows[0]!.revision,6);assert.equal(after.rows[0]!.receipts,'1');assert(Number(after.rows[0]!.events)>0);
+  assert.equal(after.rows[0]!.revision,first.revision);assert.equal(after.rows[0]!.receipts,'1');assert(Number(after.rows[0]!.events)>0);
   const reconstructed=new MatchCoordinator(services.pool,services.identities,createProductionRegistry(),services.identities.hasher);
-  const duplicate=await reconstructed.advanceComputers(match.host.sessionToken,advance(match.matchId,'bot_receipt',5));
+  const duplicate=await reconstructed.advanceComputers(match.host.sessionToken,advance(match.matchId,'bot_receipt',revision));
   assert.equal(duplicate.status,'accepted');assert.equal(duplicate.duplicate,true);assert.deepEqual({...duplicate,duplicate:undefined},{...first,duplicate:undefined});
   await assert.rejects(
-    reconstructed.advanceComputers(match.host.sessionToken,advance(match.matchId,'bot_receipt',6)),
+    reconstructed.advanceComputers(match.host.sessionToken,advance(match.matchId,'bot_receipt',first.revision)),
     (error:unknown)=>(error as {code?:string}).code==='command-id-reused',
   );
 });
@@ -121,7 +120,6 @@ test('a multi-computer chain persists progress across 64-action receipts without
   for(const [id,action] of [
     ['chain_begin',{type:'begin-deploy'}],
     ['chain_deploy',{type:'deploy',territoryId,troops:projection.reinforcements}],
-    ['chain_finish',{type:'finish-deploy'}],
     ['chain_attack_done',{type:'end-attack'}],
     ['chain_turn_done',{type:'end-turn'}],
   ] as const){
@@ -367,7 +365,7 @@ test('HTTP computer advancement pushes an authorized spectator update after comm
   const state = initial.state as { reinforcements: number; territories: Record<string, { owner: string }> };
   const territoryId = Object.entries(state.territories).find(([, territory]) => territory.owner === 'seat_1')![0];
   const actions: GameActionCommand['action'][] = [{ type: 'begin-deploy' }, { type: 'deploy', territoryId, troops: state.reinforcements },
-    { type: 'finish-deploy' }, { type: 'end-attack' }, { type: 'end-turn' }];
+    { type: 'end-attack' }, { type: 'end-turn' }];
   for (const [index, action] of actions.entries()) {
     const result = await match.coordinator.executeAction(match.host.sessionToken,
       gameAction(match.matchId, `bot_fanout_human_${index}`, index, action));
@@ -381,15 +379,15 @@ test('HTTP computer advancement pushes an authorized spectator update after comm
   try {
     socket = await openWebSocket(listener.origin, tls.cert, match.spectator.sessionToken);
     const snapshot = once(socket, 'message', { signal: AbortSignal.timeout(3000) });
-    socket.send(JSON.stringify({ protocolVersion: 3, type: 'match.reconcile', matchId: match.matchId, knownRevision: 5 }));
+    socket.send(JSON.stringify({ protocolVersion: 3, type: 'match.reconcile', matchId: match.matchId, knownRevision: actions.length }));
     await snapshot;
     const update = once(socket, 'message', { signal: AbortSignal.timeout(3000) });
     const result = await httpsJson({ origin: listener.origin, method: 'POST', path: `/v1/matches/${match.matchId}/computers/advance`,
-      ca: tls.cert, token: match.host.sessionToken, body: advance(match.matchId, 'bot_http_fanout', 5) });
+      ca: tls.cert, token: match.host.sessionToken, body: advance(match.matchId, 'bot_http_fanout', actions.length) });
     assert.equal(result.status, 200); assert.equal((result.body as { status: string }).status, 'accepted');
     const [raw] = await update;
     const view = JSON.parse(raw.toString());
-    assert.equal(view.type, 'match.update'); assert.equal(view.revision, 6); assert.deepEqual(view.state.hand, []);
+    assert.equal(view.type, 'match.update'); assert.equal(view.revision, actions.length+1); assert.deepEqual(view.state.hand, []);
     assert.equal(JSON.stringify(view).includes('rngState'), false);
     const receipt = await services.pool.query('SELECT 1 FROM bot_advance_receipts WHERE match_id=$1 AND command_id=$2',
       [match.matchId, 'bot_http_fanout']);

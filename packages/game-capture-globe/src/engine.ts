@@ -1,7 +1,9 @@
 import type { ApplyActionContext, CreateGameContext, GameOutcome, RandomSource, StateValidation } from '@little-game-hub/game-core';
 import { getCaptureMap } from './maps.js';
+import { CAPTURE_AI_PERSONALITIES, createCaptureAiPersonalities } from './personality.js';
 import type {
   CaptureAction,
+  CaptureAiPersonality,
   CaptureActionHint,
   CaptureCard,
   CaptureEvent,
@@ -109,7 +111,7 @@ export function createCaptureGame(settings:CaptureSettings,seats:readonly string
     for(let troop=0;troop<extra;troop+=1){rngState=nextWord(rngState);rngDraws+=1;const id=owned[randomIndex(random,owned.length,rngState)]!;const current=territories[id]!;territories[id]={owner:actorId,troops:current.troops+1};}
   }
   const cardShuffle=shuffle(captureCards(mapId),rngState,random);rngState=cardShuffle.seed;rngDraws+=cardShuffle.draws;
-  const base:CaptureState={mapId,players:seats.map(actorId=>({actorId,eliminated:false,cards:[]})),territories,turnIndex:first,phase:'trade',resumePhase:null,
+  const base:CaptureState={mapId,aiPersonalities:createCaptureAiPersonalities(mapId,seats,seed),players:seats.map(actorId=>({actorId,eliminated:false,cards:[]})),territories,turnIndex:first,phase:'trade',resumePhase:null,
     reinforcements:0,pendingOccupation:null,conqueredThisTurn:false,fortifiedThisTurn:false,tradeCount:0,cardBonusesThisTurn:0,deck:cardShuffle.items,discard:[],rngState,rngDraws,turnNumber:1,winner:null,resignedActors:[]};
   return beginTurn(base,first,1);
 }
@@ -121,7 +123,7 @@ function validCard(value:unknown,mapId:CaptureMapId):value is CaptureCard{
 }
 function cloneCard(card:CaptureCard):CaptureCard{return {...card};}
 function cloneState(state:CaptureState):CaptureState{return {
-  ...state,players:state.players.map(player=>({...player,cards:player.cards.map(cloneCard)})),
+  ...state,aiPersonalities:{...(state.aiPersonalities??createCaptureAiPersonalities(state.mapId,state.players.map(player=>player.actorId)))},players:state.players.map(player=>({...player,cards:player.cards.map(cloneCard)})),
   territories:Object.fromEntries(Object.entries(state.territories).map(([id,territory])=>[id,{...territory}])),
   pendingOccupation:state.pendingOccupation?{...state.pendingOccupation}:null,deck:state.deck.map(cloneCard),discard:state.discard.map(cloneCard),resignedActors:[...state.resignedActors],
 };}
@@ -139,6 +141,15 @@ export function validateCaptureState(candidate:unknown):StateValidation<CaptureS
     if(!object(value)||!exact(value,['actorId','eliminated','cards'])||typeof value.actorId!=='string'||!ACTOR.test(value.actorId)||value.actorId===CAPTURE_NEUTRAL_ACTOR
       ||actorIds.includes(value.actorId)||typeof value.eliminated!=='boolean'||!Array.isArray(value.cards)||!value.cards.every(card=>validCard(card,mapId)))return{valid:false,issues:[{code:'invalid-capture-player'}]};
     actorIds.push(value.actorId);players.push({actorId:value.actorId,eliminated:value.eliminated,cards:value.cards.map(cloneCard)});
+  }
+  // An absent field is a schema-1 legacy save; a present partial/invalid field is corruption.
+  let aiPersonalities:Readonly<Record<string,CaptureAiPersonality>>;
+  if(!('aiPersonalities' in candidate))aiPersonalities=createCaptureAiPersonalities(mapId,actorIds);
+  else {
+    const values=candidate.aiPersonalities;
+    if(!object(values)||Object.keys(values).length!==actorIds.length||Object.keys(values).some(actor=>!actorIds.includes(actor))
+      ||actorIds.some(actor=>!Object.prototype.hasOwnProperty.call(values,actor)||!CAPTURE_AI_PERSONALITIES.includes(values[actor] as CaptureAiPersonality)))return{valid:false,issues:[{code:'invalid-capture-personalities'}]};
+    aiPersonalities=Object.fromEntries(actorIds.map(actor=>[actor,values[actor] as CaptureAiPersonality]));
   }
   if(candidate.winner!==null&&!actorIds.includes(candidate.winner as string))return{valid:false,issues:[{code:'invalid-capture-winner'}]};
   const territoryEntries=Object.entries(candidate.territories);
@@ -158,7 +169,7 @@ export function validateCaptureState(candidate:unknown):StateValidation<CaptureS
   if(!candidate.resignedActors.every(actor=>typeof actor==='string'&&actorIds.includes(actor))||new Set(candidate.resignedActors).size!==candidate.resignedActors.length)return{valid:false,issues:[{code:'invalid-capture-resignations'}]};
   const cards=[...players.flatMap(player=>player.cards),...candidate.deck,...candidate.discard];
   if(cards.length!==map.territories.length+2||!cards.every(card=>validCard(card,mapId))||new Set(cards.map(card=>(card as CaptureCard).id)).size!==map.territories.length+2)return{valid:false,issues:[{code:'invalid-capture-cards'}]};
-  const state:CaptureState={mapId,players,territories,turnIndex:candidate.turnIndex as number,phase:candidate.phase as CaptureState['phase'],resumePhase:candidate.resumePhase as CaptureState['resumePhase'],
+  const state:CaptureState={mapId,aiPersonalities,players,territories,turnIndex:candidate.turnIndex as number,phase:candidate.phase as CaptureState['phase'],resumePhase:candidate.resumePhase as CaptureState['resumePhase'],
     reinforcements:candidate.reinforcements as number,pendingOccupation:pending===null?null:{from:pending.from as string,to:pending.to as string,minimum:pending.minimum as number,maximum:pending.maximum as number},
     conqueredThisTurn:candidate.conqueredThisTurn,fortifiedThisTurn:candidate.fortifiedThisTurn,tradeCount:candidate.tradeCount as number,cardBonusesThisTurn:candidate.cardBonusesThisTurn as number,
     deck:(candidate.deck as CaptureCard[]).map(cloneCard),discard:(candidate.discard as CaptureCard[]).map(cloneCard),rngState:candidate.rngState as number,rngDraws:candidate.rngDraws as number,
@@ -276,13 +287,18 @@ export function applyCaptureAction(state:CaptureState,actorId:string,action:Capt
   }
   if(action.type==='begin-deploy'){
     if(state.phase!=='trade'||player.cards.length>=5||!exact(action as unknown as Record<string,unknown>,['type']))return reject('trade-required');
-    return accept({...state,phase:'deploy'},[]);
+    return accept({...state,phase:state.reinforcements===0?'attack':'deploy',resumePhase:state.reinforcements===0?null:state.resumePhase},[]);
   }
   if(action.type==='deploy'){
     if(state.phase!=='deploy'||!exact(action as unknown as Record<string,unknown>,['type','territoryId','troops'])||typeof action.territoryId!=='string'||!integer(action.troops,1,state.reinforcements)||state.territories[action.territoryId]?.owner!==actorId)return reject('invalid-deployment');
     const territory=state.territories[action.territoryId]!;
     if(territory.troops>CAPTURE_MAX_TROOPS-action.troops)return reject('state-limit-reached');
-    return accept({...state,territories:{...state.territories,[action.territoryId]:{...territory,troops:territory.troops+action.troops}},reinforcements:state.reinforcements-action.troops},
+    const remaining=state.reinforcements-action.troops;
+    // The last placement and phase change are one authoritative action. This
+    // also resumes attacks after an elimination-triggered card trade, without
+    // a second client command that could race or skip the attack phase.
+    return accept({...state,territories:{...state.territories,[action.territoryId]:{...territory,troops:territory.troops+action.troops}},reinforcements:remaining,
+      phase:remaining===0?'attack':'deploy',resumePhase:remaining===0?null:state.resumePhase},
       [{type:'troops.deployed',actorId,territoryId:action.territoryId,troops:action.troops}]);
   }
   if(action.type==='finish-deploy'){

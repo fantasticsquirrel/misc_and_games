@@ -11,13 +11,13 @@ test('five AI levels identify distinct policies and obey finite candidate and ro
   const state=mutable(make()),actor=currentCaptureActor(state)!;state.phase='attack';state.reinforcements=0;
   for(const territory of Object.values(state.territories) as Array<{owner:string;troops:number}>)if(territory.owner===actor)territory.troops=1;
   const map=getCaptureMap(state.mapId),from=map.territories.find(territory=>state.territories[territory.id].owner===actor&&territory.adjacent.some(id=>state.territories[id].owner!==actor))!;
-  const to=from.adjacent.find(id=>state.territories[id].owner!==actor)!;state.territories[from.id].troops=4;state.territories[to].troops=3;
+  const to=from.adjacent.find(id=>state.territories[id].owner!==actor)!;state.territories[from.id].troops=12;state.territories[to].troops=3;
   const secondFrom=map.territories.find(territory=>territory.id!==from.id&&state.territories[territory.id].owner===actor&&territory.adjacent.some(id=>state.territories[id].owner!==actor))!;
-  const secondTo=secondFrom.adjacent.find(id=>state.territories[id].owner!==actor)!;state.territories[secondFrom.id].troops=4;state.territories[secondTo].troops=3;
+  const secondTo=secondFrom.adjacent.find(id=>state.territories[id].owner!==actor)!;state.territories[secondFrom.id].troops=12;state.territories[secondTo].troops=3;
   for(const source of [from,secondFrom])for(const id of source.adjacent)if(state.territories[id].owner!==actor)state.territories[id].troops=3;
   const decisions=(Array.from({length:5},(_,index)=>(index+1) as CaptureAiLevel)).map(level=>chooseCaptureAiAction(state,actor,level)!);
   expect(decisions.map(decision=>decision.strategy)).toEqual(['novice-random','cautious-survival','tactical-odds','strategic-regions','expert-rollout']);
-  expect(decisions[1]!.action).toEqual({type:'end-attack'});
+  expect(decisions[1]!.action.type).toBe('attack');
   expect(decisions[2]!.action.type).toBe('attack');
   if(decisions[0]!.action.type==='attack')expect((decisions[0]!.action as {dice:number}).dice).toBeGreaterThanOrEqual(1);
   expect(decisions.slice(0,4).every(decision=>decision.rolloutActions===0&&decision.rolloutCandidates===0)).toBe(true);expect(decisions[4]!.rolloutActions).toBeGreaterThan(0);expect(decisions[4]!.rolloutCandidates).toBeGreaterThan(1);
@@ -63,17 +63,17 @@ test('cautious deployment and fortification concentrate public reinforcements ag
   expect(holdout.adjacent).toContain((deploy as {territoryId:string}).territoryId);
   state.phase='fortify';state.reinforcements=0;state.fortifiedThisTurn=false;
   const fortify=chooseCaptureAiAction(state as CaptureState,actor,2)!.action;
-  expect(fortify).toEqual({type:'fortify',from:interior,to:frontier,troops:27});
+  expect(fortify).toEqual({type:'fortify',from:interior,to:frontier,troops:49});
 });
 
-test('Expert rollouts retain the Strategic local-force safety floor',()=>{
+test('Expert stops rather than matching armies while exposing itself to stronger adjacent threats',()=>{
   const state=mutable(make()),actor=currentCaptureActor(state)!,map=getCaptureMap(state.mapId);state.phase='attack';state.reinforcements=0;
   for(const territory of Object.values(state.territories) as Array<{owner:string;troops:number}>)territory.troops=territory.owner===actor?1:20;
   const source=map.territories.find(territory=>state.territories[territory.id].owner===actor&&territory.adjacent.some(id=>state.territories[id].owner!==actor))!;
   const target=source.adjacent.find(id=>state.territories[id].owner!==actor)!;state.territories[source.id].troops=5;state.territories[target].troops=5;
   const decision=chooseCaptureAiAction(state as CaptureState,actor,5)!;
-  expect(decision.action).toEqual({type:'attack',from:source.id,to:target,dice:3});
-  expect(state.territories[source.id].troops-state.territories[target].troops).toBeGreaterThanOrEqual(-1);
+  expect(decision.action).toEqual({type:'end-attack'});
+  expect(decision.rolloutActions).toBe(0);
 });
 
 test('every policy uses only the public board and acting hand, while real battle randomness remains independent',()=>{
@@ -105,7 +105,8 @@ test.each([1,2,3,4,5] as const)('level %i splits near-cap deployment across lega
     expect(validateCaptureState(result.state).valid).toBe(true);state=result.state;
   }
   expect(state.reinforcements).toBe(0);
-  expect(chooseCaptureAiAction(state,actor,level)!.action).toEqual({type:'finish-deploy'});
+  expect(state.phase).toBe('attack');
+  expect(chooseCaptureAiAction(state,actor,level)!.action.type).not.toBe('finish-deploy');
 });
 
 test.each([1,2,3,4,5] as const)('level %i stops advertising actions past deployment and counter bounds',level=>{

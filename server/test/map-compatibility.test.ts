@@ -20,7 +20,7 @@ function harness(answer: (sql: string, values: unknown[]) => unknown[] = () => [
   const queries: string[] = [];
   const pool = { connect: async () => ({ release: () => {}, query: async (raw: string, values: unknown[] = []) => {
     const sql = raw.replace(/\s+/g, ' ').trim(); queries.push(sql);
-    const rows = /^(BEGIN|COMMIT|ROLLBACK)/.test(sql) ? [] : answer(sql, values);
+    const rows = sql.startsWith('INSERT INTO rooms') ? [{ id: values[0] }] : /^(BEGIN|COMMIT|ROLLBACK)/.test(sql) ? [] : answer(sql, values);
     return { rows, rowCount: rows.length };
   } }) } as unknown as Pool;
   const identities = { lockSession: async () => ({ playerId, sessionId: 'session', deviceId: 'device' }),
@@ -64,7 +64,7 @@ test('updated Earth and legacy globe creation both retain normal room/host membe
   for (const mapId of [earth, 'globe']) {
     const h = harness(); h.lobby.getRoom = async (_token, id) => ({ id }) as RoomView;
     const created = await h.lobby.createRoom('token', gameId, { mapId }, mapId === earth ? supported : []);
-    assert.match(created.roomCode, /^[A-HJ-NP-Z2-9]{10}$/);
+    assert.match(created.roomCode, /^[A-HJ-NP-Z2-9]{4}$/);
     assert.equal(h.queries.filter(mutation).length, 2);
     assert(h.queries.some(sql => sql.startsWith('INSERT INTO rooms')));
     assert(h.queries.some(sql => sql.startsWith('INSERT INTO room_members')));

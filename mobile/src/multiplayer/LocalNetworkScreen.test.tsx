@@ -28,7 +28,7 @@ test('unsupported cross-game selection offers recovery instead of an endless spi
   await waitFor(()=>expect(view.getByText(/does not offer a compatible version/i)).toBeTruthy());expect(view.getByRole('button',{name:'Choose a different server'})).toBeTruthy();expect(view.getByRole('button',{name:'Back to offline game'})).toBeTruthy();view.unmount();client.changeServer();
 });
 
-test('Capture lobby presents all eight canonical seats and host computer controls',async()=>{
+test('Capture lobby presents all eight canonical players and host computer controls',async()=>{
   const bots=Array.from({length:7},(_,offset)=>({seatIndex:offset+1,actorId:`seat_${offset+2}`,kind:'computer' as const,playerId:null,displayName:`Computer · level ${offset%5+1}`,ready:true,aiLevel:(offset%5+1) as 1|2|3|4|5}));
   const room:RoomView={id:'33333333-3333-4333-8333-333333333333',gameId:'capture-globe.conquest.v1',status:'lobby',hostPlayerId:PLAYER,minSeats:2,maxSeats:8,
     members:[{playerId:PLAYER,displayName:'Alex',role:'host',ready:true,seatIndex:0,actorId:'seat_1'}],
@@ -38,7 +38,7 @@ test('Capture lobby presents all eight canonical seats and host computer control
   const client=new LanMultiplayerClient(()=>transport,createMemoryVault());await client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'capture-globe.conquest.v1','PAIR');await client.createRoom();
   const view=render(<LocalNetworkScreen client={client} gameId="capture-globe.conquest.v1" onClose={jest.fn()}/>);
   await act(async()=>{});
-  for(let seat=1;seat<=8;seat+=1)expect(view.getByText(`Seat ${seat}`)).toBeTruthy();
+  for(let seat=1;seat<=8;seat+=1)expect(view.getByText(`Player ${seat}`)).toBeTruthy();
   expect(view.getAllByRole('button',{name:/AI [1-5] · next/})).toHaveLength(7);expect(view.getByRole('button',{name:'Start match'})).toBeEnabled();
   view.unmount();client.changeServer();
 });
@@ -139,11 +139,11 @@ test.each<SupportedGameId>(['chess.casual.v1','checkers.american.v1','capture-gl
   screen.unmount();h.client.changeServer();
 });
 
-test('Capture viewer lobby has no seat, readiness, host or computer controls and starts automatically on refresh',async()=>{
+test('Capture viewer lobby has no player, readiness, host or computer controls and starts automatically on refresh',async()=>{
   const h=watcherHarness('capture-globe.conquest.v1');await h.connect();const screen=render(<LocalNetworkScreen client={h.client} gameId="capture-globe.conquest.v1" onClose={jest.fn()}/>);await act(async()=>{});
   fireEvent.press(screen.getByRole('button',{name:'Resume watching'}));await waitFor(()=>expect(screen.getByText(/Waiting for the host to start/)).toBeTruthy());
-  expect(screen.getAllByText('Open seat')).toHaveLength(6);
-  for(const label of [/Take seat/,/I’m ready/,/Not ready/,/Start match/,/Add AI/,/Remove AI/])expect(screen.queryByRole('button',{name:label})).toBeNull();
+  expect(screen.getAllByText('Open player slot')).toHaveLength(6);
+  for(const label of [/Play as Player/,/I’m ready/,/Not ready/,/Start match/,/Add AI/,/Remove AI/])expect(screen.queryByRole('button',{name:label})).toBeNull();
   expect(screen.getByText('Viewer · Read-only')).toBeTruthy();
   act(()=>h.client.pause());await waitFor(()=>expect(screen.getByText(/Your room membership stays on the server/)).toBeTruthy());
   h.start();fireEvent.press(screen.getByRole('button',{name:'Resume network updates'}));await waitFor(()=>expect(screen.getByTestId('remote-capture-match')).toBeTruthy());
@@ -183,4 +183,19 @@ test('new LAN room explicitly defaults to classic Earth rather than the legacy o
   fireEvent.press(view.getByRole('button',{name:'Create Capture the Globe room'}));
   await waitFor(()=>expect(createRoom).toHaveBeenCalledWith({mapId:'earth-classic-v1'}));
   view.unmount();client.changeServer();
+});
+
+
+test.each(['ab23', 'abcdefghjk'])('room input explains four characters without truncating the older %s code',async code=>{
+  const h=watcherHarness('chess.casual.v1');await h.connect();
+  const screen=render(<LocalNetworkScreen client={h.client} gameId="chess.casual.v1" onClose={jest.fn()}/>);await act(async()=>{});
+  const input=screen.getByLabelText('Room code');
+  expect(input.props.placeholder).toBe('4-character code');
+  expect(input.props.maxLength===undefined||input.props.maxLength>=10).toBe(true);
+  expect(screen.getByText('New room codes are 4 characters. Older 10-character codes still work.')).toBeTruthy();
+  fireEvent.changeText(input,` ${code} `);
+  expect(screen.getByLabelText('Room code').props.value).toBe(` ${code.toUpperCase()} `);
+  fireEvent.press(screen.getByRole('button',{name:'Watch room'}));
+  await waitFor(()=>expect(h.request.mock.calls.find(([request])=>request.path==='/v1/rooms/join')?.[0].body).toEqual({roomCode:code.toUpperCase(),mode:'viewer'}));
+  screen.unmount();h.client.changeServer();
 });

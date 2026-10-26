@@ -75,7 +75,7 @@ for (const currentRole of ['host', 'member', 'viewer'] as const) {
   test(`active ${currentRole} cannot switch admission mode`, async () => {
     const h = harness(sql => sql.includes('FROM rooms') ? [room]
       : sql.includes('FROM room_members') ? [{ active: true, role: currentRole }] : []);
-    await assert.rejects(h.lobby.joinRoom('token', 'ABCD234567', currentRole === 'viewer' ? 'player' : 'viewer'),
+    await assert.rejects(h.lobby.joinRoom('token', 'AB23', currentRole === 'viewer' ? 'player' : 'viewer'),
       { code: 'membership-mode-conflict' });
     assert.equal(h.queries.some(query => mutation(query.sql)), false);
   });
@@ -85,9 +85,9 @@ test('late viewer admission creates only an unready membership and obeys capacit
   for (const count of [2, 16]) {
     const h = harness(sql => sql.includes('FROM rooms') ? [{ ...room, status: 'started' }]
       : sql.startsWith('SELECT count') ? [{ count: String(count) }] : []);
-    if (count === 16) await assert.rejects(h.lobby.joinRoom('token', 'ABCD234567', 'viewer'), { code: 'room-capacity-reached' });
+    if (count === 16) await assert.rejects(h.lobby.joinRoom('token', 'AB23', 'viewer'), { code: 'room-capacity-reached' });
     else {
-      assert.equal((await h.lobby.joinRoom('token', 'ABCD234567', 'viewer')).id, roomId);
+      assert.equal((await h.lobby.joinRoom('token', 'AB23', 'viewer')).id, roomId);
       const inserts = h.queries.filter(query => mutation(query.sql));
       assert.equal(inserts.length, 1);
       assert.match(inserts[0]!.sql, /INSERT INTO room_members.*true, false/);

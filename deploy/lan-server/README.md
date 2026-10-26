@@ -12,9 +12,22 @@ python3 ./deploy/lan-server/make-deb.py ./artifacts/little-game-hub-lan-<release
 
 Deliver the resulting `.deb` plus checksum. It contains the root-owned complete server bundle, unprivileged GTK app and fixed-path polkit helper. Package installation itself never installs/updates/starts a server, creates game accounts, or changes server data. The graphical first-run flow reviews the real physical network, explicitly approves prerequisite provisioning when needed, then delegates to the existing guarded installer. The package deliberately does not depend on a PostgreSQL server package that would automatically create/start a global cluster. Removing the GUI package does not remove the separately installed server or data.
 
-**Fewer Ubuntu password prompts:** an authorized check/setup/server-control operation includes its status readback in the same helper invocation, not a second authorization. **Refresh** has a separate fixed-path, read-only polkit helper available without a password only to active local desktop sessions. It returns validated service/readiness states, the private-LAN address/port and public certificate fingerprint—never raw diagnostics, pairing codes, keys or arbitrary files. Inactive/non-local sessions are denied by default. Setup, update, repair, start/stop/restart, pairing-code generation, full diagnostics and logs retain administrator authorization. No password is saved, no authorization is cached, and no sudoers/root-shell permission is added. The legacy terminal panel retains normal `sudo` policy.
+**Fewer Ubuntu password prompts:** an authorized check/setup/server-control operation includes its status readback in the same helper invocation, not a second authorization. **Refresh** has a separate fixed-path, read-only polkit helper available without a password only to active local desktop sessions. It returns validated service/readiness states, the private-LAN address/port and public certificate fingerprint—never raw diagnostics, pairing codes, keys or arbitrary files. Inactive/non-local sessions are denied by default. Setup, update, repair, start/stop/restart, full diagnostics and logs retain separate administrator authorization. No password is saved and no sudoers/root-shell permission is added. The legacy terminal panel retains normal `sudo` policy.
+
+**Devices and pairing share one brief approval:** a separate fixed-path `device-admin` helper accepts only `devices` and `pair`, then delegates to the existing strictly validated admin helper. Its dedicated polkit action uses `auth_admin_keep`; the general management action remains `auth_admin`. The first Devices refresh or pairing action explicitly authorizes both private roster access and one-time pairing-code creation for a short Ubuntu-controlled period (usually about five minutes in the same host process). Each code still requires the deliberate **Create one-time code** action and retains its existing single-use expiry. There is no application-managed password/token cache, new root daemon, additional socket or broader control permission. Someone controlling the authorized open app can create a pairing code during that window; screen locking or session inactivity may not cancel the retained approval immediately. New authorization is restricted to active local sessions; do not interpret that as immediate revocation of a retained grant. Polkit owns expiration, so the UI does not promise an exact countdown or silently refresh an expired approval.
 
 **Paired upgrade required:** this recovery/usability and view-mode source uses wire protocol 3. Install matching reviewed app and server builds together; protocol-1 and protocol-2 app/server peers are rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
+
+**Reusable printed server QR:** the graphical host can save a public-only SVG for
+the updated Android app's in-app scanner. Guests request pairing; the host compares
+the guest phone's six-digit code before explicitly approving that exact device.
+Pending-request reads and decisions retain separate full `auth_admin` approval,
+not the retained Devices/one-time-code grant. The printout has no pairing secret;
+it remains reusable only while the private IP, port and server key remain the same.
+Normal fresh/update flows add `007_pairing_requests.sql`; historical interrupted
+six-migration repairs deliberately remain incompatible with this candidate until
+repaired using the reviewed repair release first. See the [printed QR and recovery
+instructions](../../docs/multiplayer/UBUNTU-HOST.md#a-reusable-printed-server-qr).
 
 For a one-launch Ubuntu 24.04 desktop host panel after guided first setup, see [Ubuntu desktop host](desktop/README.md). It opens a terminal control panel and retains the installer’s explicit trust/admin/network checks.
 
@@ -122,7 +135,7 @@ See [`docs/multiplayer/OPERATIONS.md`](../../docs/multiplayer/OPERATIONS.md) for
 
 The graphical host has a **Devices** section. After checking/updating and starting
 the host, choose **Refresh Devices…**. This is an explicit read-only query under
-the existing Ubuntu administrator approval action. It does not poll or trigger
+the scoped Devices/pairing approval described above. It does not poll or trigger
 background password prompts. Ordinary **Refresh** still reads only public host
 status without a password in an active local desktop session. Device/player names
 are private and are never added to that public-status helper or a LAN endpoint.

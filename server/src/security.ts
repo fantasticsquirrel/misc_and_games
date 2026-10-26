@@ -2,7 +2,8 @@ import { createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 
 const TOKEN_BYTES = 32;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
-const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const ROOM_CODE_LENGTH = 4;
+export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export interface SecretHasher {
   hash(domain: 'device' | 'pairing' | 'room' | 'session' | 'command', secret: string): string;
@@ -30,14 +31,21 @@ export function validCredential(value: string, prefix: 'dev' | 'pair' | 'sess'):
   return value.startsWith(`${prefix}_`) && TOKEN_PATTERN.test(value.slice(prefix.length + 1));
 }
 
-export function createRoomCode(): string {
+/** Admission hint, not an authentication credential. Production uses unbiased CSPRNG draws. */
+export function createRoomCode(integer: (maxExclusive: number) => number = randomInt): string {
   let result = '';
-  for (let index = 0; index < 10; index += 1) result += ROOM_ALPHABET[randomInt(ROOM_ALPHABET.length)];
+  for (let index = 0; index < ROOM_CODE_LENGTH; index += 1) result += ROOM_ALPHABET[integer(ROOM_ALPHABET.length)];
   return result;
 }
 
 export function validRoomCode(value: string): boolean {
-  return /^[A-HJ-NP-Z2-9]{10}$/.test(value);
+  // Existing rooms keep their original ten-character code until its normal expiry.
+  return /^(?:[A-HJ-NP-Z2-9]{4}|[A-HJ-NP-Z2-9]{10})$/.test(value);
+}
+
+export function normalizeRoomCode(value: string): string {
+  // Do not turn Unicode lookalikes into otherwise valid ASCII codes.
+  return value.trim().replace(/[a-z]/g, character => character.toUpperCase());
 }
 
 export function normalizeDisplayName(value: string): string {

@@ -23,6 +23,7 @@ export function createCredentialVault(): CredentialVault {
       async load(key) { return webMemory.get(key) ?? null; },
       async save(key, value) { webMemory.set(key, { ...value }); },
       async remove(key) { webMemory.delete(key); },
+      async removeIfMatches(key, deviceCredential) { if (webMemory.get(key)?.deviceCredential === deviceCredential) webMemory.delete(key); },
     };
   }
   async function envelopes(): Promise<Envelope[]> {
@@ -56,6 +57,8 @@ export function createCredentialVault(): CredentialVault {
       await update(values => [...values.filter(item => item.identity !== key), { identity: key, credentials: { ...value } }]);
     },
     async remove(key) { await update(values => values.filter(item => item.identity !== key)); },
+    // Compare and remove inside the serialized write, not with a racy load/remove pair.
+    async removeIfMatches(key, deviceCredential) { await update(values => values.filter(item => item.identity !== key || item.credentials.deviceCredential !== deviceCredential)); },
   };
 }
 

@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import { transaction } from './database.js';
 import { DomainError } from './errors.js';
+import { PairingRequestService } from './pairing-requests.js';
 import {
   createCredential,
   normalizeDisplayName,
@@ -33,6 +34,7 @@ export interface IdentityOptions {
 }
 
 export class IdentityService {
+  readonly pairingRequests: PairingRequestService;
   readonly #sessionTtlMs: number;
   readonly #pairingTtlMs: number;
 
@@ -45,6 +47,7 @@ export class IdentityService {
     this.#pairingTtlMs = options.pairingTtlMs ?? 5 * 60 * 1_000;
     if (this.#sessionTtlMs < 1_000 || this.#sessionTtlMs > 24 * 60 * 60 * 1_000) throw new Error('Invalid session TTL');
     if (this.#pairingTtlMs < 1_000 || this.#pairingTtlMs > 15 * 60 * 1_000) throw new Error('Invalid pairing TTL');
+    this.pairingRequests = new PairingRequestService(pool, hasher, (client, name, label) => this.#insertIdentity(client, name, label));
   }
 
   /** Local operator action. It is deliberately not exposed by the network transport. */
@@ -77,25 +80,8 @@ export class IdentityService {
       if (row.consumed_at) throw new DomainError('pairing-code-consumed', 401);
       if (row.expired) throw new DomainError('pairing-code-expired', 401);
 
-      const playerId = randomId();
-      const deviceId = randomId();
-      const deviceCredential = createCredential('dev');
-      await client.query('INSERT INTO players (id, display_name) VALUES ($1, $2)', [playerId, row.display_name]);
-      await client.query(
-        `INSERT INTO devices (id, player_id, label, credential_hash) VALUES ($1, $2, $3, $4)`,
-        [deviceId, playerId, label, this.hasher.hash('device', deviceCredential)],
-      );
       await client.query('UPDATE pairing_codes SET consumed_at = clock_timestamp() WHERE id = $1', [row.id]);
-      const session = await this.#insertSession(client, deviceId);
-      return {
-        sessionId: session.sessionId,
-        deviceId,
-        playerId,
-        displayName: row.display_name,
-        deviceCredential,
-        sessionToken: session.sessionToken,
-        sessionExpiresAt: session.expiresAt,
-      };
+      return this.#insertIdentity(client, row.display_name, label);
     });
   }
 
@@ -185,6 +171,18 @@ export class IdentityService {
     if (!row || row.session_revoked) throw new DomainError('session-revoked', 401);
     if (row.device_revoked) throw new DomainError('device-revoked', 401);
     if (row.expired) throw new DomainError('session-expired', 401);
+  }
+
+  async #insertIdentity(client: PoolClient, displayName: string, deviceLabel: string): Promise<PairedIdentity> {
+    const playerId = randomId(), deviceId = randomId(), deviceCredential = createCredential('dev');
+    await client.query('INSERT INTO players (id, display_name) VALUES ($1, $2)', [playerId, displayName]);
+    await client.query(
+      'INSERT INTO devices (id, player_id, label, credential_hash) VALUES ($1, $2, $3, $4)',
+      [deviceId, playerId, deviceLabel, this.hasher.hash('device', deviceCredential)],
+    );
+    const session = await this.#insertSession(client, deviceId);
+    return { sessionId: session.sessionId, deviceId, playerId, displayName, deviceCredential,
+      sessionToken: session.sessionToken, sessionExpiresAt: session.expiresAt };
   }
 
   async #insertSession(client: PoolClient, deviceId: string): Promise<{

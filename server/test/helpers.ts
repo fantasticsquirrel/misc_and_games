@@ -44,7 +44,7 @@ export async function createServices(): Promise<Services> {
 export async function resetDatabase(pool: Pool): Promise<void> {
   await pool.query(`TRUNCATE bot_advance_receipts, command_receipts, match_events, match_seats, rematch_links, matches, room_seats,
     room_departure_receipts,
-    room_members, rooms, sessions, devices, players, pairing_codes RESTART IDENTITY CASCADE`);
+    room_members, rooms, pairing_requests, sessions, devices, players, pairing_codes RESTART IDENTITY CASCADE`);
 }
 
 export async function pair(services: Services, name: string): Promise<PairedIdentity> {

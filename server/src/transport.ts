@@ -100,6 +100,7 @@ export interface ServerIdentityView {
   readonly serverId: string;
   readonly serverName: string;
   readonly certificatePin: string;
+  readonly pairingApproval: true;
   readonly games: readonly GameModuleManifest[];
 }
 
@@ -317,6 +318,7 @@ class TlsTransportCore {
   readonly #applicationTasks = new Set<Promise<unknown>>();
   readonly #timeoutSockets = new WeakSet<Socket>();
   readonly #limiter: SlidingWindowLimiter;
+  readonly #pairingRequestLimiter = new SlidingWindowLimiter(6, 60_000, 1024);
   readonly #log: (record: SecurityLogRecord) => void;
   readonly #limits: TransportLimits;
   readonly #heartbeat: NodeJS.Timeout;
@@ -349,6 +351,7 @@ class TlsTransportCore {
       serverId: `lgh_${digest.toString('base64url')}`,
       serverName,
       certificatePin,
+      pairingApproval: true,
       games: options.coordinator.registry.manifests(),
     };
     this.#limiter = new SlidingWindowLimiter(
@@ -572,6 +575,36 @@ class TlsTransportCore {
 
       if (method === 'GET' && url.pathname === '/v1/server' && !url.search) {
         sendJson(response, 200, this.#serverIdentity);
+        return;
+      }
+
+      if (method === 'POST' && url.pathname === '/v1/pairing-requests' && !url.search) {
+        if (!this.#pairingRequestLimiter.take(source)) throw new DomainError('rate-limited', 429);
+        const body = await readJson(request);
+        if (!isObject(body) || !exactKeys(body, ['displayName', 'deviceLabel'])
+          || typeof body.displayName !== 'string' || typeof body.deviceLabel !== 'string') {
+          throw new DomainError('invalid-request', 400);
+        }
+        sendJson(response, 201, await this.options.identities.pairingRequests.create(source, body.displayName, body.deviceLabel));
+        return;
+      }
+      const pairingRequestOperation = /^\/v1\/pairing-requests\/(status|complete|cancel)$/.exec(url.pathname);
+      if (method === 'POST' && pairingRequestOperation && !url.search) {
+        const body = await readJson(request);
+        if (!isObject(body) || !exactKeys(body, ['requestId', 'requestProof'])
+          || typeof body.requestId !== 'string' || typeof body.requestProof !== 'string') {
+          throw new DomainError('invalid-request', 400);
+        }
+        const pending = this.options.identities.pairingRequests;
+        if (pairingRequestOperation[1] === 'complete') {
+          const paired = await pending.complete(body.requestId, body.requestProof);
+          issuedIdentity = paired;
+          sendJson(response, 201, paired);
+        } else if (pairingRequestOperation[1] === 'cancel') {
+          sendJson(response, 200, await pending.cancel(body.requestId, body.requestProof));
+        } else {
+          sendJson(response, 200, await pending.status(body.requestId, body.requestProof));
+        }
         return;
       }
 

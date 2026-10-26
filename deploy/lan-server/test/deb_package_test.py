@@ -34,7 +34,7 @@ class DebPackageTests(unittest.TestCase):
         self.source = self.directory / 'source'
         desktop = self.source / 'deploy/lan-server/desktop'
         desktop.mkdir(parents=True)
-        for name, content in [('gui.py', '# test GUI fixture\n'), ('admin', '#!/usr/bin/python3 -I\n# test admin fixture\n'), ('public-status', '#!/usr/bin/python3 -I\n# test public status fixture\n')]:
+        for name, content in [('gui.py', '# test GUI fixture\n'), ('admin', '#!/usr/bin/python3 -I\n# test admin fixture\n'), ('public-status', '#!/usr/bin/python3 -I\n# test public status fixture\n'), ('device-admin', '#!/usr/bin/python3 -I\n# test device admin fixture\n')]:
             (desktop / name).write_text(content)
         (self.source / 'deploy/lan-server/Install').write_text('#!/bin/bash\n# test lifecycle fixture\n')
         self.bundle = self.directory / 'little-game-hub-lan'
@@ -45,7 +45,7 @@ class DebPackageTests(unittest.TestCase):
             'sourceRevision': 'a' * 40, 'sourceTreeState': 'clean',
             'sourceDateEpoch': 1792800000, 'protocolVersion': 3,
             'supportedGames': ['capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1'],
-            'schemaMigrations': ['001_phase_b.sql', '002_match_lifecycle.sql', '003_operations_readiness.sql', '004_capture_globe.sql', '005_multiplayer_consent.sql', '006_viewer_membership.sql'],
+            'schemaMigrations': ['001_phase_b.sql', '002_match_lifecycle.sql', '003_operations_readiness.sql', '004_capture_globe.sql', '005_multiplayer_consent.sql', '006_viewer_membership.sql', '007_pairing_requests.sql'],
             'bundledNodeVersion': '22.23.4',
         }
         (self.bundle / 'Install').write_bytes((self.source / 'deploy/lan-server/Install').read_bytes())
@@ -67,7 +67,7 @@ class DebPackageTests(unittest.TestCase):
             a.write_text('fixture source ' + original + '\n')
             b.write_bytes(a.read_bytes())
         runtime = self.bundle / 'payload/runtime'
-        names = ['cli.js', 'admin-cli.js', 'device-status-cli.js', 'device-status.js', 'operations-cli.js', 'repair-check-cli.js', 'schema.js', 'modules.js']
+        names = ['cli.js', 'admin-cli.js', 'pairing-requests-cli.js', 'device-status-cli.js', 'device-status.js', 'operations-cli.js', 'repair-check-cli.js', 'schema.js', 'modules.js']
         for name in names:
             path = runtime / 'server/dist/src' / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -259,6 +259,7 @@ class DebPackageTests(unittest.TestCase):
         self.assertIn('Package: little-game-hub-host', fields)
         self.assertIn('Architecture: amd64', fields)
         self.assertIn('python3-gi', fields)
+        self.assertIn('python3-gi-cairo', fields)
         self.assertIn('python3-qrcode (>= 7.4.2)', fields)
         self.assertIn('gir1.2-gtk-3.0', fields)
         self.assertIn('pkexec', fields)
@@ -282,6 +283,9 @@ class DebPackageTests(unittest.TestCase):
         self.assertEqual((base / 'public-status').read_bytes(), (self.source / 'deploy/lan-server/desktop/public-status').read_bytes())
         provenance = json.loads((base / 'package-provenance.json').read_text())
         self.assertEqual(provenance['publicStatusSha256'], hashlib.sha256((base / 'public-status').read_bytes()).hexdigest())
+        self.assertEqual((base / 'device-admin').stat().st_mode & 0o777, 0o755)
+        self.assertEqual((base / 'device-admin').read_bytes(), (self.source / 'deploy/lan-server/desktop/device-admin').read_bytes())
+        self.assertEqual(provenance['deviceAdminSha256'], hashlib.sha256((base / 'device-admin').read_bytes()).hexdigest())
         launcher = (extracted / 'usr/bin/little-game-hub-host').read_text()
         self.assertIn('/usr/bin/python3 -I', launcher)
         desktop = (extracted / 'usr/share/applications/com.fantasticsquirrel.LittleGameHubHost.desktop').read_text()
@@ -290,7 +294,11 @@ class DebPackageTests(unittest.TestCase):
         policy = (extracted / 'usr/share/polkit-1/actions/com.fantasticsquirrel.little-game-hub-host.policy').read_text()
         self.assertIn('<allow_active>auth_admin</allow_active>', policy)
         self.assertIn('<allow_inactive>no</allow_inactive>', policy)
-        self.assertNotIn('auth_admin_keep', policy)
+        actions = {action.get('id'): action for action in self.module.ET.fromstring(policy).findall('action')}
+        base_id = 'com.fantasticsquirrel.little-game-hub-host.'
+        self.assertEqual(actions[base_id + 'manage'].findtext('defaults/allow_active'), 'auth_admin')
+        self.assertEqual(actions[base_id + 'devices'].findtext('defaults/allow_active'), 'auth_admin_keep')
+        self.assertEqual(policy.count('auth_admin_keep'), 1)
         self.assertIn('/usr/lib/little-game-hub-host/admin', policy)
         self.assertFalse((extracted / 'etc').exists())
         self.assertFalse((extracted / 'var').exists())

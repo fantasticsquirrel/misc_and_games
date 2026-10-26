@@ -5,6 +5,7 @@ const path=require('node:path');
 const {spawn}=require('node:child_process');
 const {PNG}=require('pngjs');
 const smoke=require('./capture-globe-smoke.cjs');
+const {clickCaptureControl}=require('./capture-control-helpers.cjs');
 const fixture=require('./fixtures/capture-globe-lifecycle.cjs');
 
 const root=path.resolve(__dirname,'..'),webRoot=path.join(root,'mobile','dist-web');
@@ -21,8 +22,8 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     page.on('response',response=>{if(response.status()>=400)errors.push(`HTTP ${response.status()} ${response.url()}`);});
     await page.goto(url);await page.getByRole('button',{name:'Play Capture the Globe',exact:true}).waitFor();const result=await smoke(page,viewport,output);
     await page.evaluate(save=>localStorage.setItem('little-game-hub:v1',JSON.stringify(save)),fixture.cardArtSave());await page.reload();
-    await page.getByRole('button',{name:'Play Capture the Globe',exact:true}).click();await page.getByRole('heading',{name:'Pass to Seat 1',exact:true}).waitFor();
-    await page.getByRole('button',{name:'Reveal Seat 1 turn',exact:true}).click();await page.getByRole('button',{name:'Cards',exact:true}).click();
+    await page.getByRole('button',{name:'Play Capture the Globe',exact:true}).click();await page.getByRole('heading',{name:'Pass to Player 1',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Reveal Player 1 turn',exact:true}).click();await clickCaptureControl(page,'Cards');
     const cards=page.getByTestId('board-game-dialog');await cards.waitFor();for(const symbol of ['chevron','diamond','circle','wild'])assert.equal(await cards.getByTestId(`capture-card-art-${symbol}`).count(),1,`${symbol} card art renders`);
     const cardBox=await cards.boundingBox();assert(cardBox,'card dialog is visible for screenshot');const cardFull=path.join(output,'capture-globe',`card-art-full-${viewport.name}.png`),cardTarget=path.join(output,'capture-globe',`card-art-${viewport.name}.png`);await page.screenshot({path:cardFull,timeout:120000});const image=PNG.sync.read(fs.readFileSync(cardFull)),left=Math.max(0,Math.floor(cardBox.x)),top=Math.max(0,Math.floor(cardBox.y)),right=Math.min(image.width,Math.ceil(cardBox.x+cardBox.width)),bottom=Math.min(image.height,Math.ceil(cardBox.y+cardBox.height)),cropped=new PNG({width:right-left,height:bottom-top});PNG.bitblt(image,cropped,left,top,cropped.width,cropped.height,0,0);fs.writeFileSync(cardTarget,PNG.sync.write(cropped));
     assert.deepEqual(errors,[],`browser errors at ${viewport.name}`);results.push({...result,cardArt:true,errors});await context.close();}

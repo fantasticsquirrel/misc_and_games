@@ -1,0 +1,72 @@
+#!/usr/bin/python3 -I
+"""Narrow device-management entry point for a retained polkit authorization.
+
+Only Devices snapshots and one-time pairing-code creation are delegated to the
+existing admin helper. stdin is left untouched: that helper still enforces its
+bounded, exact JSON schemas, trusted installed paths and operation safeguards.
+No password or authorization is stored here; Ubuntu owns the short-lived grant.
+"""
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+
+HELPER = Path('/usr/lib/little-game-hub-host/device-admin')
+ADMIN = Path('/usr/lib/little-game-hub-host/admin')
+OPERATIONS = frozenset(('devices', 'pair'))
+UNAVAILABLE = 'Device management could not be authorized or verified. No successful result was confirmed.'
+
+
+class Refusal(Exception):
+    pass
+
+
+def clean_environment():
+    return {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/nonexistent',
+            'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
+
+
+def trusted_executable(path):
+    # The cache never authorizes a caller-selected executable or mutable path.
+    if not path.is_absolute() or '..' in path.parts:
+        raise Refusal()
+    for entry in (*reversed(path.parents), path):
+        info = entry.lstat()
+        if info.st_uid != 0 or info.st_mode & 0o022 or stat.S_ISLNK(info.st_mode):
+            raise Refusal()
+        if entry == path:
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not info.st_mode & 0o111:
+                raise Refusal()
+        elif not stat.S_ISDIR(info.st_mode):
+            raise Refusal()
+
+
+def main(argv=None, *, stdout=None):
+    argv = sys.argv[1:] if argv is None else argv
+    stdout = sys.stdout if stdout is None else stdout
+    operation = argv[0] if len(argv) == 1 and argv[0] in OPERATIONS else 'invalid'
+    try:
+        if operation == 'invalid' or os.geteuid() != 0:
+            raise Refusal()
+        trusted_executable(HELPER)
+        trusted_executable(ADMIN)
+        # Replace, not shell out: no root daemon, new socket, caller paths,
+        # stored capability or additional arguments. Payloads remain on stdin,
+        # never in pkexec's command line or logs. admin executes only this
+        # allowlisted operation and retains all existing validation and bounds.
+        os.execve(str(ADMIN), [str(ADMIN), operation], clean_environment())
+        raise Refusal()  # execve cannot return successfully.
+    except (Refusal, OSError, ValueError, TypeError):
+        # Do not disclose filesystem details, input, names or pairing secrets.
+        reply = dict(ok=False, operation=operation, output='', error=UNAVAILABLE)
+        stdout.write(json.dumps(reply, ensure_ascii=True) + '\n')
+        stdout.flush()
+        return 1
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    os.environ.clear()
+    os.environ.update(clean_environment())
+    raise SystemExit(main())

@@ -31,9 +31,9 @@ test('private Android panel scrolls in-window, focuses its heading and consumes 
   fireEvent(view.getByTestId('capture-private-heading'),'layout');fireEvent(view.getByTestId('capture-private-heading'),'layout');
   expect(focus).toHaveBeenCalledTimes(1);expect(focus).toHaveBeenCalledWith(71);
   act(()=>{expect(back()).toBe(true);});expect(close).toHaveBeenCalledTimes(1);
-  view.rerender(<CaptureInWindowDialog title="Pass to Seat 1" onClose={close} dismissible={false} closeLabel="Reveal Seat 1 turn"><Copy>Concealed</Copy></CaptureInWindowDialog>);
+  view.rerender(<CaptureInWindowDialog title="Pass to Player 1" onClose={close} dismissible={false} closeLabel="Reveal Player 1 turn"><Copy>Concealed</Copy></CaptureInWindowDialog>);
   act(()=>{expect(back()).toBe(true);});fireEvent(view.getByTestId('capture-private-dialog'),'accessibilityEscape');expect(close).toHaveBeenCalledTimes(1);
-  fireEvent.press(view.getByRole('button',{name:'Reveal Seat 1 turn'}));expect(close).toHaveBeenCalledTimes(2);
+  fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));expect(close).toHaveBeenCalledTimes(2);
   view.unmount();expect(remove).toHaveBeenCalledTimes(1);expect(back()).toBe(false);expect(close).toHaveBeenCalledTimes(2);
 });
 
@@ -43,8 +43,8 @@ test('an inactive handoff focuses only its own heading when active and stale for
   jest.spyOn(AppState,'addEventListener').mockImplementation((_event,callback)=>{foreground=callback;return {remove};});
   jest.spyOn(require('react-native'),'findNodeHandle').mockReturnValue(72);
   const focus=jest.spyOn(AccessibilityInfo,'setAccessibilityFocus').mockImplementation(()=>{});
-  const view=render(<CaptureInWindowDialog title="Pass to Seat 1" onClose={close} dismissible={false} closeLabel="Reveal Seat 1 turn"><Copy>Concealed</Copy></CaptureInWindowDialog>);
+  const view=render(<CaptureInWindowDialog title="Pass to Player 1" onClose={close} dismissible={false} closeLabel="Reveal Player 1 turn"><Copy>Concealed</Copy></CaptureInWindowDialog>);
   fireEvent(view.getByTestId('capture-private-heading'),'layout');expect(focus).not.toHaveBeenCalled();
-  AppState.currentState='active';act(()=>foreground('active'));expect(focus).toHaveBeenCalledWith(72);expect(close).not.toHaveBeenCalled();expect(view.getByRole('button',{name:'Reveal Seat 1 turn'})).toBeTruthy();
+  AppState.currentState='active';act(()=>foreground('active'));expect(focus).toHaveBeenCalledWith(72);expect(close).not.toHaveBeenCalled();expect(view.getByRole('button',{name:'Reveal Player 1 turn'})).toBeTruthy();
   view.unmount();focus.mockClear();act(()=>foreground('active'));expect(remove).toHaveBeenCalledTimes(1);expect(focus).not.toHaveBeenCalled();expect(close).not.toHaveBeenCalled();
 });

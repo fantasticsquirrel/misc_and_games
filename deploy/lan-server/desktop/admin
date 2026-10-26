@@ -26,7 +26,7 @@ HELPER = Path('/usr/lib/little-game-hub-host/admin')
 BUNDLE = Path('/usr/lib/little-game-hub-host/bundle')
 MANAGER = Path('/usr/local/sbin/little-game-hub')
 Paths = collections.namedtuple('Paths', 'helper bundle manager', defaults=(HELPER, BUNDLE, MANAGER))
-ACTIONS = frozenset(('preview', 'setup', 'repair', 'start', 'stop', 'restart', 'status', 'doctor', 'logs', 'pair', 'devices'))
+ACTIONS = frozenset(('preview', 'setup', 'repair', 'start', 'stop', 'restart', 'status', 'doctor', 'logs', 'pair', 'devices', 'pairing-requests', 'pairing-approve', 'pairing-deny'))
 MAX_INPUT = 16384
 MAX_OUTPUT = 65536
 PROVISION_ACK = 'I_ACKNOWLEDGE_UBUNTU_24_04_OFFICIAL_REPOSITORY_PROVISIONING'
@@ -229,6 +229,58 @@ def validate_devices(value):
     return value
 
 
+def device_timestamp(value):
+    if (type(value) is not str or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z', value)):
+        raise Refusal('Invalid pending request timestamp.')
+    return datetime.fromisoformat(value.replace('Z', '+00:00')).timestamp()
+
+
+PAIRING_ROW_FIELDS = frozenset(('requestId', 'displayName', 'deviceLabel', 'comparisonCode', 'expiresAt'))
+
+
+def validate_pairing_row(value):
+    if type(value) is not dict or set(value) != PAIRING_ROW_FIELDS:
+        raise Refusal('Invalid pending pairing request.')
+    value = dict(value)
+    if (type(value['requestId']) is not str
+            or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', value['requestId'])
+            or type(value['comparisonCode']) is not str or not re.fullmatch(r'[0-9]{6}', value['comparisonCode'])):
+        raise Refusal('Invalid pending request identity or comparison code.')
+    for key, maximum in (('displayName', 40), ('deviceLabel', 64)):
+        text = value[key]
+        if (type(text) is not str or not 1 <= len(text) <= maximum or text != text.strip()
+                or text != unicodedata.normalize('NFKC', text)
+                or any(unicodedata.category(c).startswith('C') for c in text)):
+            raise Refusal('Invalid pending request name.')
+    device_timestamp(value['expiresAt'])
+    return value
+
+
+def parse_pairing_requests(value):
+    if (type(value) is not dict or set(value) != {'schemaVersion', 'observedAt', 'requests'}
+            or type(value['schemaVersion']) is not int or value['schemaVersion'] != 1
+            or type(value['requests']) is not list or len(value['requests']) > 64):
+        raise Refusal('Invalid pending pairing snapshot. Update the host and refresh requests.')
+    observed = device_timestamp(value['observedAt'])
+    if observed > time.time() + 5:
+        raise Refusal('Pending pairing snapshot time is in the future.')
+    rows = [validate_pairing_row(row) for row in value['requests']]
+    if (len({row['requestId'] for row in rows}) != len(rows)
+            or len({row['comparisonCode'] for row in rows}) != len(rows)
+            or any(not observed < device_timestamp(row['expiresAt']) <= observed + 305 for row in rows)):
+        raise Refusal('Pending pairing snapshot is ambiguous or has invalid expiry.')
+    return dict(schemaVersion=1, observedAt=value['observedAt'], requests=rows)
+
+
+def parse_pairing_decision(value, operation):
+    if (type(value) is not dict or set(value) != {'requestId', 'status'}
+            or type(value['requestId']) is not str
+            or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', value['requestId'])
+            or value['status'] != ('approved' if operation == 'pairing-approve' else 'denied')):
+        raise Refusal('The host did not acknowledge the exact pairing decision.')
+    return dict(value)
+
+
 def validate_request(operation, request):
     if operation not in ACTIONS:
         raise Refusal('unsupported operation')
@@ -250,6 +302,10 @@ def validate_request(operation, request):
     elif operation == 'pair':
         if set(request) != {'displayName'} or not text_name(request['displayName']):
             raise Refusal('pair requires normalized, trimmed, non-control displayName (1-64 characters)')
+    elif operation in ('pairing-approve', 'pairing-deny'):
+        if set(request) != {'request'}:
+            raise Refusal('Pairing decision requires one exact pending request.')
+        validate_pairing_row(request['request'])
     elif request:
         raise Refusal(operation + ' accepts only empty stdin or {}')
 
@@ -266,7 +322,7 @@ def bounded(value, limit=MAX_OUTPUT):
     return value if len(value) <= limit else value[:limit - len(marker)] + marker
 
 
-def run_process(argv, *, env, timeout):
+def run_process(argv, *, env, timeout, input_text=None):
     """Drain both pipes with bounded storage; never shell out or log output.
 
     Mutating installer/lifecycle actions have no outer kill deadline. Install
@@ -275,9 +331,21 @@ def run_process(argv, *, env, timeout):
     Read-only commands may be killed on their explicit deadline, never reported
     successful. Output is bounded while the process runs, not just on return.
     """
-    child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    if input_text is not None and (type(input_text) is not str or len(input_text.encode('utf-8')) > 4096):
+        raise Refusal('Pending request input exceeds its bound.')
+    child = subprocess.Popen(argv, stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, env=env, cwd='/', start_new_session=True,
                              close_fds=True)
+    if input_text is not None:
+        try:
+            child.stdin.write(input_text.encode('utf-8'))
+            child.stdin.close()
+        except BrokenPipeError:
+            # Child refusal is reported below from its bounded result.
+            try:
+                child.stdin.close()
+            except BrokenPipeError:
+                pass
     chunks = {'stdout': bytearray(), 'stderr': bytearray()}
     truncated = set()
     deadline = time.monotonic() + timeout if timeout is not None else None
@@ -333,8 +401,11 @@ def handle(operation, request, *, paths=None, runner=None):
     paths = Paths() if paths is None else paths
     runner = run_process if runner is None else runner
 
-    def execute(argv, *, readonly=False):
-        return runner(argv, env=clean_environment(), timeout=(12 if operation == 'devices' else 120) if readonly else None)
+    def execute(argv, *, readonly=False, input_text=None):
+        kwargs = dict(env=clean_environment(), timeout=(12 if operation == 'devices' else 120) if readonly else None)
+        if input_text is not None:
+            kwargs['input_text'] = input_text
+        return runner(argv, **kwargs)
 
     def with_status():
         # The initiating operation already has administrator authorization.
@@ -386,7 +457,21 @@ def handle(operation, request, *, paths=None, runner=None):
             argv = [str(paths.manager), operation]
             if operation == 'pair':
                 argv.append(request['displayName'])
-        result = execute(argv, readonly=operation in ('status', 'doctor', 'logs', 'devices'))
+        request_input = (json.dumps(request['request'], separators=(',', ':'), ensure_ascii=True)
+                         if operation in ('pairing-approve', 'pairing-deny') else None)
+        result = execute(argv, readonly=operation in ('status', 'doctor', 'logs', 'devices', 'pairing-requests'), input_text=request_input)
+        if operation.startswith('pairing-'):
+            if result.returncode != 0 or result.stderr or len(_text(result.stdout).encode('utf-8')) > 64 * 1024:
+                raise Refusal('Pending request check or decision was not verified. Refresh requests before retrying.')
+            parsed = strict_json(result.stdout)
+            if operation == 'pairing-requests':
+                reply['pairingRequests'] = parse_pairing_requests(parsed)
+            else:
+                reply['pairingDecision'] = parse_pairing_decision(parsed, operation)
+                if reply['pairingDecision']['requestId'] != request['request']['requestId']:
+                    raise Refusal('Pairing decision returned a different request identity.')
+            reply['ok'] = True
+            return reply
         if operation == 'devices':
             # Fail closed, without including roster/child diagnostics in the
             # general log/details area. A stopped/old host is not an empty list.
@@ -402,6 +487,9 @@ def handle(operation, request, *, paths=None, runner=None):
         elif operation in ('setup', 'repair', 'start', 'stop', 'restart'):
             return with_status()
     except subprocess.TimeoutExpired as exc:
+        if operation.startswith('pairing-'):
+            reply['error'] = 'Pending request action timed out. Its result is unknown; refresh requests before retrying.'
+            return reply
         if operation == 'devices':
             reply['error'] = 'Device snapshot timed out. Current connections are unknown; refresh Devices to retry.'
             return reply

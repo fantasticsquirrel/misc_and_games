@@ -15,6 +15,61 @@ Administrative approval and deliberate pairing remain necessary. "One-click" her
 
 The phone and server must both support **protocol 3**. Older protocol-1/2 builds cannot be made compatible by re-pairing. A server source merge or package install does not replace the phone APK. See [first-game and recovery help](QUICKSTART.md) for play, Watch mode and interruptions.
 
+## A reusable printed server QR
+
+On the ready host, choose **Printable server QR…**, then **Save printable SVG…**.
+Open that SVG in your usual browser/image viewer and print it. It contains only
+the verified private server address, port and public certificate identity—not a
+pairing password, a Wi-Fi password, a room code, or a credential.
+
+Guests join the same Wi-Fi/LAN, open a game's **Local network → Scan host QR
+code**, review the server and choose **Connect to host**. They enter their name
+and device label and request approval. On the host, choose **Refresh pairing
+requests…**, compare the **six-digit code on that guest's phone** with the exact
+request, then **Approve matching device…**. A name alone is not enough to identify
+the phone. Deny requests you do not recognize. These request-list and decision
+actions keep separate full Ubuntu administrator approval; they do not reuse the
+brief Devices/one-time-code approval described below.
+
+Requests expire after five minutes, and no device credential is created before
+host approval. Only the requesting phone can complete its approved request, once.
+Cancellation attempts to remove an abandoned local credential and cancel the
+host request; server cancellation cannot be guaranteed when the host is
+unreachable. A storage-cleanup failure shows a warning and blocks that exact
+credential in the running app; ask the host operator to review the device before
+retrying. A just-completed request retains a bounded extra five-minute
+cancellation-only window, not extra time to pair. Already paired phones reconnect
+using their saved credentials. The existing five-minute single-use **Pair phone…**
+QR is unchanged. After pairing, enter the game's separate **four-character room
+code**; older saved ten-character room codes still work.
+
+The printed QR is reusable, not literally permanent: it depends on the same
+private IP address, port and server key. Reserve the existing address through your
+normal router administration; the app never changes DHCP, DNS, firewall/router
+settings or certificates. Reprint after an address/port/key change. Certificate
+expiry also prevents connections. Hostnames and mDNS are not supported. Scan
+inside the updated Android app, not the phone's generic Camera app.
+
+This feature needs both the matching updated Android app and host. Normal fresh
+setup/update adds migration `007_pairing_requests.sql` while preserving existing
+games and identities. **The special interrupted test.2/test.4 repair below still
+requires its reviewed six-migration repair package first.** This seven-migration
+candidate refuses that historical repair before mutation; after successful
+historical repair, use the ordinary update flow. Do not delete data or bypass the
+guard to make the new package repair an older interrupted layout.
+
+## Test.6 blank QR / Cairo drawing error
+
+The test.6 graphical package omitted Ubuntu's `python3-gi-cairo` dependency.
+If opening **Pair phone…** leaves a blank QR and reports
+`Couldn't find foreign struct converter for 'cairo.Context'`, close the host
+window, run `sudo apt install python3-gi-cairo`, then reopen the host window and
+request a fresh QR. This installs the GTK/Python drawing bridge (and its
+`python3-cairo` dependency); it does not reset or reinstall the game server,
+erase saves, or require another APK. Do not delete server data to fix this error.
+Corrected packages declare the bridge dependency and use manual pairing rather
+than connecting the QR drawing callback when that bridge is unavailable.
+
 ## Interrupted test.2 setup: preserve first, then repair
 
 The published `little-game-hub-host-v0.1.14-test.2` candidate could start PostgreSQL while the game-server entrypoint exited without starting. Its rollback wrapper could then stop cleanup early, leaving installer-owned files but no `installer-state.json`. Repeating setup reports `fresh install target already exists: /opt/little-game-hub`. Removing/reinstalling the GUI does not remove or repair those separate server files.
@@ -68,7 +123,9 @@ required; local mocked transaction tests are not physical-host proof.
 
 The graphical panel provides Start, Stop, Restart, Refresh/status, Pair a phone, Diagnostics and recent logs. Opening the panel does not silently start, update or reinstall a server. Closing the idle panel does not stop the server. Stop and Restart require confirmation because they affect connected phones; both installed services remain configured for boot startup.
 
-**Refresh** needs no Ubuntu password for the active local desktop session. It exposes only service/readiness status, address, port and the public certificate fingerprint—not pairing credentials or diagnostics. Check host and successful setup/lifecycle operations now include their status readback within the same approval, rather than prompting a second time. Setup, repair, pairing-code generation, Start/Stop/Restart, full Diagnostics and logs still require Ubuntu authorization; no password is saved and no broad passwordless administration is enabled.
+**Refresh** needs no Ubuntu password for the active local desktop session. It exposes only service/readiness status, address, port and the public certificate fingerprint—not pairing credentials or diagnostics. Check host and successful setup/lifecycle operations now include their status readback within the same approval, rather than prompting a second time. Setup, repair, Start/Stop/Restart, full Diagnostics and logs still require separate Ubuntu authorization; no password is saved and no broad passwordless administration is enabled.
+
+**Devices and pairing:** the first Devices refresh or pairing action asks Ubuntu to briefly unlock **both** private device names and one-time pairing-code creation, usually for about five minutes in this host window. Later Devices refreshes and deliberately confirmed **Create one-time code** actions reuse that narrow approval while Ubuntu retains it. The exact duration is controlled by Ubuntu; it is not a permanent password-free pairing permission. Someone controlling the authorized open app can create a code during that window, and locking the screen may not cancel the approval immediately. Other server controls do not reuse this approval. No automatic polling or password prompt is introduced.
 
 If authorization is cancelled, no success is claimed. If an operation fails, the state becomes unknown or reports the actual stopped/partial result; recheck or use Diagnostics. Do not uninstall, remove state or generate replacement keys to work around an error. An update can require time for a stopped-service backup and migration; keep the operation window open until its result is known.
 
@@ -106,7 +163,7 @@ The explicit `deploy/lan-server/test/packaged-runtime.integration.py` gate exerc
 
 Use the host window’s **Devices → Refresh Devices…** to read device/player names,
 pairing state, observed connection/activity and last seen. This private snapshot
-uses the existing Ubuntu administrator prompt; it never polls or prompts in the
+uses the scoped Devices/pairing approval described above; it never polls or prompts in the
 background. The ordinary **Refresh** button remains public-status-only.
 
 Android uses HTTPS polling, so **Recently active** means a successful authenticated

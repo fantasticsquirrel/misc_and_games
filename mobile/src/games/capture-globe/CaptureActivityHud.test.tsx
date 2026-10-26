@@ -1,0 +1,31 @@
+import React from 'react';
+import {fireEvent,render} from '@testing-library/react-native';
+import {CaptureBattleBanner,CaptureFollowButton} from './CaptureActivityHud';
+import type {CaptureBattleResult} from './activity';
+
+const battle:CaptureBattleResult={key:'a',rolls:3,attackerLosses:2,defenderLosses:4,latestActorId:'seat_2',latestFrom:'egypt',latestTo:'north-africa',capturedTerritoryIds:[]};
+test('attack feedback explicitly labels aggregate losses, route and pending occupation without claiming a capture',()=>{
+  const view=render(<CaptureBattleBanner battle={battle} mapId="earth-classic-v1" immersive pendingOccupation={{from:"egypt",to:"north-africa"}} turnActorId="seat_2"/>);
+  const result=view.getByTestId('capture-battle-result');
+  expect(result.props.accessibilityLabel).toContain('across 3 rolls');
+  expect(result.props.accessibilityLabel).toContain('Attackers lost 2  ·  Defenders lost 4');
+  expect(result.props.accessibilityLabel).toContain('Egypt → North Africa');
+  expect(result.props.accessibilityLabel).toContain('Defences cleared — occupy to capture');
+  expect(result.props.accessibilityLiveRegion).toBe('polite');
+  expect(view.getByTestId('capture-battle-overlay').props.pointerEvents).toBe('none');
+});
+test('confirmed occupation stands out and capture-only feedback never invents loss totals',()=>{
+  const view=render(<CaptureBattleBanner battle={{...battle,rolls:0,attackerLosses:0,defenderLosses:0,capturedTerritoryIds:['north-africa']}} mapId="earth-classic-v1"/>);
+  expect(view.getByTestId('capture-battle-result').props.accessibilityLabel).toContain('CAPTURED: North Africa');
+  expect(view.queryByText(/Attackers lost/)).toBeNull();
+  view.rerender(<CaptureBattleBanner battle={null} mapId="earth-classic-v1"/>);
+  expect(view.queryByTestId('capture-battle-result')).toBeNull();
+});
+test('Follow turn indicates enabled and manual-pause states and remains a deliberate toggle',()=>{
+  const onPress=jest.fn(),view=render(<CaptureFollowButton enabled={false} status="off" onPress={onPress}/>);
+  fireEvent.press(view.getByRole('button',{name:'Follow turn'}));expect(onPress).toHaveBeenCalledTimes(1);
+  view.rerender(<CaptureFollowButton enabled status="following" onPress={onPress}/>);
+  expect(view.getByRole('button',{name:'Following turn'}).props.accessibilityState.selected).toBe(true);
+  view.rerender(<CaptureFollowButton enabled={false} status="paused" onPress={onPress}/>);
+  expect(view.getByRole('button',{name:'Follow paused'}).props.accessibilityHint).toContain('manual camera movement');
+});

@@ -260,7 +260,8 @@ class BackendProcessTests(unittest.TestCase):
         self.spawned = []
         def boundary(argv, **kwargs):
             self.assertEqual(argv, (['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/public-status']
-                                    if operation == 'status' else ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/admin', operation]))
+                                    if operation == 'status' else ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/device-admin', operation]
+                                    if operation in ('devices', 'pair') else ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/admin', operation]))
             self.assertNotIn('shell', kwargs)
             for key in ('NODE_OPTIONS', 'PYTHONPATH', 'LGH_INSTALLER_TEST_MODE'):
                 self.assertNotIn(key, kwargs['env'])

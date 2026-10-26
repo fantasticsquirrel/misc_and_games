@@ -369,7 +369,9 @@ test('versioned Earth never reinterprets old 48-territory saves or 50-card decks
 
 test.each([[2,'e9eaba19'],[3,'2b9f0882'],[8,'c9d70480']] as const)('legacy globe %i-seat seeded state preserves its pre-Earth fingerprint', (count,expected)=>{
   const state=create(count,71,'globe');let fingerprint=2166136261;
-  for(const character of JSON.stringify(state)){fingerprint^=character.charCodeAt(0);fingerprint=Math.imul(fingerprint,16777619);}
+  // Private AI metadata is additive; the historical board/cards/dice stream must remain identical.
+  const {aiPersonalities: _personalities,...legacyState}=state;
+  for(const character of JSON.stringify(legacyState)){fingerprint^=character.charCodeAt(0);fingerprint=Math.imul(fingerprint,16777619);}
   expect((fingerprint>>>0).toString(16)).toBe(expected);
   const omitted=createCaptureGame({seed:71},state.players.map(player=>player.actorId),{random});expect(omitted).toEqual(state);
 });

@@ -271,23 +271,23 @@ test('expired room code remains a clear rejection without an automatic reconnect
   await jest.advanceTimersByTimeAsync(1000); expect(h.request).toHaveBeenCalledTimes(count); expect(h.client.getSnapshot()).toMatchObject({ connectivity: 'connected', error: expect.stringMatching(/expired/), stage: 'home' });
 });
 
-function hosting(h: ReturnType<typeof harness>) {
+function hosting(h: ReturnType<typeof harness>, roomCode = 'ABCDEFGHJK') {
   const original = room();
   h.state.room = { ...original, hostPlayerId: PLAYER,
     members: original.members.filter(member => member.role !== 'viewer').map(member => member.role === 'host' ? { ...member, playerId: PLAYER } : member),
     seats: original.seats.map(seat => seat.playerId === HOST ? { ...seat, playerId: PLAYER } : seat),
   };
   h.state.match = { ...spectator(), viewer: { kind: 'actor', actorId: 'seat_1' } };
-  h.state.intercept = input => input.path === '/v1/rooms' && input.method === 'POST' ? Promise.resolve(ok({ room: h.state.room, roomCode: 'ABCDEFGHJK' }))
+  h.state.intercept = input => input.path === '/v1/rooms' && input.method === 'POST' ? Promise.resolve(ok({ room: h.state.room, roomCode }))
     : input.path === `/v1/rooms/${ROOM}/start` ? Promise.resolve(ok({ matchId: MATCH })) : null;
 }
 
-test('the host-created invite code survives only the same-room match transition', async () => {
-  const h = harness(); hosting(h); await h.connect(); await h.client.createRoom(); expect(h.client.getSnapshot().roomCode).toBe('ABCDEFGHJK');
-  await h.client.startMatch(); expect(h.client.getSnapshot()).toMatchObject({ stage: 'match', roomCode: 'ABCDEFGHJK', room: { id: ROOM, hostPlayerId: PLAYER } });
-  h.client.pause(); await h.client.resume(); expect(h.client.getSnapshot().roomCode).toBe('ABCDEFGHJK');
+test.each(['AB23', 'ABCDEFGHJK'])('the %s host invite survives only the same-room match transition', async roomCode => {
+  const h = harness(); hosting(h, roomCode); await h.connect(); await h.client.createRoom(); expect(h.client.getSnapshot().roomCode).toBe(roomCode);
+  await h.client.startMatch(); expect(h.client.getSnapshot()).toMatchObject({ stage: 'match', roomCode, room: { id: ROOM, hostPlayerId: PLAYER } });
+  h.client.pause(); await h.client.resume(); expect(h.client.getSnapshot().roomCode).toBe(roomCode);
   h.client.leaveScreen(); expect(h.client.getSnapshot().roomCode).toBeNull(); h.state.room = { ...room(), status: 'started', matchId: MATCH }; h.state.match = spectator();
-  await h.client.watchRoom('ABCDEFGHJK'); expect(h.client.getSnapshot()).toMatchObject({ stage: 'match', roomCode: null, match: { viewer: { kind: 'spectator' } } });
+  await h.client.watchRoom(roomCode); expect(h.client.getSnapshot()).toMatchObject({ stage: 'match', roomCode: null, match: { viewer: { kind: 'spectator' } } });
 });
 
 test('opening a different room match clears the previously displayed host invite code', async () => {
@@ -297,8 +297,8 @@ test('opening a different room match clears the previously displayed host invite
   await h.client.openMatch(REMATCH); expect(h.client.getSnapshot()).toMatchObject({ roomCode: null, room: null, match: { matchId: REMATCH } });
 });
 
-test('a room-creation reply cannot reveal a host invite code to a nonhost identity', async () => {
-  const h = harness(); await h.connect(); h.state.intercept = input => input.path === '/v1/rooms' && input.method === 'POST' ? Promise.resolve(ok({ room: room(), roomCode: 'ABCDEFGHJK' })) : null;
+test.each(['AB23', 'ABCDEFGHJK'])('a %s room-creation reply cannot reveal a host invite to a nonhost identity', async roomCode => {
+  const h = harness(); await h.connect(); h.state.intercept = input => input.path === '/v1/rooms' && input.method === 'POST' ? Promise.resolve(ok({ room: room(), roomCode })) : null;
   await expect(h.client.createRoom()).rejects.toMatchObject({ code: 'invalid-room-response' }); expect(h.client.getSnapshot().roomCode).toBeNull(); expect(h.client.getSnapshot().room).toBeNull();
 });
 
@@ -331,4 +331,41 @@ test('viewing revocation still exits immediately when discovery is temporarily u
   const reads = h.request.mock.calls.filter(([input]) => input.path.startsWith(`/v1/matches/${MATCH}?`)).length;
   await jest.advanceTimersByTimeAsync(100); expect(h.request.mock.calls.filter(([input]) => input.path.startsWith(`/v1/matches/${MATCH}?`))).toHaveLength(reads);
   h.state.intercept = null; await jest.advanceTimersByTimeAsync(100); expect(h.client.getSnapshot().connectivity).toBe('connected'); expect(jest.getTimerCount()).toBe(0);
+});
+
+
+test.each([' ab23\n', ' abcdefghjk\n'])('room entry normalizes %j and still sends the paired session', async input => {
+  const h = harness(); await h.connect(); await h.client.watchRoom(input);
+  expect(h.request.mock.calls.find(([request]) => request.path === '/v1/rooms/join')?.[0]).toMatchObject({
+    token: credentials.sessionToken, body: { roomCode: input.trim().toUpperCase(), mode: 'viewer' },
+  });
+  expect(h.client.getSnapshot()).toMatchObject({ stage: 'lobby', roomCode: null });
+  expect(h.client.getSnapshot().room?.members.find(member => member.playerId === PLAYER)?.role).toBe('viewer');
+});
+
+test.each(['ABC', 'ABCDE', 'AB 2', 'AB01', 'ABIO', 'ＡＢ２３', 'abß', 'abı2'])('malformed room entry %j is rejected before sending a join', async input => {
+  const h = harness(); await h.connect();
+  await expect(h.client.watchRoom(input)).rejects.toMatchObject({ code: 'invalid-room-code' });
+  expect(h.request.mock.calls.some(([request]) => request.path === '/v1/rooms/join')).toBe(false);
+  expect(h.client.getSnapshot()).toMatchObject({ stage: 'home', roomCode: null, error: expect.stringMatching(/code was not accepted/) });
+});
+
+test.each(['abc2', ' AB23 ', 'ABC', 'ABCDE', 'AB01', 'ABCDEFGH234'])('malformed creation code %j is never displayed', async roomCode => {
+  const h = harness(); hosting(h, roomCode); await h.connect();
+  await expect(h.client.createRoom()).rejects.toMatchObject({ code: 'invalid-room-response' });
+  expect(h.client.getSnapshot()).toMatchObject({ stage: 'home', roomCode: null, room: null });
+});
+
+test('bounded room-code allocation failure gives actionable retry guidance without losing pairing or creating a phantom room', async () => {
+  const h = harness(); hosting(h, 'AB23'); await h.connect();
+  const success = h.state.intercept;
+  h.state.intercept = input => input.path === '/v1/rooms' && input.method === 'POST'
+    ? Promise.resolve({ status: 503, body: { error: { code: 'room-code-unavailable' } } }) : success?.(input) ?? null;
+  await expect(h.client.createRoom()).rejects.toMatchObject({ code: 'room-code-unavailable' });
+  expect(h.client.getSnapshot()).toMatchObject({ stage: 'home', room: null, roomCode: null, connectivity: 'connected',
+    identity: { playerId: PLAYER }, error: 'The server could not allocate a room code. Please try creating the room again.' });
+  h.state.intercept = success;
+  await h.client.createRoom();
+  expect(h.client.getSnapshot()).toMatchObject({ stage: 'lobby', roomCode: 'AB23', error: null });
+  expect(h.request.mock.calls.filter(([input]) => input.path === '/v1/pairings/redeem')).toHaveLength(1);
 });
