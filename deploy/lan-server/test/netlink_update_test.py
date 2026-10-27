@@ -37,6 +37,7 @@ release_migration_hash() { printf 'ledger\n'; }
 install_release() { mkdir -p "$RELEASES_DIR/$1"; }
 assert_historical_migrations_unchanged() { :; }
 validate_preserved_config() { :; }; verify_database_ledger() { :; }
+require_update_database_running() { :; }
 stop_and_verify_owned_services() { printf 'stop-both\n' >>"$ACTION_LOG"; }
 wait_for_database() { :; }; apply_migrations() { :; }
 switch_release() { printf 'switch %s\n' "$1" >>"$ACTION_LOG"; }

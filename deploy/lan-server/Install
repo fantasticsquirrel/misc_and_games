@@ -1289,10 +1289,21 @@ wait_for_database() {
   if (( TEST_MODE == 1 )); then mkdir -p -- "$SOCKET_DIR"; chmod 0770 "$SOCKET_DIR"; return 0; fi
   local attempt
   for attempt in {1..50}; do
-    if run_as_db timeout --signal=TERM --kill-after=2s 2s "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$DB_USER" --dbname=postgres -Atqc 'SELECT 1' >/dev/null 2>&1; then return; fi
+    # A bare return from an EXIT trap can inherit the failed update's status.
+    if run_as_db timeout --signal=TERM --kill-after=2s 2s "$PG_BIN/psql" -X --no-password --host="$SOCKET_DIR" --port="$DB_PORT" --username="$DB_USER" --dbname=postgres -Atqc 'SELECT 1' >/dev/null 2>&1; then return 0; fi
     sleep 0.2
   done
   return 1
+}
+
+require_update_database_running() {
+  local state
+  state=$(service_command show --property=ActiveState --value little-game-hub-db.service) \
+    || die 'cannot inspect the existing database service; run status/logs before updating. No candidate release or database snapshot was created'
+  [[ $state == active ]] \
+    || die 'update requires the existing database to be running. Use Start server in the host panel, then retry Update. No candidate release or database snapshot was created'
+  wait_for_database \
+    || die 'the existing database service is active but not ready; run Diagnostics/logs before updating. No candidate release or database snapshot was created'
 }
 
 provision_application_database() {
@@ -1509,9 +1520,11 @@ rollback_update() {
   cleanup_new_release_temp
   if (( ROLLBACK_MANAGEMENT_BACKUP_READY == 0 )); then
     if (( ROLLBACK_NEW_RELEASE_CREATED == 1 )) && [[ -n $ROLLBACK_NEW_RELEASE && -f $RELEASES_DIR/$ROLLBACK_NEW_RELEASE/.installer-owner ]]; then
-      safe_remove_tree "$RELEASES_DIR/$ROLLBACK_NEW_RELEASE" .installer-owner || true
+      safe_remove_tree "$RELEASES_DIR/$ROLLBACK_NEW_RELEASE" .installer-owner || return 1
     fi
-    return
+    # Nothing was snapshotted or switched. Successful cleanup must not inherit
+    # the failed operation's status from the EXIT trap.
+    return 0
   fi
   warn 'update failed; attempting a verified-stop rollback of cluster and management state'
   if ! stop_and_verify_owned_services; then
@@ -1656,6 +1669,9 @@ perform_update() {
     note "Release $release_id is already installed; credentials and data were unchanged."
     return
   fi
+  # Refuse a stopped/unready database before installing any candidate or taking
+  # a snapshot. Do not silently start a host the operator intentionally stopped.
+  require_update_database_running
   ROLLBACK_NEW_RELEASE=$release_id
   install_release "$release_id"
   assert_historical_migrations_unchanged "$old_release" "$release"

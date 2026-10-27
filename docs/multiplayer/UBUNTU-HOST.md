@@ -133,6 +133,18 @@ If authorization is cancelled, no success is claimed. If an operation fails, the
 
 Install the new GUI package without uninstalling the old server. Its first-run review detects the installer-owned existing release. An approved update uses the original stopped-service backup/migration/rollback transaction, keeping the database, matches, credentials, TLS identity and configuration. A changed host/network or preserved-data uninstall still requires the existing recovery procedure; there is no destructive force/reinstall shortcut.
 
+Before choosing **Update host**, leave the existing server running. If you used
+**Stop server**, use **Start server** first. Update checks that the private
+database is running and ready before installing a candidate release or taking a
+snapshot; it does not silently start a stopped host. An inactive or unready
+database produces an actionable refusal, not an attempted migration. If the
+database is active but not ready, use Diagnostics/logs rather than repeating
+Update. The update itself still stops both services for its consistent backup.
+
+If an update fails later and reports that rollback is incomplete, preserve the
+reported recovery material and inspect status/logs before doing anything else.
+Do not uninstall, remove state or retry repeatedly to work around that warning.
+
 If an old per-user terminal shortcut still appears, open the distinct **Little Game Hub Host Setup** entry and use its old-launcher replacement action. The new entry has a different desktop ID and cannot be shadowed by the legacy one. Only the exact known legacy template is eligible for removal; unfamiliar or unsafe user files remain untouched. The advanced terminal launcher and management command remain available for recovery.
 
 The [download/version index](../../installers/lan/README.md) now marks the old Chess/Checkers tarball and the October 18 protocol-3 test pair as historical, instead of directing new hosts to an obsolete archive. Historical published assets are not deleted or renamed. The October 18 server bundles Node 22.23.3; current source bundles the checksum-verified 22.23.4 runtime.
