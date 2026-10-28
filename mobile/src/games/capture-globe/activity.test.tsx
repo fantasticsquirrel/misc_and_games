@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook } from '@testing-library/react-native';
-import { captureActivityBatch, useCaptureActivity, type CaptureActivityEvent, type CaptureActivityObservation } from './activity';
+import { captureActivityBatch, captureFollowTargets, captureAiVisualDelay, CAPTURE_FOLLOW_STEP_MS, CAPTURE_FOLLOW_MAX_TARGETS, useCaptureActivity, type CaptureActivityEvent, type CaptureActivityObservation } from './activity';
 
 const roll=(revision:number,ordinal=0,from='alaska',to='alberta'):CaptureActivityEvent=>({revision,ordinal,event:{type:'battle.rolled',actorId:'seat_2',from,to,attackerDice:[6,3],defenderDice:[5,4],attackerLosses:1,defenderLosses:1}});
 const deploy=(revision:number,territoryId='egypt'):CaptureActivityEvent=>({revision,ordinal:0,event:{type:'troops.deployed',actorId:'seat_2',territoryId,troops:3}});
@@ -135,11 +135,11 @@ test('hidden panel time does not consume the attack result reading window',()=>{
   act(()=>jest.advanceTimersByTime(1));expect(view.result.current.battle).toBeNull();
 });
 
-test('disconnect/reconnect seeds a new baseline and requires an explicit follow restart',()=>{
+test('disconnect/reconnect seeds a new baseline and preserves explicit player follow intent',()=>{
   const view=setup();act(()=>view.result.current.toggleFollow());view.rerender(observation({revision:1,events:[roll(1)]}));
-  view.rerender(observation({revision:2,events:[roll(2)],live:false}));expect(view.result.current.battle).toBeNull();expect(view.result.current.followStatus).toBe('off');
+  view.rerender(observation({revision:2,events:[roll(2)],live:false}));expect(view.result.current.battle).toBeNull();expect(view.result.current.followStatus).toBe('following');
   view.rerender(observation({revision:5,events:[roll(3),roll(4),roll(5)],live:true}));expect(view.result.current.battle).toBeNull();expect(view.result.current.cameraRequest).toBeNull();
-  view.rerender(observation({revision:6,events:[roll(5),roll(6)]}));expect(view.result.current.battle?.rolls).toBe(1);expect(view.result.current.cameraRequest).toBeNull();
+  view.rerender(observation({revision:6,events:[roll(5),roll(6)]}));expect(view.result.current.battle?.rolls).toBe(1);expect(view.result.current.cameraRequest?.key).toBe('match:seat_1:6:0');
 });
 
 test('match/viewer identity replacement drops queued feedback and follow without replaying new identity history',()=>{
@@ -186,4 +186,74 @@ test('changing to a viewer identity applies its default once, while match end cl
   view.rerender({...viewer,eligibleFollow:false,revision:11});expect(view.result.current.followEnabled).toBe(false);
   view.rerender({...viewer,revision:12});expect(view.result.current.followEnabled).toBe(false);
   view.rerender({...viewer,identity:'new-match:viewer',revision:0,events:[]});expect(view.result.current.followEnabled).toBe(true);
+});
+
+
+test('follow stays enabled across other-player turns and manual pan pauses until next turn, with explicit off always available',()=>{
+  const view=setup();act(()=>view.result.current.toggleFollow());
+  view.rerender(observation({revision:1,events:[deploy(1)]}));
+  act(()=>view.result.current.cancelFollow());
+  expect(view.result.current.followEnabled).toBe(true);expect(view.result.current.followStatus).toBe('paused');
+  view.rerender(observation({revision:2,events:[deploy(2)]}));expect(view.result.current.cameraRequest).toBeNull();
+  const turn={revision:3,ordinal:0,event:{type:'turn.started',actorId:'seat_3',turnNumber:3}};
+  view.rerender(observation({revision:3,events:[turn,{...deploy(3),ordinal:1}]}));
+  expect(view.result.current.followEnabled).toBe(true);expect(view.result.current.followStatus).toBe('following');
+  expect(view.result.current.cameraRequest?.key).toBe('match:seat_1:3:1');
+  act(()=>view.result.current.cancelFollow());act(()=>view.result.current.toggleFollow());
+  expect(view.result.current.followStatus).toBe('off');
+  view.rerender(observation({revision:4,events:[{...turn,revision:4,event:{...turn.event,turnNumber:4}},deploy(4)]}));
+  expect(view.result.current.followEnabled).toBe(false);
+});
+
+test('batched confirmed actions form a bounded chronological paced itinerary, ending at newest target',()=>{
+  const view=setup();act(()=>view.result.current.toggleFollow());
+  const events=Array.from({length:70},(_,ordinal)=>({...deploy(1,`territory_${ordinal}`),ordinal}));
+  const targets=captureFollowTargets(events,'m');expect(targets).toHaveLength(CAPTURE_FOLLOW_MAX_TARGETS);
+  expect(targets[0]?.territoryIds).toEqual(['territory_54']);expect(targets[15]?.territoryIds).toEqual(['territory_69']);
+  view.rerender(observation({revision:1,events}));expect(view.result.current.cameraRequest?.territoryIds).toEqual(['territory_54']);
+  act(()=>jest.advanceTimersByTime(CAPTURE_FOLLOW_STEP_MS-1));expect(view.result.current.cameraRequest?.territoryIds).toEqual(['territory_54']);
+  act(()=>jest.advanceTimersByTime(1));expect(view.result.current.cameraRequest?.territoryIds).toEqual(['territory_55']);
+  for(let index=0;index<14;index++)act(()=>jest.advanceTimersByTime(CAPTURE_FOLLOW_STEP_MS));
+  expect(view.result.current.cameraRequest?.territoryIds).toEqual(['territory_69']);
+  view.rerender(observation({revision:2,eligibleFollow:false}));act(()=>jest.advanceTimersByTime(5000));expect(view.result.current.cameraRequest).toBeNull();
+});
+
+test('paced camera deduplicates adjacent routes and supports only valid public fortification',()=>{
+  expect(captureFollowTargets([roll(1),roll(1,1),capture(1,2)],'m')).toHaveLength(1);
+  expect(captureFollowTargets([{revision:1,ordinal:0,event:{type:'fortified',actorId:'s',from:'a',to:'b',troops:2}}],'m')[0]?.territoryIds).toEqual(['a','b']);
+  const view=setup();act(()=>view.result.current.toggleFollow());
+  view.rerender(observation({revision:1,events:[{revision:1,ordinal:0,event:{type:'fortified',actorId:'s',from:'a',to:'b',troops:2}}]}));
+  expect(view.result.current.cameraRequest?.territoryIds).toEqual(['a','b']);expect(view.result.current.battle).toBeNull();
+  expect(captureAiVisualDelay([roll(1).event])).toBe(220);expect(captureAiVisualDelay([{type:'phase.changed'}])).toBe(80);
+});
+
+test('opening a panel collapses an existing camera itinerary and pan cancels queued movements without disabling intent',()=>{
+  const view=setup();act(()=>view.result.current.toggleFollow());
+  const events=[deploy(1,'a'),{...deploy(1,'b'),ordinal:1},{...deploy(1,'c'),ordinal:2}];
+  view.rerender(observation({revision:1,events}));expect(view.result.current.cameraRequest?.territoryIds).toEqual(['a']);
+  view.rerender(observation({revision:1,events,blocked:true}));act(()=>jest.advanceTimersByTime(5000));expect(view.result.current.cameraRequest).toBeNull();
+  view.rerender(observation({revision:1,events}));expect(view.result.current.cameraRequest?.territoryIds).toEqual(['c']);
+  view.rerender(observation({revision:2,events:events.map(e=>({...e,revision:2}))}));
+  act(()=>view.result.current.cancelFollow());act(()=>jest.advanceTimersByTime(5000));
+  expect(view.result.current.followEnabled).toBe(true);expect(view.result.current.cameraRequest).toBeNull();
+});
+
+test('latest actual faces survive same-route occupation but never attach to an unrelated capture',()=>{
+  const first=roll(1),original=(first.event as {attackerDice:number[]}).attackerDice;
+  const result=captureActivityBatch([first,capture(2)],'m').battle!;
+  expect(result.latestAttackerDice).toEqual([6,3]);expect(result.latestDefenderDice).toEqual([5,4]);
+  expect(result.latestAttackerDice).not.toBe(original);
+  const elsewhere=captureActivityBatch([first,capture(2,0,'egypt')],'m').battle!;
+  expect(elsewhere.latestAttackerDice).toBeUndefined();expect(elsewhere.latestDefenderDice).toBeUndefined();
+  const newer={...roll(2),event:{...roll(2).event as object,attackerDice:[5,5,1],defenderDice:[6,2]}};
+  expect(captureActivityBatch([first,newer],'m').battle).toMatchObject({rolls:2,latestAttackerDice:[5,5,1],latestDefenderDice:[6,2]});
+});
+test('legacy loss-only receipts have no invented dice and malformed partial faces are rejected',()=>{
+  const event={...roll(1).event as Record<string,unknown>};delete event.attackerDice;delete event.defenderDice;
+  const result=captureActivityBatch([{revision:1,ordinal:0,event}],'m').battle;
+  expect(result).toMatchObject({rolls:1,attackerLosses:1,defenderLosses:1});
+  expect(result?.latestAttackerDice).toBeUndefined();expect(result?.latestDefenderDice).toBeUndefined();
+  for(const changed of [{attackerDice:[6]}, {attackerLosses:3}, {defenderLosses:-1}]){
+    expect(captureActivityBatch([{revision:1,ordinal:0,event:{...event,...changed}}],'m').battle).toBeNull();
+  }
 });

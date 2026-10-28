@@ -1,0 +1,51 @@
+import React, {useState} from 'react';
+import { StyleSheet } from 'react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
+import { createCaptureGame, getCaptureMap } from '@little-game-hub/game-capture-globe';
+import { GlobeMap } from './GlobeMap';
+import { territoryPopupLayout, TERRITORY_ACTION_SIZE } from './territoryPopupLayout';
+const players=['seat_1','seat_2','seat_3'],state=createCaptureGame({mapId:'archipelago',seed:23},players,{random:{integer:()=>23}}),map=getCaptureMap('archipelago'),id=map.territories[0]!.id;
+const common={mapId:'archipelago' as const,territories:state.territories,players,onTerritory:jest.fn(),selected:id,actionTerritoryId:id,onTerritoryAction:jest.fn()};
+const layout=(view:ReturnType<typeof render>)=>act(()=>view.getByTestId('capture-map').props.onLayout({nativeEvent:{layout:{width:600,height:360}}}));
+test('fresh territory tap exposes only supplied legal action; choosing it never dispatches a territory move',()=>{
+ const view=render(<GlobeMap {...common} territoryActions={['deploy']}/>);layout(view);
+ expect(view.queryByTestId('capture-territory-actions')).toBeNull();
+ fireEvent.press(view.getByTestId(`territory-${id}`));
+ const button=view.getByTestId('capture-territory-action-deploy');expect(StyleSheet.flatten(button.props.style)).toMatchObject({width:76,height:64});
+ expect(view.queryByTestId('capture-territory-action-attack')).toBeNull();expect(common.onTerritoryAction).not.toHaveBeenCalled();
+ fireEvent.press(button);expect(common.onTerritoryAction).toHaveBeenCalledWith('deploy');expect(view.queryByTestId('capture-territory-actions')).toBeNull();
+});
+test('batched parent source selection opens a popup, and empty map, zoom and controls dismiss it',()=>{
+ function Harness(){const [source,setSource]=useState<string|null>(null);return <GlobeMap {...common} selected={source} actionTerritoryId={source} territoryActions={source?['attack']:[]} onTerritory={setSource}/>;}
+ const view=render(<Harness/>);layout(view);
+ const tap=()=>fireEvent.press(view.getByTestId(`territory-${id}`));
+ tap();expect(view.getByTestId('capture-territory-actions')).toBeTruthy();
+ fireEvent.press(view.getByTestId('capture-map-empty-space'));expect(view.queryByTestId('capture-territory-actions')).toBeNull();
+ tap();fireEvent.press(view.getByRole('button',{name:'Zoom in'}));expect(view.queryByTestId('capture-territory-actions')).toBeNull();
+ tap();fireEvent.press(view.getByRole('button',{name:'Regions view'}));expect(view.queryByTestId('capture-territory-actions')).toBeNull();tap();fireEvent.press(view.getByRole('button',{name:'Regions'}));expect(view.queryByTestId('capture-territory-actions')).toBeNull();
+});
+test('lost legality, disabled state and inspecting another territory prevent stale popup actions',()=>{
+ const view=render(<GlobeMap {...common} territoryActions={['fortify']}/>);layout(view);fireEvent.press(view.getByTestId(`territory-${id}`));
+ view.rerender(<GlobeMap {...common} territoryActions={[]}/>);expect(view.queryByTestId('capture-territory-actions')).toBeNull();
+ view.rerender(<GlobeMap {...common} territoryActions={['fortify']}/>);expect(view.queryByTestId('capture-territory-actions')).toBeNull();
+ fireEvent.press(view.getByTestId(`territory-${id}`));view.rerender(<GlobeMap {...common} territoryActions={['fortify']} disabled/>);expect(view.queryByTestId('capture-territory-actions')).toBeNull();
+ view.rerender(<GlobeMap {...common} territoryActions={['fortify']}/>);fireEvent.press(view.getByTestId(`territory-${id}`));fireEvent.press(view.getByTestId(`territory-${map.territories[1]!.id}`));expect(view.queryByTestId('capture-territory-actions')).toBeNull();
+});
+test('portrait and landscape edge positions stay on screen without covering troop marker',()=>{
+ for(const viewport of [{width:320,height:520},{width:640,height:210}])for(const x of [0,10,viewport.width/2,viewport.width-10,viewport.width])for(const y of [0,10,viewport.height/2,viewport.height-10,viewport.height]){
+  const positions=territoryPopupLayout({x,y},viewport,1);expect(positions).not.toBeNull();
+  for(const p of positions!){expect(p.left).toBeGreaterThanOrEqual(6);expect(p.top).toBeGreaterThanOrEqual(6);expect(p.left+TERRITORY_ACTION_SIZE.width).toBeLessThanOrEqual(viewport.width-6);expect(p.top+TERRITORY_ACTION_SIZE.height).toBeLessThanOrEqual(viewport.height-6);expect(p.left>=x+28||p.left+76<=x-28||p.top>=y+28||p.top+64<=y-28).toBe(true);}
+ }
+ expect(territoryPopupLayout({x:20,y:20},{width:40,height:40},1)).toBeNull();
+});
+
+test('dismissed and stale legality callbacks cannot dispatch, including rapid repeated activation',()=>{
+ const pressCallback=()=>{let node=view.getByTestId('capture-territory-action-deploy');while(!node.props.onPress&&node.parent)node=node.parent;return node.props.onPress as ()=>void;};
+ const action=jest.fn(),view=render(<GlobeMap {...common} onTerritoryAction={action} territoryActions={['deploy']}/>);layout(view);
+ fireEvent.press(view.getByTestId(`territory-${id}`));const oldPress=pressCallback();
+ fireEvent.press(view.getByTestId('capture-map-empty-space'));act(()=>oldPress());expect(action).not.toHaveBeenCalled();
+ fireEvent.press(view.getByTestId(`territory-${id}`));const newPress=pressCallback();
+ act(()=>{newPress();newPress();});expect(action).toHaveBeenCalledTimes(1);
+ fireEvent.press(view.getByTestId(`territory-${id}`));const stale=pressCallback();
+ view.rerender(<GlobeMap {...common} onTerritoryAction={action} territoryActions={[]}/>);act(()=>stale());expect(action).toHaveBeenCalledTimes(1);
+});

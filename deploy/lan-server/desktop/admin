@@ -402,7 +402,7 @@ def handle(operation, request, *, paths=None, runner=None):
     runner = run_process if runner is None else runner
 
     def execute(argv, *, readonly=False, input_text=None):
-        kwargs = dict(env=clean_environment(), timeout=(12 if operation == 'devices' else 120) if readonly else None)
+        kwargs = dict(env=clean_environment(), timeout=(12 if operation in ('devices', 'pairing-requests') else 120) if readonly else None)
         if input_text is not None:
             kwargs['input_text'] = input_text
         return runner(argv, **kwargs)

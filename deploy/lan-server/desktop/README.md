@@ -81,8 +81,12 @@ code**, and requests approval with their name and device label. Use **Refresh
 pairing requests…** and compare the **six-digit comparison code on that guest's
 phone** with the exact request shown on the host. A name by itself is not device
 identity. Choose **Approve matching device…** only when they match, or deny the
-request. Each request check and decision retains the full Ubuntu administrator
-authorization prompt; nothing polls, approves, or generates credentials silently.
+request. In the graphical host app, refreshing Devices and pending requests is
+read-only and password-free for the active local desktop user. Anyone using that
+unlocked desktop can see the names and comparison codes. Approve/Deny and
+one-time code creation still require separate authorization; a list refresh
+never grants pairing authority. The terminal fallback retains its normal sudo
+policy. Nothing polls, approves, or generates credentials silently.
 Requests expire after five minutes. Only the requesting device can complete an
 approved request; a photographed printout grants no lasting access. Already
 paired devices use their existing saved credentials. The old five-minute,

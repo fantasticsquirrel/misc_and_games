@@ -133,8 +133,8 @@ class DevicesAuthorizationTests(unittest.TestCase):
         with patch.object(admin.os, 'geteuid', return_value=0), patch.object(admin, 'validate_paths'):
             return admin.handle('devices', {} if request is None else request, runner=runner)
 
-    def test_devices_uses_scoped_device_action_not_public_status(self):
-        self.assertEqual(gui.admin_argv('devices'), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/device-admin', 'devices'])
+    def test_devices_uses_local_read_action_not_public_status(self):
+        self.assertEqual(gui.admin_argv('devices'), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/local-view', 'devices'])
         self.assertEqual(gui.admin_argv('status'), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/public-status'])
         result = self.handle()
         self.assertTrue(result['ok'])

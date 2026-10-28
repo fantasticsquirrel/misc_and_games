@@ -14,7 +14,24 @@ Deliver the resulting `.deb` plus checksum. It contains the root-owned complete 
 
 **Fewer Ubuntu password prompts:** an authorized check/setup/server-control operation includes its status readback in the same helper invocation, not a second authorization. **Refresh** has a separate fixed-path, read-only polkit helper available without a password only to active local desktop sessions. It returns validated service/readiness states, the private-LAN address/port and public certificate fingerprint—never raw diagnostics, pairing codes, keys or arbitrary files. Inactive/non-local sessions are denied by default. Setup, update, repair, start/stop/restart, full diagnostics and logs retain separate administrator authorization. No password is saved and no sudoers/root-shell permission is added. The legacy terminal panel retains normal `sudo` policy.
 
-**Devices and pairing share one brief approval:** a separate fixed-path `device-admin` helper accepts only `devices` and `pair`, then delegates to the existing strictly validated admin helper. Its dedicated polkit action uses `auth_admin_keep`; the general management action remains `auth_admin`. The first Devices refresh or pairing action explicitly authorizes both private roster access and one-time pairing-code creation for a short Ubuntu-controlled period (usually about five minutes in the same host process). Each code still requires the deliberate **Create one-time code** action and retains its existing single-use expiry. There is no application-managed password/token cache, new root daemon, additional socket or broader control permission. Someone controlling the authorized open app can create a pairing code during that window; screen locking or session inactivity may not cancel the retained approval immediately. New authorization is restricted to active local sessions; do not interpret that as immediate revocation of a retained grant. Polkit owns expiration, so the UI does not promise an exact countdown or silently refresh an expired approval.
+**Read-only Devices and pairing-request refreshes:** a separate fixed-path `local-view` helper accepts exactly `devices` and `pairing-requests`, requires empty input, and returns only strictly validated name/activity/request snapshots. Its own polkit action permits active local desktop sessions without a password and denies inactive/non-local sessions by default. Anyone using the unlocked local desktop can see device/player names and pending six-digit comparison codes; these are not request proofs or credentials and cannot approve a guest. This does not widen the existing six-field `public-status` helper. No raw diagnostics, credentials, keys, caller-selected paths, general commands or mutation operations are exposed. Both input and child execution/output are bounded, and errors are generic.
+
+**Pairing authority stays separate:** guest Approve/Deny, setup, server controls and diagnostics retain the existing full `auth_admin` action. One-time code creation still uses the existing narrow `device-admin` action with `auth_admin_keep`; its legacy authorized `devices` operation remains compatible, but GUI refreshes no longer use or grant that authorization. Ubuntu may retain code-creation approval briefly (usually about five minutes in the same host process); the app does not guarantee retention. Someone controlling that authorized window can create a pairing code during the retained grant, and screen locking may not cancel it immediately. Every code still requires the deliberate **Create one-time code** action and keeps its existing single-use expiry. There is no application-managed password/token cache, new root daemon, additional socket, automatic polling or sudoers change.
+
+Source validation for this local-view change (2026-10-27) uses synthetic schema,
+pipe, deadline, path and routing tests. It does not establish actual Ubuntu
+polkit session classification, prompt behavior, installed GUI operation or a
+live host read. Package-building tests and package/release creation are held
+until separately requested; metadata/identity wiring is checked statically.
+The existing privileged PostgreSQL/systemd and physical-phone gates remain.
+
+The new helper bounds input and output writes to five seconds each and its
+immediate admin child to 30 seconds. Both read operations use the admin's
+12-second manager deadline. This is not a 30-second whole-process-tree promise:
+existing GNU `timeout` descendants can use separate process groups and retain
+their own bounds (120 seconds plus five-second kill grace for `systemctl`, or
+eight seconds plus two-second kill grace for the private read CLI). No installer
+or mutating-operation timeout behavior is changed.
 
 **Paired upgrade required:** this recovery/usability and view-mode source uses wire protocol 3. Install matching reviewed app and server builds together; protocol-1 and protocol-2 app/server peers are rejected before pairing or gameplay. Existing game rules and saved-state schemas remain version 1. Until a matching native build is signed and tested, a new server bundle is a test artifact, not a server-only household upgrade.
 
@@ -135,7 +152,7 @@ See [`docs/multiplayer/OPERATIONS.md`](../../docs/multiplayer/OPERATIONS.md) for
 
 The graphical host has a **Devices** section. After checking/updating and starting
 the host, choose **Refresh Devices…**. This is an explicit read-only query under
-the scoped Devices/pairing approval described above. It does not poll or trigger
+the active-local read-only permission described above. It does not poll or trigger
 background password prompts. Ordinary **Refresh** still reads only public host
 status without a password in an active local desktop session. Device/player names
 are private and are never added to that public-status helper or a LAN endpoint.

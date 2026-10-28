@@ -202,6 +202,7 @@ test('five cards force a valid trade, the global reward starts at four, one owne
   expect(traded.accepted).toBe(true);if(!traded.accepted)return;
   expect(traded.state.tradeCount).toBe(1);expect(traded.state.reinforcements-state.reinforcements).toBe(4);
   const event=traded.events[0] as Extract<CaptureEvent,{type:'cards.traded'}>;expect(event.bonuses).toEqual([bonusTerritoryId]);
+  expect(traded.events[1]).toEqual({type:'troops.deployed',actorId:actor,territoryId:bonusTerritoryId,troops:2});
   const after=Object.values(traded.state.territories).reduce((sum,territory)=>sum+(territory.owner===actor?territory.troops:0),0);
   expect(after-before).toBe(event.bonuses.length*2);
   const deploy=act(traded.state,actor,{type:'begin-deploy'});expect(deploy.accepted).toBe(true);
@@ -232,6 +233,7 @@ test('matching-territory card bonus is capped at one +2 placement across every t
   expect(second.state.cardBonusesThisTurn).toBe(1);expect(after-before).toBe(2);
   expect((first.events[0] as Extract<CaptureEvent,{type:'cards.traded'}>).bonuses).toHaveLength(1);
   expect((second.events[0] as Extract<CaptureEvent,{type:'cards.traded'}>).bonuses).toHaveLength(0);
+  expect(second.events.filter(event=>event.type==='troops.deployed')).toHaveLength(0);
 });
 
 test('reinforcements use the minimum three plus authored whole-region bonuses',()=>{

@@ -82,6 +82,34 @@ class AuthorizationFlowTests(unittest.TestCase):
                 self.assertIsNone(self.calls[0][1]['timeout'])
                 self.assertEqual(self.calls[1][1]['timeout'], 120)
 
+    def test_only_local_view_reads_use_short_deadline_mutations_remain_unbounded(self):
+        pending = dict(requestId='11111111-1111-4111-8111-111111111111',
+                       displayName='Alex', deviceLabel='Phone', comparisonCode='004210',
+                       expiresAt='2027-01-15T08:05:00.000Z')
+        cases = [(name, {}, 12) for name in ('devices', 'pairing-requests')]
+        cases += [(name, {}, 120) for name in ('status', 'doctor', 'logs')]
+        cases += [(name, {}, None) for name in ('start', 'stop', 'restart')]
+        cases += [('pair', {'displayName': 'Phone'}, None)]
+        cases += [(name, {'request': pending}, None) for name in ('pairing-approve', 'pairing-deny')]
+        for operation, payload, deadline in cases:
+            calls = []
+            def refused(argv, **kwargs):
+                calls.append((argv, kwargs))
+                # A failed result avoids readback; selection must precede parsing.
+                return subprocess.CompletedProcess(argv, 1, '', '')
+            with self.subTest(operation=operation):
+                reply = admin.handle(operation, payload, runner=refused)
+                self.assertFalse(reply['ok'])
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0][0][1], operation)
+                self.assertEqual(calls[0][1]['timeout'], deadline)
+        # Setup's initial preview remains a long read, not a mutation deadline.
+        self.preview.update(operation='install', installedReleaseId=None)
+        self.calls.clear()
+        self.assertTrue(self.handle('setup', dict(expectedPreview=self.preview, allowPrerequisites=False))['ok'])
+        self.assertEqual([(argv[1], kw['timeout']) for argv, kw in self.calls],
+                         [('preview', 120), ('install', None), ('status', 120)])
+
     def test_setup_rechecks_review_then_returns_readback_without_new_authorization(self):
         self.preview.update(operation='install', installedReleaseId=None)
         reply = self.handle('setup', dict(expectedPreview=self.preview, allowPrerequisites=False))

@@ -23,6 +23,11 @@ function captureMatch(overrides:Partial<MatchView>={}):MatchView{
     availableActions:captureGlobeGameModule.availableActions(state,'seat_1') as unknown as Json[],outcome:captureGlobeGameModule.getOutcome(state) as unknown as Json,computerTurn:null,
     controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:['resign']},events:[],reconciliation:{requestedRevision:0,currentRevision:overrides.revision??0,completeEventWindow:true},...overrides};
 }
+// Mutated projected fixtures still need the exact hints the authoritative engine emits.
+function captureHints(state:Record<string,any>):Json[]{
+  const base=createCaptureGame({mapId:'archipelago',seed:909},['seat_1','seat_2','seat_3'],{random:{integer:()=>0}});
+  return captureGlobeGameModule.availableActions({...base,phase:state.phase,reinforcements:state.reinforcements,territories:state.territories},'seat_1') as unknown as Json[];
+}
 const client={sendAction:jest.fn(),sendLifecycle:jest.fn(),advanceComputers:jest.fn(),retryPending:jest.fn(),reconnect:jest.fn(),reconcile:jest.fn(),openMatch:jest.fn(),watchRematch:jest.fn(),leaveRoom:jest.fn()} as unknown as LanMultiplayerClient;
 
 afterEach(()=>jest.restoreAllMocks());
@@ -69,7 +74,7 @@ test('Capture LAN exposes the full mandatory occupation range and cannot bypass 
 
 test('Capture LAN selects a territory before bulk deployment and preserves an uncertain bulk request for retry',()=>{
   const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>;state.phase='deploy';state.reinforcements=137;
-  const deployment:MatchView={...base,state:state as Json,phase:{id:'deploy',eligibleActors:['seat_1'],pendingActors:[]},availableActions:[{type:'deploy',remaining:137}]};
+  const deployment:MatchView={...base,state:state as Json,phase:{id:'deploy',eligibleActors:['seat_1'],pendingActors:[]},availableActions:captureHints(state)};
   const screen=render(<RemoteMatch match={deployment} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>),territoryId=Object.keys(state.territories).find(id=>state.territories[id].owner==='seat_1')!;
   expect(screen.getByRole('button',{name:'Deploy all here'})).toBeDisabled();fireEvent.press(screen.getByTestId(`territory-${territoryId}`));expect(screen.getByRole('button',{name:'Deploy all here'})).toBeEnabled();
   fireEvent.press(screen.getByRole('button',{name:'Deploy all here'}));expect(client.sendAction).toHaveBeenCalledWith({type:'deploy',territoryId,troops:137});
@@ -207,12 +212,12 @@ test('Capture LAN deploy and fortify amounts cannot exceed destination capacity'
   const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>;
   const map=getCaptureMap(state.mapId),from=map.territories[0]!.id,to=map.territories[0]!.adjacent[0]!;
   state.phase='deploy';state.reinforcements=10;state.territories[from]={owner:'seat_1',troops:999_998};state.territories[to]={owner:'seat_1',troops:1_000_000};
-  const screen=render(<RemoteMatch match={{...base,state}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  const screen=render(<RemoteMatch match={{...base,state,availableActions:captureHints(state)}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
   fireEvent.press(screen.getByTestId(`territory-${to}`));expect(screen.getByRole('button',{name:'Choose amount'})).toBeDisabled();
   fireEvent.press(screen.getByTestId(`territory-${from}`));expect(screen.getByRole('button',{name:'Deploy all here'})).toBeDisabled();fireEvent.press(screen.getByRole('button',{name:'Choose amount'}));
   fireEvent.changeText(screen.getByLabelText('troops amount'),'100');fireEvent.press(screen.getByRole('button',{name:'Confirm 2 troops'}));expect(client.sendAction).toHaveBeenCalledWith({type:'deploy',territoryId:from,troops:2});
   state.phase='fortify';state.reinforcements=0;state.territories[from].troops=100;state.territories[to].troops=999_998;
-  screen.rerender(<RemoteMatch match={{...base,revision:1,state}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  screen.rerender(<RemoteMatch match={{...base,revision:1,state,availableActions:captureHints(state)}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
   fireEvent.press(screen.getByTestId(`territory-${from}`));fireEvent.press(screen.getByTestId(`territory-${to}`));fireEvent.press(screen.getByRole('button',{name:'Maximum'}));fireEvent.press(screen.getByRole('button',{name:'Confirm 2 troops'}));
   expect(client.sendAction).toHaveBeenCalledWith({type:'fortify',from,to,troops:2});
 });
@@ -388,7 +393,7 @@ function captureControlFixture(phase:'deploy'|'attack'|'fortify') {
   for(const id of Object.keys(state.territories))state.territories[id]={owner:'seat_2',troops:3};
   state.territories[from.id]={owner:'seat_1',troops:5};
   if(phase==='fortify')state.territories[to.id]={owner:'seat_1',troops:2};
-  return {view:{...base,state:state as Json},state,from,to,distant};
+  return {view:{...base,state:state as Json,availableActions:captureHints(state)},state,from,to,distant};
 }
 
 test('Capture LAN keeps selection-specific deployment instructions visible and explains unavailable controls',()=>{
@@ -462,7 +467,9 @@ test('Capture LAN disables a pending amount confirmation through reconnect and r
   screen.rerender(<RemoteMatch match={{...view,revision:1}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
   expect(screen.queryByRole('button',{name:'Confirm 5 troops'})).toBeNull();
   act(()=>staleConfirm());expect(client.sendAction).not.toHaveBeenCalled();
-  fireEvent.press(screen.getByTestId(`territory-${from.id}`));fireEvent.press(screen.getByRole('button',{name:'Choose amount'}));
+  // A fresh confirmation is required, but an unchanged valid territory stays selected.
+  expect(screen.getByRole('button',{name:'Choose amount'})).toBeEnabled();
+  fireEvent.press(screen.getByRole('button',{name:'Choose amount'}));
   fireEvent.press(screen.getByRole('button',{name:'Confirm 5 troops'}));
   expect(client.sendAction).toHaveBeenCalledTimes(1);
 });
@@ -516,4 +523,155 @@ test('Capture landscape moves share/help into menu and leaves full map with boun
   fireEvent.press(screen.getByRole('button',{name:'Close'}));fireEvent.press(screen.getByRole('button',{name:'Turn actions'}));
   fireEvent.press(screen.getByRole('button',{name:'Deploy troops'}));expect(client.sendAction).toHaveBeenCalledWith({type:'begin-deploy'});
   fireEvent.press(screen.getByRole('button',{name:'Menu'}));fireEvent.press(screen.getByRole('button',{name:'All games'}));expect(onExit).toHaveBeenCalledTimes(1);
+});
+
+test('Capture LAN automatically opens empty-card deployment without closing a reading panel or placing troops',async()=>{
+  const base=captureMatch();
+  const screen=render(<RemoteMatch match={base} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByRole('button',{name:'Cards · 0'}));
+  await waitFor(()=>expect(client.sendAction).toHaveBeenCalledWith({type:'begin-deploy'}));
+  expect(client.sendAction).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('0 private cards.')).toBeTruthy();
+  const state={...(base.state as Record<string,Json>),phase:'deploy'};
+  screen.rerender(<RemoteMatch match={{...base,revision:1,state}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.getByText('0 private cards.')).toBeTruthy();
+  fireEvent.press(screen.getByRole('button',{name:'Close'}));
+  expect(screen.getByRole('button',{name:'Choose amount'})).toBeDisabled();
+  expect(client.sendAction).toHaveBeenCalledTimes(1);
+});
+
+test('Capture LAN preserves a valid deployment selection through same-phase snapshots but clears it on phase/turn changes',()=>{
+  const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>;
+  state.phase='deploy';
+  const owned=Object.keys(state.territories).find(id=>state.territories[id].owner==='seat_1')!;
+  const props={pending:null,connectivity:'connected',client,onLeave:jest.fn()};
+  const screen=render(<RemoteMatch {...props} match={{...base,state:state as Json}}/>);
+  fireEvent.press(screen.getByTestId(`territory-${owned}`));
+  expect(screen.getByRole('button',{name:'Choose amount'})).toBeEnabled();
+  screen.rerender(<RemoteMatch {...props} match={{...base,revision:1,state:{...state} as Json}}/>);
+  expect(screen.getByRole('button',{name:'Choose amount'})).toBeEnabled();
+  screen.rerender(<RemoteMatch {...props} match={{...base,revision:2,state:{...state,phase:'attack',reinforcements:0} as Json}}/>);
+  screen.rerender(<RemoteMatch {...props} match={{...base,revision:3,state:{...state} as Json}}/>);
+  expect(screen.getByRole('button',{name:'Choose amount'})).toBeDisabled();
+  fireEvent.press(screen.getByTestId(`territory-${owned}`));
+  screen.rerender(<RemoteMatch {...props} match={{...base,revision:4,state:{...state,turnNumber:state.turnNumber+1} as Json}}/>);
+  expect(screen.getByRole('button',{name:'Choose amount'})).toBeDisabled();
+});
+
+test('LAN territory Deploy popup requires authoritative eligibility and confirms an explicit amount',()=>{
+  const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>;
+  state.phase='deploy';state.reinforcements=7;
+  const id=Object.keys(state.territories).find(id=>state.territories[id].owner==='seat_1')!;
+  const deployment={...base,state:state as Json,availableActions:[{type:'deploy',remaining:7,territoryIds:[id]}]};
+  const screen=render(<RemoteMatch match={deployment} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  act(()=>screen.getByTestId('remote-capture-map').props.onLayout({nativeEvent:{layout:{width:720,height:420}}}));
+  fireEvent.press(screen.getByTestId(`territory-${id}`));
+  fireEvent.press(screen.getByTestId('capture-territory-action-deploy'));
+  expect(client.sendAction).not.toHaveBeenCalled();
+  fireEvent.changeText(screen.getByLabelText('troops amount'),'3');
+  fireEvent.press(screen.getByRole('button',{name:'Confirm 3 troops'}));
+  expect(client.sendAction).toHaveBeenCalledWith({type:'deploy',territoryId:id,troops:3});
+});
+
+test('LAN territory popup disappears when server eligibility, connection or turn changes',()=>{
+  const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>;
+  state.phase='deploy';state.reinforcements=7;
+  const id=Object.keys(state.territories).find(id=>state.territories[id].owner==='seat_1')!;
+  const deployment={...base,state:state as Json,availableActions:[{type:'deploy',remaining:7,territoryIds:[id]}]};
+  const props={pending:null,connectivity:'connected',client,onLeave:jest.fn()};
+  const screen=render(<RemoteMatch {...props} match={deployment}/>);
+  act(()=>screen.getByTestId('remote-capture-map').props.onLayout({nativeEvent:{layout:{width:720,height:420}}}));
+  fireEvent.press(screen.getByTestId(`territory-${id}`));
+  expect(screen.getByTestId('capture-territory-action-deploy')).toBeTruthy();
+  screen.rerender(<RemoteMatch {...props} match={{...deployment,revision:1,availableActions:[]}}/>);
+  expect(screen.queryByTestId('capture-territory-action-deploy')).toBeNull();
+  screen.rerender(<RemoteMatch {...props} match={deployment} connectivity="reconnecting"/>);
+  act(()=>screen.getByTestId('remote-capture-map').props.onLayout({nativeEvent:{layout:{width:720,height:420}}}));
+  fireEvent.press(screen.getByTestId(`territory-${id}`));
+  expect(screen.queryByTestId('capture-territory-action-deploy')).toBeNull();
+  screen.rerender(<RemoteMatch {...props} match={{...deployment,viewer:{kind:'spectator'},availableActions:[]}}/>);
+  act(()=>screen.getByTestId('remote-capture-map').props.onLayout({nativeEvent:{layout:{width:720,height:420}}}));
+  fireEvent.press(screen.getByTestId(`territory-${id}`));
+  expect(screen.queryByTestId('capture-territory-action-deploy')).toBeNull();
+  expect(client.sendAction).not.toHaveBeenCalled();
+});
+
+test('LAN Attack popup selects a target before dice confirmation and does not submit on icon press',()=>{
+  const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>;
+  state.phase='attack';const map=getCaptureMap(state.mapId),source=map.territories.find(item=>state.territories[item.id].owner==='seat_1'&&item.adjacent.some(id=>state.territories[id].owner!=='seat_1'))!;
+  const target=source.adjacent.find(id=>state.territories[id].owner!=='seat_1')!;state.territories[source.id].troops=5;
+  const attacking={...base,state:state as Json,availableActions:[{type:'attack',sources:[{id:source.id,targets:[target],maxDice:3}]}]};
+  const screen=render(<RemoteMatch match={attacking} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  act(()=>screen.getByTestId('remote-capture-map').props.onLayout({nativeEvent:{layout:{width:720,height:420}}}));
+  fireEvent.press(screen.getByTestId(`territory-${source.id}`));
+  fireEvent.press(screen.getByTestId('capture-territory-action-attack'));
+  expect(client.sendAction).not.toHaveBeenCalled();
+  act(()=>screen.getByTestId('remote-capture-map').props.onLayout({nativeEvent:{layout:{width:720,height:420}}}));
+  fireEvent.press(screen.getByTestId(`territory-${target}`));
+  expect(screen.getByRole('button',{name:'Confirm 3 dice'})).toBeTruthy();
+  expect(client.sendAction).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByRole('button',{name:'Confirm 3 dice'}));
+  expect(client.sendAction).toHaveBeenCalledWith({type:'attack',from:source.id,to:target,dice:3});
+});
+
+test('LAN Fortify popup requires a legal connected recipient and leaves amount confirmation explicit',()=>{
+  const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>;
+  state.phase='fortify';const map=getCaptureMap(state.mapId),source=map.territories[0]!,target=source.adjacent[0]!;
+  for(const territory of Object.values(state.territories) as any[])territory.owner='seat_2';
+  state.territories[source.id]={owner:'seat_1',troops:5};state.territories[target]={owner:'seat_1',troops:1};
+  const fortifying={...base,state:state as Json,availableActions:[{type:'fortify',territoryIds:[source.id,target]}]};
+  const screen=render(<RemoteMatch match={fortifying} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  act(()=>screen.getByTestId('remote-capture-map').props.onLayout({nativeEvent:{layout:{width:720,height:420}}}));
+  fireEvent.press(screen.getByTestId(`territory-${source.id}`));
+  fireEvent.press(screen.getByTestId('capture-territory-action-fortify'));
+  expect(client.sendAction).not.toHaveBeenCalled();
+  act(()=>screen.getByTestId('remote-capture-map').props.onLayout({nativeEvent:{layout:{width:720,height:420}}}));
+  fireEvent.press(screen.getByTestId(`territory-${target}`));
+  fireEvent.press(screen.getByRole('button',{name:'Confirm 1 troops'}));
+  expect(client.sendAction).toHaveBeenCalledWith({type:'fortify',from:source.id,to:target,troops:1});
+  state.territories[target].troops=1_000_000;
+  screen.rerender(<RemoteMatch match={{...fortifying,revision:1,state:{...state} as Json}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  act(()=>screen.getByTestId('remote-capture-map').props.onLayout({nativeEvent:{layout:{width:720,height:420}}}));
+  fireEvent.press(screen.getByTestId(`territory-${source.id}`));
+  expect(screen.queryByTestId('capture-territory-action-fortify')).toBeNull();
+});
+
+test('LAN trade screen previews progressive pool reward, required trade and selected direct territory bonus',()=>{
+  const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>;
+  const owned=Object.keys(state.territories).filter(id=>state.territories[id].owner==='seat_1'),enemy=Object.keys(state.territories).find(id=>state.territories[id].owner!=='seat_1')!;
+  state.tradeCount=6;state.reinforcements=9;state.cardBonusAvailable=true;
+  state.hand=[{id:0,territoryId:owned[0],symbol:'infantry'},{id:1,territoryId:owned[1],symbol:'infantry'},{id:2,territoryId:enemy,symbol:'infantry'},{id:3,territoryId:null,symbol:'wild'},{id:4,territoryId:null,symbol:'wild'}];
+  state.players[0].cardCount=5;
+  const trading={...base,state:state as Json,availableActions:[{type:'trade',required:true,cardIds:[0,1,2,3,4]}]};
+  const screen=render(<RemoteMatch match={trading} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByRole('button',{name:'Cards · 5'}));
+  expect(screen.getByText('Next set reward: +20 troops to your reinforcement pool.')).toBeTruthy();
+  expect(screen.getByText(/9 in pool now · 29 after a valid trade/)).toBeTruthy();
+  expect(screen.getByText(/Trade required: you have 5 or more cards/)).toBeTruthy();
+  const cards=screen.getAllByRole('radio');fireEvent.press(cards[0]!);fireEvent.press(cards[1]!);fireEvent.press(cards[2]!);
+  expect(screen.getByText(/Separate territory bonus: choose one matching owned territory/)).toBeTruthy();
+  const name=getCaptureMap(state.mapId).territories.find(t=>t.id===owned[1])!.name;
+  fireEvent.press(screen.getByRole('button',{name}));
+  expect(screen.getByText(`Separate territory bonus: +2 troops directly to ${name}, not to the reinforcement pool.`)).toBeTruthy();
+  expect(client.sendAction).not.toHaveBeenCalled();
+  fireEvent.press(cards[0]!);
+  expect(screen.getByText(/Select a valid set of 3 cards to preview/)).toBeTruthy();
+  screen.rerender(<RemoteMatch match={{...trading,revision:1,state:{...state,tradeCount:7,cardBonusAvailable:false}}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  expect(screen.getByText('Next set reward: +25 troops to your reinforcement pool.')).toBeTruthy();
+  fireEvent.press(screen.getAllByRole('radio')[0]!);
+  expect(screen.getByText(/once-per-turn \+2 bonus has already been used/)).toBeTruthy();
+});
+
+
+test('LAN waiting card reward preview never attributes opponent pool or spent bonus to the viewer',()=>{
+  const base=captureMatch(),state=JSON.parse(JSON.stringify(base.state)) as Record<string,any>;
+  state.turnActorId='seat_2';state.phase='trade';state.reinforcements=88;state.tradeCount=3;state.cardBonusAvailable=false;
+  state.hand=[{id:0,territoryId:null,symbol:'wild'},{id:1,territoryId:null,symbol:'wild'},{id:2,territoryId:null,symbol:'wild'}];state.players[0].cardCount=3;
+  const screen=render(<RemoteMatch match={{...base,state:state as Json,availableActions:[]}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  fireEvent.press(screen.getByRole('button',{name:'Cards · 3'}));
+  expect(screen.getByText('Next set reward: +10 troops to your reinforcement pool.')).toBeTruthy();
+  expect(screen.queryByText(/in pool now/)).toBeNull();
+  expect(screen.getByText(/if available on your turn/)).toBeTruthy();
+  expect(screen.queryByText(/bonus has already been used/)).toBeNull();
+  expect(screen.getByRole('button',{name:'Trade selected'})).toBeDisabled();
 });

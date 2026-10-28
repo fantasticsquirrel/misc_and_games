@@ -29,3 +29,14 @@ test('Follow turn indicates enabled and manual-pause states and remains a delibe
   view.rerender(<CaptureFollowButton enabled={false} status="paused" onPress={onPress}/>);
   expect(view.getByRole('button',{name:'Follow paused'}).props.accessibilityHint).toContain('manual camera movement');
 });
+
+test('popup shows actual red attacker and white defender faces labeled separately from aggregate totals',()=>{
+  const view=render(<CaptureBattleBanner battle={{...battle,latestAttackerDice:[6,3,1],latestDefenderDice:[5,4]}} mapId="earth-classic-v1"/>);
+  expect(view.getByTestId('capture-battle-result').props.accessibilityLabel).toContain('Latest roll: attacker dice 6, 3, 1; defender dice 5, 4');
+  expect(view.getAllByTestId(/capture-die-attacker/)).toHaveLength(3);
+  expect(view.getAllByTestId(/capture-die-defender/)).toHaveLength(2);
+  expect(view.getByText('Latest roll')).toBeTruthy();
+  view.rerender(<CaptureBattleBanner battle={battle} mapId="earth-classic-v1"/>);
+  expect(view.queryByTestId('capture-latest-roll')).toBeNull();
+  expect(view.getByTestId('capture-battle-result').props.accessibilityLabel).toContain('Attackers lost 2');
+});

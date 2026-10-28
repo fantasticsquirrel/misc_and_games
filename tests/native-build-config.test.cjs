@@ -49,7 +49,7 @@ test('native build configuration preserves the application privacy and security 
   assert.equal(app.updates.enabled, false);
   assert.equal(app.android.allowBackup, false);
   assert.equal(app.android.usesCleartextTraffic, false);
-  assert.deepEqual(app.android.permissions, ['android.permission.INTERNET', 'android.permission.CAMERA']);
+  assert.deepEqual(app.android.permissions, ['android.permission.INTERNET', 'android.permission.CAMERA', 'android.permission.VIBRATE']);
   assert.equal(mobile.dependencies['expo-camera'], '56.0.8');
   assert.deepEqual(app.plugins.find(plugin => Array.isArray(plugin) && plugin[0] === 'expo-camera'), [
     'expo-camera', {cameraPermission: 'Allow Game Hub to scan the pairing QR on your computer.', recordAudioAndroid: false, barcodeScannerEnabled: true, microphonePermission: false},
@@ -60,7 +60,6 @@ test('native build configuration preserves the application privacy and security 
     'android.permission.SYSTEM_ALERT_WINDOW',
     'android.permission.USE_BIOMETRIC',
     'android.permission.USE_FINGERPRINT',
-    'android.permission.VIBRATE',
     'android.permission.WRITE_EXTERNAL_STORAGE',
   ]);
 });

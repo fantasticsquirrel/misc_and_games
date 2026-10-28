@@ -1,0 +1,52 @@
+import React from 'react';
+import { AppState, Platform, Switch, Vibration } from 'react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { CAPTURE_ALERT_SETTINGS_KEY, createCaptureAlertDeduper, playCaptureTurnAlert, useCaptureTurnAlerts } from './turnAlerts';
+import { CaptureTurnAlertSettings } from './CaptureTurnAlertSettings';
+import type { CaptureTurnObservation } from './turnNotice';
+import NativeLanClient from '../../../modules/expo-lan-client/src';
+jest.mock('../../../modules/expo-lan-client/src',()=>({__esModule:true,default:{playTurnTone:jest.fn()}}));
+const own:CaptureTurnObservation={matchKey:'alerts',viewerActorId:'human',turnActorId:'human',turnNumber:3,playing:true};
+afterEach(()=>jest.restoreAllMocks());
+test('deduplicates turns across stale snapshots/reconnects and rejects viewers/AI/completed',()=>{
+ const claim=createCaptureAlertDeduper();
+ expect(claim({...own,viewerActorId:null})).toBe(false);
+ expect(claim({...own,turnActorId:'computer'})).toBe(false);
+ expect(claim({...own,playing:false})).toBe(false);
+ expect(claim(own)).toBe(true);expect(claim({...own})).toBe(false);
+ expect(claim({...own,turnNumber:2})).toBe(false);expect(claim({...own,turnNumber:5})).toBe(true);
+ expect(claim({...own,matchKey:'different'})).toBe(true);
+});
+test('separate controls default off, persist independently, alert once when notice is actually visible',async()=>{
+ Object.defineProperty(Platform,'OS',{configurable:true,value:'android'});AppState.currentState='active';
+ const vibrate=jest.spyOn(Vibration,'vibrate').mockImplementation(()=>{});
+ function Harness({visible=false,value=own}:{visible?:boolean;value?:CaptureTurnObservation}){useCaptureTurnAlerts(value,visible);return <CaptureTurnAlertSettings/>;}
+ const view=render(<Harness/>);
+ await waitFor(()=>expect(view.UNSAFE_getAllByType(Switch)[0]!.props.disabled).toBe(false));
+ expect(view.UNSAFE_getAllByType(Switch)[0]!.props.value).toBe(false);
+ expect(view.UNSAFE_getAllByType(Switch)[1]!.props.value).toBe(false);
+ fireEvent(view.UNSAFE_getAllByType(Switch)[0]!,'valueChange',true);
+ expect(view.UNSAFE_getAllByType(Switch)[1]!.props.value).toBe(false);
+ fireEvent(view.UNSAFE_getAllByType(Switch)[1]!,'valueChange',true);
+ await waitFor(()=>expect(AsyncStorage.setItem).toHaveBeenLastCalledWith(CAPTURE_ALERT_SETTINGS_KEY,JSON.stringify({sound:true,vibration:true,warnUnusedFortify:true})));
+ expect(view.UNSAFE_getAllByType(Switch)[2]!.props.value).toBe(true);
+ fireEvent(view.UNSAFE_getAllByType(Switch)[2]!,'valueChange',false);
+ expect(view.UNSAFE_getAllByType(Switch)[2]!.props.value).toBe(false);
+ await waitFor(()=>expect(AsyncStorage.setItem).toHaveBeenLastCalledWith(CAPTURE_ALERT_SETTINGS_KEY,JSON.stringify({sound:true,vibration:true,warnUnusedFortify:false})));
+ fireEvent(view.UNSAFE_getAllByType(Switch)[2]!,'valueChange',true);
+ await waitFor(()=>expect(AsyncStorage.setItem).toHaveBeenLastCalledWith(CAPTURE_ALERT_SETTINGS_KEY,JSON.stringify({sound:true,vibration:true,warnUnusedFortify:true})));
+ expect(vibrate).not.toHaveBeenCalled();expect(NativeLanClient?.playTurnTone).not.toHaveBeenCalled();
+ view.rerender(<Harness visible/>);expect(vibrate).toHaveBeenCalledTimes(1);expect(NativeLanClient?.playTurnTone).toHaveBeenCalledTimes(1);
+ view.rerender(<Harness/>);view.rerender(<Harness visible/>);expect(vibrate).toHaveBeenCalledTimes(1);
+ view.unmount();const rejoined=render(<Harness visible/>);expect(vibrate).toHaveBeenCalledTimes(1);
+ expect(rejoined.UNSAFE_getAllByType(Switch)[2]!.props.value).toBe(true);
+ rejoined.rerender(<Harness visible value={{...own,viewerActorId:null,turnNumber:9}}/>);expect(vibrate).toHaveBeenCalledTimes(1);
+ rejoined.unmount();
+});
+test('background and disabled channels never produce alerts; unsupported failures are harmless',()=>{
+ const vibrate=jest.spyOn(Vibration,'vibrate').mockImplementation(()=>{throw new Error('unsupported');});
+ AppState.currentState='background';playCaptureTurnAlert({sound:true,vibration:true});expect(vibrate).not.toHaveBeenCalled();
+ AppState.currentState='active';playCaptureTurnAlert({sound:false,vibration:false});expect(vibrate).not.toHaveBeenCalled();
+ expect(()=>playCaptureTurnAlert({sound:false,vibration:true})).not.toThrow();expect(vibrate).toHaveBeenCalledTimes(1);
+});

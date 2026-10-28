@@ -2,7 +2,7 @@
 """Build a native Ubuntu desktop package from an already-built verified LAN bundle.
 
 Does not install packages, deploy/start a server, touch existing data, or publish.
-The resulting .deb installs only a GUI, a narrow polkit action and immutable bundle.
+The resulting .deb installs only a GUI, narrow polkit actions and immutable bundle.
 """
 from __future__ import annotations
 
@@ -71,8 +71,8 @@ POLICY = '''<?xml version="1.0" encoding="UTF-8"?>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/little-game-hub-host/public-status</annotate>
   </action>
   <action id="com.fantasticsquirrel.little-game-hub-host.devices">
-    <description>Read private device names and create one-time pairing codes</description>
-    <message>Administrator approval briefly unlocks Devices refresh and pairing-code creation in this host window (usually about five minutes).</message>
+    <description>Create one-time device pairing codes</description>
+    <message>Administrator approval briefly unlocks one-time pairing-code creation in this host window (usually about five minutes). Read-only refreshes do not grant this authority.</message>
     <icon_name>applications-games</icon_name>
     <defaults>
       <allow_any>no</allow_any>
@@ -80,6 +80,16 @@ POLICY = '''<?xml version="1.0" encoding="UTF-8"?>
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/little-game-hub-host/device-admin</annotate>
+  </action>
+  <action id="com.fantasticsquirrel.little-game-hub-host.local-view">
+    <description>Read local device activity and pending pairing requests</description>
+    <message>Read-only device names and pending requests are visible to the active local desktop user. This does not authorize pairing or server controls.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/little-game-hub-host/local-view</annotate>
   </action>
 </policyconfig>
 '''
@@ -271,7 +281,7 @@ def validate_bundle(bundle: Path, source_root: Path) -> dict:
             raise PackageError('bundle is not the reviewed protocol-3 runtime/game/migration candidate')
         package_version(metadata)
         validate_source_runtime(bundle, source_root, metadata)
-        for name in ('gui.py', 'admin', 'public-status', 'device-admin'):
+        for name in ('gui.py', 'admin', 'public-status', 'device-admin', 'local-view'):
             path = source_root / 'deploy/lan-server/desktop' / name
             if not path.is_file() or path.is_symlink() or path.stat().st_mode & 0o022:
                 raise PackageError('missing/unsafe graphical package source: ' + name)
@@ -303,7 +313,8 @@ def build_package(bundle: Path, source_root: Path, output: Path) -> Path:
     admin_bytes = (desktop / 'admin').read_bytes()
     status_bytes = (desktop / 'public-status').read_bytes()
     device_bytes = (desktop / 'device-admin').read_bytes()
-    identity = hashlib.sha256((bundle / 'MANIFEST.sha256').read_bytes() + gui_bytes + admin_bytes + status_bytes + device_bytes + Path(__file__).read_bytes()).hexdigest()
+    view_bytes = (desktop / 'local-view').read_bytes()
+    identity = hashlib.sha256((bundle / 'MANIFEST.sha256').read_bytes() + gui_bytes + admin_bytes + status_bytes + device_bytes + view_bytes + Path(__file__).read_bytes()).hexdigest()
     version = package_version(metadata, identity)
     output.mkdir(parents=True, exist_ok=True)
     target = output / f'{PACKAGE}_{version}_amd64.deb'
@@ -319,6 +330,7 @@ def build_package(bundle: Path, source_root: Path, output: Path) -> Path:
         (base / 'admin').write_bytes(admin_bytes)
         (base / 'public-status').write_bytes(status_bytes)
         (base / 'device-admin').write_bytes(device_bytes)
+        (base / 'local-view').write_bytes(view_bytes)
         # Preserve the exact former terminal-launcher template for safe per-user migration.
         old_template = desktop / 'little-game-hub-host.desktop'
         if old_template.is_file():
@@ -342,6 +354,7 @@ def build_package(bundle: Path, source_root: Path, output: Path) -> Path:
             'adminSha256': hashlib.sha256(admin_bytes).hexdigest(),
             'publicStatusSha256': hashlib.sha256(status_bytes).hexdigest(),
             'deviceAdminSha256': hashlib.sha256(device_bytes).hexdigest(),
+            'localViewSha256': hashlib.sha256(view_bytes).hexdigest(),
             'packagerSha256': digest(Path(__file__)),
             'verifiedSourceInputsSha256': verified_inputs,
             'sourceVerification': 'Git revision/tree state, first-party source byte mapping, canonical runtime reassembly and independently pinned official Node executable',
@@ -371,7 +384,7 @@ Description: Graphical private-LAN host setup for Little Game Hub (test candidat
             path.chmod(0o755 if path.is_dir() else 0o644)
         for relative in bundle_executables:
             (base / 'bundle' / relative).chmod(0o755)
-        for path in (stage / 'usr/bin/little-game-hub-host', base / 'admin', base / 'public-status', base / 'device-admin', base / 'bundle/Install', base / 'bundle/Host', base / 'bundle/payload/runtime/node/bin/node'):
+        for path in (stage / 'usr/bin/little-game-hub-host', base / 'admin', base / 'public-status', base / 'device-admin', base / 'local-view', base / 'bundle/Install', base / 'bundle/Host', base / 'bundle/payload/runtime/node/bin/node'):
             path.chmod(0o755)
         if source_fingerprint(source_root) != verified_inputs:
             raise PackageError('source changed during package assembly')

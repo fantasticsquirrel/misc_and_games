@@ -7,6 +7,7 @@ import { readSavedGame, type SessionParticipant } from '../session';
 import { captureGlobeSessionCodec, type CaptureSeatOption } from './session';
 import Screen from './Screen';
 import {GlobeMap} from './GlobeMap';
+import { CAPTURE_AI_VISIBLE_STEP_MS } from './activity';
 
 jest.mock('@little-game-hub/game-capture-globe', () => ({
   ...jest.requireActual('@little-game-hub/game-capture-globe'), chooseCaptureAiAction: jest.fn(),
@@ -35,15 +36,18 @@ async function fixture(seats: CaptureSeatOption[], turnIndex = 0, overrides: Par
   await store.hydrate();
   let participant: SessionParticipant | undefined;
   const view = render(<Screen store={store} data={data} registerSession={value => { participant = value; return () => {}; }}/>);
+  await act(async()=>{await Promise.resolve();});
   const saved = () => readSavedGame(store.getSnapshot().data.sessions, captureGlobeSessionCodec)!;
   return { view, store, saved, suspend: () => participant!.suspendAndSave() };
 }
-const progress = (steps = 14) => { for (let i = 0; i < steps; i += 1) act(() => jest.advanceTimersByTime(20)); };
+// Keep React commits between purposeful visual beats; never assume the old 20 ms AI loop.
+const progress = (steps = 14) => { for (let i = 0; i < steps; i += 1) act(() => jest.advanceTimersByTime(CAPTURE_AI_VISIBLE_STEP_MS)); };
 
 test('offline following is opt-in, tracks real AI deployment events, pauses on manual camera and ends at the human turn',async()=>{
   const {view}=await fixture([human,computer,computer]);
   expect(view.queryByTestId('capture-follow-turn')).toBeNull();
   fireEvent.press(view.getByRole('button',{name:'End turn'}));
+  if(view.queryByRole('button',{name:'End without fortifying'}))fireEvent.press(view.getByRole('button',{name:'End without fortifying'}));
   expect(view.getByRole('button',{name:'Follow turn'})).toBeTruthy();
   expect(view.UNSAFE_getByType(GlobeMap).props.cameraRequest).toBeNull();
   fireEvent.press(view.getByRole('button',{name:'Follow turn'}));progress(2);
@@ -65,19 +69,21 @@ test('AI leaves an open action panel in place and queues following until the rea
     const {view}=await fixture([human,computer,computer]);
     fireEvent.press(view.getByRole('button',{name:'Turn actions'}));
     fireEvent.press(view.getByRole('button',{name:'End turn'}));
+  if(view.queryByRole('button',{name:'End without fortifying'}))fireEvent.press(view.getByRole('button',{name:'End without fortifying'}));
     fireEvent.press(view.getByRole('button',{name:'Follow turn'}));
     fireEvent.press(view.getByRole('button',{name:'Turn actions'}));progress(2);
     expect(view.getByRole('header',{name:'Turn actions'})).toBeTruthy();
     expect(view.UNSAFE_getByType(GlobeMap).props.cameraRequest).toBeNull();
     fireEvent.press(view.getByRole('button',{name:'Close'}));
     expect(view.UNSAFE_getByType(GlobeMap).props.cameraRequest.territoryIds).toHaveLength(1);
-  }finally{dimensions.mockRestore();}
+  }finally{cleanup();dimensions.mockRestore();}
 });
 
 test('ending a live human turn advances consecutive computers without any readiness tap and stops at the next human handoff', async () => {
   const { view, saved } = await fixture([human, computer, computer, human]);
   fireEvent.press(view.getByRole('button', { name: 'Reveal Player 1 turn' }));
   fireEvent.press(view.getByRole('button', { name: 'End turn' }));
+  if(view.queryByRole('button',{name:'End without fortifying'}))fireEvent.press(view.getByRole('button',{name:'End without fortifying'}));
   expect(view.queryByRole('button', { name: /Reveal Player [23] turn/ })).toBeNull();
   expect(view.getByRole('button', { name: 'Computer moving…' })).toBeDisabled();
   progress();
@@ -91,7 +97,8 @@ test('ending a live human turn advances consecutive computers without any readin
 test('a single human gets a turn notice only after the automatic computer chain finishes', async () => {
   const { view, saved } = await fixture([human, computer, computer]);
   expect(view.queryByRole('header', { name: 'Your turn' })).toBeNull();
-  fireEvent.press(view.getByRole('button', { name: 'End turn' })); progress();
+  fireEvent.press(view.getByRole('button', { name: 'End turn' }));
+  if(view.queryByRole('button',{name:'End without fortifying'}))fireEvent.press(view.getByRole('button',{name:'End without fortifying'})); progress();
   expect(saved().state).toMatchObject({ turnIndex: 0, turnNumber: 4 });
   expect(view.getByRole('header', { name: 'Your turn' })).toBeTruthy();
   expect(view.getByRole('button', { name: "Let's play" })).toBeTruthy();
@@ -134,7 +141,7 @@ test('exhausting a bounded computer slice yields and continues without another R
   fireEvent.press(view.getByRole('button', { name: 'Resume computer' }));
   progress(troops + 7);
   expect(choose).toHaveBeenCalledTimes(troops + 2);
-  expect(saved()).toMatchObject({ held: false, state: { turnIndex: 1, turnNumber: 2, phase: 'trade' } });
+  expect(saved()).toMatchObject({ held: false, state: { turnIndex: 1, turnNumber: 2, phase: 'deploy' } });
   expect(view.queryByRole('button', { name: 'Resume computer' })).toBeNull();
   expect(view.getByRole('header', { name: 'Your turn' })).toBeTruthy();
 });
@@ -147,4 +154,23 @@ test.each(['no decision', 'rejected decision'])('%s pauses AI safely rather than
   expect(choose).toHaveBeenCalledTimes(1);
   expect(view.getByRole('button', { name: 'Resume computer' })).toBeEnabled();
   progress(); expect(choose).toHaveBeenCalledTimes(1);
+});
+
+test('a new human turn becomes deployment-ready behind an open actions panel without dismissing it', async () => {
+  const dimensions = jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({ width: 812, height: 375, scale: 1, fontScale: 1 });
+  try {
+    const { view, saved } = await fixture([human, computer, computer]);
+    fireEvent.press(view.getByRole('button', { name: 'Turn actions' }));
+    fireEvent.press(view.getByRole('button', { name: 'End turn' }));
+  if(view.queryByRole('button',{name:'End without fortifying'}))fireEvent.press(view.getByRole('button',{name:'End without fortifying'}));
+    fireEvent.press(view.getByRole('button', { name: 'Turn actions' }));
+    progress();
+    expect(saved().state).toMatchObject({ turnIndex: 0, turnNumber: 4, phase: 'deploy' });
+    expect(view.getByRole('header', { name: 'Turn actions' })).toBeTruthy();
+    expect(view.queryByRole('header', { name: 'Your turn' })).toBeNull();
+    expect(view.getByRole('button', { name: 'Choose amount' })).toBeDisabled();
+    expect(view.queryByRole('button', { name: 'Deploy troops' })).toBeNull();
+    fireEvent.press(view.getByRole('button', { name: 'Close' }));
+    expect(view.getByRole('header', { name: 'Your turn' })).toBeTruthy();
+  } finally { cleanup();dimensions.mockRestore(); }
 });

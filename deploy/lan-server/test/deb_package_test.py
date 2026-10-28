@@ -34,7 +34,7 @@ class DebPackageTests(unittest.TestCase):
         self.source = self.directory / 'source'
         desktop = self.source / 'deploy/lan-server/desktop'
         desktop.mkdir(parents=True)
-        for name, content in [('gui.py', '# test GUI fixture\n'), ('admin', '#!/usr/bin/python3 -I\n# test admin fixture\n'), ('public-status', '#!/usr/bin/python3 -I\n# test public status fixture\n'), ('device-admin', '#!/usr/bin/python3 -I\n# test device admin fixture\n')]:
+        for name, content in [('gui.py', '# test GUI fixture\n'), ('admin', '#!/usr/bin/python3 -I\n# test admin fixture\n'), ('public-status', '#!/usr/bin/python3 -I\n# test public status fixture\n'), ('device-admin', '#!/usr/bin/python3 -I\n# test device admin fixture\n'), ('local-view', '#!/usr/bin/python3 -I\n# test local view fixture\n')]:
             (desktop / name).write_text(content)
         (self.source / 'deploy/lan-server/Install').write_text('#!/bin/bash\n# test lifecycle fixture\n')
         self.bundle = self.directory / 'little-game-hub-lan'
@@ -286,6 +286,9 @@ class DebPackageTests(unittest.TestCase):
         self.assertEqual((base / 'device-admin').stat().st_mode & 0o777, 0o755)
         self.assertEqual((base / 'device-admin').read_bytes(), (self.source / 'deploy/lan-server/desktop/device-admin').read_bytes())
         self.assertEqual(provenance['deviceAdminSha256'], hashlib.sha256((base / 'device-admin').read_bytes()).hexdigest())
+        self.assertEqual((base / 'local-view').stat().st_mode & 0o777, 0o755)
+        self.assertEqual((base / 'local-view').read_bytes(), (self.source / 'deploy/lan-server/desktop/local-view').read_bytes())
+        self.assertEqual(provenance['localViewSha256'], hashlib.sha256((base / 'local-view').read_bytes()).hexdigest())
         launcher = (extracted / 'usr/bin/little-game-hub-host').read_text()
         self.assertIn('/usr/bin/python3 -I', launcher)
         desktop = (extracted / 'usr/share/applications/com.fantasticsquirrel.LittleGameHubHost.desktop').read_text()
@@ -298,6 +301,9 @@ class DebPackageTests(unittest.TestCase):
         base_id = 'com.fantasticsquirrel.little-game-hub-host.'
         self.assertEqual(actions[base_id + 'manage'].findtext('defaults/allow_active'), 'auth_admin')
         self.assertEqual(actions[base_id + 'devices'].findtext('defaults/allow_active'), 'auth_admin_keep')
+        self.assertEqual(actions[base_id + 'local-view'].findtext('defaults/allow_active'), 'yes')
+        self.assertEqual(actions[base_id + 'local-view'].findtext('defaults/allow_any'), 'no')
+        self.assertEqual(actions[base_id + 'local-view'].findtext('defaults/allow_inactive'), 'no')
         self.assertEqual(policy.count('auth_admin_keep'), 1)
         self.assertIn('/usr/lib/little-game-hub-host/admin', policy)
         self.assertFalse((extracted / 'etc').exists())

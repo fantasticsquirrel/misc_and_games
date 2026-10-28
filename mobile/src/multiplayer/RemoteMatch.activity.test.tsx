@@ -53,7 +53,7 @@ test('follow stops on local turn and reconnect never replays catch-up history',(
  view.rerender(screen({...base,revision:11,events:[at(11,roll)]},'reconnecting'));
  view.rerender(screen({...base,revision:12,events:[at(11,roll),at(12,roll)]}));
  expect(view.queryByTestId('capture-battle-result')).toBeNull();expect(view.UNSAFE_getByType(GlobeMap).props.cameraRequest).toBeNull();
- expect(view.getByRole('button',{name:'Follow turn'})).toBeTruthy();fireEvent.press(view.getByRole('button',{name:'Follow turn'}));
+ expect(view.getByRole('button',{name:'Following turn'})).toBeTruthy();
  view.rerender(screen({...base,revision:13,state:{...base.state as Record<string,Json>,turnActorId:'seat_1',turnNumber:3},events:[at(13,roll)]}));
  expect(view.UNSAFE_getByType(GlobeMap).props.cameraRequest).toBeNull();expect(view.queryByTestId('capture-follow-turn')).toBeNull();
  expect(view.getByRole('header',{name:'Your turn'})).toBeTruthy();
@@ -85,4 +85,28 @@ test('viewer manual pause survives reconnect, and a different match reinitialize
  expect(view.getByRole('button',{name:'Follow paused'})).toBeTruthy();expect(view.UNSAFE_getByType(GlobeMap).props.cameraRequest).toBeNull();
  view.rerender(screen({...base,matchId:'new-viewing-match',revision:20,events:[at(20,roll)]}));
  expect(view.getByRole('button',{name:'Following turn'})).toBeTruthy();expect(view.UNSAFE_getByType(GlobeMap).props.cameraRequest).toBeNull();
+});
+
+test('personal history tail, local Clear, reconnect and own-turn manual Show preserve authoritative board',async()=>{
+ const base={...fixture(),matchId:'personal-history-match',captureHistory:{events:[at(9,roll)],truncated:true}};
+ const view=render(screen(base));await act(async()=>{});
+ expect(view.UNSAFE_getByType(GlobeMap).props.history).toBeNull();
+ fireEvent.press(view.getByTestId('capture-history-toggle'));
+ expect(view.UNSAFE_getByType(GlobeMap).props.history.attacks).toHaveLength(1);
+ fireEvent.press(view.getByTestId('capture-history-options'));
+ expect(view.getByText(/Earlier actions are unavailable/)).toBeTruthy();
+ expect(view.getByText(/attackers lost 0; defenders lost 2/)).toBeTruthy();
+ fireEvent.press(view.getByRole('button',{name:'Clear my history'}));
+ expect(view.queryAllByTestId('capture-history-event')).toHaveLength(0);
+ fireEvent.press(view.getByRole('button',{name:'Close'}));
+ view.rerender(screen({...base,revision:11,events:[at(11,roll)]},'reconnecting'));await act(async()=>{});
+ expect(view.UNSAFE_getByType(GlobeMap).props.history.attacks[0].rolls).toBe(1);
+ const own={...base,revision:12,state:{...base.state as object,turnActorId:'seat_1',turnNumber:3} as Json,events:[at(11,roll)]};
+ view.rerender(screen(own));await act(async()=>{});
+ expect(view.UNSAFE_getByType(GlobeMap).props.history).toBeNull();
+ // Own-turn notice may be presented; dismiss it before opting into history.
+ const ready=view.queryByRole('button',{name:"Let's play"});if(ready)fireEvent.press(ready);
+ fireEvent.press(view.getByTestId('capture-history-toggle'));
+ expect(view.UNSAFE_getByType(GlobeMap).props.history.attacks).toHaveLength(1);
+ expect(client.sendAction).not.toHaveBeenCalled();
 });

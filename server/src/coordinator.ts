@@ -11,6 +11,8 @@ import { authoritativeGameSettings, GameRegistry, type RegisteredGameModule } fr
 import { randomId, secureRandom, stableJson, type SecretHasher } from './security.js';
 
 const MAX_RECONCILE_EVENTS = 256;
+const MAX_CAPTURE_HISTORY_EVENTS = 512;
+const CAPTURE_HISTORY_TYPES = ['turn.started', 'troops.deployed', 'battle.rolled', 'territory.occupied', 'fortified'];
 
 export type CommandResponse =
   | {
@@ -76,6 +78,8 @@ export interface MatchView {
     readonly available: readonly MatchLifecycleCommand['action']['type'][];
   };
   readonly events: readonly ProjectedEvent[];
+  /** Bounded public map history, independent of the reconciliation window. */
+  readonly captureHistory?: { readonly events: readonly ProjectedEvent[]; readonly truncated: boolean };
   readonly reconciliation: {
     readonly requestedRevision: number;
     readonly currentRevision: number;
@@ -283,11 +287,12 @@ export class MatchCoordinator {
         if (!Number.isInteger(budget) || budget < 1 || budget > maxActorActions) throw new Error('Computer policy declared an invalid action budget');
         return budget;
       };
-      // The client and wire contract bound one durable advancement receipt to
-      // 64 actions. Actor budgets are independent within that transaction, but
-      // consecutive actors must continue in a later explicit request when the
-      // transaction-wide response limit is reached.
-      const maxActions = maxActorActions;
+      // Capture publishes small authoritative steps so clients can follow real
+      // progress instead of receiving an entire multi-AI turn as one snapshot.
+      // No sleeps or UI acknowledgements occur inside the transaction. Existing
+      // clients already continue incomplete receipts and accept 1..64 actions.
+      // Actor policy budgets remain independent of this transport batch bound.
+      const maxActions = match.game_id === 'capture-globe.conquest.v1' ? 4 : maxActorActions;
       let actions = 0;
       let actionActor: string | undefined;
       let actorActions = 0;
@@ -375,6 +380,8 @@ export class MatchCoordinator {
       const phase = match.lifecycle === 'active' ? module.getPhase(decoded.state)
         : { id: match.lifecycle, eligibleActors: [], pendingActors: [] };
       const eventWindow = await this.#projectEvents(client, module, viewer, match.id, sinceRevision);
+      const captureHistory = match.game_id === 'capture-globe.conquest.v1'
+        ? await this.#captureHistory(client, module, match.id) : undefined;
       const computerTurn = await this.#computerTurn(client, match.id, phase.eligibleActors[0]);
       const controls = await this.#controlsFor(client, match, viewer, session.playerId);
       await this.identities.assertSessionCurrent(client, session.sessionId);
@@ -397,6 +404,7 @@ export class MatchCoordinator {
         computerTurn,
         controls,
         events: eventWindow.complete ? eventWindow.events : [],
+        ...(captureHistory ? { captureHistory } : {}),
         reconciliation: {
           requestedRevision: sinceRevision,
           currentRevision: match.revision,
@@ -878,6 +886,26 @@ export class MatchCoordinator {
     if (requireActor) throw new DomainError('match-membership-required', 403);
     if (this.#moduleForMatch(match).manifest.spectatorPolicy !== 'allowed') throw new DomainError('spectating-forbidden', 403);
     return { kind: 'spectator' };
+  }
+
+  /** Read only committed public map events. Never include cards, even for their owner.
+   * A tail is intentional: missing older history is reported rather than fabricated.
+   */
+  async #captureHistory(client: PoolClient, module: RegisteredGameModule, matchId: string): Promise<{
+    readonly events: ProjectedEvent[]; readonly truncated: boolean;
+  }> {
+    const result = await client.query<{ revision: number; ordinal: number; canonical_event: unknown }>(
+      `SELECT revision, ordinal, canonical_event FROM match_events
+        WHERE match_id = $1 AND event_kind = 'module' AND canonical_event->>'type' = ANY($2::text[])
+        ORDER BY revision DESC, ordinal DESC LIMIT $3`,
+      [matchId, CAPTURE_HISTORY_TYPES, MAX_CAPTURE_HISTORY_EVENTS + 1],
+    );
+    const events: ProjectedEvent[] = [];
+    for (const row of result.rows.slice(0, MAX_CAPTURE_HISTORY_EVENTS).reverse()) {
+      const event = module.projectEvent(row.canonical_event, { kind: 'spectator' });
+      if (event !== null) events.push({ revision: row.revision, ordinal: row.ordinal, event });
+    }
+    return { events, truncated: result.rows.length > MAX_CAPTURE_HISTORY_EVENTS };
   }
 
   async #projectEvents(

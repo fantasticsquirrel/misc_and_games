@@ -9,12 +9,12 @@ import Screen from './Screen';
 const random = { integer: () => 91 };
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => { cleanup(); jest.restoreAllMocks(); jest.useRealTimers(); });
-function fixture(options: { phase?: CaptureState['phase']; targetTroops?: number } = {}) {
+function fixture(options: { phase?: CaptureState['phase']; targetTroops?: number; fortified?:boolean; rngDraws?:number } = {}) {
   const base = createCaptureGame({ mapId: 'globe', seed: 91 }, ['seat_1', 'seat_2', 'seat_3'], { random });
   const map = getCaptureMap(base.mapId), from = map.territories[0]!, to = map.territories.find(item => item.id === from.adjacent[0])!;
   const distant = map.territories.find(item => item.id !== from.id && !from.adjacent.includes(item.id))!;
-  let state: CaptureState = { ...base, phase: options.phase ?? 'trade', reinforcements: options.phase === 'attack' ? 0 : 3, territories: { ...base.territories,
-    [from.id]: { owner: 'seat_1', troops: 10 }, [to.id]: { owner: 'seat_2', troops: options.targetTroops ?? 1 }, [distant.id]: { owner: 'seat_2', troops: 1 },
+  let state: CaptureState = { ...base, phase: options.phase ?? 'trade', reinforcements: options.phase === 'attack'||options.phase==='fortify' ? 0 : 3, fortifiedThisTurn:options.fortified??false,rngDraws:options.rngDraws??base.rngDraws, territories: { ...base.territories,
+    [from.id]: { owner: 'seat_1', troops: 10 }, [to.id]: { owner: options.phase==='fortify'?'seat_1':'seat_2', troops: options.targetTroops ?? 1 }, [distant.id]: { owner: 'seat_2', troops: 1 },
   } };
   // A legal saved state with a deterministic winning first roll, without a UI debug API.
   for (let seed = 1; seed < 100; seed += 1) {
@@ -35,12 +35,11 @@ test('guides a complete cards, split deployment, attack, occupation and fortific
   const press = (label: string) => fireEvent.press(view.getByRole('button', { name: label }));
   const territory = (id: string) => fireEvent.press(view.getByTestId(`territory-${id}`));
   expect(view.getByTestId('capture-seat-identity')).toHaveTextContent('Your turn · P1 · Rust');
-  expect(view.getByTestId('selection-summary')).toHaveTextContent(/No cards to trade.*Deploy troops/);
+  expect(view.getByTestId('selection-summary')).toHaveTextContent(/Select your territory to deploy/);
   expect(view.queryByRole('button', { name: 'Resign' })).toBeNull();
   territory(to.id);
   expect(view.getByTestId('selection-summary')).toHaveTextContent(new RegExp(to.name));
-  expect(view.getByTestId('capture-next-action')).toHaveTextContent(/Deploy troops/);
-  press('Deploy troops');
+  expect(view.getByTestId('capture-next-action')).toHaveTextContent(/is not yours/);
   territory(to.id);
   expect(view.getByRole('button', { name: 'Choose amount' })).toBeDisabled();
   expect(view.getByTestId('capture-next-action')).toHaveTextContent(/is not yours/);
@@ -64,6 +63,8 @@ test('guides a complete cards, split deployment, attack, occupation and fortific
   press('Close');
   expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('13');
   territory(to.id); press('Confirm 3 dice');
+  expect(view.getByRole('header',{name:'Choose occupation troops'})).toBeTruthy();
+  press('Close');
   expect(view.getByTestId('capture-battle-result').props.accessibilityLabel).toContain('Attackers lost 0  ·  Defenders lost 1');
   expect(view.getByTestId('capture-battle-result').props.accessibilityLabel).toContain('Defences cleared — occupy to capture');
   expect(view.getByTestId('selection-summary')).toHaveTextContent(new RegExp(`Captured ${to.name}`));
@@ -86,7 +87,6 @@ test('guides a complete cards, split deployment, attack, occupation and fortific
 
 test('cancel and repeated stale amount confirmations cannot deploy twice', () => {
   const { view, from } = fixture();
-  fireEvent.press(view.getByRole('button', { name: 'Deploy troops' }));
   fireEvent.press(view.getByTestId(`territory-${from.id}`));
   fireEvent.press(view.getByRole('button', { name: 'Choose amount' }));
   fireEvent.press(view.getByRole('button', { name: 'Close' }));
@@ -101,7 +101,6 @@ test('cancel and repeated stale amount confirmations cannot deploy twice', () =>
 
 test('one-troop sources explain the rule and the player can skip attack and fortify', () => {
   const { view, from, lone } = fixture();
-  fireEvent.press(view.getByRole('button', { name: 'Deploy troops' }));
   fireEvent.press(view.getByTestId(`territory-${from.id}`));
   fireEvent.press(view.getByRole('button', { name: 'Deploy all here' }));
   fireEvent.press(view.getByTestId(`territory-${lone.id}`));
@@ -110,6 +109,7 @@ test('one-troop sources explain the rule and the player can skip attack and fort
   fireEvent.press(view.getByRole('button', { name: 'Finish attacks' }));
   expect(view.getByTestId('selection-summary')).toHaveTextContent(/End turn without moving/);
   fireEvent.press(view.getByRole('button', { name: 'End turn' }));
+  if(view.queryByRole('button',{name:'End without fortifying'}))fireEvent.press(view.getByRole('button',{name:'End without fortifying'}));
   expect(view.getByText(/Turn 2 · Player 2/)).toBeTruthy();
   // Live computers start automatically; no human readiness or action is offered.
   expect(view.getByRole('button', { name: 'Computer moving…' })).toBeDisabled();
@@ -127,4 +127,57 @@ test('a surviving battle keeps the attacking source so the next roll needs only 
   expect(view.getByTestId('capture-next-action')).toHaveTextContent(new RegExp(`From ${from.name}`));
   fireEvent.press(view.getByTestId(`territory-${to.id}`));
   expect(view.getByRole('header', { name: 'Choose attack dice' })).toBeTruthy();
+});
+
+test('territory popup exposes a legal deploy and opens amount choice without placing troops', () => {
+  const {view,from,to}=fixture();
+  fireEvent.press(view.getByTestId(`territory-${to.id}`));
+  expect(view.UNSAFE_getByType(GlobeMap).props.territoryActions).toEqual([]);
+  fireEvent.press(view.getByTestId(`territory-${from.id}`));
+  const props=view.UNSAFE_getByType(GlobeMap).props;
+  expect(props.territoryActions).toEqual(['deploy']);
+  act(()=>props.onTerritoryAction('deploy'));
+  expect(view.getByText(`Deploy to ${from.name} · 10 troops now.`)).toBeTruthy();
+  expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('10');
+  fireEvent.press(view.getByRole('button',{name:'Close'}));
+  act(()=>props.onTerritoryAction('deploy'));
+  expect(view.queryByText(`Deploy to ${from.name} · 10 troops now.`)).toBeNull();
+});
+
+test('territory attack shortcut selects destinations and leaves dice confirmation explicit',()=>{
+  const {view,from,to,lone}=fixture({phase:'attack'});
+  fireEvent.press(view.getByTestId(`territory-${lone.id}`));
+  expect(view.UNSAFE_getByType(GlobeMap).props.territoryActions).toEqual([]);
+  fireEvent.press(view.getByTestId(`territory-${from.id}`));
+  const props=view.UNSAFE_getByType(GlobeMap).props;
+  expect(props.territoryActions).toEqual(['attack']);
+  act(()=>props.onTerritoryAction('attack'));
+  expect(view.queryByText(/Choose dice:/)).toBeNull();
+  fireEvent.press(view.getByTestId(`territory-${to.id}`));
+  expect(view.getByRole('button',{name:'Confirm 3 dice'})).toBeTruthy();
+  expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('10');
+});
+
+ test('territory shortcut hides attack when RNG budget makes every roll illegal',()=>{
+  const {view,from}=fixture({phase:'attack',rngDraws:Number.MAX_SAFE_INTEGER});
+  fireEvent.press(view.getByTestId(`territory-${from.id}`));
+  expect(view.UNSAFE_getByType(GlobeMap).props.territoryActions).toEqual([]);
+  expect(view.UNSAFE_getByType(GlobeMap).props.legalTargets).toEqual([]);
+});
+
+ test('fortify shortcut requires a legal connected move and opens no automatic transfer',()=>{
+  const {view,from,to}=fixture({phase:'fortify'});
+  fireEvent.press(view.getByTestId(`territory-${from.id}`));
+  const props=view.UNSAFE_getByType(GlobeMap).props;
+  expect(props.territoryActions).toEqual(['fortify']);
+  act(()=>props.onTerritoryAction('fortify'));
+  fireEvent.press(view.getByTestId(`territory-${to.id}`));
+  expect(view.getByText(`Fortify: ${from.name} → ${to.name}.`)).toBeTruthy();
+  expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('10');
+});
+ test('already-used fortification offers no territory shortcut',()=>{
+  const {view,from}=fixture({phase:'fortify',fortified:true});
+  fireEvent.press(view.getByTestId(`territory-${from.id}`));
+  expect(view.UNSAFE_getByType(GlobeMap).props.territoryActions).toEqual([]);
+  expect(view.UNSAFE_getByType(GlobeMap).props.legalTargets).toEqual([]);
 });

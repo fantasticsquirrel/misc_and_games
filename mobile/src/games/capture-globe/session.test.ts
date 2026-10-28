@@ -38,3 +38,9 @@ test('legacy and classic Earth saves cannot be reinterpreted by changing only th
   expect(captureGlobeSessionCodec.decode(saved({...create('globe'),mapId:'earth-classic-v1'}))).toBeNull();
   expect(captureGlobeSessionCodec.decode(saved({...create('earth-classic-v1'),mapId:'globe'}))).toBeNull();
 });
+
+test('optional local history identity and revision survive saves without changing legacy decoding',()=>{
+  const value={...saved(create()),historyId:'local-match-123',historyRevision:97};
+  expect(captureGlobeSessionCodec.decode(value)).toEqual(value);
+  for(const invalid of [{...value,historyRevision:-1},{...value,historyRevision:1.5},{...value,historyId:''}])expect(captureGlobeSessionCodec.decode(invalid)).toBeNull();
+});

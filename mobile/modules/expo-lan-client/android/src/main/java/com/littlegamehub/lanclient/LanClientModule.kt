@@ -1,5 +1,11 @@
 package com.littlegamehub.lanclient
 
+import android.content.Context
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Handler
+import android.os.Looper
+
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.ByteArrayOutputStream
@@ -16,6 +22,25 @@ class LanClientModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("ExpoLanClient")
+
+    // Local synthesis only. Respect silent/vibrate mode; never request audio focus
+    // or notification permissions and never access a microphone or media files.
+    Function("playTurnTone") {
+      val context = appContext.reactContext
+      val audio = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+      if (audio?.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+        try {
+          val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 25)
+          try {
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+          } finally {
+            Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 200)
+          }
+        } catch (_: RuntimeException) {
+          // Audio is optional; an unavailable device must not interrupt play.
+        }
+      }
+    }
 
     Function("beginRequest") { requestId: String ->
       require(requestId.matches(Regex("request_[A-Za-z0-9_]{1,96}"))) { "Invalid request identifier" }

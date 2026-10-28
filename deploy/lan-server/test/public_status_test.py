@@ -131,16 +131,17 @@ class PublicStatusTests(unittest.TestCase):
 
     def test_gui_keeps_public_status_device_management_and_general_admin_separate(self):
         self.assertEqual(gui.admin_argv('status'), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/public-status'])
-        for operation in ('devices', 'pair'):
-            self.assertEqual(gui.admin_argv(operation), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/device-admin', operation])
-        for operation in set(gui.OPERATIONS) - {'status', 'devices', 'pair'}:
+        self.assertEqual(gui.admin_argv('pair'), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/device-admin', 'pair'])
+        for operation in ('devices', 'pairing-requests'):
+            self.assertEqual(gui.admin_argv(operation), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/local-view', operation])
+        for operation in set(gui.OPERATIONS) - {'status', 'devices', 'pair', 'pairing-requests'}:
             self.assertEqual(gui.admin_argv(operation), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/admin', operation])
 
     def test_policy_retains_only_device_authority_never_general_admin(self):
         actions = {action.get('id'): action for action in ET.fromstring(builder.POLICY).findall('action')}
         base = 'com.fantasticsquirrel.little-game-hub-host.'
-        self.assertEqual(set(actions), {base + 'manage', base + 'status', base + 'devices'})
-        for name, authorization, executable in [('manage', 'auth_admin', 'admin'), ('status', 'yes', 'public-status'), ('devices', 'auth_admin_keep', 'device-admin')]:
+        self.assertEqual(set(actions), {base + 'manage', base + 'status', base + 'devices', base + 'local-view'})
+        for name, authorization, executable in [('manage', 'auth_admin', 'admin'), ('status', 'yes', 'public-status'), ('devices', 'auth_admin_keep', 'device-admin'), ('local-view', 'yes', 'local-view')]:
             action = actions[base + name]
             self.assertEqual(action.findtext('defaults/allow_any'), 'no')
             self.assertEqual(action.findtext('defaults/allow_inactive'), 'no')

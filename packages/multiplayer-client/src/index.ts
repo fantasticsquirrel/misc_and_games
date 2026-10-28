@@ -37,6 +37,7 @@ export interface MatchView {
   readonly availableActions: readonly Json[]; readonly outcome: Json; readonly computerTurn?:null|{readonly actorId:string;readonly level:1|2|3|4|5};
   readonly controls: { readonly drawOffer: null | { readonly actorId: string; readonly acceptedActorIds?: readonly string[]; readonly requiredActorIds?: readonly string[] }; readonly rematchOffer: null | { readonly actorId: string; readonly swapSeats: boolean; readonly acceptedActorIds?: readonly string[]; readonly requiredActorIds?: readonly string[] }; readonly drawUnavailableReason?: 'computer-participants'; readonly rematchUnavailableReason?: 'participant-unavailable'; readonly rematchCanSwapSeats?: boolean; readonly rematchMatchId: string | null; readonly available: readonly LifecycleActionType[] };
   readonly events: readonly { readonly revision: number; readonly ordinal: number; readonly event: Json }[];
+  readonly captureHistory?: { readonly events: readonly { readonly revision: number; readonly ordinal: number; readonly event: Json }[]; readonly truncated: boolean };
   readonly reconciliation: { readonly requestedRevision: number; readonly currentRevision: number; readonly completeEventWindow: boolean };
 }
 export type LifecycleActionType = 'resign' | 'draw.offer' | 'draw.accept' | 'draw.decline' | 'rematch.offer' | 'rematch.accept' | 'rematch.decline';
@@ -301,6 +302,24 @@ function parseMatch(value: unknown, expectedMatchId: string, expectedGame: Suppo
   else if(!captureProjection(value.state,value.availableActions,value.viewer.kind==='actor'?String(value.viewer.actorId):null))throw new ClientError('invalid-match-response');
   if ((value.viewer.kind === 'spectator' || value.lifecycle !== 'active') && value.availableActions.length) throw new ClientError('invalid-match-response');
   for (const item of value.events) if (!record(item) || !revision(item.revision) || Number(item.revision) > Number(value.revision) || !Number.isInteger(item.ordinal) || Number(item.ordinal) < 0 || !isJson(item.event)) throw new ClientError('invalid-match-response');
+  if (value.captureHistory !== undefined) {
+    const history = value.captureHistory;
+    if (expectedGame !== 'capture-globe.conquest.v1' || !record(history) || !exact(history, ['events', 'truncated'])
+      || typeof history.truncated !== 'boolean' || !Array.isArray(history.events) || history.events.length > 512) throw new ClientError('invalid-match-response');
+    let previousRevision = -1, previousOrdinal = -1;
+    for (const item of history.events) {
+      if (!record(item) || !exact(item, ['revision', 'ordinal', 'event']) || !revision(item.revision) || Number(item.revision) > Number(value.revision)
+        || !Number.isSafeInteger(item.ordinal) || Number(item.ordinal) < 0 || !record(item.event) || !isJson(item.event)
+        || !['turn.started', 'troops.deployed', 'battle.rolled', 'territory.occupied', 'fortified'].includes(String(item.event.type))
+        || Number(item.revision) < previousRevision || Number(item.revision) === previousRevision && Number(item.ordinal) <= previousOrdinal) throw new ClientError('invalid-match-response');
+      const fields = item.event.type === 'turn.started' ? ['type', 'actorId', 'turnNumber', 'reinforcements']
+        : item.event.type === 'troops.deployed' ? ['type', 'actorId', 'territoryId', 'troops']
+        : item.event.type === 'battle.rolled' ? ['type', 'actorId', 'from', 'to', 'attackerDice', 'defenderDice', 'attackerLosses', 'defenderLosses']
+        : ['type', 'actorId', 'from', 'to', 'troops'];
+      if (!exact(item.event, fields)) throw new ClientError('invalid-match-response');
+      previousRevision = Number(item.revision); previousOrdinal = Number(item.ordinal);
+    }
+  }
   const actorId = value.viewer.kind === 'actor' ? String(value.viewer.actorId) : null, turnActor = value.state.turnActorId;
   if (value.availableActions.length && (actorId === null || actorId !== turnActor || !value.phase.eligibleActors.includes(actorId))) throw new ClientError('invalid-match-response');
   const parsed = value as unknown as MatchView;

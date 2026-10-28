@@ -9,7 +9,7 @@ export function CaptureTurnNotice({playerNumber,color,detail,onClose}:{
   playerNumber:number;color:string;detail:string;onClose:()=>void;
 }) {
   const Dialog=Platform.OS==='android'?CaptureInWindowDialog:BoardGameDialog;
-  return <Dialog title="Your turn" closeLabel="Let's play" onClose={onClose}>
+  return <Dialog closeIcon title="Your turn" closeLabel="Let's play" onClose={onClose}>
     <View testID="capture-your-turn" style={[styles.identity,{backgroundColor:color}]}>
       <Copy style={styles.player}>Player {playerNumber}</Copy>
       <Copy style={styles.ready}>Ready for your move.</Copy>
