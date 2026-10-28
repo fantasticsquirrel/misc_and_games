@@ -15,7 +15,7 @@ const matchId = '33333333-3333-4333-8333-333333333333';
 const command: ComputerAdvanceCommand = { protocolVersion: 3, type: 'match.computers.advance', matchId, commandId: 'auto-ai', expectedRevision: 7 };
 const fresh = () => createCaptureGame({ mapId: 'earth-classic-v1', seed: 91, firstSeatIndex: 1 }, ['seat_1', 'seat_2', 'seat_3'], { random: { integer: () => 0 } });
 
-function harness(options: { ready?: boolean; role?: 'host' | 'viewer'; started?: boolean; state?: CaptureState; lifecycle?: string } = {}) {
+function harness(options: { ready?: boolean; role?: 'host' | 'viewer'; started?: boolean; state?: CaptureState; lifecycle?: string; historyRows?: Array<{ revision: number; ordinal: number; event_kind: 'module'; canonical_event: unknown }> } = {}) {
   const queries: string[] = [], writes: Array<{ sql: string; values: unknown[] }> = [];
   const receipts = new Map<string, { payload_hash: unknown; response: unknown }>();
   const state = options.state ?? { ...fresh(), phase: 'fortify' as const, reinforcements: 0 };
@@ -31,14 +31,18 @@ function harness(options: { ready?: boolean; role?: 'host' | 'viewer'; started?:
     let rows: unknown[] = [];
     if (sql.includes('FROM matches m')) rows = options.started === false ? [] : [match];
     else if (sql.includes('FROM rooms WHERE')) rows = [{ id: roomId, host_player_id: playerId, status: 'lobby', min_seats: 2, max_seats: 8, game_id: gameId, settings: { mapId: 'earth-classic-v1' } }];
+    else if (sql.includes('FROM match_events')) {
+      const records = options.historyRows ?? [];
+      rows = sql.includes('ORDER BY revision DESC') ? [...records].reverse().slice(0, Number(values[2])) : records.slice(0, Number(values[2]));
+    }
     else if (sql.includes('FROM room_seats')) rows = seats;
     else if (sql.includes('FROM room_members')) rows = [{ active: true, role: options.role ?? 'host', ready: options.ready ?? false }];
     else if (sql.includes('FROM match_seats') && sql.includes('player_id = $2')) rows = [{ actor_id: 'seat_1', revoked_at: null }];
     else if (sql.includes('FROM match_seats')) rows = seats;
-    else if (sql.includes('FROM command_receipts')) { const receipt = receipts.get(String(values[2])); rows = receipt ? [receipt] : []; }
+    else if (sql.includes('FROM command_receipts') || sql.includes('FROM bot_advance_receipts')) { const receipt = receipts.get(String(values[2])); rows = receipt ? [receipt] : []; }
     if (/^(INSERT|UPDATE|DELETE)/.test(sql)) writes.push({ sql, values });
     if (sql.startsWith('UPDATE matches')) { match.canonical_state = JSON.parse(String(values[1])); match.revision = Number(values[2]); }
-    if (sql.startsWith('INSERT INTO command_receipts')) receipts.set(String(values[2]), { payload_hash: values[3], response: JSON.parse(String(values[4])) });
+    if (sql.startsWith('INSERT INTO command_receipts') || sql.startsWith('INSERT INTO bot_advance_receipts')) receipts.set(String(values[2]), { payload_hash: values[3], response: JSON.parse(String(values[4])) });
     return { rows, rowCount: rows.length };
   } }) } as unknown as Pool;
   const identities = { lockSession: async () => ({ playerId, sessionId: 'session', deviceId: 'device' }), assertSessionCurrent: async () => {} } as unknown as IdentityService;
@@ -107,4 +111,42 @@ test('the authoritative final placement and attack transition share one revision
   const stale = await h.coordinator.executeAction('token', { ...deploy, commandId: 'double-tap' }, supported);
   assert.equal(stale.status, 'rejected'); if (stale.status === 'rejected') assert.equal(stale.code, 'revision-conflict');
   assert.equal(h.writes.filter(item => item.sql.startsWith('UPDATE matches')).length, 1);
+});
+
+
+test('four-action Capture receipts continue authoritatively, survive duplicate ACKs and reject a competing stale client', async () => {
+  const h = harness({ state: fresh() });
+  const first = await h.coordinator.advanceComputers('token', command, supported);
+  assert.equal(first.status, 'accepted'); if (first.status !== 'accepted') return;
+  assert.equal(first.actions, 4); assert.equal(first.complete, false); assert.equal(first.revision, 8);
+  const replay = await h.coordinator.advanceComputers('token', command, supported);
+  assert.deepEqual(replay, { ...first, duplicate: true });
+  const competing = await h.coordinator.advanceComputers('token', { ...command, commandId: 'other-client' }, supported);
+  assert.equal(competing.status, 'rejected'); if (competing.status === 'rejected') assert.equal(competing.code, 'revision-conflict');
+  let last = first, batches = 1;
+  while (!last.complete && batches < 64) {
+    const next = await h.coordinator.advanceComputers('token', { ...command, commandId: `continue-${batches}`, expectedRevision: last.revision }, supported);
+    assert.equal(next.status, 'accepted'); if (next.status !== 'accepted') return;
+    assert(next.actions > 0 && next.actions <= 4); assert.equal(next.revision, last.revision + 1);
+    last = next; batches++;
+  }
+  assert.equal(last.complete, true); assert(batches > 1);
+  assert.equal(h.writes.filter(item => item.sql.startsWith('UPDATE matches')).length, batches);
+  assert(!h.queries.some(sql => sql.includes('FROM room_seats') || /\bready\b/.test(sql)));
+});
+
+
+test('history projection remains bounded and chronological when live reconciliation is too large', async () => {
+  const historyRows = Array.from({ length: 513 }, (_, ordinal) => ({ revision: 7, ordinal, event_kind: 'module' as const,
+    canonical_event: { type: 'troops.deployed', actorId: 'seat_2', territoryId: 'alaska', troops: 1 } }));
+  const h = harness({ historyRows });
+  const view = await h.coordinator.getMatchView('token', matchId, 0, supported);
+  assert.equal(view.reconciliation.completeEventWindow, false); assert.deepEqual(view.events, []);
+  assert.equal(view.captureHistory?.truncated, true); assert.equal(view.captureHistory?.events.length, 512);
+  assert.equal(view.captureHistory?.events[0]?.ordinal, 1); assert.equal(view.captureHistory?.events.at(-1)?.ordinal, 512);
+  assert(h.queries.some(sql => sql.includes("event_kind = 'module'") && sql.includes("canonical_event->>'type' = ANY($2::text[])")));
+  assert(!h.writes.length, 'viewing and reconstructing history cannot mutate the match');
+  const viewer = harness({ historyRows, role: 'viewer' });
+  const watched = await viewer.coordinator.getMatchView('token', matchId, 0, supported);
+  assert.equal(watched.viewer.kind, 'spectator'); assert.deepEqual(watched.captureHistory, view.captureHistory);
 });

@@ -140,8 +140,9 @@ class PendingRequestTests(unittest.TestCase):
                 with self.subTest(parser=parser.__name__, change=change), self.assertRaises(Exception):
                     parser(value)
 
-    def test_every_new_action_retains_full_admin_not_public_status(self):
-        for action in ('pairing-requests', 'pairing-approve', 'pairing-deny'):
+    def test_listing_is_local_read_only_but_decisions_retain_full_admin(self):
+        self.assertEqual(gui.admin_argv('pairing-requests'), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/local-view', 'pairing-requests'])
+        for action in ('pairing-approve', 'pairing-deny'):
             self.assertEqual(gui.admin_argv(action), ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/admin', action])
         public_source = (ROOT / 'desktop/public-status').read_text()
         self.assertNotIn('pairing-approve', public_source)

@@ -194,7 +194,7 @@ export function validateCaptureState(candidate:unknown):StateValidation<CaptureS
   return{valid:true,state};
 }
 
-function tradeReward(count:number):number{return count<CAPTURE_TRADE_REWARDS.length?CAPTURE_TRADE_REWARDS[count]!:15+(count-CAPTURE_TRADE_REWARDS.length+1)*5;}
+export function captureTradeReward(count:number):number{return count<CAPTURE_TRADE_REWARDS.length?CAPTURE_TRADE_REWARDS[count]!:15+(count-CAPTURE_TRADE_REWARDS.length+1)*5;}
 export function isCaptureTradeSet(cards:readonly CaptureCard[]):boolean{
   if(cards.length!==3||new Set(cards.map(card=>card.id)).size!==3)return false;
   const wilds=cards.filter(card=>card.symbol==='wild').length,ordinary=cards.filter(card=>card.symbol!=='wild');
@@ -210,7 +210,7 @@ export function captureTradeSets(cards:readonly CaptureCard[]):readonly number[]
 /** Trade choices which can be applied without exceeding the persisted numerical limits. */
 export function availableCaptureTradeSets(state:CaptureState,actorId:string):readonly number[][]{
   const cards=state.players.find(player=>player.actorId===actorId)?.cards??[];
-  if(state.tradeCount>=CAPTURE_MAX_TRADE_COUNT||state.reinforcements>CAPTURE_MAX_TROOPS-tradeReward(state.tradeCount))return[];
+  if(state.tradeCount>=CAPTURE_MAX_TRADE_COUNT||state.reinforcements>CAPTURE_MAX_TROOPS-captureTradeReward(state.tradeCount))return[];
   return captureTradeSets(cards).filter(ids=>{
     if(state.cardBonusesThisTurn>0)return true;
     const matches=cards.filter(card=>ids.includes(card.id)&&card.territoryId!==null&&state.territories[card.territoryId]?.owner===actorId);
@@ -271,7 +271,7 @@ export function applyCaptureAction(state:CaptureState,actorId:string,action:Capt
     if(state.phase!=='trade'||!exact(action as unknown as Record<string,unknown>,['type','cardIds','bonusTerritoryId'])||!Array.isArray(action.cardIds)||action.cardIds.length!==3||!action.cardIds.every(id=>integer(id,0,getCaptureMap(state.mapId).territories.length+1))
       ||!(action.bonusTerritoryId===null||typeof action.bonusTerritoryId==='string'))return reject('invalid-action');
     const selected=action.cardIds.map(id=>player.cards.find(card=>card.id===id));if(selected.some(card=>!card)||!isCaptureTradeSet(selected as CaptureCard[]))return reject('invalid-trade');
-    const cards=selected as CaptureCard[],ids=new Set(cards.map(card=>card.id)),reward=tradeReward(state.tradeCount);
+    const cards=selected as CaptureCard[],ids=new Set(cards.map(card=>card.id)),reward=captureTradeReward(state.tradeCount);
     const matches=cards.map(card=>card.territoryId).filter((id):id is string=>!!id&&state.territories[id]?.owner===actorId);
     const bonusAvailable=state.cardBonusesThisTurn===0&&matches.length>0;
     if((bonusAvailable&&!action.bonusTerritoryId)||(!bonusAvailable&&action.bonusTerritoryId!==null)||(action.bonusTerritoryId!==null&&!matches.includes(action.bonusTerritoryId)))return reject('invalid-territory-bonus');
@@ -283,7 +283,8 @@ export function applyCaptureAction(state:CaptureState,actorId:string,action:Capt
     const remaining=players[state.turnIndex]!.cards.length;
     const next:CaptureState={...state,players,territories,discard:[...state.discard,...cards],tradeCount:state.tradeCount+1,cardBonusesThisTurn:state.cardBonusesThisTurn+(action.bonusTerritoryId?1:0),reinforcements:state.reinforcements+reward,
       phase:state.resumePhase==='attack'&&remaining<=4?'deploy':'trade'};
-    return accept(next,[{type:'cards.traded',actorId,symbols:cards.map(card=>card.symbol),reward,bonuses}]);
+    // A confirmed territory bonus is also a public map deployment; no card identity is included.
+    return accept(next,[{type:'cards.traded',actorId,symbols:cards.map(card=>card.symbol),reward,bonuses},...bonuses.map(territoryId=>({type:'troops.deployed' as const,actorId,territoryId,troops:2}))]);
   }
   if(action.type==='begin-deploy'){
     if(state.phase!=='trade'||player.cards.length>=5||!exact(action as unknown as Record<string,unknown>,['type']))return reject('trade-required');

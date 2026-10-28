@@ -27,9 +27,11 @@ code**, review the server and choose **Connect to host**. They enter their name
 and device label and request approval. On the host, choose **Refresh pairing
 requests…**, compare the **six-digit code on that guest's phone** with the exact
 request, then **Approve matching device…**. A name alone is not enough to identify
-the phone. Deny requests you do not recognize. These request-list and decision
-actions keep separate full Ubuntu administrator approval; they do not reuse the
-brief Devices/one-time-code approval described below.
+the phone. Deny requests you do not recognize. Refreshing the pending list needs
+no password in the active local desktop session; anyone using the unlocked
+desktop can see these names and comparison codes. Approve/Deny still require
+separate full Ubuntu administrator authorization. Reading the list grants no
+pairing authority and does not unlock one-time code creation.
 
 Requests expire after five minutes, and no device credential is created before
 host approval. Only the requesting phone can complete its approved request, once.
@@ -125,7 +127,9 @@ The graphical panel provides Start, Stop, Restart, Refresh/status, Pair a phone,
 
 **Refresh** needs no Ubuntu password for the active local desktop session. It exposes only service/readiness status, address, port and the public certificate fingerprint—not pairing credentials or diagnostics. Check host and successful setup/lifecycle operations now include their status readback within the same approval, rather than prompting a second time. Setup, repair, Start/Stop/Restart, full Diagnostics and logs still require separate Ubuntu authorization; no password is saved and no broad passwordless administration is enabled.
 
-**Devices and pairing:** the first Devices refresh or pairing action asks Ubuntu to briefly unlock **both** private device names and one-time pairing-code creation, usually for about five minutes in this host window. Later Devices refreshes and deliberately confirmed **Create one-time code** actions reuse that narrow approval while Ubuntu retains it. The exact duration is controlled by Ubuntu; it is not a permanent password-free pairing permission. Someone controlling the authorized open app can create a code during that window, and locking the screen may not cancel the approval immediately. Other server controls do not reuse this approval. No automatic polling or password prompt is introduced.
+**Read-only refreshes:** **Refresh Devices** and **Refresh pairing requests** need no password in an active local desktop session. They use a separate fixed helper limited to those two reads; the ordinary **Refresh** remains limited to its original public status fields. Someone using the unlocked desktop can see private device/player names, observed activity, and pending comparison codes. No request proof, device/session credential, password, key, raw log or control action is exposed. A refresh cannot approve/deny a guest, create a pairing code, or change the server. Inactive and non-local sessions are denied by the default policy; no polling is introduced.
+
+**Pairing and administration remain protected:** Approve/Deny, Check host, setup/repair, Start/Stop/Restart, full Diagnostics and logs still require their separate administrator authorization. **Create one-time code** also requires authorization; Ubuntu may retain that existing narrow approval briefly, usually about five minutes in the same host window. Refreshing a list neither obtains nor renews that permission. The app does not guarantee retention or save a password. Someone controlling the authorized open app can create a code during the retained grant, and locking the screen may not cancel it immediately.
 
 If authorization is cancelled, no success is claimed. If an operation fails, the state becomes unknown or reports the actual stopped/partial result; recheck or use Diagnostics. Do not uninstall, remove state or generate replacement keys to work around an error. An update can require time for a stopped-service backup and migration; keep the operation window open until its result is known.
 
@@ -175,8 +179,8 @@ The explicit `deploy/lan-server/test/packaged-runtime.integration.py` gate exerc
 
 Use the host window’s **Devices → Refresh Devices…** to read device/player names,
 pairing state, observed connection/activity and last seen. This private snapshot
-uses the scoped Devices/pairing approval described above; it never polls or prompts in the
-background. The ordinary **Refresh** button remains public-status-only.
+is visible without a password to the active local desktop user, as described
+above; it never polls or prompts in the background. The ordinary **Refresh** button remains public-status-only.
 
 Android uses HTTPS polling, so **Recently active** means a successful authenticated
 request within 30 seconds, not a permanent connection. **Live connection at check**

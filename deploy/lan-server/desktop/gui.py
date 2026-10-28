@@ -346,7 +346,9 @@ def admin_argv(operation):
         raise HostError('Unknown host operation.')
     if operation == 'status':
         return ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/public-status']
-    if operation in ('devices', 'pair'):
+    if operation in ('devices', 'pairing-requests'):
+        return ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/local-view', operation]
+    if operation == 'pair':
         return ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/device-admin', operation]
     return ['/usr/bin/pkexec', '/usr/lib/little-game-hub-host/admin', operation]
 
@@ -622,7 +624,7 @@ class Controller:
         self.busy, self.operation = True, operation
         if operation in ('devices', 'setup', 'repair', 'start', 'stop', 'restart'):
             self.devices = None
-            self.devices_message = ('Reading private device snapshot — Ubuntu approval is required.'
+            self.devices_message = ('Reading device activity — no password is needed in an active local desktop session.'
                                     if operation == 'devices' else 'Host state changed; refresh Devices to check connections.')
         self.clear_pairing()
         self.public_qr = None
@@ -630,12 +632,15 @@ class Controller:
             self.public_qr_requested = False
         if operation in ('setup', 'repair', 'start', 'stop', 'restart', 'pairing-requests', 'pairing-approve', 'pairing-deny'):
             self.pairing_requests = None
-            self.pairing_requests_message = 'Refresh requests to see pending guests. Each check and decision needs Ubuntu administrator approval.'
+            self.pairing_requests_message = 'Refresh requests to see pending guests without a password in an active local desktop session. Approve and Deny still require administrator authorization.'
         self.preview = None
         if operation in ('setup', 'repair', 'start', 'stop', 'restart', 'status', 'preview'):
             self.status = parse_status('')
         self.message = ('Refreshing basic host status — no administrator password is needed for an active local desktop session.'
-                        if operation == 'status' else f'{operation.capitalize()} in progress — Ubuntu may ask for administrator authorization.')
+                        if operation == 'status' else
+                        'Refreshing the read-only local view — no password is needed in an active local desktop session.'
+                        if operation in ('devices', 'pairing-requests') else
+                        f'{operation.capitalize()} in progress — Ubuntu may ask for administrator authorization.')
         self.changed()
 
         def work():
@@ -847,7 +852,7 @@ def make_window(backend=None):
             scroll.add(self.body)
             self.label(self.body, 'Your games, on your network', large=True)
             self.label(self.body, 'Developer test release · Ubuntu 24.04 / Intel–AMD 64-bit\nLAN only. Not an internet service. Real Ubuntu and physical-phone validation are still required.')
-            self.label(self.body, 'Refresh shows basic status without a password in an active local desktop session. Ubuntu can remember one approval for Devices and pairing for about five minutes in this window. Guest approval requests, setup, server controls and full diagnostics still ask separately. This app never receives your password or changes router/firewall settings.')
+            self.label(self.body, 'Basic Refresh, Refresh Devices and Refresh pairing requests need no password in an active local desktop session. Anyone using this unlocked desktop can see device names and pending comparison codes, but cannot approve a device from that read-only access. Creating one-time codes, approving or denying guests, setup, server controls and full diagnostics still require authorization. This app never receives your password or changes router/firewall settings.')
             box = self.section('Host status')
             self.state_label = self.label(box, 'Not checked', large=True)
             self.services_label = self.label(box, 'Database: unknown · Application: unknown · HTTPS: unknown')
@@ -888,14 +893,14 @@ def make_window(backend=None):
             self.printable_button.connect('clicked', lambda *_: self.controller.request_public_qr())
             self.controls.pack_start(self.printable_button, False, False, 0)
             self.requests_area = self.section('Guest pairing requests')
-            self.label(self.requests_area, 'New guests scan the public printed QR in the Game Hub app. Approve only after comparing the same six-digit code on their phone. Names alone are not proof. Each check and decision uses Ubuntu administrator approval; nothing is approved or polled automatically.')
+            self.label(self.requests_area, 'New guests scan the public printed QR in the Game Hub app. Refreshing this list needs no password on the active local desktop; names and comparison codes are visible here. Approve only after comparing the exact code on the guest phone. Approve and Deny still require Ubuntu administrator authorization. Nothing is approved or polled automatically.')
             self.requests_button = self.button(self.requests_area, 'Refresh pairing _requests…', 'pairing-requests')
             self.requests_summary = self.label(self.requests_area, '')
             self.requests_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
             self.requests_area.pack_start(self.requests_rows, False, False, 0)
             self.devices_area = self.section('Devices')
             self.label(self.devices_area, 'Paired means this host remembers the device. The Android app uses HTTPS requests: Recently active means a successful authenticated request in the last 30 seconds, not a continuous connection. Live connection means an authenticated WebSocket at the check. Last seen records observed activity, not proof that a device is online.')
-            self.label(self.devices_area, 'The first Devices refresh or pairing action asks Ubuntu to briefly unlock both private device names and pairing-code creation (usually about five minutes). Anyone controlling this open app can pair during that window; screen locking may not cancel the approval immediately. Nothing polls or requests passwords automatically; basic Refresh above stays password-free.')
+            self.label(self.devices_area, 'Refresh Devices is read-only and needs no password on the active local desktop. Anyone using this unlocked desktop can see player/device names and activity; refresh does not unlock pairing or controls. Creating one-time pairing codes still needs a separate Ubuntu approval, which Ubuntu may retain briefly. Nothing polls automatically.')
             self.devices_button = self.button(self.devices_area, 'Refresh _Devices…', 'devices')
             self.devices_summary = self.label(self.devices_area, '')
             self.devices_store = Gtk.ListStore(str, str, str, str, str)
@@ -1130,9 +1135,11 @@ def make_window(backend=None):
 
         def on_close(self, *_):
             if self.controller.busy:
+                reading = self.controller.operation in ('status', 'devices', 'pairing-requests')
                 dialog = Gtk.MessageDialog(title='Operation in progress', transient_for=self, modal=True, message_type=Gtk.MessageType.WARNING,
-                                           buttons=Gtk.ButtonsType.OK, text='An administrator operation is still in progress')
-                dialog.format_secondary_text('Keep this window open until it finishes. Closing the panel cannot safely cancel a privileged installer. The operation may be waiting for Ubuntu authorization.')
+                                           buttons=Gtk.ButtonsType.OK, text='A read-only refresh is still in progress' if reading else 'An administrator operation is still in progress')
+                dialog.format_secondary_text('Wait for the bounded read-only check to finish. No pairing decision or server control was requested.' if reading else
+                                             'Keep this window open until it finishes. Closing the panel cannot safely cancel a privileged installer. The operation may be waiting for Ubuntu authorization.')
                 dialog.run()
                 dialog.destroy()
                 return True
@@ -1159,6 +1166,7 @@ def make_window(backend=None):
                 content = dialog.get_content_area()
                 content.set_border_width(18)
                 content.set_spacing(12)
+                self.label(content, 'Creating a code still requires a separate Ubuntu approval. Ubuntu may remember it briefly; anyone controlling this authorized window can create a code, and screen locking may not cancel that approval immediately.')
                 label = self.label(content, 'Phone / player name (1–64 characters)')
                 label.set_use_underline(True)
                 entry = Gtk.Entry(max_length=64, activates_default=True)

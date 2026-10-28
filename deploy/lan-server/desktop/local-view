@@ -1,0 +1,270 @@
+#!/usr/bin/python3 -I
+"""Bounded local-desktop views, never pairing authority or server controls.
+
+Polkit grants only this fixed executable to active local sessions. It accepts
+exactly one of two read operations and no payload. The existing admin helper
+retains installed-path/ownership checks; this boundary independently reconstructs
+only the approved name/activity/request fields, never child diagnostics or secrets.
+"""
+from contextlib import contextmanager
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import re
+import selectors
+import signal
+import stat
+import subprocess
+import sys
+import time
+import unicodedata
+
+HELPER = Path('/usr/lib/little-game-hub-host/local-view')
+ADMIN = Path('/usr/lib/little-game-hub-host/admin')
+OPERATIONS = frozenset(('devices', 'pairing-requests'))
+MAX_INPUT = 16
+MAX_OUTPUT = 256 * 1024
+INPUT_TIMEOUT = 5.0
+OUTPUT_TIMEOUT = 5.0
+TIMEOUT = 30.0
+UNAVAILABLE = 'Local device or pairing-request view is unavailable. Check that the updated host is running, then refresh. No decision was made.'
+
+
+class Refusal(Exception):
+    pass
+
+
+def clean_environment():
+    return {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/nonexistent',
+            'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
+
+
+def trusted_executable(path):
+    if not path.is_absolute() or '..' in path.parts:
+        raise Refusal()
+    for entry in (*reversed(path.parents), path):
+        info = entry.lstat()
+        if info.st_uid != 0 or info.st_mode & 0o022 or stat.S_ISLNK(info.st_mode):
+            raise Refusal()
+        if entry == path:
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not info.st_mode & 0o111:
+                raise Refusal()
+        elif not stat.S_ISDIR(info.st_mode):
+            raise Refusal()
+
+
+@contextmanager
+def io_deadline(seconds):
+    # This standalone helper runs on its main thread. A byte cap alone would
+    # allow a caller to hold a privileged process open indefinitely without EOF.
+    def expired(_signum, _frame):
+        raise Refusal()
+    previous_handler = signal.signal(signal.SIGALRM, expired)
+    # Signal masks survive exec; a caller must not defeat this deadline by
+    # launching pkexec with SIGALRM blocked. Restore the mask for in-process tests.
+    previous_mask = signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
+    previous_timer = signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous_handler)
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
+        if previous_timer[0]:
+            signal.setitimer(signal.ITIMER_REAL, *previous_timer)
+
+
+def read_input(stream):
+    with io_deadline(INPUT_TIMEOUT):
+        raw = stream.read(MAX_INPUT + 1)
+        if type(raw) is not bytes or len(raw) > MAX_INPUT or raw.strip() not in (b'', b'{}'):
+            raise Refusal()
+
+
+def write_reply(stream, reply):
+    text = json.dumps(reply, ensure_ascii=True, allow_nan=False) + '\n'
+    if len(text) > MAX_OUTPUT:
+        raise Refusal()
+    try:
+        fd = stream.fileno()
+    except (AttributeError, OSError, ValueError):
+        # StringIO is a test seam; production always has a real stdout fd.
+        with io_deadline(OUTPUT_TIMEOUT):
+            stream.write(text)
+            stream.flush()
+        return
+    # Avoid buffered stdout: after a deadline, interpreter shutdown must not
+    # retry flushing a full pipe and recreate the same unbounded wait.
+    data, offset = text.encode('ascii'), 0
+    with io_deadline(OUTPUT_TIMEOUT):
+        while offset < len(data):
+            written = os.write(fd, data[offset:])
+            if written <= 0:
+                raise Refusal()
+            offset += written
+
+
+def run_read(operation):
+    if operation not in OPERATIONS:
+        raise Refusal()
+    child = subprocess.Popen([str(ADMIN), operation], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             env=clean_environment(), cwd='/', close_fds=True,
+                             start_new_session=True)
+    chunks = {'stdout': bytearray(), 'stderr': bytearray()}
+    deadline = time.monotonic() + TIMEOUT
+    total = 0
+    try:
+        with selectors.DefaultSelector() as selector:
+            for name in chunks:
+                pipe = getattr(child, name)
+                os.set_blocking(pipe.fileno(), False)
+                selector.register(pipe, selectors.EVENT_READ, name)
+            while selector.get_map() or child.poll() is None:
+                if time.monotonic() >= deadline:
+                    raise Refusal()
+                for key, _ in selector.select(0.1):
+                    data = os.read(key.fileobj.fileno(), 8192)
+                    if not data:
+                        selector.unregister(key.fileobj)
+                        continue
+                    total += len(data)
+                    if total > MAX_OUTPUT:
+                        raise Refusal()
+                    chunks[key.data].extend(data)
+        return subprocess.CompletedProcess(child.args, child.wait(), bytes(chunks['stdout']), bytes(chunks['stderr']))
+    finally:
+        if child.poll() is None:
+            # The admin bounds both reads at 12 seconds, below this wrapper's
+            # 30-second limit. Its existing GNU timeout descendants retain their
+            # own bounds; this is not a whole-process-tree 30-second guarantee.
+            child.kill()
+            child.wait()
+        child.stdout.close()
+        child.stderr.close()
+
+
+def _unique_object(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise Refusal()
+        value[key] = item
+    return value
+
+
+def _invalid_constant(_value):
+    raise Refusal()
+
+
+def timestamp(value):
+    if (type(value) is not str or not re.fullmatch(
+            r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z', value)):
+        raise Refusal()
+    return datetime.fromisoformat(value.replace('Z', '+00:00')).timestamp()
+
+
+def validate_devices(value):
+    if (type(value) is not dict or set(value) != {'version', 'observedAt', 'devices', 'truncated'}
+            or type(value['version']) is not int or value['version'] != 1
+            or type(value['truncated']) is not bool or type(value['devices']) is not list
+            or len(value['devices']) > 200 or timestamp(value['observedAt']) > time.time() + 5):
+        raise Refusal()
+    rows = []
+    for row in value['devices']:
+        if type(row) is not dict or set(row) != {
+                'name', 'playerName', 'paired', 'connectionStatus', 'connections', 'lastSeenAt', 'lastRequestAt'}:
+            raise Refusal()
+        names = {}
+        for key, maximum in (('name', 64), ('playerName', 40)):
+            if type(row[key]) is not str or not 1 <= len(row[key]) <= maximum:
+                raise Refusal()
+            names[key] = ''.join('\ufffd' if unicodedata.category(c).startswith('C') else c for c in row[key])
+        if (type(row['paired']) is not bool or type(row['connections']) is not int
+                or not 0 <= row['connections'] <= 10000
+                or row['connectionStatus'] not in ('connected', 'recently-active', 'disconnected')
+                or (row['connectionStatus'] == 'connected') != (row['connections'] > 0)
+                or (not row['paired'] and row['connectionStatus'] != 'disconnected')
+                or (row['connectionStatus'] == 'recently-active' and row['lastRequestAt'] is None)):
+            raise Refusal()
+        timestamp(row['lastSeenAt'])
+        if row['lastRequestAt'] is not None:
+            timestamp(row['lastRequestAt'])
+        rows.append(dict(name=names['name'], playerName=names['playerName'], paired=row['paired'],
+                         connectionStatus=row['connectionStatus'], connections=row['connections'],
+                         lastSeenAt=row['lastSeenAt'], lastRequestAt=row['lastRequestAt']))
+    return dict(version=1, observedAt=value['observedAt'], devices=rows, truncated=value['truncated'])
+
+
+def parse_pairing_requests(value):
+    if (type(value) is not dict or set(value) != {'schemaVersion', 'observedAt', 'requests'}
+            or type(value['schemaVersion']) is not int or value['schemaVersion'] != 1
+            or type(value['requests']) is not list or len(value['requests']) > 64):
+        raise Refusal()
+    observed = timestamp(value['observedAt'])
+    if observed > time.time() + 5:
+        raise Refusal()
+    rows, ids, codes = [], set(), set()
+    for row in value['requests']:
+        if (type(row) is not dict or set(row) != {'requestId', 'displayName', 'deviceLabel', 'comparisonCode', 'expiresAt'}
+                or type(row['requestId']) is not str
+                or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', row['requestId'])
+                or type(row['comparisonCode']) is not str or not re.fullmatch(r'[0-9]{6}', row['comparisonCode'])
+                or row['requestId'] in ids or row['comparisonCode'] in codes
+                or not observed < timestamp(row['expiresAt']) <= observed + 305):
+            raise Refusal()
+        for key, maximum in (('displayName', 40), ('deviceLabel', 64)):
+            name = row[key]
+            if (type(name) is not str or not 1 <= len(name) <= maximum or name != name.strip()
+                    or name != unicodedata.normalize('NFKC', name)
+                    or any(unicodedata.category(c).startswith('C') for c in name)):
+                raise Refusal()
+        ids.add(row['requestId'])
+        codes.add(row['comparisonCode'])
+        rows.append(dict(requestId=row['requestId'], displayName=row['displayName'], deviceLabel=row['deviceLabel'],
+                         comparisonCode=row['comparisonCode'], expiresAt=row['expiresAt']))
+    return dict(schemaVersion=1, observedAt=value['observedAt'], requests=rows)
+
+
+def readonly_reply(operation, result):
+    if (operation not in OPERATIONS or result.returncode != 0 or result.stderr
+            or type(result.stdout) is not bytes or len(result.stdout) > MAX_OUTPUT):
+        raise Refusal()
+    response = json.loads(result.stdout.decode('utf-8'), object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
+    field = 'devices' if operation == 'devices' else 'pairingRequests'
+    if (type(response) is not dict or set(response) != {'ok', 'operation', 'output', field}
+            or response['ok'] is not True or response['operation'] != operation or response['output'] != ''):
+        raise Refusal()
+    snapshot = validate_devices(response[field]) if operation == 'devices' else parse_pairing_requests(response[field])
+    return dict(ok=True, operation=operation, output='', **{field: snapshot})
+
+
+def main(argv=None, *, stdin=None, stdout=None):
+    argv = sys.argv[1:] if argv is None else argv
+    stdin = sys.stdin.buffer if stdin is None else stdin
+    stdout = sys.stdout if stdout is None else stdout
+    operation = argv[0] if len(argv) == 1 and argv[0] in OPERATIONS else 'invalid'
+    reply = dict(ok=False, operation=operation, output='', error=UNAVAILABLE)
+    try:
+        if operation == 'invalid' or os.geteuid() != 0:
+            raise Refusal()
+        read_input(stdin)
+        trusted_executable(HELPER)
+        trusted_executable(ADMIN)
+        reply = readonly_reply(operation, run_read(operation))
+    except (Refusal, OSError, ValueError, TypeError, RecursionError):
+        # No raw exception, caller payload, names, paths or child output on error.
+        pass
+    try:
+        write_reply(stdout, reply)
+    except (Refusal, OSError, ValueError, TypeError):
+        return 1
+    return 0 if reply['ok'] else 1
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    os.environ.clear()
+    os.environ.update(clean_environment())
+    raise SystemExit(main())

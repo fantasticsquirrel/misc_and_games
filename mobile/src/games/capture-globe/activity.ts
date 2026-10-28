@@ -9,6 +9,8 @@ export interface CaptureAttackResult {
   readonly latestActorId:string; readonly latestFrom:string; readonly latestTo:string;
   /** Internal public-event turn provenance; presentation need not display it. */
   readonly latestTurnKey?:string;
+  /** Actual faces of the latest roll on this route; absent for legacy events. */
+  readonly latestAttackerDice?:readonly number[]; readonly latestDefenderDice?:readonly number[];
   /** Ownership changes are reported only by territory.occupied, never inferred. */
   readonly capturedTerritoryIds:readonly string[];
 }
@@ -19,6 +21,13 @@ export interface CaptureActivityObservation {
   /** View-only clients follow by default; explicit choices survive same-identity reconnects. */
   readonly defaultFollow?:boolean;
 }
+export const CAPTURE_AI_VISIBLE_STEP_MS=220;
+export const CAPTURE_FOLLOW_STEP_MS=280;
+export const CAPTURE_FOLLOW_MAX_TARGETS=16;
+/** Phase bookkeeping stays quick; meaningful actions get a small readable beat. */
+export function captureAiVisualDelay(events:readonly unknown[]):number {
+  return events.some(event=>event&&typeof event==='object'&&['troops.deployed','battle.rolled','territory.occupied','fortified'].includes(String((event as {type?:unknown}).type)))?CAPTURE_AI_VISIBLE_STEP_MS:80;
+}
 export const CAPTURE_ATTACK_MIN_READ_MS=4000;
 export const CAPTURE_ATTACK_EXPIRE_MS=8000;
 const positive=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>0;
@@ -28,7 +37,12 @@ const dice=(value:unknown,max:number):value is number[]=>Array.isArray(value)&&v
 /** Bounded aggregate presentation, without inventing losses from territory deltas. */
 export function mergeCaptureAttackResults(left:CaptureAttackResult|null,right:CaptureAttackResult):CaptureAttackResult {
   if(!left)return right;
-  return {...right,rolls:left.rolls+right.rolls,attackerLosses:left.attackerLosses+right.attackerLosses,
+  const sameRoute=left.latestActorId===right.latestActorId&&left.latestFrom===right.latestFrom
+    &&left.latestTo===right.latestTo&&left.latestTurnKey===right.latestTurnKey;
+  const preserveFaces=right.rolls===0&&sameRoute;
+  return {...right,latestAttackerDice:preserveFaces?left.latestAttackerDice:right.latestAttackerDice,
+    latestDefenderDice:preserveFaces?left.latestDefenderDice:right.latestDefenderDice,
+    rolls:left.rolls+right.rolls,attackerLosses:left.attackerLosses+right.attackerLosses,
     defenderLosses:left.defenderLosses+right.defenderLosses,
     capturedTerritoryIds:[...new Set([...left.capturedTerritoryIds,...right.capturedTerritoryIds])].slice(-256)};
 }
@@ -54,13 +68,22 @@ export function captureActivityBatch(events:readonly CaptureActivityEvent[],iden
     }
     if(!id(event.from)||!id(event.to)||event.from===event.to)continue;
     if(event.type==='battle.rolled') {
-      if(!dice(event.attackerDice,3)||!dice(event.defenderDice,2))continue;
-      const attack=[...event.attackerDice].sort((a,b)=>b-a),defend=[...event.defenderDice].sort((a,b)=>b-a);
+      const legacy=event.attackerDice===undefined&&event.defenderDice===undefined;
+      if(!legacy&&(!dice(event.attackerDice,3)||!dice(event.defenderDice,2)))continue;
       let attackerLosses=0,defenderLosses=0;
-      for(let index=0;index<Math.min(attack.length,defend.length);index++)if(attack[index]!>defend[index]!)defenderLosses++;else attackerLosses++;
-      if(event.attackerLosses!==attackerLosses||event.defenderLosses!==defenderLosses)continue;
+      if(legacy){
+        // Older receipts can provide losses without faces. Never fabricate a roll.
+        if(!Number.isInteger(event.attackerLosses)||!Number.isInteger(event.defenderLosses))continue;
+        attackerLosses=event.attackerLosses as number;defenderLosses=event.defenderLosses as number;
+        if(attackerLosses<0||defenderLosses<0||attackerLosses+defenderLosses<1||attackerLosses+defenderLosses>2)continue;
+      }else{
+        const attack=[...event.attackerDice as number[]].sort((a,b)=>b-a),defend=[...event.defenderDice as number[]].sort((a,b)=>b-a);
+        for(let index=0;index<Math.min(attack.length,defend.length);index++)if(attack[index]!>defend[index]!)defenderLosses++;else attackerLosses++;
+        if(event.attackerLosses!==attackerLosses||event.defenderLosses!==defenderLosses)continue;
+      }
       battle=mergeCaptureAttackResults(battle,{key,rolls:1,attackerLosses,defenderLosses,latestActorId:event.actorId,
-        latestFrom:event.from,latestTo:event.to,latestTurnKey:turnKey,capturedTerritoryIds:[]});
+        latestFrom:event.from,latestTo:event.to,latestTurnKey:turnKey,
+        latestAttackerDice:legacy?undefined:[...event.attackerDice as number[]],latestDefenderDice:legacy?undefined:[...event.defenderDice as number[]],capturedTerritoryIds:[]});
       cameraRequest={key,territoryIds:[event.from,event.to]};
     } else if(event.type==='territory.occupied'&&positive(event.troops)) {
       const captured={key,rolls:0,attackerLosses:0,defenderLosses:0,latestActorId:event.actorId,
@@ -72,16 +95,35 @@ export function captureActivityBatch(events:readonly CaptureActivityEvent[],iden
   return {battle,cameraRequest,turnKey,captures:captures.slice(-256)};
 }
 
+/** Confirmed route targets only, chronological and bounded. Consecutive rolls
+ * on one route share a target; no projected intermediate game state is invented. */
+export function captureFollowTargets(events:readonly CaptureActivityEvent[],identity:string):CaptureCameraRequest[] {
+  const targets:CaptureCameraRequest[]=[];const seen=new Set<string>();
+  for(const record of [...events].sort((a,b)=>a.revision-b.revision||a.ordinal-b.ordinal)) {
+    const key=`${identity}:${record.revision}:${record.ordinal}`;
+    if(seen.has(key))continue;seen.add(key);
+    let target=captureActivityBatch([record],identity).cameraRequest;
+    const event=record.event as Record<string,unknown>|null;
+    if(!target&&Number.isSafeInteger(record.revision)&&record.revision>=0&&Number.isSafeInteger(record.ordinal)&&record.ordinal>=0
+      &&event&&typeof event==='object'&&event.type==='fortified'&&id(event.actorId)&&id(event.from)&&id(event.to)&&event.from!==event.to&&positive(event.troops))target={key,territoryIds:[event.from,event.to]};
+    if(!target)continue;
+    const last=targets[targets.length-1];
+    if(last&&last.territoryIds.join('|')===target.territoryIds.join('|'))targets[targets.length-1]=target;
+    else targets.push(target);
+  }
+  return targets.slice(-CAPTURE_FOLLOW_MAX_TARGETS);
+}
+
 interface ActivityState {
   identity:string;active:CaptureAttackResult|null;pending:CaptureAttackResult|null;shownAt:number;pausedAt:number|null;
-  follow:boolean;manualPaused:boolean;camera:CaptureCameraRequest|null;
+  follow:boolean;manualPaused:boolean;camera:CaptureCameraRequest|null;cameraQueue:CaptureCameraRequest[];cameraShownAt:number;
 }
-const empty=(identity:string):ActivityState=>({identity,active:null,pending:null,shownAt:0,pausedAt:null,follow:false,manualPaused:false,camera:null});
+const empty=(identity:string):ActivityState=>({identity,active:null,pending:null,shownAt:0,pausedAt:null,follow:false,manualPaused:false,camera:null,cameraQueue:[],cameraShownAt:0});
 
 /** One readable banner plus one bounded pending aggregate; never steals focus.
  * Revision cursors suppress initial history, reconnect catch-up and repeated receipts.
  * Players opt in; viewers may default on. Manual camera use pauses follow, and
- * own turn/end cancels it. Viewer preferences survive same-identity reconnects.
+ * own turn/end cancels it. Preferences survive same-identity reconnects.
  */
 export function useCaptureActivity({identity,revision,events,eligibleFollow,blocked=false,live=true,defaultFollow=false}:CaptureActivityObservation) {
   const [state,setState]=useState(()=>({...empty(identity),follow:defaultFollow&&eligibleFollow}));
@@ -96,8 +138,8 @@ export function useCaptureActivity({identity,revision,events,eligibleFollow,bloc
       followAfterRevision.current=revision;
       setState(previous=>{
         const changedIdentity=previous.identity!==identity;
-        const follow=eligibleFollow&&(changedIdentity?defaultFollow:defaultFollow&&previous.follow);
-        const manualPaused=!changedIdentity&&eligibleFollow&&defaultFollow&&previous.manualPaused;
+        const follow=eligibleFollow&&(changedIdentity?defaultFollow:previous.follow);
+        const manualPaused=!changedIdentity&&eligibleFollow&&previous.manualPaused;
         if(!changedIdentity&&!previous.active&&!previous.pending&&!previous.camera&&previous.follow===follow&&previous.manualPaused===manualPaused)return previous;
         return {...empty(identity),follow,manualPaused};
       });
@@ -106,12 +148,13 @@ export function useCaptureActivity({identity,revision,events,eligibleFollow,bloc
     if(revision<=before.revision)return;
     const fresh=events.filter(event=>event.revision>before.revision&&event.revision<=revision);
     const batch=captureActivityBatch(fresh,identity,before.turnKey);cursor.current.turnKey=batch.turnKey;
-    if(!batch.battle&&!batch.cameraRequest)return;
-    const followBatch=captureActivityBatch(fresh.filter(event=>event.revision>followAfterRevision.current),identity);
+    const changedTurn=batch.turnKey!==before.turnKey;
+    const followTargets=captureFollowTargets(fresh.filter(event=>event.revision>followAfterRevision.current),identity);
+    if(!batch.battle&&!followTargets.length&&!changedTurn)return;
     const now=Date.now();
     setState(previous=>{
       const value=previous.identity===identity?previous:empty(identity);
-      let next=value;
+      let next=changedTurn&&value.manualPaused?{...value,manualPaused:false}:value;
       if(batch.battle) {
         // Occupation is a confirmed ownership change. Enrich the same displayed
         // battle immediately rather than briefly implying it is still unconfirmed.
@@ -125,18 +168,30 @@ export function useCaptureActivity({identity,revision,events,eligibleFollow,bloc
           else next={...next,active:mergeCaptureAttackResults(next.pending,batch.battle),pending:null,shownAt:now,pausedAt:null};
         }
       }
-      if(value.follow&&eligibleFollow&&followBatch.cameraRequest)next={...next,camera:followBatch.cameraRequest};
+      if(next.follow&&!next.manualPaused&&eligibleFollow&&followTargets.length) {
+        // Panels retain only the newest target. A live batch gets a bounded
+        // itinerary; the underlying board always remains authoritative/current.
+        if(blocked)next={...next,camera:followTargets[followTargets.length-1]!,cameraQueue:[],cameraShownAt:now};
+        else {
+          const queue=[...next.cameraQueue,...followTargets].slice(-CAPTURE_FOLLOW_MAX_TARGETS);
+          if(!next.camera||now-next.cameraShownAt>=CAPTURE_FOLLOW_STEP_MS)next={...next,camera:queue.shift()!,cameraQueue:queue,cameraShownAt:now};
+          else next={...next,cameraQueue:queue};
+        }
+      }
       return next;
     });
   },[identity,revision,events,live,eligibleFollow,blocked,defaultFollow]);
   useEffect(()=>{
-    if(!eligibleFollow||!live&&!defaultFollow)setState(previous=>!previous.follow&&!previous.manualPaused&&!previous.camera?previous:{...previous,follow:false,manualPaused:false,camera:null});
+    if(!eligibleFollow)setState(previous=>!previous.follow&&!previous.manualPaused&&!previous.camera?previous:{...previous,follow:false,manualPaused:false,camera:null,cameraQueue:[]});
   },[eligibleFollow,live,defaultFollow]);
   useEffect(()=>{
     const now=Date.now();
     setState(previous=>{
       if(previous.identity!==identity)return previous;
-      if(blocked)return previous.active&&previous.pausedAt===null?{...previous,pausedAt:now}:previous;
+      if(blocked) {
+        const camera=previous.cameraQueue.length?previous.cameraQueue[previous.cameraQueue.length-1]!:previous.camera;
+        return previous.cameraQueue.length||previous.active&&previous.pausedAt===null?{...previous,camera,cameraQueue:[],pausedAt:previous.active?previous.pausedAt??now:null}:previous;
+      }
       if(!previous.active&&previous.pending)return {...previous,active:previous.pending,pending:null,shownAt:now,pausedAt:null};
       return previous.pausedAt!==null?{...previous,shownAt:previous.shownAt+now-previous.pausedAt,pausedAt:null}:previous;
     });
@@ -150,21 +205,29 @@ export function useCaptureActivity({identity,revision,events,eligibleFollow,bloc
     }),delay);
     return()=>clearTimeout(timer);
   },[state,blocked,live,identity]);
-  const cancelFollow=()=>setState(previous=>!previous.follow&&!previous.camera?previous:{...previous,follow:false,manualPaused:previous.follow||previous.manualPaused,camera:null});
+  useEffect(()=>{
+    if(blocked||!live||!eligibleFollow||!state.follow||state.manualPaused||state.identity!==identity||!state.cameraQueue.length)return;
+    const timer=setTimeout(()=>setState(previous=>{
+      if(previous.identity!==identity||!previous.follow||previous.manualPaused||!previous.cameraQueue.length)return previous;
+      return {...previous,camera:previous.cameraQueue[0]!,cameraQueue:previous.cameraQueue.slice(1),cameraShownAt:Date.now()};
+    }),Math.max(0,CAPTURE_FOLLOW_STEP_MS-(Date.now()-state.cameraShownAt)));
+    return()=>clearTimeout(timer);
+  },[state,blocked,live,eligibleFollow,identity]);
+  const cancelFollow=()=>setState(previous=>!previous.follow&&!previous.camera?previous:{...previous,manualPaused:previous.follow,camera:null,cameraQueue:[]});
   const toggleFollow=()=>{
-    const current=latest.current;if(!current.eligibleFollow||!current.live&&!current.defaultFollow)return;
+    const current=latest.current;if(!current.eligibleFollow)return;
     followAfterRevision.current=current.revision;
     setState(previous=>{
       const value=previous.identity===current.identity?previous:empty(current.identity);
-      return {...value,follow:!value.follow,manualPaused:false,camera:null};
+      return {...value,follow:!value.follow,manualPaused:false,camera:null,cameraQueue:[]};
     });
   };
   const following=state.identity===identity&&state.follow&&eligibleFollow;
   return {
     battle:state.identity===identity&&!blocked&&live?state.active:null,
     followEnabled:following,
-    followStatus:following?'following' as const:state.identity===identity&&state.manualPaused&&eligibleFollow&&(live||defaultFollow)?'paused' as const:'off' as const,
+    followStatus:following?(state.manualPaused?'paused' as const:'following' as const):'off' as const,
     toggleFollow,cancelFollow,
-    cameraRequest:following&&!blocked&&live?state.camera:null,
+    cameraRequest:following&&!state.manualPaused&&!blocked&&live?state.camera:null,
   };
 }

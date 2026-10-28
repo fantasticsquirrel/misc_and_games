@@ -179,3 +179,20 @@ test('revoked device pairing shows operator guidance and stops automatic authent
   expect(h.client.getSnapshot().error).toMatch(/operator revoked/); expect(jest.getTimerCount()).toBe(0);
   const requests = h.request.mock.calls.length; await jest.advanceTimersByTimeAsync(10_000); expect(h.request).toHaveBeenCalledTimes(requests);
 });
+
+test('Capture bounded public history accepts old servers and rejects oversized, unordered, future or private history', async () => {
+  const state = createCaptureGame({ mapId: 'globe', seed: 42 }, ['seat_1', 'seat_2'], { random: { integer: () => 0 } });
+  const h = harness();
+  const capture: Record<string, any> = { ...match(600), gameId: 'capture-globe.conquest.v1', state: captureGlobeGameModule.projectState(state, { kind: 'actor', actorId: 'seat_1' }),
+    phase: captureGlobeGameModule.getPhase(state), availableActions: [], controls: { drawOffer: null, rematchOffer: null, rematchMatchId: null, available: ['resign'] } };
+  h.state.intercept = input => input.path.startsWith(`/v1/matches/${MATCH}?`) ? Promise.resolve(ok(capture)) : null;
+  await h.client.connect(connection, 'capture-globe.conquest.v1', 'PAIR'); await h.client.openMatch(MATCH);
+  expect(h.client.getSnapshot().match?.captureHistory).toBeUndefined();
+  const event = (revision: number, ordinal = 0) => ({ revision, ordinal, event: { type: 'troops.deployed', actorId: 'seat_1', territoryId: 'alaska', troops: 1 } });
+  capture.captureHistory = { events: Array.from({ length: 512 }, (_, index) => event(index + 89)), truncated: true };
+  await h.client.reconcile(); expect(h.client.getSnapshot().match?.captureHistory?.events).toHaveLength(512);
+  for (const events of [Array.from({ length: 513 }, (_, index) => event(index)), [event(2), event(1)], [event(1), event(1)], [event(601)], [{ ...event(1), event: { type: 'card.drawn', card: {} } }], [{ ...event(1), event: { ...event(1).event, card: { id: 7 } } }]]) {
+    capture.captureHistory = { events, truncated: false };
+    await expect(h.client.reconcile()).rejects.toMatchObject({ code: 'invalid-match-response' });
+  }
+});

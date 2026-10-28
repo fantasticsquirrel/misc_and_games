@@ -83,7 +83,7 @@ test('computer advancement is explicit, bounded, atomic, durable across service 
   );
   const first=await match.coordinator.advanceComputers(match.host.sessionToken,advance(match.matchId,'bot_receipt',revision));
   assert.equal(first.status,'accepted');if(first.status!=='accepted')return;
-  assert(first.actions>0&&first.actions<=20);assert.equal(first.revision,revision+1);
+  assert(first.actions>0&&first.actions<=4);assert.equal(first.revision,revision+1);
   const after=await services.pool.query<{revision:number;receipts:string;events:string}>(
     `SELECT revision,
        (SELECT count(*) FROM bot_advance_receipts WHERE match_id=$1)::text AS receipts,
@@ -100,7 +100,7 @@ test('computer advancement is explicit, bounded, atomic, durable across service 
   );
 });
 
-test('a multi-computer chain persists progress across 64-action receipts without exceeding the client response bound',async()=>{
+test('a multi-computer chain persists progress across four-action receipts without requiring human readiness',async()=>{
   const match=await startMixed(5,2);
   await services.pool.query(
     `UPDATE match_seats
@@ -128,19 +128,25 @@ test('a multi-computer chain persists progress across 64-action receipts without
   }
   const first=await match.coordinator.advanceComputers(match.host.sessionToken,advance(match.matchId,'chain_first',revision));
   assert.equal(first.status,'accepted');if(first.status!=='accepted')return;
-  assert.equal(first.actions,64);assert.equal(first.complete,false);
+  assert.equal(first.actions,4);assert.equal(first.complete,false);
   const midView=await match.coordinator.getMatchView(match.host.sessionToken,match.matchId,first.revision);
-  assert.deepEqual(midView.computerTurn,{actorId:'seat_5',level:5});
-  const second=await match.coordinator.advanceComputers(match.host.sessionToken,advance(match.matchId,'chain_second',first.revision));
-  assert.equal(second.status,'accepted');if(second.status!=='accepted')return;
-  assert(second.actions>0&&second.actions<=64);assert.equal(second.complete,true);
-  const finalView=await match.coordinator.getMatchView(match.host.sessionToken,match.matchId,second.revision);
+  assert.notEqual(midView.computerTurn,null);
+  let last=first, batches=1;
+  while(!last.complete&&batches<128){
+    const next=await match.coordinator.advanceComputers(match.host.sessionToken,advance(match.matchId,`chain_${batches}`,last.revision));
+    assert.equal(next.status,'accepted');if(next.status!=='accepted')return;
+    assert(next.actions>0&&next.actions<=4);assert.equal(next.revision,last.revision+1);
+    last=next;batches++;
+  }
+  assert.equal(last.complete,true,'bounded automatic continuations reach the human turn');
+  const finalView=await match.coordinator.getMatchView(match.host.sessionToken,match.matchId,last.revision);
   assert.equal((finalView.state as {turnActorId:string|null}).turnActorId,'seat_1');assert.equal(finalView.computerTurn,null);
   const receipts=await services.pool.query<{actions:number}>(
     `SELECT (response->>'actions')::int AS actions FROM bot_advance_receipts WHERE match_id=$1 ORDER BY created_at`,
     [match.matchId],
   );
-  assert.deepEqual(receipts.rows.map(row=>row.actions),[64,second.actions]);
+  assert.equal(receipts.rows.length,batches);assert(batches>2);
+  assert(receipts.rows.every(row=>row.actions>0&&row.actions<=4));
 });
 
 test('server projections expose only the viewer hand and never the deck or deterministic random stream',async()=>{
@@ -409,4 +415,37 @@ test('draw consent rolls back together with its revision and receipt if the even
       [match.matchId, 'atomic_consent']);
     assert.equal(receipts.rowCount, 0);
   } finally { await services.pool.query('ALTER TABLE match_events DROP CONSTRAINT test_reject_consent'); }
+});
+
+test('Capture history restores a bounded chronological public tail independently of reconciliation for players and viewers', async () => {
+  const match = await startMixed(2, 1, true);
+  // Fixture committed public rows model a long-running match; private card events
+  // deliberately share every revision and must never enter the history tail.
+  await services.pool.query('UPDATE matches SET revision=600 WHERE id=$1', [match.matchId]);
+  await services.pool.query(`INSERT INTO match_events(match_id,revision,ordinal,event_kind,canonical_event)
+    SELECT $1,n,0,'module',jsonb_build_object('type','troops.deployed','actorId','seat_1','territoryId','alaska','troops',1)
+      FROM generate_series(1,600) n`, [match.matchId]);
+  await services.pool.query(`INSERT INTO match_events(match_id,revision,ordinal,event_kind,canonical_event)
+    SELECT $1,n,1,'module',jsonb_build_object('type','card.drawn','actorId','seat_1','card',jsonb_build_object('id',7,'symbol','infantry','territoryId','alaska'))
+      FROM generate_series(1,600) n`, [match.matchId]);
+  const reconstructed = new MatchCoordinator(services.pool, services.identities, createProductionRegistry(), services.identities.hasher);
+  const player = await reconstructed.getMatchView(match.host.sessionToken, match.matchId, 0);
+  const viewer = await reconstructed.getMatchView(match.spectator.sessionToken, match.matchId, 600);
+  assert.equal(player.reconciliation.completeEventWindow, false);
+  assert.deepEqual(player.events, []);
+  assert.equal(player.captureHistory?.truncated, true);
+  assert.equal(player.captureHistory?.events.length, 512);
+  assert.equal(player.captureHistory?.events[0]?.revision, 89);
+  assert.equal(player.captureHistory?.events.at(-1)?.revision, 600);
+  assert.deepEqual(viewer.captureHistory, player.captureHistory);
+  assert.equal(JSON.stringify(player.captureHistory).includes('card'), false);
+  assert.deepEqual(viewer.events, []);
+});
+
+test('Capture history empty and short windows accurately report completeness', async () => {
+  const match = await startMixed(2);
+  const initial = await match.coordinator.getMatchView(match.host.sessionToken, match.matchId);
+  assert.equal(initial.captureHistory?.truncated, false);
+  const events = initial.captureHistory?.events ?? [];
+  assert(events.every(row => ['turn.started', 'troops.deployed', 'battle.rolled', 'territory.occupied', 'fortified'].includes((row.event as { type: string }).type)));
 });

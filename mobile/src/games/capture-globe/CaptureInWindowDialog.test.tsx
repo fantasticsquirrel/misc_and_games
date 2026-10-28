@@ -6,13 +6,15 @@ import { Copy } from '../../components/ui';
 
 afterEach(()=>{cleanup();jest.restoreAllMocks();});
 
-test('map-only compact spacing leaves a shrinkable scroll body above a fixed 48px Close target',()=>{
+test('map-only compact spacing leaves a shrinkable scroll body below a fixed header with a 48px X close target',()=>{
   const view=render(<CaptureInWindowDialog compact title="Map controls" onClose={()=>{}}><Copy>Map commands</Copy></CaptureInWindowDialog>);
   expect(StyleSheet.flatten(view.getByTestId('capture-private-overlay').props.style).padding).toBe(6);
   expect(StyleSheet.flatten(view.getByTestId('capture-private-scroll').props.contentContainerStyle).padding).toBe(8);
   expect(StyleSheet.flatten(view.getByTestId('capture-private-scroll').props.style)).toMatchObject({minHeight:0,flexShrink:1});
-  expect(StyleSheet.flatten(view.getByTestId('capture-dialog-footer').props.style)).toMatchObject({padding:6,flexShrink:0});
-  expect(StyleSheet.flatten(view.getByRole('button',{name:'Close'}).props.style).minHeight).toBe(48);
+  expect(view.queryByTestId('capture-dialog-footer')).toBeNull();
+  expect(StyleSheet.flatten(view.getByTestId('capture-dialog-header').props.style)).toMatchObject({paddingLeft:8,flexShrink:0});
+  expect(view.getByTestId('dialog-close-x')).toHaveTextContent('×');
+  expect(StyleSheet.flatten(view.getByRole('button',{name:'Close'}).props.style)).toMatchObject({minHeight:48,minWidth:48});
   view.rerender(<CaptureInWindowDialog title="Territory cards" onClose={()=>{}}><Copy>Cards</Copy></CaptureInWindowDialog>);
   expect(StyleSheet.flatten(view.getByTestId('capture-private-overlay').props.style).padding).toBe(12);
   expect(StyleSheet.flatten(view.getByTestId('capture-private-scroll').props.contentContainerStyle).padding).toBe(16);
@@ -32,6 +34,7 @@ test('private Android panel scrolls in-window, focuses its heading and consumes 
   expect(focus).toHaveBeenCalledTimes(1);expect(focus).toHaveBeenCalledWith(71);
   act(()=>{expect(back()).toBe(true);});expect(close).toHaveBeenCalledTimes(1);
   view.rerender(<CaptureInWindowDialog title="Pass to Player 1" onClose={close} dismissible={false} closeLabel="Reveal Player 1 turn"><Copy>Concealed</Copy></CaptureInWindowDialog>);
+  expect(view.queryByTestId('dialog-close-x')).toBeNull();
   act(()=>{expect(back()).toBe(true);});fireEvent(view.getByTestId('capture-private-dialog'),'accessibilityEscape');expect(close).toHaveBeenCalledTimes(1);
   fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));expect(close).toHaveBeenCalledTimes(2);
   view.unmount();expect(remove).toHaveBeenCalledTimes(1);expect(back()).toBe(false);expect(close).toHaveBeenCalledTimes(2);

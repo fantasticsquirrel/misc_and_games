@@ -1,7 +1,14 @@
+import { useCaptureFortifyWarning } from '../games/capture-globe/useCaptureFortifyWarning';
+import { useCaptureTurnAlerts } from '../games/capture-globe/turnAlerts';
+import { CaptureTurnAlertSettings } from '../games/capture-globe/CaptureTurnAlertSettings';
+import { CaptureTroopMapPreview } from '../games/capture-globe/CaptureTroopMapPreview';
+import { CaptureTurnStrip } from '../games/capture-globe/CaptureTurnStrip';
+import { captureTroopPreviews } from '../games/capture-globe/captureActionCues';
+import { CaptureDiceSelector } from '../games/capture-globe/CaptureDice';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import type { Json, LanMultiplayerClient, LifecycleActionType, MatchView, PendingCommand } from '@little-game-hub/multiplayer-client';
-import { CAPTURE_MAX_TROOPS, captureTradeSets, getCaptureMap, isCaptureTradeSet, type CaptureCard, type CaptureMapId, type CaptureTerritoryState } from '@little-game-hub/game-capture-globe';
+import { CAPTURE_MAX_TROOPS, captureTradeReward, captureTradeSets, getCaptureMap, isCaptureTradeSet, type CaptureActionHint, type CaptureCard, type CaptureMapId, type CaptureTerritoryState } from '@little-game-hub/game-capture-globe';
 import { Board, type BoardCell } from '../components/board-games/Board';
 import { BoardGameDialog } from '../components/board-games/BoardGameDialog';
 import { Button, Copy, GameStage } from '../components/ui';
@@ -14,9 +21,13 @@ import { captureBattleFeedback } from '../games/capture-globe/feedback';
 import { captureActionGuidance, CAPTURE_SEAT_COLORS } from '../games/capture-globe/actionGuidance';
 import { CapturePlayerTheme, capturePlayerDarkColor } from '../games/capture-globe/CapturePlayerTheme';
 import { useAutomaticCaptureComputers } from '../games/capture-globe/useAutomaticCaptureComputers';
+import { useAutomaticCaptureDeployment } from '../games/capture-globe/useAutomaticCaptureDeployment';
 import { CaptureTurnNotice } from '../games/capture-globe/CaptureTurnNotice';
 import {CaptureBattleBanner,CaptureFollowButton} from '../games/capture-globe/CaptureActivityHud';
 import {useCaptureActivity} from '../games/capture-globe/activity';
+import {useCaptureHistory} from '../games/capture-globe/history';
+import {CaptureHistoryToolbar,CaptureHistoryPanel} from '../games/capture-globe/CaptureHistoryPanel';
+import type {CaptureHistorySelector} from '../games/capture-globe/historyMapGeometry';
 import { preserveCaptureReadingPanel, useCaptureTurnNotice } from '../games/capture-globe/turnNotice';
 
 type ChessPiece = { square: string; type: 'p'|'n'|'b'|'r'|'q'|'k'; color: 'w'|'b' };
@@ -46,7 +57,7 @@ export function RemoteMatch(props:{match:MatchView;pending:PendingCommand|null;c
     {!fullMap&&props.error&&<Copy testID="remote-match-error" accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{fontSize:14,lineHeight:18,color:'#8a2e22'}}>{props.error}</Copy>}
     {!fullMap&&props.notice&&<Copy testID="remote-match-notice" accessibilityLiveRegion="polite" style={{fontSize:14,lineHeight:18}}>{props.notice}</Copy>}
     {props.match.gameId==='capture-globe.conquest.v1'?<RemoteCaptureMatch {...props} externalDialogOpen={showCode} onShareCode={props.roomCode&&!props.viewerMembership?()=>setShowCode(true):undefined}/>:<SquareRemoteMatch {...props}/>}
-    {showCode&&props.roomCode&&!props.viewerMembership&&<BoardGameDialog title="Room code" onClose={()=>setShowCode(false)}><Copy selectable style={{fontSize:24,lineHeight:32,fontWeight:'900',letterSpacing:2}}>{props.roomCode}</Copy><Copy>Another device paired with this server can enter this code and choose Watch room, even after the match starts.</Copy><Copy>Room codes normally expire eight hours after creation. Save this code before leaving this screen; the server keeps only a hashed copy and cannot show it again.</Copy></BoardGameDialog>}
+    {showCode&&props.roomCode&&!props.viewerMembership&&<BoardGameDialog closeIcon={props.match.gameId==='capture-globe.conquest.v1'} title="Room code" onClose={()=>setShowCode(false)}><Copy selectable style={{fontSize:24,lineHeight:32,fontWeight:'900',letterSpacing:2}}>{props.roomCode}</Copy><Copy>Another device paired with this server can enter this code and choose Watch room, even after the match starts.</Copy><Copy>Room codes normally expire eight hours after creation. Save this code before leaving this screen; the server keeps only a hashed copy and cannot show it again.</Copy></BoardGameDialog>}
   </View>;
 }
 
@@ -63,6 +74,7 @@ function SquareRemoteMatch({match,pending,connectivity,client,onLeave,viewerMemb
   const matchIdRef=useRef(match.matchId);matchIdRef.current=match.matchId;
   const state=match.state as Record<string,Json>;
   const actor=match.viewer.kind==='actor'?match.viewer.actorId:null;
+  const fortifyWarning=useCaptureFortifyWarning();
   const watching=actor===null&&viewerMembership;
   const turn=typeof state.turnActorId==='string'?state.turnActorId:'';
   const canAct=actor!==null && match.lifecycle==='active' && actor===turn && !pending && connectivity==='connected';
@@ -171,48 +183,122 @@ function SquareRemoteMatch({match,pending,connectivity,client,onLeave,viewerMemb
 type CaptureRemoteState={mapId:CaptureMapId;turnActorId:string|null;phase:'trade'|'deploy'|'attack'|'occupy'|'fortify'|'completed';reinforcements:number;
   pendingOccupation:null|{from:string;to:string;minimum:number;maximum:number};territories:Record<string,CaptureTerritoryState>;
   players:Array<{actorId:string;eliminated:boolean;territoryCount:number;troopCount:number;cardCount:number}>;hand:CaptureCard[];tradeCount:number;turnNumber:number;winner:string|null;conqueredThisTurn:boolean;cardBonusAvailable:boolean};
-type CaptureDialog='menu'|'actions'|'help'|'details'|'draw'|'cards'|'resign'|'leave'|{type:'deploy';territoryId:string;amount:number}|{type:'attack';from:string;to:string;amount:number}|{type:'occupy';amount:number}|{type:'fortify';from:string;to:string;amount:number}|null;
+type CaptureDialog='alerts'|'end-turn'|'menu'|'actions'|'help'|'details'|'draw'|'cards'|'resign'|'leave'|{type:'deploy';territoryId:string;amount:number}|{type:'attack';from:string;to:string;amount:number}|{type:'occupy';amount:number}|{type:'fortify';from:string;to:string;amount:number}|null;
 function captureConnected(state:CaptureRemoteState,actor:string,from:string):string[]{const map=getCaptureMap(state.mapId),byId=new Map(map.territories.map(territory=>[territory.id,territory]));const seen=new Set([from]),queue=[from];
   while(queue.length){const current=queue.shift()!;for(const next of byId.get(current)?.adjacent??[])if(!seen.has(next)&&state.territories[next]?.owner===actor){seen.add(next);queue.push(next);}}return[...seen].filter(id=>id!==from&&state.territories[id]!.troops<CAPTURE_MAX_TROOPS);}
-function CaptureAmount({label,context,disabled=false,disabledReason,min,max,value,setValue,onConfirm}:{label:string;context:string;disabled?:boolean;disabledReason?:string;min:number;max:number;value:number;setValue:(value:number)=>void;onConfirm:()=>void}){const change=(next:number)=>setValue(Math.max(min,Math.min(max,next)));return <><Copy style={{fontWeight:'800'}}>{context}</Copy><Copy>Choose {label}: {value} · allowed {min}–{max}</Copy>{disabled&&disabledReason&&<Copy accessibilityLiveRegion="polite">{disabledReason}</Copy>}
-  <TextInput accessibilityLabel={`${label} amount`} keyboardType="number-pad" inputMode="numeric" value={String(value)} onChangeText={text=>{if(/^\d+$/.test(text))change(Number(text));}} style={captureStyles.amountInput}/>
-  <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}><View style={{flex:1,minWidth:85}}><Button label="Minimum" secondary disabled={value===min} onPress={()=>change(min)}/></View><View style={{flex:1,minWidth:85}}><Button label="Fewer" secondary disabled={value<=min} onPress={()=>change(value-1)}/></View><View style={{flex:1,minWidth:85}}><Button label="More" secondary disabled={value>=max} onPress={()=>change(value+1)}/></View><View style={{flex:1,minWidth:85}}><Button label="Maximum" secondary disabled={value===max} onPress={()=>change(max)}/></View></View><Button label={`Confirm ${value} ${label}`} disabled={disabled||max<min||value<min||value>max} onPress={onConfirm}/></>}
+function CaptureAmount({label,context,disabled=false,disabledReason,min,max,value,setValue,onConfirm}:{label:string;context:string;disabled?:boolean;disabledReason?:string;min:number;max:number;value:number;setValue:(value:number)=>void;onConfirm:()=>void}){
+  const change=(next:number)=>setValue(Math.max(min,Math.min(max,next)));
+  useEffect(()=>{if(max>=min&&(value<min||value>max))change(value);},[min,max,value]);
+  return <><Copy style={{fontWeight:'800'}}>{context}</Copy><Copy>Choose {label}: {value} · allowed {min}–{max}</Copy>{disabled&&disabledReason&&<Copy accessibilityLiveRegion="polite">{disabledReason}</Copy>}
+  {label==='dice'?<CaptureDiceSelector max={max} value={value} onChange={change} disabled={disabled}/>:<><TextInput accessibilityLabel={`${label} amount`} keyboardType="number-pad" inputMode="numeric" value={String(value)} onChangeText={text=>{if(/^\d+$/.test(text))change(Number(text));}} style={captureStyles.amountInput}/>
+  <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}><View style={{flex:1,minWidth:85}}><Button label="Minimum" secondary disabled={value===min} onPress={()=>change(min)}/></View><View style={{flex:1,minWidth:85}}><Button label="Fewer" secondary disabled={value<=min} onPress={()=>change(value-1)}/></View><View style={{flex:1,minWidth:85}}><Button label="More" secondary disabled={value>=max} onPress={()=>change(value+1)}/></View><View style={{flex:1,minWidth:85}}><Button label="Maximum" secondary disabled={value===max} onPress={()=>change(max)}/></View></View></>}
+  <Button label={`Confirm ${value} ${label}`} disabled={disabled||max<min||value<min||value>max} onPress={onConfirm}/></>}
 
 function RemoteCaptureMatch({match,pending,connectivity,client,onLeave,onExit,onShareCode,error,notice,externalDialogOpen=false,viewerMembership=false}:{match:MatchView;pending:PendingCommand|null;connectivity:string;client:LanMultiplayerClient;onLeave:()=>void;onExit?:()=>void;onShareCode?:()=>void;externalDialogOpen?:boolean;error?:string|null;notice?:string|null;viewerMembership?:boolean}){
   const state=match.state as unknown as CaptureRemoteState,actor=match.viewer.kind==='actor'?match.viewer.actorId:null;
   const computerProgress=useAutomaticCaptureComputers({match,pending,connectivity,client});
+  const cancelAutomaticDeployment=useAutomaticCaptureDeployment({match,pending,connectivity,client});
+  const fortifyWarning=useCaptureFortifyWarning();
   const watching=actor===null&&viewerMembership;
   const immersive=useCaptureLandscape();
   const [mapOverlay,setMapOverlay]=useState(false);
+  const [historyDetails,setHistoryDetails]=useState<CaptureHistorySelector|null>(null);
   const hand=actor?state.hand:[];
   const [screenSize,setScreenSize]=useState({width:0,height:0});
   const [selected,setSelected]=useState<string|null>(null),[inspected,setInspected]=useState<string|null>(null),[dialog,setDialog]=useState<CaptureDialog>(null),[selectedCards,setSelectedCards]=useState<number[]>([]),[bonusTerritory,setBonusTerritory]=useState<string|null>(null),[operation,setOperation]=useState<'open-rematch'|'leave-room'|null>(null),[operationError,setOperationError]=useState<string|null>(null);
   const matchIdRef=useRef(match.matchId);matchIdRef.current=match.matchId;
+  const selectionTurn=`${match.matchId}:${actor}:${state.turnActorId}:${state.turnNumber}:${state.phase}:${match.lifecycle}`;
+  const previousSelectionTurn=useRef(selectionTurn);
+  const occupationPrompted=useRef<string|null>(null);
   useEffect(()=>{
-    // A server update refreshes the map behind readers; it never takes over their panel.
-    if(actor)setSelected(null);
+    // Refresh readers without stealing them, except for the acting player’s compulsory occupation.
+    const sameSelectionTurn=previousSelectionTurn.current===selectionTurn;
     setInspected(value=>value&&state.territories[value]?value:null);
-    setDialog(value=>preserveCaptureReadingPanel(value));
+    setDialog(value=>{
+      const ownTurn=actor!==null&&actor===state.turnActorId&&match.lifecycle==='active'&&!match.computerTurn;
+      if(ownTurn&&value&&typeof value==='object'){
+        if(value.type==='occupy'&&state.phase==='occupy'&&state.pendingOccupation){
+          const {minimum,maximum}=state.pendingOccupation;return {...value,amount:Math.max(minimum,Math.min(maximum,value.amount))};
+        }
+        if(value.type==='attack'&&state.phase==='attack'&&sameSelectionTurn){
+          const hint=(match.availableActions as unknown as readonly CaptureActionHint[]).find(hint=>hint.type==='attack');
+          const source=hint?.sources.find(source=>source.id===value.from);
+          const max=Math.min(3,source?.maxDice??0,(state.territories[value.from]?.troops??1)-1);
+          if(max>=1&&source?.targets.includes(value.to)&&state.territories[value.from]?.owner===actor)return {...value,amount:Math.max(1,Math.min(max,value.amount))};
+        }
+      }
+      return value==='alerts'?value:preserveCaptureReadingPanel(value);
+    });
     setSelectedCards(value=>value.filter(id=>hand.some(card=>card.id===id)));
     setBonusTerritory(value=>value&&state.territories[value]?.owner===actor?value:null);
   },[match.revision,actor]);
-  useEffect(()=>{setSelected(null);setInspected(null);setDialog(null);setSelectedCards([]);setBonusTerritory(null);},[match.matchId,actor]);
-  useEffect(()=>{setOperation(null);setOperationError(null);},[match.matchId,actor]);
+  useEffect(()=>{
+    const sameTurn=previousSelectionTurn.current===selectionTurn;previousSelectionTurn.current=selectionTurn;
+    if(actor)setSelected(value=>{
+      const territory=value?state.territories[value]:null;
+      return sameTurn&&actor===state.turnActorId&&territory?.owner===actor
+        &&(state.phase==='deploy'?territory.troops<CAPTURE_MAX_TROOPS:(state.phase==='attack'||state.phase==='fortify')&&territory.troops>1)?value:null;
+    });
+  },[match.revision,actor,selectionTurn]);
+  useEffect(()=>{occupationPrompted.current=null;setSelected(null);setInspected(null);setDialog(null);setSelectedCards([]);setBonusTerritory(null);},[match.matchId,actor]);
+  useEffect(()=>{setOperation(null);setOperationError(null);setHistoryDetails(null);},[match.matchId,actor]);
   const canAct=actor!==null&&match.lifecycle==='active'&&actor===state.turnActorId&&!pending&&connectivity==='connected'&&!match.computerTurn;
-  const turnNotice=useCaptureTurnNotice({matchKey:match.matchId,viewerActorId:actor,turnActorId:state.turnActorId,turnNumber:state.turnNumber,playing:match.lifecycle==='active'},!!dialog||mapOverlay||externalDialogOpen);
+  useEffect(()=>{
+    const occupation=state.phase==='occupy'?state.pendingOccupation:null;
+    if(!occupation){occupationPrompted.current=null;return;}
+    if(!canAct||externalDialogOpen)return;
+    const key=`${match.matchId}:${actor}:${state.turnNumber}:${occupation.from}:${occupation.to}`;
+    if(occupationPrompted.current===key)return;
+    occupationPrompted.current=key;
+    setHistoryDetails(null);setMapOverlay(false);
+    setDialog({type:'occupy',amount:occupation.minimum});
+  },[match.matchId,actor,state.phase,state.turnNumber,state.pendingOccupation,canAct,externalDialogOpen]);
+  const turnNotice=useCaptureTurnNotice({matchKey:match.matchId,viewerActorId:actor,turnActorId:state.turnActorId,turnNumber:state.turnNumber,playing:match.lifecycle==='active'},!!dialog||!!historyDetails||mapOverlay||externalDialogOpen);
+  useCaptureTurnAlerts({matchKey:match.matchId,viewerActorId:match.computerTurn?null:actor,turnActorId:state.turnActorId,turnNumber:state.turnNumber,playing:match.lifecycle==='active'},turnNotice.visible&&connectivity==='connected');
   const eligibleFollow=match.lifecycle==='active'&&state.turnActorId!==null&&actor!==state.turnActorId;
   const activity=useCaptureActivity({identity:`${match.matchId}:${actor??'viewer'}`,revision:match.revision,events:match.events,eligibleFollow,defaultFollow:actor===null,
-    blocked:!!dialog||mapOverlay||externalDialogOpen||turnNotice.visible,live:connectivity==='connected'});
-  const actionContext=useRef({matchId:match.matchId,revision:match.revision,actor,canAct});actionContext.current={matchId:match.matchId,revision:match.revision,actor,canAct};
-  const targets=canAct&&selected&&actor&&state.territories[selected]?.owner===actor&&state.territories[selected]!.troops>1?(state.phase==='attack'?[...(getCaptureMap(state.mapId).territories.find(territory=>territory.id===selected)?.adjacent.filter(id=>state.territories[id]!.owner!==actor)??[])]
-    :state.phase==='fortify'?captureConnected(state,actor,selected):[]):[];
-  const send=(action:{type:string;[key:string]:Json})=>{const latest=actionContext.current;if(!canAct||!latest.canAct||latest.matchId!==match.matchId||latest.revision!==match.revision||latest.actor!==actor)return;const owner=match.matchId;setSelected(null);setInspected(null);setDialog(null);setOperationError(null);void client.sendAction(action).catch(()=>{if(matchIdRef.current===owner)setOperationError('The move was not confirmed. Check the connection and use Retry same request if shown.');});};
+    blocked:!!dialog||!!historyDetails||mapOverlay||externalDialogOpen||turnNotice.visible,live:connectivity==='connected'});
+  const historyEvents=useMemo(()=>[...(match.captureHistory?.events??[]),...match.events],[match.captureHistory,match.events]);
+  const history=useCaptureHistory({identity:`lan:${match.matchId}`,revision:match.revision,events:historyEvents,ownTurn:actor!==null&&actor===state.turnActorId,ownTurnKey:`${actor}:${state.turnNumber}`,truncated:match.captureHistory?.truncated??!match.reconciliation.completeEventWindow});
+  const historyControls=<CaptureHistoryToolbar history={history} disabled={!!dialog||turnNotice.visible||externalDialogOpen} onDetails={()=>setHistoryDetails({})}/>;
+  const actionContext=useRef({matchId:match.matchId,revision:match.revision,actor,canAct,dialog});actionContext.current={matchId:match.matchId,revision:match.revision,actor,canAct,dialog};
+  const closeCaptureDialog=()=>{actionAttempt.current+=1;actionContext.current={...actionContext.current,dialog:null};setDialog(null);};
+  const advertisedActions=match.availableActions as unknown as readonly CaptureActionHint[];
+  const attackHint=advertisedActions.find(hint=>hint.type==='attack');
+  const fortifyHint=advertisedActions.find(hint=>hint.type==='fortify');
+  const advertised=(type:string)=>advertisedActions.some(hint=>hint.type===type);
+  const legalTargetsFor=(source:string):string[]=>{
+    if(!actor||state.territories[source]?.owner!==actor||state.territories[source]!.troops<=1)return [];
+    if(state.phase==='attack')return [...(attackHint?.sources.find(item=>item.id===source&&item.maxDice>0)?.targets??[])].filter(id=>state.territories[id]&&state.territories[id]!.owner!==actor);
+    if(state.phase==='fortify'&&fortifyHint?.territoryIds.includes(source))return captureConnected(state,actor,source).filter(id=>fortifyHint.territoryIds.includes(id));
+    return [];
+  };
+  const targets=canAct&&selected?legalTargetsFor(selected):[];
+  const hasUnusedFortification=canAct&&state.phase==='fortify'&&!!fortifyHint?.territoryIds.some(id=>legalTargetsFor(id).length>0);
+  // A synchronous latch also covers two presses before the client publishes pending state.
+  const submittedRevision=useRef<string|null>(null),actionAttempt=useRef(0);
+  const [,refreshActionAttempt]=useState(0);
+  const renderedActionAttempt=actionAttempt.current;
+  const submissionKey=`${match.matchId}:${match.revision}:${actor}`;
+  const validAction=(action:{type:string;[key:string]:Json})=>{
+    if(!advertised(action.type))return false;
+    if(action.type==='attack')return state.phase==='attack'&&typeof action.from==='string'&&typeof action.to==='string'&&legalTargetsFor(action.from).includes(action.to)
+      &&typeof action.dice==='number'&&Number.isInteger(action.dice)&&action.dice>=1&&action.dice<=Math.min(3,state.territories[action.from]!.troops-1,attackHint?.sources.find(item=>item.id===action.from)?.maxDice??0);
+    if(action.type==='fortify')return state.phase==='fortify'&&typeof action.from==='string'&&typeof action.to==='string'&&legalTargetsFor(action.from).includes(action.to)
+      &&typeof action.troops==='number'&&Number.isInteger(action.troops)&&action.troops>=1&&action.troops<=Math.min(state.territories[action.from]!.troops-1,CAPTURE_MAX_TROOPS-state.territories[action.to]!.troops);
+    if(action.type==='deploy')return state.phase==='deploy'&&typeof action.territoryId==='string'&&state.territories[action.territoryId]?.owner===actor
+      &&advertisedActions.some(hint=>hint.type==='deploy'&&hint.territoryIds?.includes(action.territoryId as string))&&typeof action.troops==='number'&&Number.isInteger(action.troops)&&action.troops>=1&&action.troops<=Math.min(state.reinforcements,CAPTURE_MAX_TROOPS-state.territories[action.territoryId]!.troops);
+    if(action.type==='occupy'){const hint=advertisedActions.find(item=>item.type==='occupy');return state.phase==='occupy'&&!!state.pendingOccupation&&!!hint&&typeof action.troops==='number'&&Number.isInteger(action.troops)&&action.troops>=Math.max(hint.minimum,state.pendingOccupation.minimum)&&action.troops<=Math.min(hint.maximum,state.pendingOccupation.maximum);}
+    return action.type==='end-attack'?state.phase==='attack':action.type==='end-turn'?state.phase==='fortify':true;
+  };
+  const send=(action:{type:string;[key:string]:Json})=>{const latest=actionContext.current,live=typeof client.getSnapshot==='function'?client.getSnapshot():null;if(live&&(live.pending||live.connectivity!=='connected'||live.match?.matchId!==match.matchId||live.match.revision!==match.revision||live.match.viewer.kind!=='actor'||live.match.viewer.actorId!==actor))return;if(actionAttempt.current!==renderedActionAttempt||!canAct||!latest.canAct||latest.matchId!==match.matchId||latest.revision!==match.revision||latest.actor!==actor||latest.dialog!==dialog||submittedRevision.current===submissionKey||!validAction(action))return;submittedRevision.current=submissionKey;actionAttempt.current+=1;const owner=match.matchId;cancelAutomaticDeployment();setSelected(null);setInspected(null);setDialog(null);setOperationError(null);void client.sendAction(action).catch(()=>{if(submittedRevision.current===submissionKey)submittedRevision.current=null;if(matchIdRef.current===owner)setOperationError('The move was not confirmed. Check the connection and use Retry same request if shown.');}).finally(()=>{if(submittedRevision.current===submissionKey){submittedRevision.current=null;refreshActionAttempt(actionAttempt.current);}});};
+  const requestEndTurn=()=>{const latest=actionContext.current;if(!canAct||!latest.canAct||latest.matchId!==match.matchId||latest.revision!==match.revision||!advertised('end-turn')||state.phase!=='fortify')return;if(hasUnusedFortification&&fortifyWarning.enabled)setDialog('end-turn');else send({type:'end-turn'});};
   const press=(id:string)=>{const territory=state.territories[id];if(!territory)return;
     // Inspection is local and remains available while watching, waiting or reconnecting.
     if(!canAct){setSelected(null);setInspected(value=>value===id?null:id);return;}
     setInspected(id);
     if(selected&&targets.includes(id)){
-      if(state.phase==='attack'){setDialog({type:'attack',from:selected,to:id,amount:Math.min(3,state.territories[selected]!.troops-1)});return;}
+      if(state.phase==='attack'){setDialog({type:'attack',from:selected,to:id,amount:Math.min(3,state.territories[selected]!.troops-1,attackHint?.sources.find(source=>source.id===selected)?.maxDice??3)});return;}
       if(state.phase==='fortify'){setDialog({type:'fortify',from:selected,to:id,amount:1});return;}
     }
     if(selected===id){setSelected(null);setInspected(null);return;}
@@ -224,6 +310,23 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave,onExit,on
     }
     setSelected(null);
   };
+  // The projected LAN board omits safety counters; authoritative hints are required.
+  const actionTerritoryId=selected&&inspected===selected?selected:null;
+  const actionTerritory=actionTerritoryId?state.territories[actionTerritoryId]:null;
+  const territoryActions:('deploy'|'attack'|'fortify')[]=!canAct||dialog||externalDialogOpen||turnNotice.visible||mapOverlay||!actionTerritoryId||actionTerritory?.owner!==actor?[]
+    :state.phase==='deploy'&&state.reinforcements>0&&actionTerritory.troops<CAPTURE_MAX_TROOPS
+      &&advertisedActions.some(hint=>hint.type==='deploy'&&hint.territoryIds?.includes(actionTerritoryId))?['deploy']
+    :state.phase==='attack'&&actionTerritory.troops>1&&attackHint?.sources.some(source=>source.id===actionTerritoryId&&source.targets.length>0&&source.maxDice>0)?['attack']
+    :state.phase==='fortify'&&actionTerritory.troops>1&&actor&&legalTargetsFor(actionTerritoryId).length>0
+      &&advertisedActions.some(hint=>hint.type==='fortify'&&hint.territoryIds?.includes(actionTerritoryId))?['fortify']:[];
+  const popupContext=useRef({actionTerritoryId,territoryActions});popupContext.current={actionTerritoryId,territoryActions};
+  const territoryAction=(action:'deploy'|'attack'|'fortify')=>{
+    const latest=actionContext.current;
+    if(!latest.canAct||latest.matchId!==match.matchId||latest.revision!==match.revision||latest.actor!==actor||!actionTerritoryId||popupContext.current.actionTerritoryId!==actionTerritoryId||!popupContext.current.territoryActions.includes(action)||!territoryActions.includes(action))return;
+    setSelected(actionTerritoryId);setInspected(actionTerritoryId);
+    if(action==='deploy')setDialog({type:'deploy',territoryId:actionTerritoryId,amount:Math.min(state.reinforcements,CAPTURE_MAX_TROOPS-state.territories[actionTerritoryId]!.troops)});
+    // Attack and Fortify only expose destination selection; amount confirmation still sends.
+  };
   const viewerIndex=state.players.findIndex(player=>player.actorId===actor),winnerIndex=state.players.findIndex(player=>player.actorId===state.winner),turnIndex=state.players.findIndex(player=>player.actorId===state.turnActorId);
   const computerIndex=match.computerTurn?state.players.findIndex(player=>player.actorId===match.computerTurn!.actorId):-1;
   const phaseNames={trade:'Cards',deploy:'Deploy',attack:'Attack',occupy:'Move troops',fortify:'Fortify',completed:'Complete'} as const;
@@ -234,6 +337,7 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave,onExit,on
   const ownedBonusMatches=state.cardBonusAvailable&&actor&&isCaptureTradeSet(chosen)?chosen.map(card=>card.territoryId).filter((id):id is string=>!!id&&state.territories[id]?.owner===actor):[];
   const bonusMatches=ownedBonusMatches.filter(id=>state.territories[id]!.troops<=CAPTURE_MAX_TROOPS-2),chosenBonus=bonusMatches.length===1?bonusMatches[0]!:bonusTerritory;
   const tradeAdvertised=match.availableActions.some(action=>action!==null&&typeof action==='object'&&!Array.isArray(action)&&action.type==='trade');
+  const ownTradePhase=actor!==null&&state.turnActorId===actor&&state.phase==='trade';
   const validTrade=isCaptureTradeSet(chosen)&&tradeAdvertised&&(!ownedBonusMatches.length||!!chosenBonus&&bonusMatches.includes(chosenBonus));
   const controls=match.controls,controlAvailable=(type:LifecycleActionType)=>actor!==null&&controls.available.includes(type),resignAvailable=controlAvailable('resign'),connected=connectivity==='connected',canControl=actor!==null&&connected&&!pending;
   const openRematch=()=>{if(operation||pending||!controls.rematchMatchId||!actor&&!viewerMembership)return;const owner=match.matchId;setOperation('open-rematch');setOperationError(null);
@@ -250,6 +354,10 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave,onExit,on
   const drawProgress=drawOffer?.requiredActorIds?`${drawOffer.acceptedActorIds?.length??1}/${drawOffer.requiredActorIds.length} players accepted`:'Waiting for all active players';
   const rematchOffer=controls.rematchOffer;
   const rematchProgress=rematchOffer?.requiredActorIds?` · ${rematchOffer.acceptedActorIds?.length??1}/${rematchOffer.requiredActorIds.length} players accepted`:'';
+  const phaseControl=canAct&&(state.phase==='attack'||state.phase==='fortify')?<Button label={state.phase==='attack'?'Finish attacks':'End turn'} secondary disabled={!advertised(state.phase==='attack'?'end-attack':'end-turn')} onPress={()=>state.phase==='attack'?send({type:'end-attack'}):requestEndTurn()}/>:null;
+  const previewProposal=canAct&&dialog&&typeof dialog==='object'&&(dialog.type==='deploy'||dialog.type==='occupy')&&validAction(dialog.type==='deploy'?{type:'deploy',territoryId:dialog.territoryId,troops:dialog.amount}:{type:'occupy',troops:dialog.amount})?dialog:null;
+  const troopPreviews=previewProposal&&actor?captureTroopPreviews(state,actor,previewProposal,advertisedActions):undefined;
+  const actionSource=canAct&&selected&&(state.phase==='attack'||state.phase==='fortify')&&state.territories[selected]?.owner===actor&&state.territories[selected]!.troops>1&&!dialog&&!historyDetails&&!externalDialogOpen&&!turnNotice.visible&&!mapOverlay?selected:null;
   const actionControls=<>
       {actor&&pending?.state==='uncertain'&&<Button label="Retry same request" onPress={()=>void client.retryPending()}/>}
       {!connected&&<Button label="Reconnect" onPress={()=>void client.reconnect().catch(()=>undefined)}/>}
@@ -257,10 +365,11 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave,onExit,on
       {canAct&&state.phase==='trade'&&<>{tradeSets.length>0&&<Button label={hand.length>=5?'Trade required':'Review trades'} onPress={()=>setDialog('cards')}/>}
         {hand.length<5&&<Button label="Deploy troops" secondary onPress={()=>send({type:'begin-deploy'})}/>}</>}
       {canAct&&state.phase==='deploy'&&<>{state.reinforcements>0&&<><Button label="Choose amount" disabled={!selected||state.territories[selected]?.owner!==actor||deploymentCapacity===0} onPress={()=>selected&&setDialog({type:'deploy',territoryId:selected,amount:deploymentCapacity})}/><Button label="Deploy all here" disabled={!selected||state.territories[selected]?.owner!==actor||state.reinforcements===0||deploymentCapacity<state.reinforcements} onPress={()=>selected&&send({type:'deploy',territoryId:selected,troops:state.reinforcements})}/></>}{state.reinforcements===0&&<Button label="Begin attacks" onPress={()=>send({type:'finish-deploy'})}/>}</>}
-      {canAct&&state.phase==='attack'&&<Button label="Finish attacks" secondary onPress={()=>send({type:'end-attack'})}/>}
+      {dialog==='actions'&&phaseControl}
       {canAct&&state.phase==='occupy'&&state.pendingOccupation&&<Button label={`Choose occupation · ${state.pendingOccupation.minimum}–${state.pendingOccupation.maximum}`} onPress={()=>setDialog({type:'occupy',amount:state.pendingOccupation!.minimum})}/>}
-      {canAct&&state.phase==='fortify'&&<Button label="End turn" secondary onPress={()=>send({type:'end-turn'})}/>}
+
       {actor&&<Button label={`Cards · ${hand.length}`} secondary onPress={()=>setDialog('cards')}/>}
+      {actor&&<Button label="Turn alerts" secondary onPress={()=>setDialog('alerts')}/>}
       {match.lifecycle==='active'&&drawOffer&&<Button label={`Draw offer · ${drawProgress}`} secondary onPress={()=>setDialog('draw')}/>}
       {controlAvailable('draw.offer')&&<Button label="Offer draw" secondary disabled={!canControl} onPress={()=>setDialog('draw')}/>}
       {controls.rematchOffer&&<View testID="capture-rematch-offer" style={{width:'100%',gap:8,padding:10,borderRadius:12,backgroundColor:'#dceee4'}}><Copy style={{fontWeight:'800'}}>{`${controls.rematchOffer.actorId===actor?'Rematch offered · waiting for players':`Rematch offered${controls.rematchOffer.swapSeats?' · swap players':''}`}${rematchProgress}`}</Copy>
@@ -275,28 +384,30 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave,onExit,on
   const compact=immersive||(screenSize.width>=480&&screenSize.height<360);
   const playerColor=actor?CAPTURE_SEAT_COLORS[viewerIndex]:undefined;
   return <CapturePlayerTheme color={playerColor}><View testID="remote-capture-match" onLayout={({nativeEvent:{layout}})=>setScreenSize({width:layout.width,height:layout.height})} style={[captureStyles.screen,immersive&&landscapeStyles.screen]}>
-    <View testID="remote-capture-play-content" pointerEvents={turnNotice.visible?'none':'auto'} accessibilityElementsHidden={turnNotice.visible} importantForAccessibility={turnNotice.visible?'no-hide-descendants':'auto'} style={{flex:1,minHeight:0,gap:immersive?0:8}}>
+    <View testID="remote-capture-play-content" pointerEvents={turnNotice.visible||!!historyDetails?'none':'auto'} accessibilityElementsHidden={turnNotice.visible||!!historyDetails} importantForAccessibility={turnNotice.visible||!!historyDetails?'no-hide-descendants':'auto'} style={{flex:1,minHeight:0,gap:immersive?0:8}}>
     {!immersive&&<View style={captureStyles.header}><View style={{flex:1,minWidth:0}}><Copy accessibilityRole="header" style={captureStyles.title}>Capture the Globe · LAN</Copy><Copy testID="remote-match-status" accessibilityLiveRegion="polite" style={captureStyles.status}>{connected?status:'Reconnecting…'}</Copy></View>
       <Button label="Help" secondary onPress={()=>setDialog('help')}/><Button label="Refresh" secondary onPress={()=>void client.reconcile().catch(()=>undefined)}/></View>}
-    <View testID="remote-capture-body" style={[captureStyles.body,compact&&!immersive&&captureStyles.bodyCompact,immersive&&landscapeStyles.fill]}><GlobeMap cameraBottomInset={activity.battle?(immersive?176:128):undefined} cameraRequest={activity.cameraRequest} onManualCameraChange={activity.cancelFollow} statusOverlay={<CaptureBattleBanner battle={activity.battle} mapId={state.mapId} immersive={immersive} pendingOccupation={state.pendingOccupation} turnActorId={state.turnActorId}/>} controlsDisabled={!!dialog||turnNotice.visible} immersive={immersive} compact={compact} mapId={state.mapId} territories={state.territories} players={state.players.map(player=>player.actorId)} viewerActorId={actor} selected={selected??inspected} legalTargets={targets} disabled={!!dialog||turnNotice.visible} onControlsOpenChange={setMapOverlay} onTerritory={press} onResetSelection={()=>{setSelected(null);setInspected(null);}} testID="remote-capture-map"/>
+    <View testID="remote-capture-body" style={[captureStyles.body,compact&&!immersive&&captureStyles.bodyCompact,immersive&&landscapeStyles.fill]}><GlobeMap actionSourceTerritoryId={actionSource} troopPreviews={troopPreviews} history={history.visible?history.aggregates:null} onHistoryDetails={setHistoryDetails} actionTerritoryId={actionTerritoryId} territoryActions={territoryActions} onTerritoryAction={territoryAction} cameraBlocked={!!dialog||!!historyDetails||externalDialogOpen||turnNotice.visible} cameraBottomInset={activity.battle?(immersive?212:164):undefined} cameraRequest={activity.cameraRequest} onManualCameraChange={activity.cancelFollow} statusOverlay={<CaptureBattleBanner battle={activity.battle} mapId={state.mapId} immersive={immersive} pendingOccupation={state.pendingOccupation} turnActorId={state.turnActorId}/>} controlsDisabled={!!dialog||!!historyDetails||externalDialogOpen||turnNotice.visible} immersive={immersive} compact={compact} mapId={state.mapId} territories={state.territories} players={state.players.map(player=>player.actorId)} viewerActorId={actor} selected={selected??inspected} legalTargets={targets} disabled={!!dialog||!!historyDetails||externalDialogOpen||turnNotice.visible} onControlsOpenChange={setMapOverlay} onTerritory={press} onResetSelection={()=>{setSelected(null);setInspected(null);}} testID="remote-capture-map"/>
     {!immersive&&<View style={[captureStyles.panel,compact&&captureStyles.panelCompact]}>
+      <CaptureTurnStrip tradeRequired={(state.players.find(player=>player.actorId===state.turnActorId)?.cardCount??0)>=5||advertisedActions.some(hint=>hint.type==='trade'&&hint.required)} phase={state.phase} reinforcements={state.reinforcements} compact={compact} reason={!connected?'Reconnect to act':pending?'Waiting for confirmation':canAct&&state.phase==='attack'&&!attackHint?'No legal attacks available.':canAct&&state.phase==='fortify'&&!hasUnusedFortification?'No legal fortification available.':undefined}/>{!dialog&&phaseControl}
       <Pressable accessibilityRole="button" accessibilityLabel="Match details" accessibilityHint="Read full selected territory information, next action and last battle." onPress={()=>setDialog('details')} style={{width:'100%',minHeight:48,justifyContent:'center'}}><Copy testID="remote-selection-summary" accessibilityLiveRegion="polite" numberOfLines={compact?4:2} style={captureStyles.detail}>{compact&&canAct?guidance:selectionSummary}</Copy>{!compact&&selectedDefinition&&<Copy testID="remote-action-guidance" accessibilityLiveRegion="polite" numberOfLines={4} style={captureStyles.hint}>{guidance}</Copy>}<Copy testID="capture-battle-feedback" accessibilityLabel={battle?.detail} accessibilityLiveRegion="polite" numberOfLines={compact?1:2} style={captureStyles.hint}>{battle?.summary??'Match details ›'}</Copy></Pressable>
-      {eligibleFollow&&<CaptureFollowButton enabled={activity.followEnabled} status={activity.followStatus} onPress={activity.toggleFollow}/>}
+      {historyControls}{eligibleFollow&&<CaptureFollowButton enabled={activity.followEnabled} status={activity.followStatus} onPress={activity.toggleFollow}/>}
       {compact?<Button label={actor?"Turn actions":"View options"} onPress={()=>setDialog('actions')}/>:actionControls}
     </View>}</View>
     {immersive&&!mapOverlay&&<>
       <Pressable testID="capture-landscape-hud" accessibilityRole="button" accessibilityLabel="Match details" accessibilityHint="Open territory information, turn guidance and player totals" onPress={()=>setDialog('details')} style={[landscapeStyles.hud,eligibleFollow&&{maxWidth:'60%'},playerColor&&{backgroundColor:capturePlayerDarkColor(playerColor)+'d9',borderColor:playerColor}]}>
-        <Copy accessibilityRole="header" numberOfLines={1} style={landscapeStyles.title}>Capture the Globe · LAN</Copy>
+        <CaptureTurnStrip tradeRequired={(state.players.find(player=>player.actorId===state.turnActorId)?.cardCount??0)>=5||advertisedActions.some(hint=>hint.type==='trade'&&hint.required)} phase={state.phase} reinforcements={state.reinforcements} compact/>
         <Copy testID="remote-match-status" accessibilityLiveRegion="polite" numberOfLines={1} style={landscapeStyles.status}>{connected?status:'Reconnecting…'}{!actor?' · Read-only':''}</Copy>
         {selectedDefinition&&<Copy testID="remote-selection-summary" numberOfLines={1} style={landscapeStyles.status}>{selectionSummary} ›</Copy>}
       </Pressable>
-      <View pointerEvents="box-none" style={[landscapeStyles.menu,{gap:6}]}><CaptureOverlayButton label="Menu" onPress={()=>setDialog('menu')}/>{eligibleFollow&&<CaptureFollowButton enabled={activity.followEnabled} status={activity.followStatus} onPress={activity.toggleFollow}/>}</View>
-      <View pointerEvents="box-none" style={landscapeStyles.actions}><CaptureOverlayButton label={actor?'Turn actions':'View options'} onPress={()=>setDialog('actions')}/></View>
+      <View pointerEvents="box-none" style={[landscapeStyles.menu,{gap:6}]}>{historyControls}<CaptureOverlayButton label="Menu" onPress={()=>setDialog('menu')}/>{eligibleFollow&&<CaptureFollowButton enabled={activity.followEnabled} status={activity.followStatus} onPress={activity.toggleFollow}/>}</View>
+      <View pointerEvents="box-none" style={[landscapeStyles.actions,{gap:6}]}>{!dialog&&canAct&&(state.phase==='attack'||state.phase==='fortify')&&advertised(state.phase==='attack'?'end-attack':'end-turn')&&<CaptureOverlayButton label={state.phase==='attack'?'Finish attacks':'End turn'} onPress={()=>state.phase==='attack'?send({type:'end-attack'}):requestEndTurn()}/>}<CaptureOverlayButton label={actor?'Turn actions':'View options'} onPress={()=>setDialog('actions')}/></View>
       {(error||notice||operationError)&&<Copy testID={error?'remote-match-error':'remote-match-notice'} accessibilityLiveRegion={error?'assertive':'polite'} numberOfLines={2} style={landscapeStyles.notice}>{error||notice||operationError}</Copy>}
     </>}
     </View>
-    {dialog&&<BoardGameDialog title={dialog==='menu'?'Match menu':dialog==='actions'?(actor?'Turn actions':'View options'):dialog==='help'?'How to play Capture the Globe':dialog==='details'?'Match details':dialog==='draw'?'Draw agreement':dialog==='cards'?'Territory cards':dialog==='resign'?'Resign this player?':dialog==='leave'?(watching?'Stop watching this room?':'Leave this room?'):dialog.type==='deploy'?'Deploy troops':dialog.type==='attack'?'Attack dice':dialog.type==='occupy'?'Occupation troops':'Fortification troops'} onClose={()=>setDialog(null)}>
-      {dialog==='menu'?<><Button label="Help" secondary onPress={()=>setDialog('help')}/><Button label="Refresh" secondary onPress={()=>{setDialog(null);void client.reconcile().catch(()=>undefined);}}/>{onShareCode&&<Button label="Share room code" secondary onPress={()=>{setDialog(null);onShareCode();}}/>}<Button label="Match details" secondary onPress={()=>setDialog('details')}/>{onExit&&<Button label="All games" secondary onPress={onExit}/>}<Button label="Back to offline game" secondary onPress={onLeave}/></>:dialog==='actions'?<><Copy>{guidance}</Copy>{actionControls}</>
+    {dialog&&<BoardGameDialog closeIcon title={dialog==='alerts'?'Turn alerts':dialog==='end-turn'?'End turn without fortifying?':dialog==='menu'?'Match menu':dialog==='actions'?(actor?'Turn actions':'View options'):dialog==='help'?'How to play Capture the Globe':dialog==='details'?'Match details':dialog==='draw'?'Draw agreement':dialog==='cards'?'Territory cards':dialog==='resign'?'Resign this player?':dialog==='leave'?(watching?'Stop watching this room?':'Leave this room?'):dialog.type==='deploy'?'Deploy troops':dialog.type==='attack'?'Attack dice':dialog.type==='occupy'?'Occupation troops':'Fortification troops'} onClose={closeCaptureDialog}>
+      {troopPreviews&&Object.keys(troopPreviews).length>0&&<><CaptureTroopMapPreview mapId={state.mapId} territories={state.territories} troopPreviews={troopPreviews}/><Copy testID="capture-troop-preview-summary" accessibilityLiveRegion="polite">Preview · {Object.entries(troopPreviews).map(([id,count])=>`${territoryName(id)}: ${count} troops${state.pendingOccupation?.from===id?' left behind':''}`).join(' · ')}</Copy></>}
+      {dialog==='alerts'?<CaptureTurnAlertSettings/>:dialog==='end-turn'?<><Copy>You can still move troops between connected territories. End your turn without using that fortification?</Copy><View style={{flexDirection:'row',alignItems:'center',gap:8}}><Switch accessibilityLabel="Don’t remind me about unused fortification" value={!fortifyWarning.enabled} disabled={!fortifyWarning.ready} onValueChange={value=>fortifyWarning.setEnabled(!value)}/><Copy>Don’t remind me about unused fortification</Copy></View><Button label="Keep playing" secondary onPress={closeCaptureDialog}/><Button label="Confirm end turn" disabled={!canAct||state.phase!=='fortify'||!advertised('end-turn')} onPress={()=>send({type:'end-turn'})}/></>:dialog==='menu'?<>{actor&&<Button label="Turn alerts" secondary onPress={()=>setDialog('alerts')}/>}<Button label="Help" secondary onPress={()=>setDialog('help')}/><Button label="Refresh" secondary onPress={()=>{setDialog(null);void client.reconcile().catch(()=>undefined);}}/>{onShareCode&&<Button label="Share room code" secondary onPress={()=>{setDialog(null);onShareCode();}}/>}<Button label="Match details" secondary onPress={()=>setDialog('details')}/>{onExit&&<Button label="All games" secondary onPress={onExit}/>}<Button label="Back to offline game" secondary onPress={onLeave}/></>:dialog==='actions'?<><Copy>{guidance}</Copy>{actionControls}</>
       :dialog==='help'?<CaptureHelp/>
       :dialog==='details'?<><CaptureDetails mapId={state.mapId} territories={state.territories} players={state.players} selected={inspectedId} guidance={guidance} battle={battle?.detail}/>{controls.drawUnavailableReason==='computer-participants'&&<Copy>Draw agreements are available only when every active player is human. Computer players cannot consent.</Copy>}{resignAvailable&&state.phase!=='occupy'&&<Button label="Resign player" secondary disabled={!connected||!!pending} onPress={()=>setDialog('resign')}/>}</>
       :dialog==='draw'?<><Copy>{drawOffer?`Player ${state.players.findIndex(player=>player.actorId===drawOffer.actorId)+1} offered a draw. ${drawProgress}.`:'Offer to end this match as a draw. Every active human player must accept; any decline keeps the match going.'}</Copy>
@@ -304,18 +415,30 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave,onExit,on
         {controlAvailable('draw.accept')&&<Button label="Accept draw" disabled={!canControl} onPress={()=>sendLifecycle('draw.accept')}/>}
         {controlAvailable('draw.decline')&&<Button label="Decline draw" secondary disabled={!canControl} onPress={()=>sendLifecycle('draw.decline')}/>}
       </>
-      :dialog==='cards'&&actor?<><Copy>{hand.length} private cards.</Copy>{hand.map(card=>{const name=card.territoryId?getCaptureMap(state.mapId).territories.find(territory=>territory.id===card.territoryId)?.name:null;return <CaptureCardChoice key={card.id} symbol={card.symbol} name={name??'Wild'} selected={selectedCards.includes(card.id)} onPress={()=>{setBonusTerritory(null);setSelectedCards(value=>value.includes(card.id)?value.filter(id=>id!==card.id):value.length<3?[...value,card.id]:value);}}/>;})}
+      :dialog==='cards'&&actor?<><Copy>{hand.length} private cards.</Copy>
+        <View testID="capture-trade-reward" accessibilityLiveRegion="polite" style={{gap:6}}>
+          <Copy style={{fontWeight:'800'}}>Next set reward: +{captureTradeReward(state.tradeCount)} troops to your reinforcement pool.</Copy>
+          {ownTradePhase&&<Copy>{state.reinforcements} in pool now · {state.reinforcements+captureTradeReward(state.tradeCount)} after a valid trade. You choose where to deploy them.</Copy>}
+          <Copy>{state.phase!=='trade'||!canAct?'Reward preview only. Trade when it is your card phase and you are connected.':hand.length>=5?'Trade required: you have 5 or more cards.':'Trading is optional: trade a valid set or continue to deployment.'}</Copy>
+          <Copy>{!ownTradePhase?'A +2 territory bonus, if available on your turn, goes directly to one matching owned territory, not to the reinforcement pool.':!isCaptureTradeSet(chosen)?'Select a valid set of 3 cards to preview its separate territory bonus.'
+            :!state.cardBonusAvailable?'No territory bonus: the once-per-turn +2 bonus has already been used.'
+            :ownedBonusMatches.length===0?'No territory bonus: this set has no card for a territory you own.'
+            :bonusMatches.length===0?'Territory bonus blocked: none of this set’s owned territories has room for +2 troops.'
+            :chosenBonus&&bonusMatches.includes(chosenBonus)?`Separate territory bonus: +2 troops directly to ${territoryName(chosenBonus)}, not to the reinforcement pool.`
+            :'Separate territory bonus: choose one matching owned territory below for +2 troops directly there, not to the reinforcement pool.'}</Copy>
+        </View>{hand.map(card=>{const name=card.territoryId?getCaptureMap(state.mapId).territories.find(territory=>territory.id===card.territoryId)?.name:null;return <CaptureCardChoice key={card.id} symbol={card.symbol} name={name??'Wild'} selected={selectedCards.includes(card.id)} onPress={()=>{setBonusTerritory(null);setSelectedCards(value=>value.includes(card.id)?value.filter(id=>id!==card.id):value.length<3?[...value,card.id]:value);}}/>;})}
         {bonusMatches.length>1&&<><Copy>Choose one territory for the +2 bonus.</Copy>{bonusMatches.map(id=><Button key={id} label={`${bonusTerritory===id?'✓ ':''}${getCaptureMap(state.mapId).territories.find(territory=>territory.id===id)?.name??'Territory'}`} secondary={bonusTerritory!==id} onPress={()=>setBonusTerritory(id)}/>)}</>}
         {isCaptureTradeSet(chosen)&&!validTrade&&<Copy accessibilityLiveRegion="polite">This set is not available for trade now. Check the phase, or choose a set whose required territory bonus fits.</Copy>}
         <Button label="Trade selected" disabled={!canAct||state.phase!=='trade'||!validTrade} onPress={()=>send({type:'trade',cardIds:selectedCards,bonusTerritoryId:chosenBonus??null})}/></>
       :dialog==='cards'?null
       :dialog==='resign'?<><Copy>Your territories become neutral and this player is eliminated. Leaving the screen does not resign.</Copy><Button label="Confirm resignation" disabled={!canControl||!resignAvailable} onPress={()=>{setDialog(null);sendLifecycle('resign');}}/></>
       :dialog==='leave'?<><Copy>{watching?'Only your viewer access will be removed. The players and match won’t change. You’ll need a valid room code to watch again.':'This removes your room membership. If you host, another eligible player becomes host. It is separate from closing this screen.'}</Copy><Button label={watching?'Confirm stop watching':'Confirm leave room'} disabled={!!pending||!!operation} onPress={leaveRoom}/></>
-      :dialog.type==='deploy'?<CaptureAmount label="troops" context={`Deploy to ${territoryName(dialog.territoryId)}. ${state.reinforcements} reinforcements remain.`} disabled={!canAct} disabledReason={guidance} min={1} max={Math.min(state.reinforcements,CAPTURE_MAX_TROOPS-state.territories[dialog.territoryId]!.troops)} value={dialog.amount} setValue={amount=>setDialog({...dialog,amount})} onConfirm={()=>send({type:'deploy',territoryId:dialog.territoryId,troops:dialog.amount})}/>
-      :dialog.type==='occupy'?(state.pendingOccupation?<CaptureAmount label="troops" context={`Occupy ${territoryName(state.pendingOccupation.to)} from ${territoryName(state.pendingOccupation.from)}. Leave at least one troop behind.`} disabled={!canAct} disabledReason={guidance} min={state.pendingOccupation.minimum} max={state.pendingOccupation.maximum} value={dialog.amount} setValue={amount=>setDialog({...dialog,amount})} onConfirm={()=>send({type:'occupy',troops:dialog.amount})}/>:<Copy>The occupation is no longer pending. Close this dialog to refresh the controls.</Copy>)
-      :dialog.type==='attack'?<CaptureAmount label="dice" context={`Attack ${territoryName(dialog.to)} from ${territoryName(dialog.from)}. One roll, up to three dice; defenders win ties.`} disabled={!canAct} disabledReason={guidance} min={1} max={Math.min(3,state.territories[dialog.from]!.troops-1)} value={dialog.amount} setValue={amount=>setDialog({...dialog,amount})} onConfirm={()=>send({type:'attack',from:dialog.from,to:dialog.to,dice:dialog.amount})}/>
-      :<CaptureAmount label="troops" context={`Move from ${territoryName(dialog.from)} to ${territoryName(dialog.to)}. Leave one troop behind; this move ends your turn.`} disabled={!canAct} disabledReason={guidance} min={1} max={Math.min(state.territories[dialog.from]!.troops-1,CAPTURE_MAX_TROOPS-state.territories[dialog.to]!.troops)} value={dialog.amount} setValue={amount=>setDialog({...dialog,amount})} onConfirm={()=>send({type:'fortify',from:dialog.from,to:dialog.to,troops:dialog.amount})}/>}
+      :dialog.type==='deploy'?<CaptureAmount label="troops" context={`Deploy to ${territoryName(dialog.territoryId)}. ${state.reinforcements} reinforcements remain.`} disabled={!canAct||!validAction({type:'deploy',territoryId:dialog.territoryId,troops:dialog.amount})} disabledReason={guidance} min={1} max={Math.min(state.reinforcements,CAPTURE_MAX_TROOPS-(state.territories[dialog.territoryId]?.troops??CAPTURE_MAX_TROOPS))} value={dialog.amount} setValue={amount=>setDialog({...dialog,amount})} onConfirm={()=>send({type:'deploy',territoryId:dialog.territoryId,troops:dialog.amount})}/>
+      :dialog.type==='occupy'?(state.pendingOccupation?<CaptureAmount label="troops" context={`Occupy ${territoryName(state.pendingOccupation.to)} from ${territoryName(state.pendingOccupation.from)}. Leave at least one troop behind.`} disabled={!canAct||!validAction({type:'occupy',troops:dialog.amount})} disabledReason={guidance} min={state.pendingOccupation.minimum} max={state.pendingOccupation.maximum} value={dialog.amount} setValue={amount=>setDialog({...dialog,amount})} onConfirm={()=>send({type:'occupy',troops:dialog.amount})}/>:<Copy>The occupation is no longer pending. Close this dialog to refresh the controls.</Copy>)
+      :dialog.type==='attack'?<CaptureAmount label="dice" context={`Attack ${territoryName(dialog.to)} from ${territoryName(dialog.from)}. One roll, up to three dice; defenders win ties.`} disabled={!canAct||!validAction({type:'attack',from:dialog.from,to:dialog.to,dice:dialog.amount})} disabledReason={guidance} min={1} max={Math.min(3,(state.territories[dialog.from]?.troops??1)-1,attackHint?.sources.find(source=>source.id===dialog.from)?.maxDice??3)} value={dialog.amount} setValue={amount=>setDialog({...dialog,amount})} onConfirm={()=>send({type:'attack',from:dialog.from,to:dialog.to,dice:dialog.amount})}/>
+      :<CaptureAmount label="troops" context={`Move from ${territoryName(dialog.from)} to ${territoryName(dialog.to)}. Leave one troop behind; this move ends your turn.`} disabled={!canAct||!validAction({type:'fortify',from:dialog.from,to:dialog.to,troops:dialog.amount})} disabledReason={guidance} min={1} max={Math.min((state.territories[dialog.from]?.troops??1)-1,CAPTURE_MAX_TROOPS-(state.territories[dialog.to]?.troops??CAPTURE_MAX_TROOPS))} value={dialog.amount} setValue={amount=>setDialog({...dialog,amount})} onConfirm={()=>send({type:'fortify',from:dialog.from,to:dialog.to,troops:dialog.amount})}/>}
     </BoardGameDialog>}
+    {historyDetails&&!dialog&&!externalDialogOpen&&<CaptureHistoryPanel history={history} mapId={state.mapId} players={state.players.map(player=>player.actorId)} selector={historyDetails} onClose={()=>setHistoryDetails(null)}/>}
     {turnNotice.visible&&<CaptureTurnNotice playerNumber={viewerIndex+1} color={CAPTURE_SEAT_COLORS[viewerIndex]??'#276f65'} detail={guidance} onClose={turnNotice.dismiss}/>}
   </View></CapturePlayerTheme>;
 }

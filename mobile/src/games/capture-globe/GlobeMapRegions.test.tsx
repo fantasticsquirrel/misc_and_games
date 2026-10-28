@@ -13,7 +13,8 @@ test('Regions toggle, exact legend selection, clearing, and Owners reset never d
   const state=createCaptureGame({mapId:'archipelago',seed:23},players,{random}),map=getCaptureMap('archipelago'),onTerritory=jest.fn();
   const view=render(<GlobeMap mapId="archipelago" territories={state.territories} players={players} viewerActorId="seat_1" selected={null} onTerritory={onTerritory}/>);
   const owners=view.getByRole('button',{name:'Owners view'}),regions=view.getByRole('button',{name:'Regions view'});
-  expect(owners.props.accessibilityState.selected).toBe(true);
+  expect(owners.props.accessibilityState.selected).toBe(false);
+  expect(regions.props.accessibilityState.selected).toBe(true);
   for(const toggle of [owners,regions])expect(StyleSheet.flatten(toggle.props.style)).toMatchObject({minHeight:48});
 
   fireEvent.press(regions);
@@ -204,4 +205,20 @@ test('selection outlines the exact whole territory in black and white and remain
   expect(view.queryByTestId('capture-selected-outline')).toBeNull();
   expect(view.queryByTestId(`capture-target-outline-${target}`)).toBeNull();
   expect(props.onTerritory).not.toHaveBeenCalled();
+});
+
+
+test('Regions is the initial view and an explicit Owners choice survives updates and rotation',()=>{
+  const state=createCaptureGame({mapId:'archipelago',seed:23},players,{random});
+  const props={mapId:state.mapId,territories:state.territories,players,selected:null,onTerritory:jest.fn()};
+  const view=render(<GlobeMap {...props}/>);
+  expect(view.getByRole('button',{name:'Regions view'}).props.accessibilityState.selected).toBe(true);
+  fireEvent.press(view.getByRole('button',{name:'Owners view'}));
+  view.rerender(<GlobeMap {...props} territories={{...state.territories}} compact/>);
+  fireEvent.press(view.getByRole('button',{name:'Map controls'}));
+  expect(view.getByRole('button',{name:'Owners view'}).props.accessibilityState.selected).toBe(true);
+  expect(view.getByRole('button',{name:'Regions view'}).props.accessibilityState.selected).toBe(false);
+  fireEvent.press(view.getByRole('button',{name:'Close'}));
+  view.rerender(<GlobeMap {...props}/>);
+  expect(view.getByRole('button',{name:'Owners view'}).props.accessibilityState.selected).toBe(true);
 });

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CAPTURE_AI_VISIBLE_STEP_MS } from './activity';
 import type { LanMultiplayerClient, MatchView, PendingCommand } from '@little-game-hub/multiplayer-client';
 
 /** Drive live LAN computer turns, never lobby readiness or an uncertain command.
@@ -25,6 +26,8 @@ export function useAutomaticCaptureComputers({ match, pending, connectivity, cli
     if (!eligible || attempted.current?.key === key && attempted.current.client === client) return;
     // Defer past the current render and cancel if a pause, pending command,
     // navigation, or newer server snapshot arrives before this work starts.
+    // A short visual beat between small authoritative Capture receipts exposes
+    // real intermediate boards, without a human Ready/Continue barrier.
     const timer = setTimeout(() => {
       const attempt = { key, client }; attempted.current = attempt;
       const advance = async () => { await client.advanceComputers(); };
@@ -32,7 +35,7 @@ export function useAutomaticCaptureComputers({ match, pending, connectivity, cli
         // The client normally exposes uncertain delivery in its snapshot.
         // Unexpected failures get one explicit retry, not an automatic loop.
       }).finally(() => { if (mounted.current && attempted.current === attempt) setFinished(attempt); });
-    }, 20);
+    }, CAPTURE_AI_VISIBLE_STEP_MS);
     return () => clearTimeout(timer);
   }, [client, key, eligible, retryCount]);
   const paused = eligible && finished?.key === key && finished.client === client;

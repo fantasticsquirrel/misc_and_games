@@ -12,7 +12,7 @@ function fixture(overrides: Partial<MatchView> = {}, connectivity = 'connected',
   const props = { match: createMatch(overrides), pending, connectivity, client };
   return { ...renderHook(useAutomaticCaptureComputers, { initialProps: props }), props, client };
 }
-const flush = async () => { await act(async () => { jest.advanceTimersByTime(20); await Promise.resolve(); }); };
+const flush = async () => { await act(async () => { jest.advanceTimersByTime(220); await Promise.resolve(); }); };
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => { cleanup(); jest.useRealTimers(); });
 
@@ -89,4 +89,18 @@ test('delayed completion of an old match cannot pause or restart the current mat
   expect(h.client.advanceComputers).toHaveBeenCalledTimes(2);
   await act(async () => finish()); await flush();
   expect(h.client.advanceComputers).toHaveBeenCalledTimes(2);
+});
+
+
+test('each Capture continuation leaves a 220 ms visible beat and never advances an obsolete snapshot', async () => {
+  const h=fixture();
+  await act(async()=>{jest.advanceTimersByTime(219);await Promise.resolve();});
+  expect(h.client.advanceComputers).not.toHaveBeenCalled();
+  await act(async()=>{jest.advanceTimersByTime(1);await Promise.resolve();});
+  expect(h.client.advanceComputers).toHaveBeenCalledTimes(1);
+  h.rerender({...h.props,match:createMatch({revision:8})});
+  await act(async()=>{jest.advanceTimersByTime(200);await Promise.resolve();});
+  expect(h.client.advanceComputers).toHaveBeenCalledTimes(1);
+  h.rerender({...h.props,match:createMatch({revision:9,computerTurn:null})});
+  await flush();expect(h.client.advanceComputers).toHaveBeenCalledTimes(1);
 });
