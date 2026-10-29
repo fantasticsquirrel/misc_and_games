@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.littlegamehub.lanhosttest" android:versionCode="1" android:versionName="isolated-test">
+<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/><uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/><uses-permission android:name="android.permission.WAKE_LOCK"/>
+<application android:label="Isolated Host Test" android:debuggable="true" android:testOnly="true" android:allowBackup="false" android:extractNativeLibs="true">
+<activity android:name="com.littlegamehub.lanhost.MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+<service android:name="com.littlegamehub.lanhost.HostService" android:exported="false" android:process=":gamehub_host" android:foregroundServiceType="connectedDevice" android:stopWithTask="false"/>
+</application></manifest>

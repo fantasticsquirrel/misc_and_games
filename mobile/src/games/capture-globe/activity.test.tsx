@@ -257,3 +257,29 @@ test('legacy loss-only receipts have no invented dice and malformed partial face
     expect(captureActivityBatch([{revision:1,ordinal:0,event:{...event,...changed}}],'m').battle).toBeNull();
   }
 });
+
+test('manual dismissal clears only the displayed result without replaying receipts, and future results still expire',()=>{
+  const view=setup();view.rerender(observation({revision:1,events:[roll(1)]}));
+  act(()=>view.result.current.dismissBattle());expect(view.result.current.battle).toBeNull();
+  view.rerender(observation({revision:1,events:[roll(1)]}));expect(view.result.current.battle).toBeNull();
+  view.rerender(observation({revision:2,events:[roll(2)]}));expect(view.result.current.battle?.key).toBe('match:seat_1:2:0');
+  act(()=>jest.advanceTimersByTime(8000));expect(view.result.current.battle).toBeNull();
+});
+
+test('dismissal promotes newer pending results; stale press and timeout cannot dismiss the promoted result',()=>{
+  const timers=jest.spyOn(global,'setTimeout');
+  const view=setup();view.rerender(observation({revision:1,events:[roll(1)]}));
+  const dismissFirst=view.result.current.dismissBattle,oldTimeout=timers.mock.calls.at(-1)![0] as ()=>void;
+  act(()=>jest.advanceTimersByTime(100));view.rerender(observation({revision:2,events:[roll(2)]}));
+  act(()=>dismissFirst());expect(view.result.current.battle?.key).toBe('match:seat_1:2:0');
+  act(()=>{dismissFirst();oldTimeout();});expect(view.result.current.battle?.key).toBe('match:seat_1:2:0');
+  act(()=>jest.advanceTimersByTime(7999));expect(view.result.current.battle).not.toBeNull();
+  act(()=>jest.advanceTimersByTime(1));expect(view.result.current.battle).toBeNull();timers.mockRestore();
+});
+
+test('dismissal callbacks from an old identity cannot affect a new match or viewer identity',()=>{
+  const view=setup();view.rerender(observation({revision:1,events:[roll(1)]}));const oldDismiss=view.result.current.dismissBattle;
+  view.rerender(observation({identity:'new:viewer',revision:0}));
+  view.rerender(observation({identity:'new:viewer',revision:1,events:[roll(1)]}));
+  act(()=>oldDismiss());expect(view.result.current.battle?.key).toBe('new:viewer:1:0');
+});

@@ -1,9 +1,9 @@
 import type { JsonValue } from '@little-game-hub/game-core';
-import type { Pool, PoolClient } from 'pg';
+import type { DatabasePool as Pool, DatabaseClient as PoolClient } from './database-types.js';
 import { transaction } from './database.js';
 import { DISCOVERY_PAGE_SIZE, validateDiscoveryCursor, type DiscoveryCursor } from './discovery.js';
 import { DomainError } from './errors.js';
-import { requireCaptureMapSupport, type SupportedCaptureMaps } from './map-compatibility.js';
+import { newCaptureRoomSettings, requireCaptureMapSupport, type SupportedCaptureMaps } from './map-compatibility.js';
 import { IdentityService } from './identity.js';
 import { authoritativeGameSettings, GameRegistry } from './modules.js';
 import {
@@ -75,7 +75,7 @@ export class LobbyService {
 
   async createRoom(sessionToken: string, gameId: string, settings: JsonValue, supportedMaps: SupportedCaptureMaps = []): Promise<CreatedRoom> {
     const module = this.registry.get(gameId);
-    const authoritativeSettings = authoritativeGameSettings(module, settings);
+    const authoritativeSettings = authoritativeGameSettings(module, newCaptureRoomSettings(gameId, settings) as JsonValue);
     requireCaptureMapSupport(gameId, authoritativeSettings, supportedMaps);
     const roomId = randomId();
     const roomCode = await transaction(this.pool, async client => {

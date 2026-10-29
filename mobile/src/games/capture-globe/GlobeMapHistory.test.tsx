@@ -1,6 +1,6 @@
 import React from 'react';
 import {act,fireEvent,render} from '@testing-library/react-native';
-import {createCaptureGame} from '@little-game-hub/game-capture-globe';
+import {createCaptureGame,getCaptureMap} from '@little-game-hub/game-capture-globe';
 import {GlobeMap} from './GlobeMap';
 import {aggregateCaptureHistory,type CaptureHistoryRecord} from './history';
 import {historyRouteSegments,historyRoutePath,historyArrowPath,historyRouteDistance} from './historyMapGeometry';
@@ -36,4 +36,18 @@ test('seam routes retain source-to-destination direction without a line across t
  expect(historyRoutePath(segments)).toBe('M5 10L0 20M100 20L95 30');expect(historyArrowPath(segments,2)).toContain('L');
  expect(historyRouteDistance({x:50,y:20},segments)).toBeGreaterThan(40);expect(historyRouteDistance({x:0,y:20},segments)).toBe(0);
  const reverse=historyRouteSegments({x:95,y:30},{x:5,y:10},100);expect(reverse[0]!.from.x).toBe(95);expect(reverse[1]!.to.x).toBe(5);
+});
+
+test('Shattered sea history and legal cues follow the exact same coastal route',()=>{
+ const map=getCaptureMap('shattered-reaches-v2'),[from,to]=map.routes[0]!;
+ const state=createCaptureGame({mapId:'shattered-reaches-v2',seed:91},['seat_1','seat_2'],{random:{integer:()=>0}});
+ const territories={...state.territories,[from]:{owner:'seat_1',troops:8}};
+ const observed=aggregateCaptureHistory([record('battle.rolled',{from,to,attackerLosses:1,defenderLosses:1})]);
+ const expected=map.routeGeometry![[from,to].sort().join(':')]!.flatMap(path=>path.slice(1).map((point,index)=>({from:path[index]!,to:point})));
+ const view=render(<GlobeMap mapId="shattered-reaches-v2" territories={territories} players={['seat_1','seat_2']} viewerActorId="seat_1" selected={from} onTerritory={jest.fn()} actionSourceTerritoryId={from} legalTargets={[to]} history={observed}/>);layout(view);
+ const path=historyRoutePath(expected);
+ expect(view.getByTestId(`history-route-battle.rolled-${observed.attacks[0]!.key}`).props.d).toBe(path);
+ // History intentionally hides live action cues; compare the same board after dismissing it.
+ view.rerender(<GlobeMap mapId="shattered-reaches-v2" territories={territories} players={['seat_1','seat_2']} viewerActorId="seat_1" selected={from} onTerritory={jest.fn()} actionSourceTerritoryId={from} legalTargets={[to]} history={null}/>);
+ expect(view.getByTestId(`capture-action-route-${to}`).props.d).toBe(path);
 });

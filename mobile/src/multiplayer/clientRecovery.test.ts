@@ -109,11 +109,12 @@ test('discovery pagination follows explicit cursors even when a page contains on
   expect(h.request.mock.calls.at(-1)?.[0].path).toContain('beforeCreatedAt=2026-10-17T00%3A00%3A00Z&beforeId=');
 });
 
-test('a moved network address does not silently reuse credentials scoped to the old endpoint', async () => {
+test('a moved private address resumes only after the same pinned server identity is verified', async () => {
   const vault = createMemoryVault(), h = harness(vault); await h.client.connect(connection, 'chess.casual.v1', 'PAIR');
   await h.client.connect({ ...connection, host: '192.168.1.20' }, 'chess.casual.v1');
-  expect(h.client.getSnapshot().stage).toBe('pairing-required');
-  expect(h.request.mock.calls.filter(([input]) => input.path === '/v1/sessions/resume')).toHaveLength(0);
+  expect(h.client.getSnapshot().stage).toBe('home');
+  expect(h.client.getSnapshot().identity?.playerId).toBe(PLAYER);
+  expect(h.request.mock.calls.filter(([input]) => input.path === '/v1/sessions/resume')).toHaveLength(1);
 });
 
 test('Capture projection accepts the engine safe-integer turn boundary and rejects overflowing troop totals', async () => {

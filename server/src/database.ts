@@ -1,4 +1,4 @@
-import type { Pool, PoolClient } from 'pg';
+import type { DatabasePool as Pool, DatabaseClient as PoolClient } from './database-types.js';
 import { Pool as PgPool } from 'pg';
 import { DomainError } from './errors.js';
 import { assertNoAmbientDatabaseConfiguration, type ProductionDatabaseConfig } from './production-config.js';
@@ -41,7 +41,7 @@ export async function transaction<T>(
   }
 }
 
-export function createProductionPool(config: ProductionDatabaseConfig): Pool {
+export function createProductionPool(config: ProductionDatabaseConfig): PgPool {
   assertNoAmbientDatabaseConfiguration();
   return new PgPool({
     host: config.socketDirectory,

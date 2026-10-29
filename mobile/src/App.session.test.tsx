@@ -27,7 +27,7 @@ test.each(['All games', 'hardware Back', 'onExit'])('%s suspends once and awaits
   try {
     const view = render(<App store={store}/>);
     await act(async () => { await store.hydrate(); });
-    fireEvent.press(view.getByRole('button', { name: 'Play Navigation test' }));
+    fireEvent.press(view.getByRole('button', { name: /^(?:Play|Continue) Navigation\ test$/ }));
     const exit = () => path === 'All games' ? fireEvent.press(view.getByRole('button', { name: 'All games' })) : path === 'onExit' ? fireEvent.press(view.getByTestId('test-game')) : back();
     await act(async () => { exit(); exit(); });
     expect(suspend).toHaveBeenCalledTimes(1); expect(events).toEqual(['suspend', 'write']);
@@ -39,7 +39,7 @@ test.each(['All games', 'hardware Back', 'onExit'])('%s suspends once and awaits
     expect(boundary.props.importantForAccessibility).toBe('no-hide-descendants');
     await act(async () => { release(); await store.flush(); });
     expect(events).toEqual(['suspend', 'write', 'unmount']);
-    expect(view.getByRole('button', { name: 'Play Navigation test' })).toBeTruthy();
+    expect(view.getByRole('button', { name: /^(?:Play|Continue) Navigation\ test$/ })).toBeTruthy();
   } finally { modules.pop(); }
 });
 
@@ -53,12 +53,12 @@ test('old registration cleanup and old exit callback cannot unregister or exit a
   modules.push(module);
   try {
     const view = render(<App store={store}/>); await act(async () => { await store.hydrate(); });
-    fireEvent.press(view.getByRole('button', { name: 'Play Navigation test' }));
+    fireEvent.press(view.getByRole('button', { name: /^(?:Play|Continue) Navigation\ test$/ }));
     const unregister = register({ suspendAndSave: old }); register({ suspendAndSave: current }); unregister();
     const staleExit = oldExit; const staleRegister = register;
     await act(async () => { fireEvent.press(view.getByRole('button', { name: 'All games' })); });
     expect(old).not.toHaveBeenCalled(); expect(current).toHaveBeenCalledTimes(1);
-    fireEvent.press(view.getByRole('button', { name: 'Play Navigation test' }));
+    fireEvent.press(view.getByRole('button', { name: /^(?:Play|Continue) Navigation\ test$/ }));
     register({ suspendAndSave: current }); staleRegister({ suspendAndSave: old });
     await act(async () => { staleExit(); });
     expect(view.getByTestId('test-game')).toBeTruthy(); expect(current).toHaveBeenCalledTimes(1);

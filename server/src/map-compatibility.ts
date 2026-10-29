@@ -20,9 +20,19 @@ export function parseSupportedCaptureMaps(url: URL): SupportedCaptureMaps {
 export function requireCaptureMapSupport(gameId: string, settingsOrState: unknown, supported: SupportedCaptureMaps): void {
   if (gameId !== 'capture-globe.conquest.v1' || typeof settingsOrState !== 'object'
     || settingsOrState === null || Array.isArray(settingsOrState)) return;
-  if ((settingsOrState as Record<string, unknown>).mapId === CAPTURE_EARTH_MAP_ID && !supported.includes(CAPTURE_EARTH_MAP_ID)) {
+  const mapId = (settingsOrState as Record<string, unknown>).mapId;
+  if ((mapId === CAPTURE_EARTH_MAP_ID || mapId === 'shattered-reaches-v2') && !supported.includes(mapId)) {
     throw new DomainError('game-update-required', 409);
   }
+}
+
+// Only fresh rooms use this boundary. Historical lobbies/rematches retain their original map IDs.
+export function newCaptureRoomSettings(gameId:string, settings:unknown):unknown {
+  if (gameId !== 'capture-globe.conquest.v1') return settings;
+  if (typeof settings !== 'object' || settings === null || Array.isArray(settings)) throw new DomainError('invalid-request',400);
+  const mapId = (settings as Record<string,unknown>).mapId ?? CAPTURE_EARTH_MAP_ID;
+  if (mapId !== CAPTURE_EARTH_MAP_ID && mapId !== 'shattered-reaches-v2') throw new DomainError('invalid-request',400);
+  return {...settings,mapId};
 }
 
 export function requirePersistedCaptureMapSupport(gameId: string, envelope: unknown, supported: SupportedCaptureMaps): void {

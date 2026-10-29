@@ -75,3 +75,35 @@ test('a changed match with a missing former attack source closes stale intent wi
  expect(()=>view.rerender(screen({...match,matchId:'replacement-match',state:{...state,territories},availableActions:[]}))).not.toThrow();
  expect(view.queryByTestId('capture-dice-select-1')).toBeNull();expect(client.sendAction).not.toHaveBeenCalled();
 });
+
+test.each(['actor','spectator'] as const)('LAN %s can dismiss public attack feedback without sending a game action',kind=>{
+  const {match,from,to}=fixture();
+  const base:MatchView=kind==='spectator'?{...match,viewer:{kind:'spectator'},availableActions:[]}:match;
+  const view=render(screen(base));
+  const event={type:'battle.rolled',actorId:'seat_1',from:from.id,to:to.id,attackerDice:[6,4],defenderDice:[5,4],attackerLosses:1,defenderLosses:1};
+  const next:MatchView={...base,revision:11,events:[{revision:11,ordinal:0,event}]};
+  view.rerender(screen(next));
+  expect(view.getByTestId('capture-battle-result').props.accessibilityLabel).toContain('Latest roll: attacker dice 6, 4; defender dice 5, 4');
+  fireEvent.press(view.getByRole('button',{name:'Dismiss attack result'}));
+  expect(view.queryByTestId('capture-battle-result')).toBeNull();
+  view.rerender(screen(next));expect(view.queryByTestId('capture-battle-result')).toBeNull();
+  expect(client.sendAction).not.toHaveBeenCalled();expect(client.sendLifecycle).not.toHaveBeenCalled();
+  view.rerender(screen({...base,revision:12,events:[{revision:12,ordinal:0,event}]}));
+  expect(view.getByTestId('capture-battle-result')).toBeTruthy();
+  act(()=>jest.advanceTimersByTime(8000));expect(view.queryByTestId('capture-battle-result')).toBeNull();
+});
+
+test.each([[390,844],[844,390]])('LAN Turn preferences entry is separate from Help at %i×%i', (width,height)=>{
+  const dimensions=jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width,height,scale:1,fontScale:1});
+  try{
+    const {match}=fixture(),view=render(screen(match));
+    if(width>height)fireEvent.press(view.getByRole('button',{name:'Menu'}));
+    fireEvent.press(view.getByRole('button',{name:'Turn preferences'}));
+    expect(view.getByRole('header',{name:'Turn preferences'})).toBeTruthy();
+    expect(view.getByTestId('capture-turn-alert-settings')).toBeTruthy();
+    fireEvent.press(view.getByRole('button',{name:'Close'}));
+    if(width>height)fireEvent.press(view.getByRole('button',{name:'Menu'}));
+    fireEvent.press(view.getByRole('button',{name:'Help'}));
+    expect(view.queryByTestId('capture-turn-alert-settings')).toBeNull();
+  }finally{dimensions.mockRestore();}
+});

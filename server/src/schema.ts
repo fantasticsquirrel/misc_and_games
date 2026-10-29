@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { Pool } from 'pg';
+import type { DatabasePool as Pool } from './database-types.js';
 
 export const SCHEMA_MIGRATIONS = [
   '001_phase_b.sql',

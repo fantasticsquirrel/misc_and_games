@@ -22,7 +22,7 @@ test('Android hub delegates Back to private Capture panels before exit, then saf
   data.sessions['capture-globe']={version:1,state:{state,seats:[{kind:'human',level:3},{kind:'human',level:3}],held:false}};
   let raw=JSON.stringify(data);const store=createStore({getItem:async()=>raw,setItem:async(_key,value)=>{raw=value;}});
   const view=render(<App store={store}/>);
-  const launch=await view.findByRole('button',{name:'Play Capture the Globe'});
+  const launch=await view.findByRole('button',{name: /^(?:Play|Continue) Capture\ the\ Globe$/});
   await act(async()=>{fireEvent.press(launch);});
   expect(view.UNSAFE_queryAllByType(Modal)).toHaveLength(0);
   // App registers after the restored child panel, so this exercises App-first dispatch.
@@ -45,7 +45,7 @@ test('Android hub delegates Back to private Capture panels before exit, then saf
   fireEvent(view.getByTestId('capture-private-heading'),'layout');expect(focus).toHaveBeenCalledTimes(1);expect(focus).toHaveBeenCalledWith(81);
   await act(async()=>{expect(dispatchBack()).toBe(true);});expect(view.getByRole('button',{name:'Reveal Player 1 turn'})).toBeTruthy();
   await act(async()=>{fireEvent.press(view.getByRole('button',{name:'All games'}));await store.flush();});
-  expect(view.getByRole('button',{name:'Play Capture the Globe'})).toBeTruthy();expect(dispatchBack()).toBe(false);
-  await act(async()=>{fireEvent.press(view.getByRole('button',{name:'Play Capture the Globe'}));});
+  expect(view.getByRole('button',{name: /^(?:Play|Continue) Capture\ the\ Globe$/})).toBeTruthy();expect(dispatchBack()).toBe(false);
+  await act(async()=>{fireEvent.press(view.getByRole('button',{name: /^(?:Play|Continue) Capture\ the\ Globe$/}));});
   expect(view.getByRole('button',{name:'Reveal Player 1 turn'})).toBeTruthy();expect(view.queryAllByRole('radio')).toHaveLength(0);
 });

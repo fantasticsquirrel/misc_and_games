@@ -222,12 +222,22 @@ export function useCaptureActivity({identity,revision,events,eligibleFollow,bloc
       return {...value,follow:!value.follow,manualPaused:false,camera:null,cameraQueue:[]};
     });
   };
+  // Bind dismissal to the displayed receipt, not whichever result is current
+  // when a delayed press callback eventually runs. Pending newer results survive.
+  const dismissBattle=()=>{
+    const key=state.active?.key;
+    if(!key||state.identity!==identity||blocked||!live)return;
+    setState(previous=>{
+      if(latest.current.identity!==identity||previous.identity!==identity||previous.active?.key!==key)return previous;
+      return previous.pending?{...previous,active:previous.pending,pending:null,shownAt:Date.now(),pausedAt:null}:{...previous,active:null};
+    });
+  };
   const following=state.identity===identity&&state.follow&&eligibleFollow;
   return {
     battle:state.identity===identity&&!blocked&&live?state.active:null,
     followEnabled:following,
     followStatus:following?(state.manualPaused?'paused' as const:'following' as const):'off' as const,
-    toggleFollow,cancelFollow,
+    toggleFollow,cancelFollow,dismissBattle,
     cameraRequest:following&&!state.manualPaused&&!blocked&&live?state.camera:null,
   };
 }

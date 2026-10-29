@@ -1,5 +1,5 @@
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import type { Pool, PoolClient } from 'pg';
+import type { DatabasePool as Pool, DatabaseClient as PoolClient } from './database-types.js';
 import { transaction } from './database.js';
 import { DomainError } from './errors.js';
 import type { PairedIdentity } from './identity.js';

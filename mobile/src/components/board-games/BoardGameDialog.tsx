@@ -4,10 +4,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {DialogCloseButton} from './DialogCloseButton';
 import { Button, Copy, colors } from '../ui';
 
-export function BoardGameDialog({title,onClose,children,closeLabel='Close',dismissible=true,closeIcon=false}: {
-  title:string;onClose:()=>void;children:React.ReactNode;closeLabel?:string;dismissible?:boolean;closeIcon?:boolean;
+export function BoardGameDialog({title,onClose,onBack,children,closeLabel='Close',dismissible=true,closeIcon=false}: {
+  title:string;onClose:()=>void;onBack?:()=>void;children:React.ReactNode;closeLabel?:string;dismissible?:boolean;closeIcon?:boolean;
 }) {
-  return <Modal visible transparent animationType="none" onRequestClose={dismissible?onClose:()=>undefined}>
+  return <Modal visible transparent animationType="none" onRequestClose={dismissible?(onBack??onClose):()=>undefined}>
     <SafeAreaView style={{flex:1,backgroundColor:'#18382dcc'}}>
       <View style={{flex:1,padding:12,alignItems:'center',justifyContent:'center'}}>
         <View testID="board-game-dialog" accessibilityViewIsModal onAccessibilityEscape={closeIcon?()=>{if(dismissible)onClose();}:undefined} style={{width:'100%',maxWidth:480,maxHeight:'100%',backgroundColor:colors.paper,borderRadius:18,overflow:'hidden'}}>

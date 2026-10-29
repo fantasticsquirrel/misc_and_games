@@ -52,3 +52,10 @@ test('perimeter derivation cancels a same-region shared edge while retaining out
   expect(keys.has(normalizedRegionSegmentKey(hole[0]!,hole[1]!))).toBe(true);
   expect(normalizedRegionSegmentKey(point(1.0000000001,0),point(1,1))).toBe(normalizedRegionSegmentKey(point(1,1),point(1,0)));
 });
+
+test('Shattered uses its ten distinct authored region colors without changing classic colors',()=>{
+  const map=getCaptureMap('shattered-reaches-v2');
+  const views=deriveRegionView(map,{},[],null);
+  expect(views.map(region=>region.color)).toEqual(map.regions.map(region=>region.color));
+  expect(new Set(views.map(region=>region.color)).size).toBe(10);
+});

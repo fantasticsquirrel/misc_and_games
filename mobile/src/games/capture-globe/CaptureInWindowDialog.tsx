@@ -4,10 +4,10 @@ import {DialogCloseButton} from '../../components/board-games/DialogCloseButton'
 import { Button, colors, styles as uiStyles } from '../../components/ui';
 
 /** Android Capture dialogs stay in the Activity window so blur remains observable. */
-export function CaptureInWindowDialog({title,onClose,children,closeLabel='Close',dismissible=true,compact=false}: {
-  title:string;onClose:()=>void;children:React.ReactNode;closeLabel?:string;dismissible?:boolean;compact?:boolean;closeIcon?:boolean;
+export function CaptureInWindowDialog({title,onClose,onBack,children,closeLabel='Close',dismissible=true,compact=false}: {
+  title:string;onClose:()=>void;onBack?:()=>void;children:React.ReactNode;closeLabel?:string;dismissible?:boolean;compact?:boolean;closeIcon?:boolean;
 }) {
-  const current=useRef({onClose,dismissible});current.current={onClose,dismissible};
+  const current=useRef({onClose,onBack,dismissible});current.current={onClose,onBack,dismissible};
   const heading=useRef<Text|null>(null),focused=useRef(false);
   const focusHeading=()=>{
     if(focused.current||AppState.currentState!=='active')return;
@@ -18,7 +18,7 @@ export function CaptureInWindowDialog({title,onClose,children,closeLabel='Close'
     let live=true;
     const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{
       if(!live)return false;
-      if(current.current.dismissible)current.current.onClose();
+      if(current.current.dismissible)(current.current.onBack??current.current.onClose)();
       return true;
     });
     // A concealed panel may lay out while inactive. Foreground may focus its

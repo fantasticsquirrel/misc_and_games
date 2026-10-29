@@ -111,10 +111,13 @@ test('Earth admission, saved matches and live views reject legacy clients before
     const accepted = await call(host.sessionToken, 'POST', `/v1/matches/${matchId}/actions`, { ...command, commandId: 'earth_accepted' }, true);
     assert.equal(accepted.status, 200); assert.equal((accepted.body as { status: string }).status, 'accepted');
 
-    // Capability absence must remain backward compatible, not globally require a new app.
-    const legacy = await call(oldPlayer.sessionToken, 'POST', '/v1/rooms', { gameId, settings: { mapId: 'globe' } });
+    // New prototype creation is retired, but persisted legacy lobbies remain readable by old apps.
+    const retired = await call(oldPlayer.sessionToken, 'POST', '/v1/rooms', { gameId, settings: { mapId: 'globe' } });
+    assert.equal(retired.status,400);
+    const legacy = await call(oldPlayer.sessionToken, 'POST', '/v1/rooms', { gameId, settings: { mapId: earth } },true);
     assert.equal(legacy.status, 201);
     const legacyRoom = legacy.body as { roomCode: string; room: { id: string } };
+    await services.pool.query("UPDATE rooms SET settings=jsonb_set(settings,'{mapId}','\"globe\"'::jsonb) WHERE id=$1",[legacyRoom.room.id]);
     assert.equal((await call(oldViewer.sessionToken, 'POST', '/v1/rooms/join', { roomCode: legacyRoom.roomCode, mode: 'viewer' })).status, 200);
     assert.equal((await call(oldPlayer.sessionToken, 'GET', `/v1/rooms/${legacyRoom.room.id}`)).status, 200);
   } finally {

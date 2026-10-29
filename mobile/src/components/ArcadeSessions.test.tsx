@@ -18,7 +18,7 @@ test.each(snakeCases)('Snake $mode / $pace survives cold restore and resumes onl
  const label=view.getByTestId('snake-board').props.accessibilityLabel;
  const saved=store.getSnapshot().data.sessions.snake!;expect(saved.state).toMatchObject({pace:ms,started:true,state:{ticks:2}});
  await act(async()=>{view.unmount();await store.flush();});
- const coldStore=fresh(),cold=render(<App store={coldStore}/>);await press(await cold.findByRole('button',{name:'Play Snake'}));
+ const coldStore=fresh(),cold=render(<App store={coldStore}/>);await press(await cold.findByRole('button',{name:'Continue Snake'}));
  expect(cold.getByTestId('snake-board').props.accessibilityLabel).toBe(label);expect(coldStore.getSnapshot().data.sessions.snake).toEqual(saved);
  act(()=>jest.advanceTimersByTime(1000));expect(cold.getByTestId('snake-board').props.accessibilityLabel).toBe(label);
  await press(cold.getByRole('button',{name:'Resume'}));act(()=>jest.advanceTimersByTime(getTickMs((saved.state as SnakeSnapshot).state,ms)));expect(cold.getByTestId('snake-board').props.accessibilityLabel).not.toBe(label);
@@ -29,7 +29,7 @@ test.each(['Classic','Arcade'])('Breakout %s restores a live run paused with its
  await press(view.getByRole('button',{name:'Launch'}));act(()=>jest.advanceTimersByTime(160));await press(view.getByRole('button',{name:'Pause'}));
  const saved=store.getSnapshot().data.sessions.breakout!;expect(saved.state).toMatchObject({state:{status:'paused',mode:mode.toLowerCase()}});
  await act(async()=>{view.unmount();await store.flush();});
- const coldStore=fresh(),cold=render(<App store={coldStore}/>);await press(await cold.findByRole('button',{name:'Play Breakout'}));
+ const coldStore=fresh(),cold=render(<App store={coldStore}/>);await press(await cold.findByRole('button',{name:'Continue Breakout'}));
  expect(coldStore.getSnapshot().data.sessions.breakout).toEqual(saved);expect(cold.getByRole('button',{name:'Resume'})).toBeEnabled();
  const style=cold.getAllByTestId(/^breakout-ball-/).map(n=>n.props.style);act(()=>jest.advanceTimersByTime(1000));expect(cold.getAllByTestId(/^breakout-ball-/).map(n=>n.props.style)).toEqual(style);
  await press(cold.getByRole('button',{name:'Resume'}));act(()=>jest.advanceTimersByTime(160));expect(cold.getAllByTestId(/^breakout-ball-/).map(n=>n.props.style)).not.toEqual(style);

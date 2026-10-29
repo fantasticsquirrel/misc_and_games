@@ -1,6 +1,8 @@
 export const APP_PROTOCOL_VERSION = 3 as const;
 const CAPTURE_EARTH_CAPABILITY = 'capture-earth-classic-v1';
 const CAPTURE_EARTH_MAP_ID = 'earth-classic-v1';
+const CAPTURE_SHATTERED_MAP_ID = 'shattered-reaches-v2';
+const CAPTURE_SHATTERED_CAPABILITY = 'capture-shattered-reaches-v2';
 const MAX_REVISION = 2_147_483_647;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ACTOR = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -234,6 +236,7 @@ const CAPTURE_REGION_IDS={
 const CLASSIC_EARTH_IDS=["alaska","northwest-territory","greenland","alberta","ontario","quebec","western-united-states","eastern-united-states","central-america","venezuela","peru","brazil","argentina","iceland","scandinavia","great-britain","northern-europe","western-europe","southern-europe","ukraine","north-africa","egypt","east-africa","congo","south-africa","madagascar","ural","siberia","yakutsk","kamchatka","irkutsk","mongolia","japan","afghanistan","china","middle-east","india","siam","indonesia","new-guinea","western-australia","eastern-australia"] as const;
 function captureIds(mapId:string):Set<string>|null{
   if(mapId==='earth-classic-v1')return new Set(CLASSIC_EARTH_IDS);
+  if(mapId===CAPTURE_SHATTERED_MAP_ID)return new Set(Array.from({length:59},(_,index)=>String(index+1)));
   if(!Object.prototype.hasOwnProperty.call(CAPTURE_REGION_IDS,mapId))return null;
   return new Set(CAPTURE_REGION_IDS[mapId as keyof typeof CAPTURE_REGION_IDS].flatMap(([region,count])=>Array.from({length:count},(_,index)=>`${region}-${index+1}`)));
 }
@@ -461,7 +464,9 @@ export class LanMultiplayerClient {
     if (this.#snapshot.gameId === 'capture-globe.conquest.v1'
       && this.#snapshot.server?.games.some(game => game.gameId === 'capture-globe.conquest.v1' && game.clientCapabilities.includes(CAPTURE_EARTH_CAPABILITY))
       && /^\/v1\/(rooms|matches)(?:\/|\?|$)/.test(path)) {
-      path += `${path.includes('?') ? '&' : '?'}supportedCaptureMaps=${CAPTURE_EARTH_MAP_ID}`;
+      const maps = [CAPTURE_EARTH_MAP_ID];
+      if (this.#snapshot.server?.games.some(game => game.gameId === 'capture-globe.conquest.v1' && game.clientCapabilities.includes(CAPTURE_SHATTERED_CAPABILITY))) maps.push(CAPTURE_SHATTERED_MAP_ID);
+      path += `${path.includes('?') ? '&' : '?'}supportedCaptureMaps=${maps.join(',')}`;
     }
     const response = await context.transport.request({ method, path, ...(body === undefined ? {} : { body }), ...(token ? { token } : {}) });
     this.#assert(context); return response;
@@ -508,22 +513,47 @@ export class LanMultiplayerClient {
       if (expectedServerId && identity.serverId !== expectedServerId) throw new ClientError('saved-server-identity-mismatch');
       requireSupported(identity, gameId);
       this.#assertView(context, navigation, 'connecting');
-      const vaultKey = `${selected.host}:${selected.port}|${identity.serverId}|${identity.certificatePin}`; context.vaultKey = vaultKey;
-      const storedValue = await this.vault.load(vaultKey); this.#assertView(context, navigation, 'connecting');
+      // A verified TLS key/server identity owns credentials; a DHCP address is
+      // only a connection hint. Identity negotiation above must precede every
+      // vault read so a new pin cannot solicit another host's credential.
+      const vaultKey = `server-v2|${identity.serverId}|${identity.certificatePin}`;
+      const legacyKey = `${selected.host}:${selected.port}|${identity.serverId}|${identity.certificatePin}`;
+      context.vaultKey = vaultKey;
+      let storedKey = vaultKey;
+      let storedValue = await this.vault.load(vaultKey); this.#assertView(context, navigation, 'connecting');
+      if (!storedValue) {
+        storedKey = legacyKey;
+        storedValue = await this.vault.load(legacyKey); this.#assertView(context, navigation, 'connecting');
+      }
       const stored = storedValue ? parseCredentials(storedValue) : null;
       if (stored) {
-        if (this.#abandonedCredentials.has(`${vaultKey}\0${stored.deviceCredential}`)) {
+        const blockedKey = [vaultKey, storedKey].find(key => this.#abandonedCredentials.has(`${key}\0${stored.deviceCredential}`));
+        if (blockedKey) {
           if (this.vault.removeIfMatches) {
-            try { await this.vault.removeIfMatches(vaultKey, stored.deviceCredential); this.#abandonedCredentials.delete(`${vaultKey}\0${stored.deviceCredential}`); }
+            try { await this.vault.removeIfMatches(storedKey, stored.deviceCredential); this.#abandonedCredentials.delete(`${blockedKey}\0${stored.deviceCredential}`); }
             catch { /* Keep this exact identity blocked in this running client. */ }
           }
           throw new ClientError('pairing-cleanup-unconfirmed');
         }
         context.credentials = stored;
-        try { await this.#resumeCredentials(context, stored); }
-        catch (error) {
+        try {
+          // Resume authenticates the legacy credential and durably saves the
+          // refreshed session under the stable key before any legacy removal.
+          await this.#resumeCredentials(context, stored);
+          this.#assertView(context, navigation, 'connecting');
+          if (storedKey !== vaultKey && this.vault.removeIfMatches) {
+            try { await this.vault.removeIfMatches(storedKey, stored.deviceCredential); }
+            catch { /* The authenticated stable copy is saved; retain the legacy copy if cleanup cannot be confirmed. */ }
+            this.#assertView(context, navigation, 'connecting');
+          }
+        } catch (error) {
           if (!(error instanceof ClientError) || error.status !== 401) throw error;
-          this.#assert(context); await this.vault.remove(vaultKey); this.#assert(context); context.credentials = null; this.#authenticationRequired = false;
+          this.#assert(context);
+          // Never delete a newer credential written by a concurrent operation.
+          // A vault without compare/remove retains the rejected old copy; a
+          // successful explicit pairing will supersede it under the stable key.
+          if (this.vault.removeIfMatches) await this.vault.removeIfMatches(storedKey, stored.deviceCredential);
+          this.#assert(context); context.credentials = null; this.#authenticationRequired = false;
         }
       }
       this.#assertView(context, navigation, 'connecting'); this.#publish({ server: identity });
@@ -724,8 +754,12 @@ export class LanMultiplayerClient {
   async createRoom(settings:Json={}): Promise<void> {
     const context = this.#context, gameId = this.#snapshot.gameId; if (!context || !gameId || this.#paused || this.#snapshot.stage !== 'home') return; const navigation = this.#nextNavigation();
     if(!isJson(settings))throw new ClientError('invalid-room-response');
-    if (gameId === 'capture-globe.conquest.v1' && record(settings) && settings.mapId === CAPTURE_EARTH_MAP_ID
-      && !this.#snapshot.server?.games.some(game => game.gameId === gameId && game.clientCapabilities.includes(CAPTURE_EARTH_CAPABILITY))) {
+    if (gameId === 'capture-globe.conquest.v1' && record(settings)) {
+      settings = {...settings, mapId: settings.mapId ?? CAPTURE_EARTH_MAP_ID};
+      if (settings.mapId !== CAPTURE_EARTH_MAP_ID && settings.mapId !== CAPTURE_SHATTERED_MAP_ID) throw new ClientError('game-update-required');
+    }
+    if (gameId === 'capture-globe.conquest.v1' && record(settings)
+      && !this.#snapshot.server?.games.some(game => game.gameId === gameId && game.clientCapabilities.includes(settings.mapId === CAPTURE_SHATTERED_MAP_ID ? CAPTURE_SHATTERED_CAPABILITY : CAPTURE_EARTH_CAPABILITY))) {
       const error = new ClientError('game-update-required');
       this.#publish({ error: publicMessage(error) });
       throw error;

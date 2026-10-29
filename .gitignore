@@ -5,6 +5,11 @@ android/
 !mobile/modules/expo-lan-client/android/**
 mobile/modules/expo-lan-client/android/.gradle/
 mobile/modules/expo-lan-client/android/build/
+!mobile/modules/expo-lan-host/android/
+!mobile/modules/expo-lan-host/android/**
+mobile/modules/expo-lan-host/android/.gradle/
+mobile/modules/expo-lan-host/android/.cxx/
+mobile/modules/expo-lan-host/android/build/
 !spikes/001-native-lan/android/
 !spikes/001-native-lan/android/**
 ios/
@@ -25,3 +30,6 @@ credentials.json
 .DS_Store
 __pycache__/
 *.py[cod]
+
+# Isolated Android-host TypeScript test compilation (not a release).
+server/.test-dist/

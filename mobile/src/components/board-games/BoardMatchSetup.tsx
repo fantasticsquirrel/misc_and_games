@@ -17,11 +17,24 @@ function Choice({label,checked,onPress}: {label:string;checked:boolean;onPress:(
     <Copy maxFontSizeMultiplier={1.3} style={{fontWeight:checked?'800':'500'}}>{checked?'✓ ':''}{label}</Copy>
   </Pressable>;
 }
-export function BoardMatchSetup({options,sides,onStart,onCancel,onLocalNetwork}: {
-  options:BoardMatchOptions;sides:readonly [string,string];onStart:(options:BoardMatchOptions)=>void;onCancel:()=>void;onLocalNetwork?:()=>void;
-}) {
-  const [draft,setDraft]=useState(()=>({...options}));
+export function BoardPlayOptions({onSingleDevice,onLocalNetwork,onCancel}:{onSingleDevice:()=>void;onLocalNetwork?:()=>void;onCancel:()=>void}) {
   return <>
+    <Copy>How would you like to play? Your current game stays saved until you start a new single-device game.</Copy>
+    <Button label="Single device" onPress={onSingleDevice}/>
+    <Copy>Play offline against a computer or share this device with another player.</Copy>
+    <Button label="Play on local network" disabled={!onLocalNetwork} onPress={()=>onLocalNetwork?.()}/>
+    <Copy>{onLocalNetwork?'Use separate devices on the same Wi-Fi or LAN. Connect to a trusted server to create, join, or watch a room.':'Local network play is unavailable in this session. You can still play on a single device.'}</Copy>
+    <Button label="Cancel" secondary onPress={onCancel}/>
+  </>;
+}
+export function BoardMatchSetup({options,sides,onStart,onCancel,onBack,onChange}: {
+  options:BoardMatchOptions;sides:readonly [string,string];onStart:(options:BoardMatchOptions)=>void;onCancel:()=>void;onBack?:()=>void;onChange?:(options:BoardMatchOptions)=>void;
+}) {
+  const [localDraft,setLocalDraft]=useState(()=>({...options}));
+  const draft=onChange?options:localDraft;
+  const setDraft=(change:(options:BoardMatchOptions)=>BoardMatchOptions)=>{if(onChange)onChange(change(options));else setLocalDraft(change);};
+  return <>
+    {onBack&&<Button label="Back" secondary onPress={onBack}/>}
     <Copy>This replaces the current position only after you start. Other games and saved scores are unchanged.</Copy>
     <View accessibilityRole="radiogroup" accessibilityLabel="Opponent" style={{gap:8}}>
       <Choice label="Two players" checked={draft.opponent==='human'} onPress={()=>setDraft(s=>({...s,opponent:'human'}))}/>
@@ -37,11 +50,6 @@ export function BoardMatchSetup({options,sides,onStart,onCancel,onLocalNetwork}:
         {sides.map((side,index)=><Choice key={side} label={`Play ${side}`} checked={draft.humanFirst===(index===0)} onPress={()=>setDraft(s=>({...s,humanFirst:index===0}))}/>)}
       </View>
     </>}
-    {onLocalNetwork && <View style={{gap:8,padding:12,borderRadius:14,backgroundColor:colors.blue}}>
-      <Copy style={{fontWeight:'800'}}>Local network</Copy>
-      <Copy>Play on two devices through a trusted Little Game Hub server. Your saved offline game stays unchanged.</Copy>
-      <Button label="Play on local network" secondary onPress={onLocalNetwork}/>
-    </View>}
     <Button label="Cancel" secondary onPress={onCancel}/>
     <Button label="Start new game" onPress={()=>onStart({...draft})}/>
   </>;

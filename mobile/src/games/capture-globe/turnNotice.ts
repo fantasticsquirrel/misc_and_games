@@ -15,7 +15,7 @@ export function captureTurnBecameYours(previous:CaptureTurnObservation,next:Capt
 
 /** Preserve reading panels during incoming turns, not stale move confirmations. */
 export function preserveCaptureReadingPanel<T>(dialog:T):T|null {
-  return typeof dialog==='string'&&['menu','actions','help','details','cards','draw'].includes(dialog)?dialog:null;
+  return typeof dialog==='string'&&['menu','actions','help','preferences','details','cards','draw'].includes(dialog)?dialog:null;
 }
 
 export function useCaptureTurnNotice(observation:CaptureTurnObservation,blocked=false) {

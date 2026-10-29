@@ -30,7 +30,9 @@ function resign(matchId:string,commandId:string,expectedRevision:number):MatchLi
 
 async function startMixed(count:number,level:1|2|3|4|5=3,withSpectator=false,mapId?:CaptureMapId){
   const {lobby,coordinator}=captureServices(),host=await pair(services,`Host ${count}`),spectator=await pair(services,`Watcher ${count}`);
-  const created=await lobby.createRoom(host.sessionToken,'capture-globe.conquest.v1',{mapId:mapId??(count%2?'archipelago':'globe')});
+  const created=await lobby.createRoom(host.sessionToken,'capture-globe.conquest.v1',{mapId:'earth-classic-v1'},['earth-classic-v1']);
+  // Seed an already persisted legacy lobby: new-room API deliberately no longer offers prototypes.
+  await services.pool.query("UPDATE rooms SET settings=jsonb_set(settings,'{mapId}',$2::jsonb) WHERE id=$1",[created.room.id,JSON.stringify(mapId??(count%2?'archipelago':'globe'))]);
   if(withSpectator)await lobby.joinRoom(spectator.sessionToken,created.roomCode);
   await lobby.claimSeat(host.sessionToken,created.room.id,0);
   for(let index=1;index<count;index+=1)await lobby.setComputerSeat(host.sessionToken,created.room.id,index,level);
@@ -56,7 +58,8 @@ test('mixed lobbies start every supported size from two through eight with durab
 });
 
 test('a computer-only room cannot start without at least one accountable human seat',async()=>{
-  const {lobby}=captureServices(),host=await pair(services,'Human required');const created=await lobby.createRoom(host.sessionToken,'capture-globe.conquest.v1',{mapId:'globe'});
+  const {lobby}=captureServices(),host=await pair(services,'Human required');const created=await lobby.createRoom(host.sessionToken,'capture-globe.conquest.v1',{mapId:'earth-classic-v1'},['earth-classic-v1']);
+  await services.pool.query("UPDATE rooms SET settings=jsonb_set(settings,'{mapId}','\"globe\"'::jsonb) WHERE id=$1",[created.room.id]);
   await lobby.setComputerSeat(host.sessionToken,created.room.id,0,1);await lobby.setComputerSeat(host.sessionToken,created.room.id,1,2);
   await assert.rejects(lobby.startMatch(host.sessionToken,created.room.id),(error:unknown)=>(error as {code?:string}).code==='players-not-ready');
 });

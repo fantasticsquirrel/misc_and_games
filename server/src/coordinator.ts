@@ -1,6 +1,6 @@
 import { PROTOCOL_VERSION, type ClientCommand, type ComputerAdvanceCommand, type GameActionCommand, type MatchLifecycleCommand } from '@little-game-hub/protocol';
 import type { GameViewer, JsonValue } from '@little-game-hub/game-core';
-import type { Pool, PoolClient } from 'pg';
+import type { DatabasePool as Pool, DatabaseClient as PoolClient } from './database-types.js';
 import { transaction } from './database.js';
 import { DISCOVERY_PAGE_SIZE, validateDiscoveryCursor, type DiscoveryCursor } from './discovery.js';
 import { DomainError } from './errors.js';
@@ -12,6 +12,7 @@ import { randomId, secureRandom, stableJson, type SecretHasher } from './securit
 
 const MAX_RECONCILE_EVENTS = 256;
 const MAX_CAPTURE_HISTORY_EVENTS = 512;
+const MAX_CAPTURE_HISTORY_CACHE_MATCHES = 32;
 const CAPTURE_HISTORY_TYPES = ['turn.started', 'troops.deployed', 'battle.rolled', 'territory.occupied', 'fortified'];
 
 export type CommandResponse =
@@ -121,7 +122,17 @@ interface RematchSeat {
   seat_kind: 'human' | 'computer'; ai_level: 1 | 2 | 3 | 4 | 5 | null; joined_at: Date | null;
 }
 
+type CaptureHistory = NonNullable<MatchView['captureHistory']>;
+interface CachedCaptureHistory {
+  readonly revision: number;
+  readonly module: RegisteredGameModule;
+  readonly history: CaptureHistory;
+}
+
 export class MatchCoordinator {
+  // Public spectator projections only. Match IDs are immutable and revisions are
+  // read under FOR SHARE; other processes must acquire the match write lock.
+  readonly #captureHistoryCache = new Map<string, CachedCaptureHistory>();
   constructor(
     readonly pool: Pool,
     readonly identities: IdentityService,
@@ -367,13 +378,15 @@ export class MatchCoordinator {
 
   async getMatchView(sessionToken: string, matchId: string, sinceRevision = 0, supportedMaps: SupportedCaptureMaps = []): Promise<MatchView> {
     if (!Number.isSafeInteger(sinceRevision) || sinceRevision < 0) throw new DomainError('invalid-revision', 400);
-    return transaction(this.pool, async client => {
+    let historyModule: RegisteredGameModule | undefined;
+    const view = await transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
       const match = await this.#readMatch(client, matchId);
       if (sinceRevision > match.revision) throw new DomainError('invalid-revision', 409);
       const viewer = await this.#authorizeViewer(client, match, session, false);
       requirePersistedCaptureMapSupport(match.game_id, match.canonical_state, supportedMaps);
       const module = this.#moduleForMatch(match);
+      historyModule = module;
       const decoded = module.deserializeState(match.canonical_state);
       if (!decoded.valid) throw new Error('Persisted match state failed module validation');
       const projectedState = module.projectState(decoded.state, viewer);
@@ -381,11 +394,12 @@ export class MatchCoordinator {
         : { id: match.lifecycle, eligibleActors: [], pendingActors: [] };
       const eventWindow = await this.#projectEvents(client, module, viewer, match.id, sinceRevision);
       const captureHistory = match.game_id === 'capture-globe.conquest.v1'
-        ? await this.#captureHistory(client, module, match.id) : undefined;
+        ? this.#cachedCaptureHistory(match.id, match.revision, module)
+          ?? await this.#captureHistory(client, module, match.id) : undefined;
       const computerTurn = await this.#computerTurn(client, match.id, phase.eligibleActors[0]);
       const controls = await this.#controlsFor(client, match, viewer, session.playerId);
       await this.identities.assertSessionCurrent(client, session.sessionId);
-      return {
+      const result: MatchView = {
         matchId: match.id,
         roomId: match.room_id,
         gameId: match.game_id,
@@ -411,7 +425,25 @@ export class MatchCoordinator {
           completeEventWindow: eventWindow.complete,
         },
       };
+      return result;
     });
+    // Never expose data from failed/uncertain commits or revoked sessions to the
+    // cache. A late older read must not replace a newer committed revision.
+    if (view.captureHistory && historyModule) {
+      const previous = this.#captureHistoryCache.get(view.matchId);
+      if (!previous || previous.revision <= view.revision) {
+        this.#captureHistoryCache.delete(view.matchId);
+        this.#captureHistoryCache.set(view.matchId, {
+          revision: view.revision, module: historyModule,
+          history: previous?.revision === view.revision && previous.module === historyModule
+            ? previous.history : structuredClone(view.captureHistory),
+        });
+        while (this.#captureHistoryCache.size > MAX_CAPTURE_HISTORY_CACHE_MATCHES) {
+          this.#captureHistoryCache.delete(this.#captureHistoryCache.keys().next().value!);
+        }
+      }
+    }
+    return view;
   }
 
   async listResumableMatches(sessionToken: string): Promise<readonly ResumableMatch[]> {
@@ -886,6 +918,14 @@ export class MatchCoordinator {
     if (requireActor) throw new DomainError('match-membership-required', 403);
     if (this.#moduleForMatch(match).manifest.spectatorPolicy !== 'allowed') throw new DomainError('spectating-forbidden', 403);
     return { kind: 'spectator' };
+  }
+
+  #cachedCaptureHistory(matchId: string, revision: number, module: RegisteredGameModule): CaptureHistory | undefined {
+    const cached = this.#captureHistoryCache.get(matchId);
+    // Do not lend mutable event objects to a caller: returned views must not be
+    // able to contaminate subsequent players' or spectators' public histories.
+    return cached?.revision === revision && cached.module === module
+      ? structuredClone(cached.history) : undefined;
   }
 
   /** Read only committed public map events. Never include cards, even for their owner.

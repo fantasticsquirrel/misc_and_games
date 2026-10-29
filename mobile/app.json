@@ -49,7 +49,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Game Hub to scan the pairing QR on your computer.",
+          "cameraPermission": "Allow Game Hub to scan the pairing QR on your host device.",
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true,
           "microphonePermission": false

@@ -54,7 +54,7 @@ test('committed moves and captures cannot be undone; only confirmed restart rese
   expect(square('d7').props.accessibilityLabel).toMatch(/empty/i);
   expect(square('e2').props.accessibilityLabel).toMatch(/empty/i);
   expect(view.getByTestId('board-game-status')).toHaveTextContent('Black to move');
-  fireEvent.press(button('New game')); fireEvent.press(button('Start new game'));
+  fireEvent.press(button('New game')); fireEvent.press(button('Single device')); fireEvent.press(button('Start new game'));
   expect(square('e2').props.accessibilityLabel).toMatch(/White pawn/i);
   expect(square('d7').props.accessibilityLabel).toMatch(/Black pawn/i);
   expect(square('d5').props.accessibilityLabel).toMatch(/empty/i);
@@ -120,6 +120,6 @@ test('entering and leaving local-network mode never replaces the offline positio
   const multiplayer=new LanMultiplayerClient(()=>{throw new Error('not connected');},createMemoryVault());
   const view=render(<ChessScreen store={store} data={emptyData()} multiplayer={multiplayer}/>);
   fireEvent.press(view.getByRole('button',{name:'New game'}));fireEvent.press(view.getByRole('button',{name:'Play on local network'}));
-  expect(view.getByText(/Chess · Local network/)).toBeTruthy();fireEvent.press(view.getByRole('button',{name:'Back to offline game'}));
+  expect(view.getByText(/Chess · Local network/)).toBeTruthy();fireEvent.press(view.getByRole('button',{name:'Back to play options'}));fireEvent.press(view.getByRole('button',{name:'Cancel'}));
   expect(view.getByTestId('chess-square-e2').props.accessibilityLabel).toMatch(/White pawn/i);expect(progress).not.toHaveBeenCalled();expect(driver.setItem).not.toHaveBeenCalled();multiplayer.changeServer();
 });

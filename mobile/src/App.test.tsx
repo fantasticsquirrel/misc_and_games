@@ -29,7 +29,7 @@ test('registry contains seven uniquely identified real modular games', () => {
 });
 test.each([['Chess','chess','e2','e4'],['Checkers','checkers','c3','d4']])('hub opens %s, keeps its move on exit without changing unrelated saves', async (title,id,from,to) => {
   const {store,driver}=setup(); const view=render(<App store={store}/>);
-  await press(await view.findByRole('button',{name:`Play ${title}`}));
+  await press(await view.findByRole('button',{name: new RegExp(`^(?:Play|Continue) ${title}$`)}));
   const {sessions:beforeSessions,...before}=store.getSnapshot().data;
   driver.setItem.mockClear();
   await press(view.getByTestId(`${id}-square-${from}`));
@@ -37,7 +37,7 @@ test.each([['Chess','chess','e2','e4'],['Checkers','checkers','c3','d4']])('hub 
   expect(view.getByTestId(`${id}-square-${from}`).props.accessibilityLabel).toMatch(/empty/i);
   expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
   await press(view.getByRole('button',{name:'All games'}));
-  await press(view.getByRole('button',{name:`Play ${title}`}));
+  await press(view.getByRole('button',{name: new RegExp(`^(?:Play|Continue) ${title}$`)}));
   expect(view.getByTestId(`${id}-square-${from}`).props.accessibilityLabel).toMatch(/empty/i);
   const {sessions,...after}=store.getSnapshot().data;
   expect(after).toEqual(before);
@@ -51,7 +51,7 @@ test('non-scoring modules show their description without a fictional best score'
   (gameModules as GameModule[]).push(module);
   try {
     const view=render(<App store={setup().store}/>);
-    await view.findByRole('button',{name:'Play Local board'});
+    await view.findByRole('button',{name: /^(?:Play|Continue) Local\ board$/});
     const card=view.getByTestId('game-card-local-board');
     expect(within(card).getByText('2 players · Same device')).toBeTruthy();
     expect(within(card).queryByText('Best')).toBeNull();
@@ -61,19 +61,19 @@ test('non-scoring modules show their description without a fictional best score'
 
 test('hydration gates gameplay and hub opens both games with actual controls', async () => {
   const {store}=setup(); const view=render(<App store={store}/>);
-  expect(view.queryByRole('button',{name:'Play 2048'})).toBeNull();
-  await press(await view.findByRole('button',{name:'Play 2048'}));
+  expect(view.queryByRole('button',{name: /^(?:Play|Continue) 2048$/})).toBeNull();
+  await press(await view.findByRole('button',{name: /^(?:Play|Continue) 2048$/}));
   expect(view.getByTestId('board-2048')).toBeTruthy();
   await press(view.getByRole('button',{name:'All games'}));
-  await press(view.getByRole('button',{name:'Play Snake'}));
+  await press(view.getByRole('button',{name: /^(?:Play|Continue) Snake$/}));
   expect(view.getByRole('button',{name:'Start'})).toBeTruthy();
   await press(view.getByRole('button',{name:'All games'}));
-  expect(view.getByRole('button',{name:'Play 2048'})).toBeTruthy();
+  expect(view.getByRole('button',{name: /^(?:Play|Continue) 2048$/})).toBeTruthy();
 });
 test('legacy save opens Breakout without losing 2048 progress or Snake best', async () => {
   const legacy={...saved,best:{'2048':40,snake:12}};
   const {store}=setup(legacy); const view=render(<App store={store}/>);
-  await press(await view.findByRole('button',{name:'Play Breakout'}));
+  await press(await view.findByRole('button',{name: /^(?:Play|Continue) Breakout$/}));
   expect(view.getByTestId('breakout-board')).toBeTruthy();
   expect(view.getByTestId('best')).toHaveTextContent('0');
   expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
@@ -84,38 +84,38 @@ test('legacy save opens Breakout without losing 2048 progress or Snake best', as
 test('hub Snake best aggregates records across modes and difficulties', async () => {
   const data={...saved,best:{'2048':0,snake:3,'snake:classic:easy':6,'snake:power:normal':17}};
   const view=render(<App store={setup(data).store}/>);
-  await view.findByRole('button',{name:'Play Snake'});
+  await view.findByRole('button',{name: /^(?:Play|Continue) Snake$/});
   expect(view.getByText('17')).toBeTruthy();
 });
 test('hub best aggregates every Breakout mode', async () => {
   const data={...saved,best:{'2048':0,snake:0,breakout:10,'breakout:arcade':99}};
   const view=render(<App store={setup(data).store}/>);
-  await view.findByRole('button',{name:'Play Breakout'});
+  await view.findByRole('button',{name: /^(?:Play|Continue) Breakout$/});
   expect(view.getByTestId('game-card-breakout')).toHaveTextContent(/99/);
 });
 test('hub best aggregates every Polygon Panic mode', async () => {
   const data={...saved,best:{'2048':0,snake:0,kaleidrift:7,'kaleidrift:arcade':42,'kaleidrift:campaign':101}};
   const view=render(<App store={setup(data).store}/>);
-  await view.findByRole('button',{name:'Play Polygon Panic'});
+  await view.findByRole('button',{name: /^(?:Play|Continue) Polygon\ Panic$/});
   expect(view.getByTestId('game-card-kaleidrift')).toHaveTextContent(/101/);
 });
 
 test('Polygon Panic enters the immersive shell and its explicit Exit returns to the hub', async () => {
   const view = render(<App store={setup().store}/>);
-  await press(await view.findByRole('button',{name:'Play Polygon Panic'}));
+  await press(await view.findByRole('button',{name: /^(?:Play|Continue) Polygon\ Panic$/}));
   expect(view.getByTestId('polygon-panic-glassfield')).toBeTruthy();
   expect(view.queryByTestId('game-header')).toBeNull();
   expect(view.getByRole('button',{name:'Pause Polygon Panic'})).toBeEnabled();
   await press(view.getByRole('button',{name:'Pause Polygon Panic'}));
   await press(view.getByRole('button',{name:'Exit to library'}));
   await press(view.getByRole('button',{name:'Exit to library'}));
-  expect(view.getByRole('button',{name:'Play Polygon Panic'})).toBeTruthy();
+  expect(view.getByRole('button',{name: /^(?:Play|Continue) Polygon\ Panic$/})).toBeTruthy();
 });
 
 test('2048 moves, scores, persists, and fresh-game confirmation can be cancelled', async () => {
   jest.spyOn(Math,'random').mockReturnValue(0);
   const {store}=setup(); const view=render(<App store={store}/>);
-  await press(await view.findByRole('button',{name:'Play 2048'}));
+  await press(await view.findByRole('button',{name: /^(?:Play|Continue) 2048$/}));
   await press(view.getByRole('button',{name:'Move left'}));
   await waitFor(() => expect(view.getByTestId('tile-0')).toHaveTextContent('4'));
   expect(view.getByTestId('score')).toHaveTextContent('4');
@@ -132,13 +132,13 @@ test('2048 moves, scores, persists, and fresh-game confirmation can be cancelled
 test('2048 win continues, and a stuck board offers a fresh start', async () => {
   const win={...saved,progress2048:{...saved.progress2048,board:[2048,2,...Array(14).fill(0)]}};
   const view=render(<App store={setup(win).store}/>);
-  await press(await view.findByRole('button',{name:'Play 2048'}));
+  await press(await view.findByRole('button',{name: /^(?:Play|Continue) 2048$/}));
   await press(view.getByRole('button',{name:'Keep going'}));
   expect(view.queryByRole('button',{name:'Keep going'})).toBeNull();
   view.unmount();
   const stuck={...saved,progress2048:{...saved.progress2048,board:[2,4,2,4,4,2,4,2,2,4,2,4,4,2,4,2]}};
   const second=render(<App store={setup(stuck).store}/>);
-  await press(await second.findByRole('button',{name:'Play 2048'}));
+  await press(await second.findByRole('button',{name: /^(?:Play|Continue) 2048$/}));
   expect(second.getByText('No moves left')).toBeTruthy();
   expect(second.getByRole('button',{name:'New game'})).toBeEnabled();
 });
@@ -146,7 +146,7 @@ test('Snake starts, pauses, stays paused in background, resumes, ends and restar
   const callbacks: Array<(state: string)=>void>=[];
   jest.spyOn(AppState,'addEventListener').mockImplementation((_event, callback) => { callbacks.push(callback as (state:string)=>void); return {remove:jest.fn()}; });
   const view=render(<App store={setup().store}/>);
-  await press(await view.findByRole('button',{name:'Play Snake'}));
+  await press(await view.findByRole('button',{name: /^(?:Play|Continue) Snake$/}));
   const before=view.getByTestId('snake-board').props.accessibilityLabel;
   await press(view.getByRole('button',{name:'Start'}));
   act(()=>jest.advanceTimersByTime(260));
@@ -163,8 +163,8 @@ test('Snake starts, pauses, stays paused in background, resumes, ends and restar
   expect(view.getByTestId('snake-board').props.accessibilityLabel).toBe(paused);
   await press(view.getByRole('button',{name:'Resume'}));
   act(()=>jest.advanceTimersByTime(260 * 18));
-  expect(view.getByRole('button',{name:'Play again'})).toBeTruthy();
-  await press(view.getByRole('button',{name:'Play again'}));
+  expect(view.getByRole('button',{name: /^(?:Play|Continue) again$/})).toBeTruthy();
+  await press(view.getByRole('button',{name: /^(?:Play|Continue) again$/}));
   expect(view.getByRole('button',{name:'Pause'})).toBeTruthy();
   view.unmount(); expect(jest.getTimerCount()).toBe(0);
 });
@@ -172,9 +172,9 @@ test('Android hardware Back returns to the library and consumes game navigation'
   let back=()=>false;
   jest.spyOn(BackHandler,'addEventListener').mockImplementation((_event,callback)=>{back=callback as ()=>boolean; return {remove:jest.fn()};});
   const view=render(<App store={setup().store}/>);
-  await press(await view.findByRole('button',{name:'Play Snake'}));
+  await press(await view.findByRole('button',{name: /^(?:Play|Continue) Snake$/}));
   await act(async()=>{expect(back()).toBe(true);});
-  expect(view.getByRole('button',{name:'Play 2048'})).toBeTruthy();
+  expect(view.getByRole('button',{name: /^(?:Play|Continue) 2048$/})).toBeTruthy();
   expect(back()).toBe(false);
 });
 test('a generic immersive module owns a dark headerless shell and receives Back/exit callbacks', async () => {
@@ -182,6 +182,7 @@ test('a generic immersive module owns a dark headerless shell and receives Back/
   jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, callback) => { back = callback as () => boolean; return {remove:jest.fn()}; });
   const immersive = {
     id: 'test-immersive', title: 'Test immersive', accent: '#111111', immersive: true,
+    session: {id:'test-immersive',version:1,decode:()=>null},
     Preview: () => null,
     Screen: ({onExit, systemBackSignal}: {onExit?: () => void; systemBackSignal?: number}) => <>
       <Pressable accessibilityRole="button" accessibilityLabel="Exit test immersive" onPress={onExit}><Text>Exit test immersive</Text></Pressable>
@@ -191,7 +192,7 @@ test('a generic immersive module owns a dark headerless shell and receives Back/
   (gameModules as GameModule[]).push(immersive);
   try {
     const view=render(<App store={setup().store}/>);
-    await press(await view.findByRole('button',{name:'Play Test immersive'}));
+    await press(await view.findByRole('button',{name: /^(?:Play|Continue) Test\ immersive$/}));
     expect(view.queryByTestId('game-header')).toBeNull();
     expect(view.queryByRole('button',{name:'All games'})).toBeNull();
     const pageStyle=StyleSheet.flatten(view.getByTestId('app-page').props.style);
@@ -201,13 +202,13 @@ test('a generic immersive module owns a dark headerless shell and receives Back/
     act(()=>expect(back()).toBe(true));
     expect(view.getByTestId('immersive-back-signal')).toHaveTextContent('1');
     await press(view.getByRole('button',{name:'Exit test immersive'}));
-    expect(view.getByRole('button',{name:'Play 2048'})).toBeTruthy();
+    expect(view.getByRole('button',{name: /^(?:Play|Continue) 2048$/})).toBeTruthy();
   } finally { (gameModules as GameModule[]).pop(); }
 });
 test('unavailable storage still allows play and exposes a real retry action', async () => {
   const driver={getItem:async()=>null,setItem:jest.fn(async()=>{throw Error('full');})};
   const store=createStore(driver); const view=render(<App store={store}/>);
-  await press(await view.findByRole('button',{name:'Play 2048'}));
+  await press(await view.findByRole('button',{name: /^(?:Play|Continue) 2048$/}));
   await waitFor(()=>expect(view.getByText(/Progress not saved/)).toBeTruthy());
   const count=driver.setItem.mock.calls.length;
   await press(view.getByRole('button',{name:'Try saving again'}));
@@ -218,19 +219,19 @@ test('web preview never invokes the unsupported native BackHandler', async () =>
   jest.replaceProperty(Platform, 'OS', 'web');
   const back = jest.spyOn(BackHandler, 'addEventListener');
   const view = render(<App store={setup().store}/>);
-  await press(await view.findByRole('button', {name:'Play Snake'}));
+  await press(await view.findByRole('button', {name: /^(?:Play|Continue) Snake$/}));
   expect(back).not.toHaveBeenCalled();
 });
 test('landscape keeps the full board top-aligned regardless of instruction height', async () => {
   jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width:1280,height:800,scale:1,fontScale:1});
   const view = render(<App store={setup().store}/>);
-  await press(await view.findByRole('button', {name:'Play Snake'}));
+  await press(await view.findByRole('button', {name: /^(?:Play|Continue) Snake$/}));
   expect(StyleSheet.flatten(view.getByTestId('board-slot').props.style).alignSelf).toBe('flex-start');
 });
 test('narrow high-font layout keeps All games beside the brand without a gameplay scroll view', async () => {
   jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width:320,height:640,scale:1,fontScale:2});
   const view = render(<App store={setup().store}/>);
-  await press(await view.findByRole('button', {name:'Play 2048'}));
+  await press(await view.findByRole('button', {name: /^(?:Play|Continue) 2048$/}));
   expect(StyleSheet.flatten(view.getByTestId('game-header').props.style).flexDirection).toBe('row');
   expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
   expect(StyleSheet.flatten(view.getByTestId('game-stage').props.style).flexDirection).toBe('column');
@@ -239,16 +240,16 @@ test('narrow high-font layout keeps All games beside the brand without a gamepla
 });
 test('hub and Snake render only functional copy', async () => {
   const view = render(<App store={setup().store}/>);
-  await view.findByRole('button', {name:'Play Snake'});
+  await view.findByRole('button', {name: /^(?:Play|Continue) Snake$/});
   expect(view.queryAllByText(/YOUR LITTLE POCKET|Let.s play|Pick a classic|NO ADS|No rush|Progress stays|Little numbers|longer little friend|THINK & CONNECT|MOVE & GROW/i)).toHaveLength(0);
-  await press(view.getByRole('button', {name:'Play Snake'}));
+  await press(view.getByRole('button', {name: /^(?:Play|Continue) Snake$/}));
   expect(view.queryAllByText(/adventure|breather|Ready, set|next apple|Pauses when|Use the arrows/i)).toHaveLength(0);
   expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
 });
 
 test('2048 keeps functional copy and a direct reset question', async () => {
   const view = render(<App store={setup().store}/>);
-  await press(await view.findByRole('button', {name:'Play 2048'}));
+  await press(await view.findByRole('button', {name: /^(?:Play|Continue) 2048$/}));
   expect(view.queryAllByText(/number magic|Nice thinking|fresh possibility|Swipe the board/i)).toHaveLength(0);
   await press(view.getByRole('button', {name:'New game'}));
   expect(view.getByRole('header', {name:'Reset board?'})).toBeTruthy();
@@ -256,7 +257,7 @@ test('2048 keeps functional copy and a direct reset question', async () => {
 
 test('native modal Back cancels a restart without leaving the game', async () => {
   const view = render(<App store={setup().store}/>);
-  await press(await view.findByRole('button', {name:'Play 2048'}));
+  await press(await view.findByRole('button', {name: /^(?:Play|Continue) 2048$/}));
   await press(view.getByRole('button', {name:'New game'}));
   act(() => view.UNSAFE_getByType(Modal).props.onRequestClose());
   expect(view.queryByRole('button', {name:'Start new game'})).toBeNull();
@@ -266,7 +267,7 @@ test('native modal Back cancels a restart without leaving the game', async () =>
 test('large-text restart modal bounds a scroll region containing both real actions', async () => {
   jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width:320,height:320,scale:1,fontScale:2});
   const view = render(<App store={setup().store}/>);
-  await press(await view.findByRole('button', {name:'Play 2048'}));
+  await press(await view.findByRole('button', {name: /^(?:Play|Continue) 2048$/}));
   await press(view.getByRole('button', {name:'New game'}));
   const dialog = view.UNSAFE_getByType(Modal).findByProps({accessibilityViewIsModal: true});
   expect(StyleSheet.flatten(dialog.props.style).maxHeight).toBe('100%');
@@ -284,7 +285,7 @@ test('large-text restart modal bounds a scroll region containing both real actio
 test('landscape library wraps cards into a vertical two-column grid without unreachable horizontal overflow', async () => {
   jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width:1280,height:576,scale:1,fontScale:1});
   const view = render(<App store={setup().store}/>);
-  await view.findByRole('button', {name:'Play 2048'});
+  await view.findByRole('button', {name: /^(?:Play|Continue) 2048$/});
   const scroll = view.getByTestId('library-scroll');
   expect(scroll.props.horizontal).not.toBe(true);
   const grid = view.getByTestId('library-grid');
@@ -297,7 +298,7 @@ test('landscape library wraps cards into a vertical two-column grid without unre
 test('Capture landscape removes hub chrome, keeps safe area, and restores portrait / library navigation',async()=>{
   const dimensions=jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:1024,height:459,scale:1,fontScale:1});
   const {store}=setup();const view=render(<App store={store}/>);
-  await press(await view.findByRole('button',{name:'Play Capture the Globe'}));
+  await press(await view.findByRole('button',{name: /^(?:Play|Continue) Capture\ the\ Globe$/}));
   expect(view.queryByTestId('game-header')).toBeNull();
   expect(StyleSheet.flatten(view.getByTestId('app-page').props.style)).toMatchObject({padding:0,maxWidth:'100%'});
   expect(view.getByTestId('app-safe')).toBeTruthy();expect(view.getByTestId('capture-landscape-hud')).toBeTruthy();
@@ -309,5 +310,5 @@ test('Capture landscape removes hub chrome, keeps safe area, and restores portra
   expect(view.queryByTestId('capture-landscape-hud')).toBeNull();
   dimensions.mockReturnValue({width:1024,height:459,scale:1,fontScale:1});view.rerender(<App store={store}/>);
   await press(view.getByRole('button',{name:'Menu'}));await press(view.getByRole('button',{name:'All games'}));
-  expect(view.getByTestId('game-header')).toBeTruthy();expect(view.getByRole('button',{name:'Play Capture the Globe'})).toBeTruthy();
+  expect(view.getByTestId('game-header')).toBeTruthy();expect(view.getByRole('button',{name: /^(?:Play|Continue) Capture\ the\ Globe$/})).toBeTruthy();
 });

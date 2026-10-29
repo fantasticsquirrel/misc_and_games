@@ -25,9 +25,11 @@
     "test:tablet": "node qa/tablet-smoke.cjs",
     "test:capture-browser": "node qa/capture-globe-screenshot-runner.cjs",
     "test:capture-research": "python3 research/capture-globe-cartography/analyze_graphs.py --check && python3 -m unittest discover -s research/capture-globe-cartography/tests -v",
-    "test:capture-lifecycle": "npm run export:web --workspace mobile && LGH_SERVER_TEST_FILES=capture-browser node server/scripts/run-postgres-tests.mjs"
+    "test:capture-lifecycle": "npm run export:web --workspace mobile && LGH_SERVER_TEST_FILES=capture-browser node server/scripts/run-postgres-tests.mjs",
+    "test:android-host": "npm run test:android-host --workspace server"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "playwright": "1.61.1"
   },
   "overrides": {

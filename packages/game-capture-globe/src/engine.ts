@@ -24,7 +24,7 @@ export const CAPTURE_INITIAL_TROOPS: Readonly<Record<number,number>> = {
 };
 
 const ACTOR=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-const MAP_IDS:readonly CaptureMapId[]=['earth-classic-v1','globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1'];
+const MAP_IDS:readonly CaptureMapId[]=['earth-classic-v1','globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1','shattered-reaches-v2'];
 const SYMBOLS:readonly CaptureSymbol[]=['chevron','diamond','circle','wild'];
 const PHASES= ['trade','deploy','attack','occupy','fortify','completed'] as const;
 
@@ -394,10 +394,31 @@ export function availableCaptureActions(state:CaptureState,actorId:string):reado
   if(state.phase==='occupy')return[{type:'occupy',minimum:state.pendingOccupation!.minimum,maximum:state.pendingOccupation!.maximum}];
   // Hints have no execution context, so reserve the secure card draw used on LAN.
   if(!canFinishTurn(state,true))return[];
+  if(state.fortifiedThisTurn)return[{type:'end-turn'}];
   const owned=Object.keys(state.territories).filter(id=>state.territories[id]!.owner===actorId);
-  const territoryIds=state.fortifiedThisTurn?[]:owned.filter(id=>owned.some(other=>id!==other&&connectedFriendly(state,actorId,id,other)
-    &&((state.territories[id]!.troops>1&&state.territories[other]!.troops<CAPTURE_MAX_TROOPS)
-      ||(state.territories[other]!.troops>1&&state.territories[id]!.troops<CAPTURE_MAX_TROOPS))));
+  // Each friendly component has the same reachable donors and receivers. Count
+  // them once instead of rebuilding the graph and searching it for every pair.
+  // Keep the original owned-key order, and exclude the territory itself when
+  // checking for a partner (a lone donor/receiver cannot fortify itself).
+  const byId=new Map(map.territories.map(territory=>[territory.id,territory]));
+  const components=new Map<string,{donors:number;receivers:number}>();
+  for(const id of owned){
+    if(components.has(id))continue;
+    const counts={donors:0,receivers:0},queue=[id];components.set(id,counts);
+    for(let index=0;index<queue.length;index+=1){
+      const current=queue[index]!,troops=state.territories[current]!.troops;
+      if(troops>1)counts.donors+=1;
+      if(troops<CAPTURE_MAX_TROOPS)counts.receivers+=1;
+      for(const next of byId.get(current)?.adjacent??[]){
+        if(state.territories[next]?.owner===actorId&&!components.has(next)){components.set(next,counts);queue.push(next);}
+      }
+    }
+  }
+  const territoryIds=owned.filter(id=>{
+    const troops=state.territories[id]!.troops,counts=components.get(id)!;
+    return(troops>1&&counts.receivers-Number(troops<CAPTURE_MAX_TROOPS)>0)
+      ||(troops<CAPTURE_MAX_TROOPS&&counts.donors-Number(troops>1)>0);
+  });
   return territoryIds.length?[{type:'fortify',territoryIds},{type:'end-turn'}]:[{type:'end-turn'}];
 }
 

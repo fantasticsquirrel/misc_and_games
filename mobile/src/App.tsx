@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { BackHandler, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -7,6 +7,7 @@ import { Button, Copy, colors, styles } from './components/ui';
 import { isBreakoutScoreKey } from './games/breakout/engine';
 import { isKaleidriftScoreKey } from './games/kaleidrift/engine';
 import { gameModules } from './games/registry';
+import { hasLibrarySave } from './games/libraryResume';
 import { useCaptureLandscape } from './games/capture-globe/landscape';
 import type { SessionParticipant, SessionRegistrar } from './games/session';
 import { isSnakeDifficultyScoreKey } from './games/snake/modes';
@@ -58,6 +59,10 @@ export default function App({ store = localStore, multiplayer }: { store?: GameS
   }, [selection, store]);
   const [systemBackSignal, setSystemBackSignal] = useState(0);
   const active = gameModules.find(game => game.id === activeId);
+  // Decode only while the library is visible, not on every gameplay checkpoint.
+  const resumable = useMemo(()=>new Set(activeId===null&&snapshot.ready
+    ?gameModules.filter(game=>hasLibrarySave(game,snapshot.data)).map(game=>game.id):[]),
+    [activeId,snapshot.ready,snapshot.data.sessions,snapshot.data.progress2048]);
   const captureLandscape = useCaptureLandscape() && activeId === 'capture-globe';
   const immersive = active?.immersive === true;
   const fullMap = immersive || captureLandscape;
@@ -107,7 +112,8 @@ export default function App({ store = localStore, multiplayer }: { store?: GameS
                   <Copy accessibilityRole="header" style={styles.title}>{game.title}</Copy>
                   {game.description && <Copy style={styles.subtitle}>{game.description}</Copy>}
                   {game.showBest !== false && <View style={local.bestRow}><Copy style={styles.subtitle}>Best</Copy><Copy style={{ fontWeight: '800', fontSize: 21 }}>{libraryBest(game.id,snapshot.data.best)}</Copy></View>}
-                  <Button label={`Play ${game.title}`} onPress={() => openGame(game.id)}/>
+                  {resumable.has(game.id)&&<Copy style={styles.subtitle}>Saved game</Copy>}
+                  <Button label={`${resumable.has(game.id)?'Continue':'Play'} ${game.title}`} onPress={() => openGame(game.id)}/>
                 </View>
               </View>)}
             </View>

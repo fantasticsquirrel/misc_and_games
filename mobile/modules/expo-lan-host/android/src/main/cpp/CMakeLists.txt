@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(gamehub_host)
+add_library(gamehub-host SHARED host.cpp)
+add_library(node SHARED IMPORTED)
+set_target_properties(node PROPERTIES IMPORTED_LOCATION "${LGH_RUNTIME_ROOT}/jniLibs/${ANDROID_ABI}/libnode.so")
+target_link_libraries(gamehub-host node)
+target_link_options(gamehub-host PRIVATE "-Wl,-z,max-page-size=16384")

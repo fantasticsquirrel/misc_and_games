@@ -1,0 +1,13 @@
+SQLite notice, copied from deps/sqlite/sqlite3.h at source commit b5bcc8d8e70f055333cd5efc317e3eb55bf0c9a5
+
+/*
+** 2001-09-15
+**
+** The author disclaims copyright to this source code.  In place of
+** a legal notice, here is a blessing:
+**
+**    May you do good and not evil.
+**    May you find forgiveness for yourself and forgive others.
+**    May you share freely, never taking more than you give.
+**
+*/

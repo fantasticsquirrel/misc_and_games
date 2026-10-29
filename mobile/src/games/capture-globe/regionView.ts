@@ -45,7 +45,7 @@ export function deriveRegionView(
       id:region.id,
       name:region.name,
       bonus:region.bonus,
-      color:REGION_VIEW_COLORS[index%REGION_VIEW_COLORS.length]!,
+      color:map.id==='shattered-reaches-v2'?region.color:REGION_VIEW_COLORS[index%REGION_VIEW_COLORS.length]!,
       territoryIds:[...region.territoryIds],
       total:region.territoryIds.length,
       viewerOwned:viewerActorId===null?null:region.territoryIds.reduce((count,id)=>count+(territories[id]?.owner===viewerActorId?1:0),0),

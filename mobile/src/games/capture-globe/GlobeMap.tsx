@@ -14,9 +14,10 @@ import { CAPTURE_SEAT_COLORS as seatColors } from './actionGuidance';
 import { territoryPopupLayout, TERRITORY_ACTION_SIZE, TERRITORY_ACTION_LABELS as actionLabels, TERRITORY_ACTION_ICONS as actionIcons, type TerritoryPopupAction } from './territoryPopupLayout';
 import { installWebMapGestures } from './webMapGestures';
 import type {CaptureHistoryAggregates} from './history';
-import {historyRouteSegments,historyRoutePath,historyArrowPath,historyRouteDistance,historyRouteMidpoint,type CaptureHistorySelector} from './historyMapGeometry';
+import {captureMovementRouteSegments,historyRoutePath,historyArrowPath,historyRouteDistance,historyRouteMidpoint,type CaptureHistorySelector} from './historyMapGeometry';
 const LABEL_ZOOM=1.45;
 const TOUCH_SIZE=48;
+const NO_TARGETS:readonly string[]=[];
 type MapWheelEvent={deltaY:number;deltaMode?:number;clientX?:number;clientY?:number;preventDefault:()=>void};
 type WheelEventTarget={
   addEventListener:(type:'wheel',listener:(event:MapWheelEvent)=>void,options:{passive:false})=>void;
@@ -34,7 +35,7 @@ export function installMapWheelZoom(node:WheelEventTarget,getViewport:()=>MapSiz
 function points(event:GestureResponderEvent,origin:{x:number;y:number}):TouchPoint[]{return event.nativeEvent.touches.map(touch=>({id:touch.identifier,x:touch.pageX-origin.x,y:touch.pageY-origin.y}));}
 function ownerIndex(owner:string,players:readonly string[]):number{return players.indexOf(owner);}
 const pathCache=new WeakMap<CaptureTerritoryDefinition,string>();
-function territoryPath(definition:CaptureTerritoryDefinition):string{const known=pathCache.get(definition);if(known)return known;const path=captureGeometryPath(definition.geometry);pathCache.set(definition,path);return path;}
+function territoryPath(definition:CaptureTerritoryDefinition):string{const known=pathCache.get(definition);if(known)return known;const path=captureGeometryPath(definition.displayGeometry ?? definition.geometry);pathCache.set(definition,path);return path;}
 function blend(base:string,overlay:string,amount:number):string{const channel=(value:string,index:number)=>parseInt(value.slice(index,index+2),16),mix=(index:number)=>Math.round(channel(base,index)*(1-amount)+channel(overlay,index)*amount).toString(16).padStart(2,'0');return`#${mix(1)}${mix(3)}${mix(5)}`;}
 function routePaths(left:CaptureTerritoryDefinition,right:CaptureTerritoryDefinition,width:number):string{
   const {x:x1,y:y1}=left.center,{x:x2,y:y2}=right.center;if(Math.abs(x2-x1)<=width/2)return`M${x1} ${y1}L${x2} ${y2}`;
@@ -67,7 +68,7 @@ function ownershipLabel(region:RegionView,players:readonly string[],viewerActorI
 
 export interface CaptureMapCameraRequest {readonly key:string;readonly territoryIds:readonly string[]}
 
-export function GlobeMap({mapId,territories,players,viewerActorId=null,selected,legalTargets=[],actionSourceTerritoryId=null,troopPreviews={},disabled=false,controlsDisabled=false,compact=false,immersive=false,inWindowControls=false,controlsOpen:controlledControlsOpen,controlsTriggerRef,cameraRequest,cameraBottomInset,cameraBlocked=disabled,onManualCameraChange,statusOverlay,history,onHistoryDetails,territoryActions=[],actionTerritoryId=null,onTerritoryAction,onTerritory,onResetSelection,onControlsOpenChange,testID='capture-map'}:{
+export function GlobeMap({mapId,territories,players,viewerActorId=null,selected,legalTargets=NO_TARGETS,actionSourceTerritoryId=null,troopPreviews={},disabled=false,controlsDisabled=false,compact=false,immersive=false,inWindowControls=false,controlsOpen:controlledControlsOpen,controlsTriggerRef,cameraRequest,cameraBottomInset,cameraBlocked=disabled,onManualCameraChange,statusOverlay,history,onHistoryDetails,territoryActions=[],actionTerritoryId=null,onTerritoryAction,onTerritory,onResetSelection,onControlsOpenChange,testID='capture-map'}:{
   mapId:CaptureMapId;territories:Readonly<Record<string,CaptureTerritoryState>>;players:readonly string[];selected:string|null;legalTargets?:readonly string[];disabled?:boolean;controlsDisabled?:boolean;compact?:boolean;immersive?:boolean;
   actionSourceTerritoryId?:string|null;troopPreviews?:Readonly<Record<string,number>>;
   history?:CaptureHistoryAggregates|null;onHistoryDetails?:(selector:CaptureHistorySelector)=>void;
@@ -77,8 +78,17 @@ export function GlobeMap({mapId,territories,players,viewerActorId=null,selected,
   const [popupTerritory,setPopupTerritory]=useState<string|null>(null);
   const popupLive=useRef({territoryActions,actionTerritoryId,onTerritoryAction,disabled,controlsDisabled,popupTerritory,controlsOpen:false});popupLive.current={territoryActions,actionTerritoryId,onTerritoryAction,disabled,controlsDisabled,popupTerritory,controlsOpen:false};
   const dismissPopup=()=>{popupLive.current.popupTerritory=null;setPopupTerritory(null);};
-  const tapTerritory=(id:string)=>{if(history&&controlsDisabled)return;if(history&&onHistoryDetails&&[...history.deployments,...history.attacks,...history.captures,...history.fortifications].some(item=>item.territoryId===id||item.from===id||item.to===id)){dismissPopup();onHistoryDetails({territoryId:id});return;}setPopupTerritory(id);onTerritory(id);};
-  const map=getCaptureMap(mapId),[viewport,setViewport]=useState({width:1,height:1}),[transform,setTransform]=useState({scale:1,x:0,y:0});
+  const tapTerritory=(id:string)=>{if(history&&controlsDisabled)return;if(history&&onHistoryDetails&&historyTerritoryIds.has(id)){dismissPopup();onHistoryDetails({territoryId:id});return;}setPopupTerritory(id);onTerritory(id);};
+  const map=getCaptureMap(mapId);
+  // Authored geometry is immutable; camera translation must not rebuild these indexes/paths.
+  const territoryById=useMemo(()=>new Map(map.territories.map(territory=>[territory.id,territory])),[map]);
+  const authoredRegionById=useMemo(()=>new Map(map.regions.map(region=>[region.id,region])),[map]);
+  const routeDefinitions=useMemo(()=>map.routes.map(([leftId,rightId])=>{
+    const key=[leftId,rightId].sort().join(':');
+    return {leftId,rightId,key,path:map.routeGeometry?.[key]?.map(segment=>segment.map((point,index)=>`${index?'L':'M'}${point.x} ${point.y}`).join('')).join('')??routePaths(territoryById.get(leftId)!,territoryById.get(rightId)!,map.width)};
+  }),[map,territoryById]);
+  const historyTerritoryIds=useMemo(()=>new Set(history?[...history.deployments,...history.attacks,...history.captures,...history.fortifications].flatMap(item=>[item.territoryId,item.from,item.to].filter((id):id is string=>id!==undefined)):[]),[history]);
+  const [viewport,setViewport]=useState({width:1,height:1}),[transform,setTransform]=useState({scale:1,x:0,y:0});
   const [viewMode,setViewMode]=useState<'owners'|'regions'>('regions'),[selectedRegionId,setSelectedRegionId]=useState<string|null>(null),[largeLabels,setLargeLabels]=useState(false),[localControlsOpen,setControlsOpen]=useState(false);
   const [mapDialog,setMapDialog]=useState<'controls'|'regions'>('controls');
   const collapsed=compact||immersive,controlsOpen=controlledControlsOpen??localControlsOpen,inlineOpen=inWindowControls&&controlsOpen;
@@ -151,18 +161,18 @@ export function GlobeMap({mapId,territories,players,viewerActorId=null,selected,
   const fit=()=>commitManualTransform({scale:1,x:0,y:0});
   const reset=()=>{fit();setSelectedRegionId(null);onResetSelection?.();};
   const canvasWidth=viewport.width,canvasHeight=viewport.height,fitScale=Math.min(canvasWidth/map.width,canvasHeight/map.height),mapWidth=map.width*fitScale,mapHeight=map.height*fitScale,mapLeft=(canvasWidth-mapWidth)/2,mapTop=(canvasHeight-mapHeight)/2;
-  const visibleLabels=labelIds(map.territories,transform.scale,fitScale,selected,legalTargets,largeLabels),hitSize=TOUCH_SIZE/transform.scale,markerSize=(largeLabels?34:24)/transform.scale,labelWidth=(largeLabels?116:96)/transform.scale;
-  const selectedDefinition=map.territories.find(definition=>definition.id===selected),outlineUnit=1/(fitScale*transform.scale);
-  const markerPriority=(id:string)=>id===selected?2:legalTargets.includes(id)?1:0,definitions=[...map.territories].sort((left,right)=>markerPriority(left.id)-markerPriority(right.id));
-  const popupDefinition=popupTerritory===actionTerritoryId?map.territories.find(t=>t.id===popupTerritory):undefined;
+  const visibleLabels=useMemo(()=>labelIds(map.territories,transform.scale,fitScale,selected,legalTargets,largeLabels),[map,transform.scale,fitScale,selected,legalTargets,largeLabels]),hitSize=TOUCH_SIZE/transform.scale,markerSize=(largeLabels?34:24)/transform.scale,labelWidth=(largeLabels?116:96)/transform.scale;
+  const selectedDefinition=territoryById.get(selected??''),outlineUnit=1/(fitScale*transform.scale);
+  const definitions=useMemo(()=>{const markerPriority=(id:string)=>id===selected?2:legalTargets.includes(id)?1:0;return [...map.territories].sort((left,right)=>markerPriority(left.id)-markerPriority(right.id));},[map,selected,legalTargets]);
+  const popupDefinition=popupTerritory===actionTerritoryId?territoryById.get(popupTerritory??''):undefined;
   const popupPositions=popupDefinition&&!mapBlocked&&!controlsDisabled&&onTerritoryAction?territoryPopupLayout({x:viewport.width/2+transform.x+(mapLeft+popupDefinition.center.x*fitScale-viewport.width/2)*transform.scale,y:viewport.height/2+transform.y+(mapTop+popupDefinition.center.y*fitScale-viewport.height/2)*transform.scale},viewport,territoryActions.length):null;
   const historyColor=(actorId:string)=>seatColors[players.indexOf(actorId)]??'#fff2af';
-  const historyRoutes=history?[...history.attacks.map(route=>({...route,type:'battle.rolled'})),...history.fortifications.map(route=>({...route,type:'fortified'}))].flatMap(route=>{
-    const from=map.territories.find(t=>t.id===route.from),to=map.territories.find(t=>t.id===route.to);if(!from||!to)return[];
-    const segments=historyRouteSegments(from.center,to.center,map.width);return[{...route,segments,midpoint:historyRouteMidpoint(segments)}];
-  }):[];
+  const historyRoutes=useMemo(()=>history?[...history.attacks.map(route=>({...route,type:'battle.rolled'})),...history.fortifications.map(route=>({...route,type:'fortified'}))].flatMap(route=>{
+    const from=territoryById.get(route.from??''),to=territoryById.get(route.to??'');if(!from||!to)return[];
+    const segments=captureMovementRouteSegments(map,from,to);return[{...route,segments,path:historyRoutePath(segments),midpoint:historyRouteMidpoint(segments)}];
+  }):[],[history,map,territoryById]);
   const openHistoryRoute=(route:typeof historyRoutes[number])=>{if(mapBlocked||controlsDisabled||moved.current)return;dismissPopup();onHistoryDetails?.({from:route.from,to:route.to,actorId:route.actorId,type:route.type});};
-  const deploymentTotals=new Map<string,number>();history?.deployments.forEach(item=>{if(item.territoryId)deploymentTotals.set(item.territoryId,(deploymentTotals.get(item.territoryId)??0)+item.troops);});
+  const deploymentTotals=useMemo(()=>{const totals=new Map<string,number>();history?.deployments.forEach(item=>{if(item.territoryId)totals.set(item.territoryId,(totals.get(item.territoryId)??0)+item.troops);});return totals;},[history]);
   const controls=<>
     <View accessibilityRole="toolbar" accessibilityLabel="Map color view" testID="map-view-toggle" style={[styles.viewToggle,inlineOpen&&{alignSelf:'stretch'}]}>
       <Pressable accessibilityRole="button" accessibilityLabel="Owners view" accessibilityState={{selected:viewMode==='owners'}} onPress={()=>{dismissPopup();setViewMode('owners');setSelectedRegionId(null);}} style={[styles.viewChoice,inlineOpen&&styles.inlineViewChoice,playerButton,viewMode==='owners'&&styles.viewChoiceSelected]}><Copy style={[styles.viewChoiceText,playerButtonText]}>OWNERS</Copy></Pressable>
@@ -198,24 +208,24 @@ export function GlobeMap({mapId,territories,players,viewerActorId=null,selected,
         <View testID="capture-map-geography" pointerEvents="none" style={[styles.plotFrame,{left:mapLeft,top:mapTop,width:mapWidth,height:mapHeight}]}/>
         <Svg pointerEvents="none" width={mapWidth} height={mapHeight} viewBox={`0 0 ${map.width} ${map.height}`} style={[styles.vectorMap,{left:mapLeft,top:mapTop}]}>
           {map.territories.map(territory=>{const region=regionById.get(territory.regionId)!,territoryState=territories[territory.id],seat=territoryState?ownerIndex(territoryState.owner,players):-1,owner=seat<0?'#68736c':seatColors[seat]!,regionSelected=selectedRegionId===territory.regionId;
-            const ownerFill=blend(map.regions.find(value=>value.id===territory.regionId)!.color,owner,seat<0?.2:.42),regionFill=selectedRegionId&& !regionSelected?blend(region.color,'#102c2e',.68):regionSelected?blend(region.color,'#ffffff',.08):region.color;
+            const ownerFill=blend(authoredRegionById.get(territory.regionId)!.color,owner,seat<0?.2:.42),regionFill=selectedRegionId&& !regionSelected?blend(region.color,'#102c2e',.68):regionSelected?blend(region.color,'#ffffff',.08):region.color;
             const cueDimmed=!!cueSource&&territory.id!==cueSource&&!cueTargets.includes(territory.id);
             return <Path key={`${territory.id}:shape`} testID={`capture-shape-${territory.id}`} d={territoryPath(territory)} fill={territory.id===selected?blend(viewMode==='regions'?regionFill:ownerFill,'#ffffff',.22):viewMode==='regions'?regionFill:ownerFill} opacity={cueDimmed?.3:1} fillRule="evenodd" clipRule="evenodd" stroke="#efe3b9" strokeOpacity={viewMode==='regions'?.7:1} strokeWidth={(viewMode==='regions'?.62:1.15)/fitScale}/>;})}
-          {map.routes.map(([leftId,rightId])=>{const territory=map.territories.find(value=>value.id===leftId)!,other=map.territories.find(value=>value.id===rightId)!;return <Path key={`${leftId}:${rightId}`} testID={`capture-route-${[leftId,rightId].sort().join(':')}`} d={map.routeGeometry?.[[leftId,rightId].sort().join(':')]?.map(segment=>segment.map((point,index)=>`${index?'L':'M'}${point.x} ${point.y}`).join('')).join('')??routePaths(territory,other,map.width)} fill="none" stroke="#e5c66f" strokeWidth={1.5/fitScale} strokeDasharray={`${5/fitScale} ${4/fitScale}`}/>;})}
+          {routeDefinitions.map(({leftId,rightId,key,path})=><Path key={`${leftId}:${rightId}`} testID={`capture-route-${key}`} d={path} fill="none" stroke="#e5c66f" strokeWidth={1.5/fitScale} strokeDasharray={`${5/fitScale} ${4/fitScale}`}/>)}
           {viewMode==='regions'&&regionViews.map(region=><Path key={`${region.id}:perimeter`} testID={`region-perimeter-${region.id}`} d={perimeterPaths.get(region.id)??''} fill="none" stroke={selectedRegionId===region.id?'#ffffff':'#f1d48a'} strokeOpacity={selectedRegionId!==null&&selectedRegionId!==region.id ? 0.42 : 1} strokeWidth={(selectedRegionId===region.id?3.4:2.15)/fitScale} strokeLinecap="round" strokeLinejoin="round"/>)}
           {map.territories.filter(territory=>legalTargets.includes(territory.id)&&territory.id!==selected).map(territory=><React.Fragment key={`${territory.id}:target`}>
             <Path testID={`capture-target-edge-${territory.id}`} d={territoryPath(territory)} fill="none" stroke="#102322" strokeWidth={5*outlineUnit} strokeLinecap="round" strokeLinejoin="round"/>
             <Path testID={`capture-target-outline-${territory.id}`} d={territoryPath(territory)} fill="none" stroke="#ffd666" strokeWidth={2.5*outlineUnit} strokeDasharray={`${6*outlineUnit} ${4*outlineUnit}`} strokeLinecap="round" strokeLinejoin="round"/>
           </React.Fragment>)}
-          {cueSource&&map.territories.filter(territory=>cueTargets.includes(territory.id)).map(target=>{const source=map.territories.find(territory=>territory.id===cueSource);if(!source)return null;const segments=historyRouteSegments(source.center,target.center,map.width);return <React.Fragment key={`action-route:${target.id}`}>
+          {cueSource&&map.territories.filter(territory=>cueTargets.includes(territory.id)).map(target=>{const source=territoryById.get(cueSource);if(!source)return null;const segments=captureMovementRouteSegments(map,source,target);return <React.Fragment key={`action-route:${target.id}`}>
             <Path testID={`capture-action-route-${target.id}`} d={historyRoutePath(segments)} fill="none" stroke="#071b1b" strokeWidth={4*outlineUnit}/>
             <Path d={historyRoutePath(segments)} fill="none" stroke="#fff1a8" strokeWidth={1.8*outlineUnit}/>
             <Path testID={`capture-action-arrow-${target.id}`} d={historyArrowPath(segments,8*outlineUnit)} fill="none" stroke="#fff1a8" strokeWidth={2.5*outlineUnit} strokeLinecap="round" strokeLinejoin="round"/>
           </React.Fragment>;})}
-          {history?.captures.map(capture=>{const territory=map.territories.find(t=>t.id===(capture.to??capture.territoryId));return territory?<React.Fragment key={`history-capture:${capture.key}`}><Path testID={`history-capture-edge-${territory.id}`} d={territoryPath(territory)} fill="none" stroke="#102322" strokeWidth={5*outlineUnit}/><Path testID={`history-capture-${territory.id}`} d={territoryPath(territory)} fill="none" stroke={historyColor(capture.actorId)} strokeWidth={2.5*outlineUnit} strokeDasharray={`${2*outlineUnit} ${2*outlineUnit}`}/></React.Fragment>:null;})}
+          {history?.captures.map(capture=>{const territory=territoryById.get(capture.to??capture.territoryId??'');return territory?<React.Fragment key={`history-capture:${capture.key}`}><Path testID={`history-capture-edge-${territory.id}`} d={territoryPath(territory)} fill="none" stroke="#102322" strokeWidth={5*outlineUnit}/><Path testID={`history-capture-${territory.id}`} d={territoryPath(territory)} fill="none" stroke={historyColor(capture.actorId)} strokeWidth={2.5*outlineUnit} strokeDasharray={`${2*outlineUnit} ${2*outlineUnit}`}/></React.Fragment>:null;})}
           {historyRoutes.map(route=><React.Fragment key={`history-route:${route.type}:${route.key}`}>
-            <Path d={historyRoutePath(route.segments)} fill="none" stroke="#102322" strokeOpacity={.7} strokeWidth={4*outlineUnit}/>
-            <Path testID={`history-route-${route.type}-${route.key}`} d={historyRoutePath(route.segments)} fill="none" stroke={historyColor(route.actorId)} strokeWidth={1.8*outlineUnit} strokeDasharray={route.type==='fortified'?`${5*outlineUnit} ${4*outlineUnit}`:undefined}/>
+            <Path d={route.path} fill="none" stroke="#102322" strokeOpacity={.7} strokeWidth={4*outlineUnit}/>
+            <Path testID={`history-route-${route.type}-${route.key}`} d={route.path} fill="none" stroke={historyColor(route.actorId)} strokeWidth={1.8*outlineUnit} strokeDasharray={route.type==='fortified'?`${5*outlineUnit} ${4*outlineUnit}`:undefined}/>
             <Path testID={`history-arrow-${route.type}-${route.key}`} d={historyArrowPath(route.segments,7*outlineUnit)} fill="none" stroke={historyColor(route.actorId)} strokeWidth={2*outlineUnit} strokeLinecap="round" strokeLinejoin="round"/>
           </React.Fragment>)}
           {selectedDefinition&&<>
@@ -224,10 +234,10 @@ export function GlobeMap({mapId,territories,players,viewerActorId=null,selected,
           </>}
         </Svg>
         <Pressable accessible={false} testID="capture-map-hit-surface" disabled={mapBlocked} onPress={event=>{if(moved.current||mapBlocked)return;const x=event.nativeEvent.locationX/fitScale,y=event.nativeEvent.locationY/fitScale,route=historyRoutes.map(route=>({route,distance:historyRouteDistance({x,y},route.segments)})).sort((a,b)=>a.distance-b.distance)[0],target=captureTerritoryAtPoint(map,{x,y});if(route&&route.distance<=12*outlineUnit&&onHistoryDetails&&!controlsDisabled)openHistoryRoute(route.route);else if(target)tapTerritory(target.id);else dismissPopup();}} style={[styles.hitSurface,{left:mapLeft,top:mapTop,width:mapWidth,height:mapHeight}]}/>
-        {historyRoutes.map(route=><Pressable key={`history-hit:${route.type}:${route.key}`} testID={`history-route-hit-${route.type}-${route.key}`} accessibilityRole="button" accessibilityLabel={`Player ${players.indexOf(route.actorId)+1} ${route.type==='fortified'?'fortification':'attack'} history: ${map.territories.find(t=>t.id===route.from)?.name} to ${map.territories.find(t=>t.id===route.to)?.name}`} accessibilityHint="Open individual events in chronological order." disabled={mapBlocked||controlsDisabled||!onHistoryDetails} onPress={()=>openHistoryRoute(route)} style={{position:'absolute',left:mapLeft+route.midpoint.x*fitScale-22/transform.scale,top:mapTop+route.midpoint.y*fitScale-22/transform.scale,width:44/transform.scale,height:44/transform.scale}}/>)}
+        {historyRoutes.map(route=><Pressable key={`history-hit:${route.type}:${route.key}`} testID={`history-route-hit-${route.type}-${route.key}`} accessibilityRole="button" accessibilityLabel={`Player ${players.indexOf(route.actorId)+1} ${route.type==='fortified'?'fortification':'attack'} history: ${territoryById.get(route.from??'')?.name} to ${territoryById.get(route.to??'')?.name}`} accessibilityHint="Open individual events in chronological order." disabled={mapBlocked||controlsDisabled||!onHistoryDetails} onPress={()=>openHistoryRoute(route)} style={{position:'absolute',left:mapLeft+route.midpoint.x*fitScale-22/transform.scale,top:mapTop+route.midpoint.y*fitScale-22/transform.scale,width:44/transform.scale,height:44/transform.scale}}/>)}
         {definitions.map(definition=>{const territory=territories[definition.id];if(!territory)return null;const seat=ownerIndex(territory.owner,players),neutral=seat<0,isSelected=selected===definition.id,legal=legalTargets.includes(definition.id),displayMarkerSize=isSelected?Math.max(markerSize,30/transform.scale):markerSize,centerX=mapLeft+definition.center.x*fitScale,centerY=mapTop+definition.center.y*fitScale,left=Math.max(0,Math.min(canvasWidth-hitSize,centerX-hitSize/2)),top=Math.max(0,Math.min(canvasHeight-hitSize,centerY-hitSize/2)),markerOffset={transform:[{translateX:centerX-(left+hitSize/2)},{translateY:centerY-(top+hitSize/2)}]};
           return <Pressable key={definition.id} testID={`territory-${definition.id}`} accessibilityRole="button"
-            accessibilityLabel={`${definition.name}, ${neutral?'neutral buffer':`player ${seat+1}`}, ${territory.troops} troop${territory.troops===1?'':'s'}${isSelected?', selected territory':legal?', legal target':''}${previews[definition.id]!==undefined?`, preview: ${previews[definition.id]} troops after confirmation`:''}${history&&[...history.deployments,...history.attacks,...history.captures,...history.fortifications].some(item=>item.territoryId===definition.id||item.from===definition.id||item.to===definition.id)?', tap for observed history':''}`}
+            accessibilityLabel={`${definition.name}, ${neutral?'neutral buffer':`player ${seat+1}`}, ${territory.troops} troop${territory.troops===1?'':'s'}${isSelected?', selected territory':legal?', legal target':''}${previews[definition.id]!==undefined?`, preview: ${previews[definition.id]} troops after confirmation`:''}${history&&historyTerritoryIds.has(definition.id)?', tap for observed history':''}`}
             accessibilityState={{selected:isSelected,disabled:mapBlocked}} disabled={mapBlocked} onPress={()=>{if(!moved.current&&!mapBlocked)tapTerritory(definition.id);}}
             style={({pressed})=>[styles.territory,{left,top,width:hitSize,height:hitSize,opacity:pressed?.7:1}]}>
             {isSelected&&<View testID="capture-selected-marker-edge" pointerEvents="none" style={[styles.markerHalo,{width:46/transform.scale,height:46/transform.scale,borderRadius:23/transform.scale,borderWidth:5/transform.scale,borderColor:'#071b1b',backgroundColor:'#071b1b88'},markerOffset]}/>}

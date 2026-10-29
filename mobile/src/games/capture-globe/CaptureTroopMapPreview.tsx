@@ -13,7 +13,7 @@ export function CaptureTroopMapPreview({mapId,territories,troopPreviews}:{mapId:
     const before=territories[territory.id]!.troops,after=troopPreviews[territory.id]!,remaining=after<before;
     return <View key={territory.id} testID={`capture-dialog-map-preview-${territory.id}`} accessible accessibilityLabel={`${territory.name}: ${before} troops now, ${after} ${remaining?'left behind':'troops'} after confirmation`} style={styles.item}>
       <Svg accessible={false} pointerEvents="none" width="100%" height={58} viewBox={`${minX-padding} ${minY-padding} ${width+2*padding} ${height+2*padding}`}>
-        <Path d={captureGeometryPath(territory.geometry)} fill={map.regions.find(region=>region.id===territory.regionId)!.color} fillRule="evenodd" stroke="#fff1a8" strokeWidth={Math.max(width,height)/50}/>
+        <Path d={captureGeometryPath(territory.displayGeometry ?? territory.geometry)} fill={map.regions.find(region=>region.id===territory.regionId)!.color} fillRule="evenodd" stroke="#fff1a8" strokeWidth={Math.max(width,height)/50}/>
       </Svg>
       <Copy accessible={false} numberOfLines={1} style={styles.name}>{territory.name}</Copy>
       <Copy accessible={false} style={styles.count}>{before} → {after}{remaining?' left':''}</Copy>

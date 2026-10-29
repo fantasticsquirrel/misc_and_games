@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { Board, type BoardCell } from '../../components/board-games/Board';
 import { BoardGameLayout } from '../../components/board-games/BoardGameLayout';
 import { BoardGameDialog } from '../../components/board-games/BoardGameDialog';
-import { BoardMatchSetup, DEFAULT_MATCH, difficultyName } from '../../components/board-games/BoardMatchSetup';
+import { BoardMatchSetup, BoardPlayOptions, DEFAULT_MATCH, difficultyName } from '../../components/board-games/BoardMatchSetup';
 import { Copy } from '../../components/ui';
 import type { GameProps } from '../types';
 import { readSavedGame } from '../session';
@@ -15,7 +15,7 @@ import { searchCheckers } from './ai';
 import { createCheckers, legalCheckersMoves, moveCheckers, type CheckersMove, type CheckersPiece, type CheckersState } from './engine';
 import { LocalNetworkScreen } from '../../multiplayer/LocalNetworkScreen';
 
-type Session = {position:CheckersState;selected:number|null;flipped:boolean;dialog:'help'|'new'|null;options:BoardMatchOptions;held:boolean};
+type Session = {position:CheckersState;selected:number|null;flipped:boolean;dialog:'help'|'new'|'new-local'|null;options:BoardMatchOptions;held:boolean};
 const coordinate = (index:number) => `${'abcdefgh'[index%8]}${8-Math.floor(index/8)}`;
 const humanSide=(s:Session)=>s.options.humanFirst?'black':'red';
 
@@ -35,6 +35,7 @@ export default function CheckersScreen({store,data,registerSession,multiplayer}:
       options:saved?.options??{...DEFAULT_MATCH},flipped:saved?.flipped??false,
       selected:null,dialog:null,held:saved?.options.opponent==='computer'};
   });
+  const [setupDraft,setSetupDraft]=useState(()=>({...session.options}));
   const current=useRef(session);
   const update=(next:Session)=>{
     const previous=current.current;
@@ -63,6 +64,7 @@ export default function CheckersScreen({store,data,registerSession,multiplayer}:
   });
   const paused=session.held || computer.paused;
   const {checkpoint}=useGameSession({store,codec:checkersSessionCodec,registerSession,intervalMs:0,
+    handleBack:()=>{if(remote||!current.current.dialog)return false;back();return true;},
     getSnapshot:()=>{
       const s=current.current;
       return encodeCheckersSession(s.position,s.options,s.flipped);
@@ -90,7 +92,9 @@ export default function CheckersScreen({store,data,registerSession,multiplayer}:
   const status=computerMode
     ? `${session.position.status==='playing' && paused?`${result} · Computer paused`:computerTurn?`Computer thinking · ${side}`:`${result} · vs Computer`} · ${session.options.level} ${difficultyName(session.options.level)}`
     : result;
-  const close=()=>change({...current.current,dialog:null});
+  const close=()=>{if(current.current!==session)return;change({...session,dialog:null,selected:null});};
+  const back=()=>{if(current.current!==session)return;if(session.dialog==='new-local')change({...session,dialog:'new'});else close();};
+  const openNew=()=>{if(current.current!==session)return;const value=current.current;setSetupDraft({...value.options});change({...value,dialog:'new'});};
   const press=(id:string)=>{
     const s=current.current;
     if(s.dialog || s.position.status!=='playing' || (s.options.opponent==='computer' && (s.held || paused || s.position.turn!==humanSide(s)))) return;
@@ -116,22 +120,25 @@ export default function CheckersScreen({store,data,registerSession,multiplayer}:
     }));
     return <Board gameId="checkers" size={size} cells={cells} flipped={session.flipped} winner={winner} onPress={press}/>;
   };
-  if(remote&&multiplayer)return <LocalNetworkScreen client={multiplayer} gameId="checkers.american.v1" onClose={()=>setRemote(false)}/>;
+  if(remote&&multiplayer)return <LocalNetworkScreen client={multiplayer} gameId="checkers.american.v1" closeLabel="Back to play options" onClose={fromMatch=>{setRemote(false);change({...current.current,dialog:fromMatch?null:'new'});}}/>;
   return <>
     <BoardGameLayout title="Checkers" status={status} board={board}
       onResume={computerMode && paused?resume:undefined}
       onFlip={()=>update({...current.current,flipped:!current.current.flipped})}
-      onNew={()=>change({...current.current,dialog:'new'})} onHelp={()=>change({...current.current,dialog:'help'})}/>
-    {session.dialog && <BoardGameDialog title={session.dialog==='help'?'How to play Checkers':'Start a new game?'} onClose={close}>
+      onNew={openNew} onHelp={()=>change({...current.current,dialog:'help'})}/>
+    {session.dialog && <BoardGameDialog title={session.dialog==='help'?'How to play Checkers':session.dialog==='new'?'New game':'Single device setup'} onClose={close} onBack={back}>
       {session.dialog==='help'?<>
         <Copy>American checkers (English draughts). Two players on the same device, or an offline computer with five difficulties. New game lets you choose the opponent and your side. Black moves first. Men move toward the opposing home row; Flip board changes only the view.</Copy>
         <Copy>Select a piece, then a marked destination. Men step and jump diagonally forward only. Kings, marked K with a double ring, also move and jump backward, one square or adjacent jump at a time.</Copy>
         <Copy>A capture is mandatory whenever available. Choose any jump, then keep jumping with that piece until no capture remains. Crowning at the far row ends the turn immediately.</Copy>
         <Copy>Win by taking every opposing piece or blocking all their moves. Draws are automatic at the third repeated turn position, or after 40 moves each with no capture or man advance.</Copy>
         <Copy>Moves cannot be undone in either mode, including unfinished jumps. Flip board changes only the view. Backgrounding pauses the computer until Resume computer. The position, unfinished jumps and options are saved when returning to the library or closing the app. Restored computer games wait for Resume computer.</Copy>
-      </>:<BoardMatchSetup options={session.options} sides={['Black','Red']} onCancel={close}
-        onLocalNetwork={multiplayer?()=>{computer.cancel();update({...current.current,held:computerMode,selected:null,dialog:null});setRemote(true);}:undefined} onStart={options=>{
-        if(current.current.dialog!=='new') return;
+      </>:session.dialog==='new'?<BoardPlayOptions onCancel={close}
+        onSingleDevice={()=>{if(current.current===session)change({...session,dialog:'new-local'});}}
+        onLocalNetwork={multiplayer?()=>{if(current.current!==session)return;computer.cancel();update({...session,held:computerMode,selected:null,dialog:'new'});setRemote(true);}:undefined}/>
+      :<BoardMatchSetup options={setupDraft} onChange={setSetupDraft} onBack={back} sides={['Black','Red']} onCancel={close}
+        onStart={options=>{
+        if(current.current!==session||session.dialog!=='new-local') return;
         change({position:createCheckers(),selected:null,flipped:options.opponent==='computer'?!options.humanFirst:current.current.flipped,dialog:null,options,held:false});
       }}/>}
     </BoardGameDialog>}
