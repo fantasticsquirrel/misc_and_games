@@ -181,3 +181,18 @@ test('territory attack shortcut selects destinations and leaves dice confirmatio
   expect(view.UNSAFE_getByType(GlobeMap).props.territoryActions).toEqual([]);
   expect(view.UNSAFE_getByType(GlobeMap).props.legalTargets).toEqual([]);
 });
+
+test('offline attack result can be dismissed without changing confirmed troops, selection or saved feedback',()=>{
+  const {view,from,to}=fixture({phase:'attack'});
+  fireEvent.press(view.getByTestId(`territory-${from.id}`));fireEvent.press(view.getByTestId(`territory-${to.id}`));
+  fireEvent.press(view.getByRole('button',{name:'Confirm 3 dice'}));
+  // Occupation remains an explicit decision; close it before reading the banner.
+  fireEvent.press(view.getByRole('button',{name:'Close'}));
+  const before=view.UNSAFE_getByType(GlobeMap).props;
+  expect(view.getByTestId('capture-battle-result')).toBeTruthy();
+  fireEvent.press(view.getByRole('button',{name:'Dismiss attack result'}));
+  expect(view.queryByTestId('capture-battle-result')).toBeNull();
+  expect(view.UNSAFE_getByType(GlobeMap).props.territories).toEqual(before.territories);
+  expect(view.UNSAFE_getByType(GlobeMap).props.selected).toBe(before.selected);
+  expect(view.getByRole('button',{name:/Choose occupation/})).toBeEnabled();
+});

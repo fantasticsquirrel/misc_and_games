@@ -33,22 +33,23 @@ test('Capture lobby presents all eight canonical players and host computer contr
   const room:RoomView={id:'33333333-3333-4333-8333-333333333333',gameId:'capture-globe.conquest.v1',status:'lobby',hostPlayerId:PLAYER,minSeats:2,maxSeats:8,
     members:[{playerId:PLAYER,displayName:'Alex',role:'host',ready:true,seatIndex:0,actorId:'seat_1'}],
     seats:[{seatIndex:0,actorId:'seat_1',kind:'human',playerId:PLAYER,displayName:'Alex',ready:true,aiLevel:null},...bots]};
-  const captureIdentity={...identity,games:[{gameId:'capture-globe.conquest.v1',moduleVersion:'1.0.0',rulesVersion:'conquest-1',stateSchemaVersion:'1',playerCount:{min:2,max:8},spectatorPolicy:'allowed',clientCapabilities:['capture-map','capture-conquest-v1','private-hands','computer-seats','module-resignation','server-seeded-rng']}]};
-  const transport:RequestTransport={cancelAll(){},async request(request){if(request.path==='/v1/server')return{status:200,body:captureIdentity};if(request.path==='/v1/pairings/redeem')return{status:201,body:credentials};if(request.path==='/v1/rooms'&&request.method==='GET')return{status:200,body:{rooms:[]}};if(request.path==='/v1/matches')return{status:200,body:{matches:[]}};if(request.path==='/v1/rooms')return{status:201,body:{room,roomCode:'FAMLY7K2QX'}};throw new Error(`unexpected ${request.path}`);}};
+  const captureIdentity={...identity,games:[{gameId:'capture-globe.conquest.v1',moduleVersion:'1.0.0',rulesVersion:'conquest-1',stateSchemaVersion:'1',playerCount:{min:2,max:8},spectatorPolicy:'allowed',clientCapabilities:['capture-earth-classic-v1','capture-shattered-reaches-v2','capture-map','capture-conquest-v1','private-hands','computer-seats','module-resignation','server-seeded-rng']}]};
+  const transport:RequestTransport={cancelAll(){},async request(request){request={...request,path:request.path.split('?')[0]!};if(request.path==='/v1/server')return{status:200,body:captureIdentity};if(request.path==='/v1/pairings/redeem')return{status:201,body:credentials};if(request.path==='/v1/rooms'&&request.method==='GET')return{status:200,body:{rooms:[]}};if(request.path==='/v1/matches')return{status:200,body:{matches:[]}};if(request.path==='/v1/rooms')return{status:201,body:{room,roomCode:'FAMLY7K2QX'}};throw new Error(`unexpected ${request.path}`);}};
   const client=new LanMultiplayerClient(()=>transport,createMemoryVault());await client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'capture-globe.conquest.v1','PAIR');await client.createRoom();
   const view=render(<LocalNetworkScreen client={client} gameId="capture-globe.conquest.v1" onClose={jest.fn()}/>);
   await act(async()=>{});
   for(let seat=1;seat<=8;seat+=1)expect(view.getByText(`Player ${seat}`)).toBeTruthy();
-  expect(view.getAllByRole('button',{name:/AI [1-5] · next/})).toHaveLength(7);expect(view.getByRole('button',{name:'Start match'})).toBeEnabled();
+  expect(view.getAllByRole('button',{name:/Player [2-8] difficulty ·/})).toHaveLength(7);expect(view.getByRole('button',{name:'Start match'})).toBeEnabled();
   view.unmount();client.changeServer();
 });
 
-test('Capture LAN room setup keeps historical choices and selects Shattered Reaches as a new map identity',async()=>{
+test('Capture LAN room setup offers only Classic Earth and the new Shattered identity',async()=>{
   const captureIdentity={...identity,games:[{gameId:'capture-globe.conquest.v1',moduleVersion:'1.0.0',rulesVersion:'conquest-1',stateSchemaVersion:'1',playerCount:{min:2,max:8},spectatorPolicy:'allowed',clientCapabilities:['capture-map','capture-conquest-v1','private-hands','computer-seats','module-resignation','server-seeded-rng']}]};
   const transport:RequestTransport={cancelAll(){},async request(request){if(request.path==='/v1/server')return{status:200,body:captureIdentity};if(request.path==='/v1/pairings/redeem')return{status:201,body:credentials};if(request.path==='/v1/rooms'&&request.method==='GET')return{status:200,body:{rooms:[]}};if(request.path==='/v1/matches')return{status:200,body:{matches:[]}};throw new Error(`unexpected ${request.path}`);}};
   const client=new LanMultiplayerClient(()=>transport,createMemoryVault());await client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'capture-globe.conquest.v1','PAIR');
   const view=render(<LocalNetworkScreen client={client} gameId="capture-globe.conquest.v1" onClose={jest.fn()}/>);
-  for(const name of ['✓ Earth (Classic)','Archipelagos','Meridian Reach','Shattered Reaches'])expect(view.getByRole('button',{name})).toBeTruthy();
+  for(const name of ['✓ Earth (Classic)','Shattered Reaches'])expect(view.getByRole('button',{name})).toBeTruthy();
+  for(const name of ['Archipelagos','Meridian Reach'])expect(view.queryByRole('button',{name})).toBeNull();
   fireEvent.press(view.getByRole('button',{name:'Shattered Reaches'}));await waitFor(()=>expect(view.getByRole('button',{name:'✓ Shattered Reaches'})).toBeTruthy());
   view.unmount();client.changeServer();
 });
@@ -84,8 +85,8 @@ test('home exposes unfinished lobbies after reconnect and resumes one only when 
   const request=jest.fn(async(input:Parameters<RequestTransport['request']>[0])=>{if(input.path==='/v1/server')return{status:200,body:identity};if(input.path==='/v1/pairings/redeem')return{status:201,body:credentials};if(input.path==='/v1/matches')return{status:200,body:{matches:[]}};if(input.path==='/v1/rooms')return{status:200,body:{rooms:[{role:'host',roomId:room.id,gameId:room.gameId,status:'lobby',createdAt:'2026-10-17T00:00:00Z'}]}};if(input.path===`/v1/rooms/${room.id}`)return{status:200,body:room};throw new Error('unexpected');});
   const client=new LanMultiplayerClient(()=>({cancelAll(){},request}),createMemoryVault());await client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'chess.casual.v1','PAIR');
   const view=render(<LocalNetworkScreen client={client} gameId="chess.casual.v1" onClose={jest.fn()}/>);await act(async()=>{});
-  expect(view.getByRole('button',{name:'Resume lobby'})).toBeTruthy();expect(request.mock.calls.some(([input])=>input.path===`/v1/rooms/${room.id}`)).toBe(false);
-  fireEvent.press(view.getByRole('button',{name:'Resume lobby'}));await waitFor(()=>expect(view.getByRole('header',{name:'Room lobby'})).toBeTruthy());
+  expect(view.getByRole('button',{name:/^Resume lobby ·/})).toBeTruthy();expect(request.mock.calls.some(([input])=>input.path===`/v1/rooms/${room.id}`)).toBe(false);
+  fireEvent.press(view.getByRole('button',{name:/^Resume lobby ·/}));await waitFor(()=>expect(view.getByRole('header',{name:'Room lobby'})).toBeTruthy());
   expect(view.getByText('Alex · You')).toBeTruthy();view.unmount();client.changeServer();
 });
 
@@ -141,9 +142,9 @@ test.each<SupportedGameId>(['chess.casual.v1','checkers.american.v1','capture-gl
 
 test('Capture viewer lobby has no player, readiness, host or computer controls and starts automatically on refresh',async()=>{
   const h=watcherHarness('capture-globe.conquest.v1');await h.connect();const screen=render(<LocalNetworkScreen client={h.client} gameId="capture-globe.conquest.v1" onClose={jest.fn()}/>);await act(async()=>{});
-  fireEvent.press(screen.getByRole('button',{name:'Resume watching'}));await waitFor(()=>expect(screen.getByText(/Waiting for the host to start/)).toBeTruthy());
+  fireEvent.press(screen.getByRole('button',{name:/^Resume watching ·/}));await waitFor(()=>expect(screen.getByText(/Waiting for the host to start/)).toBeTruthy());
   expect(screen.getAllByText('Open player slot')).toHaveLength(6);
-  for(const label of [/Play as Player/,/I’m ready/,/Not ready/,/Start match/,/Add AI/,/Remove AI/])expect(screen.queryByRole('button',{name:label})).toBeNull();
+  for(const label of [/Play as Player/,/I’m ready/,/Not ready/,/Start match/,/Add Player.*computer/,/Remove Player.*computer/])expect(screen.queryByRole('button',{name:label})).toBeNull();
   expect(screen.getByText('Viewer · Read-only')).toBeTruthy();
   act(()=>h.client.pause());await waitFor(()=>expect(screen.getByText(/Your room membership stays on the server/)).toBeTruthy());
   h.start();fireEvent.press(screen.getByRole('button',{name:'Resume network updates'}));await waitFor(()=>expect(screen.getByTestId('remote-capture-match')).toBeTruthy());
@@ -164,7 +165,7 @@ test('Watch room failure keeps the code for retry and a restored viewer keeps vi
 
 test('a closed watched lobby returns home with a useful explanation and no lingering game controls',async()=>{
   const h=watcherHarness('chess.casual.v1');await h.connect();const screen=render(<LocalNetworkScreen client={h.client} gameId="chess.casual.v1" onClose={jest.fn()}/>);await act(async()=>{});
-  fireEvent.press(screen.getByRole('button',{name:'Resume watching'}));await waitFor(()=>expect(screen.getByRole('header',{name:'Room lobby'})).toBeTruthy());
+  fireEvent.press(screen.getByRole('button',{name:/^Resume watching ·/}));await waitFor(()=>expect(screen.getByRole('header',{name:'Room lobby'})).toBeTruthy());
   act(()=>h.client.pause());h.close();fireEvent.press(screen.getByRole('button',{name:'Resume network updates'}));
   await waitFor(()=>expect(screen.getByTestId('lan-home')).toBeTruthy());expect(screen.getByText(/The room you were watching has closed/)).toBeTruthy();expect(screen.queryByRole('button',{name:'Stop watching'})).toBeNull();
   screen.unmount();h.client.changeServer();
@@ -180,8 +181,14 @@ test('new LAN room explicitly defaults to classic Earth rather than the legacy o
   const client=new LanMultiplayerClient(()=>transport,createMemoryVault());await client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'capture-globe.conquest.v1','PAIR');
   const createRoom=jest.spyOn(client,'createRoom').mockResolvedValue(undefined),view=render(<LocalNetworkScreen client={client} gameId="capture-globe.conquest.v1" onClose={jest.fn()}/>);
   expect(view.getByRole('button',{name:'✓ Earth (Classic)'})).toBeTruthy();
+  expect(view.queryByRole('button',{name:'Archipelagos'})).toBeNull();
+  expect(view.queryByRole('button',{name:'Meridian Reach'})).toBeNull();
+  expect(view.getByRole('button',{name:'Shattered Reaches'})).toBeTruthy();
   fireEvent.press(view.getByRole('button',{name:'Create Capture the Globe room'}));
   await waitFor(()=>expect(createRoom).toHaveBeenCalledWith({mapId:'earth-classic-v1'}));
+  fireEvent.press(view.getByRole('button',{name:'Shattered Reaches'}));
+  fireEvent.press(view.getByRole('button',{name:'Create Capture the Globe room'}));
+  await waitFor(()=>expect(createRoom).toHaveBeenLastCalledWith({mapId:'shattered-reaches-v2'}));
   view.unmount();client.changeServer();
 });
 

@@ -1,7 +1,7 @@
 import { chmod, lstat, realpath, unlink } from 'node:fs/promises';
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
 import { dirname, isAbsolute, join } from 'node:path';
-import type { Pool } from 'pg';
+import type { DatabasePool as Pool } from './database-types.js';
 
 /** Private local management only. This is deliberately not a LAN API. */
 export const DEVICE_STATUS_SOCKET = '/run/little-game-hub-app/devices.sock';

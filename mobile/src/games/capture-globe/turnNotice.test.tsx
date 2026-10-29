@@ -20,7 +20,7 @@ test('notice means a new turn for the local player, not a snapshot/reconnect/joi
 });
 
 test('reading panels survive revisions; move/resign confirmations do not',()=>{
-  for(const panel of ['cards','help','details','menu','actions','draw'])expect(preserveCaptureReadingPanel(panel)).toBe(panel);
+  for(const panel of ['cards','help','preferences','details','menu','actions','draw'])expect(preserveCaptureReadingPanel(panel)).toBe(panel);
   for(const panel of [null,'resign','leave',{type:'deploy'},{type:'attack'},{type:'occupy'},{type:'fortify'}])expect(preserveCaptureReadingPanel(panel)).toBeNull();
 });
 

@@ -41,7 +41,12 @@ export function captureHistoryRecord(record:CaptureActivityEvent):CaptureHistory
 }
 export function appendCaptureHistory(ledger:CaptureHistoryLedger,events:readonly CaptureActivityEvent[],revision:number,truncated=false):CaptureHistoryLedger {
   const byKey=new Map(ledger.records.map(record=>[record.key,record]));
-  for(const event of events)if(event.revision<=revision&&event.revision>ledger.watermark){const parsed=captureHistoryRecord(event);if(parsed&&!byKey.has(parsed.key))byKey.set(parsed.key,parsed);}
+  for(const event of events)if(event.revision<=revision&&event.revision>ledger.watermark){
+    // A retained public fact wins for its immutable revision/ordinal key. Avoid
+    // reparsing (including dice validation) the same restored tail on every poll.
+    if(byKey.has(`${event.revision}:${event.ordinal}`))continue;
+    const parsed=captureHistoryRecord(event);if(parsed)byKey.set(parsed.key,parsed);
+  }
   let turnKey:string|null=null;
   const records=[...byKey.values()].filter(record=>record.revision>ledger.watermark).sort(order).map(record=>{
     if(record.type==='turn.started')turnKey=record.key;

@@ -1,7 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, findNodeHandle, Platform, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
 import {
   CAPTURE_AI_BUDGETS,
+  CAPTURE_NEW_GAME_MAPS,
+  isCaptureNewGameMap,
   CAPTURE_MAX_TROOPS,
   applyCaptureAction,
   availableCaptureTradeSets,
@@ -50,10 +52,9 @@ import { captureBattleFeedback, type CaptureBattleFeedback } from './feedback';
 import { CAPTURE_SEAT_COLORS, CAPTURE_SEAT_COLOR_NAMES, captureActionGuidance } from './actionGuidance';
 import { captureGlobeSessionCodec, type CaptureSeatOption } from './session';
 
-type Dialog='menu'|'actions'|'details'|'help'|'new'|'cards'|'resign'|'handoff'|'end-turn'|{type:'deploy';territoryId:string;amount:number}|{type:'attack';from:string;to:string;amount:number}|{type:'occupy';amount:number}|{type:'fortify';from:string;to:string;amount:number}|null;
+type Dialog='menu'|'actions'|'details'|'help'|'preferences'|'new'|'new-local'|'cards'|'resign'|'handoff'|'end-turn'|{type:'deploy';territoryId:string;amount:number}|{type:'attack';from:string;to:string;amount:number}|{type:'occupy';amount:number}|{type:'fortify';from:string;to:string;amount:number}|null;
 type Session={state:CaptureState;seats:readonly CaptureSeatOption[];selected:string|null;inspected:string|null;dialog:Dialog;held:boolean;running:boolean;message:string;battle?:CaptureBattleFeedback|null;error?:string|null};
 const LEVEL_NAMES=['Novice','Cautious','Tactical','Strategic','Expert'] as const;
-const MAP_NAMES:{id:CaptureMapId;name:string}[]=[{id:'earth-classic-v1',name:'Earth (Classic)'},{id:'archipelago',name:'Far Archipelagos'},{id:'meridian-reach-v1',name:'Meridian Reach'},{id:'shattered-reaches-v1',name:'Shattered Reaches'}];
 const LEVEL_HELP=['Explores random legal moves.','Protects weak borders and attacks clear advantages.','Uses battle odds to press favorable attacks.','Targets regions and reinforces frontiers.','Compares top attacks with independent simulations.'] as const;
 const PHASE_NAMES={trade:'Cards',deploy:'Deploy',attack:'Attack',occupy:'Move troops',fortify:'Fortify',completed:'Complete'} as const;
 const random={integer:(max:number)=>Math.floor(Math.random()*max)};
@@ -65,23 +66,27 @@ function humanTurnNeedsHandoff(state:CaptureState,seats:readonly CaptureSeatOpti
   return seats.filter(seat=>seat.kind==='human').length>1&&index>=0&&seats[index]?.kind==='human';}
 function androidDialog(dialog:Dialog):boolean{return Platform.OS==='android'&&dialog!==null;}
 
-function Choice({label,selected,onPress}:{label:string;selected:boolean;onPress:()=>void}){return <Pressable accessibilityRole="radio" accessibilityState={{checked:selected}} onPress={onPress}
+function Choice({label,selected,onPress}:{label:string;selected:boolean;onPress:()=>void}){return <Pressable accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{checked:selected}} onPress={onPress}
   style={[styles.choice,selected&&styles.choiceSelected]}><Copy style={{fontWeight:selected?'900':'600'}}>{selected?'✓ ':''}{label}</Copy></Pressable>;}
 
-function Setup({initialSeats,mapId,onStart,onCancel,onNetwork}:{initialSeats:readonly CaptureSeatOption[];mapId:CaptureMapId;onStart:(seats:readonly CaptureSeatOption[],mapId:CaptureMapId)=>void;onCancel:()=>void;onNetwork?:()=>void}){
-  const [seats,setSeats]=useState(()=>initialSeats.map(seat=>({...seat}))),[map,setMap]=useState<CaptureMapId>(mapId==='globe'?'earth-classic-v1':mapId.startsWith('ringlands')?'meridian-reach-v1':mapId);
+type SetupDraft={seats:readonly CaptureSeatOption[];map:CaptureMapId};
+function Setup({draft,onChange,onStart,onCancel,onBack}:{draft:SetupDraft;onChange:(draft:SetupDraft)=>void;onStart:(seats:readonly CaptureSeatOption[],mapId:CaptureMapId)=>void;onCancel:()=>void;onBack:()=>void}){
+  const {seats,map}=draft;
+  const setSeats=(change:(seats:readonly CaptureSeatOption[])=>readonly CaptureSeatOption[])=>onChange({...draft,seats:change(seats)});
+  const setMap=(map:CaptureMapId)=>onChange({...draft,map});
   const resize=(count:number)=>setSeats(current=>Array.from({length:count},(_,index)=>current[index]??{kind:index===0?'human':'computer',level:3}));
   const update=(index:number,next:CaptureSeatOption)=>setSeats(current=>current.map((seat,i)=>i===index?next:seat));
   return <>
+    <Button label="Back" secondary onPress={onBack}/>
     <Copy>Choose 2–8 players. Human players share this device. Starting replaces only this saved match.</Copy>
-    <Copy style={styles.dialogLabel}>Map</Copy><View accessibilityRole="radiogroup" style={{gap:7}}>{MAP_NAMES.map(item=><Choice key={item.id} label={item.name} selected={map===item.id} onPress={()=>setMap(item.id)}/>)}</View>
+    <Copy style={styles.dialogLabel}>Map</Copy><View accessibilityRole="radiogroup" style={{gap:7}}>{CAPTURE_NEW_GAME_MAPS.map(item=><Choice key={item.id} label={item.name} selected={map===item.id} onPress={()=>setMap(item.id)}/>)}</View>
     <Copy style={styles.dialogLabel}>Players · {seats.length}</Copy><View style={styles.row}>{[2,3,4,5,6,7,8].map(count=><View key={count} style={{flex:1,minWidth:48}}><Button label={`${count} players`} secondary={seats.length!==count} onPress={()=>resize(count)}/></View>)}</View>
     {seats.map((seat,index)=><View key={index} style={styles.seatSetup}><Copy style={{fontWeight:'900'}}>Player {index+1}</Copy><View style={styles.row}>
       <View style={{flex:1}}><Choice label="Human" selected={seat.kind==='human'} onPress={()=>update(index,{...seat,kind:'human'})}/></View>
       <View style={{flex:1}}><Choice label="Computer" selected={seat.kind==='computer'} onPress={()=>update(index,{...seat,kind:'computer'})}/></View>
     </View>{seat.kind==='computer'&&<View accessibilityRole="radiogroup" style={styles.row}>{LEVEL_NAMES.map((name,level)=><Pressable key={name} accessibilityRole="radio" accessibilityLabel={`${level+1} ${name}`} accessibilityState={{checked:seat.level===level+1}}
       onPress={()=>update(index,{kind:'computer',level:(level+1) as CaptureAiLevel})} style={[styles.level,seat.level===level+1&&styles.levelSelected]}><Copy style={styles.levelText}>{level+1}</Copy></Pressable>)}</View>}{seat.kind==='computer'&&<Copy>{LEVEL_NAMES[seat.level-1]} · {LEVEL_HELP[seat.level-1]}</Copy>}</View>)}
-    {onNetwork&&<Button label="Play on local network" secondary onPress={onNetwork}/>}<Button label="Cancel" secondary onPress={onCancel}/>
+    <Button label="Cancel" secondary onPress={onCancel}/>
     <Button label="Start new match" disabled={!seats.some(seat=>seat.kind==='human')} onPress={()=>onStart(seats,map)}/>
   </>;
 }
@@ -96,6 +101,7 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
   const [screenSize,setScreenSize]=useState({width:0,height:0}),[mapControlsShown,setMapControlsShown]=useState(false);
   const [session,setSession]=useState<Session>(()=>{const seats=saved?.seats??defaultSeats(),state=saved?.state??newState(seats,'earth-classic-v1'),turn=currentCaptureActor(state),computer=turn?seats[state.players.findIndex(player=>player.actorId===turn)]?.kind==='computer':false;
     return{state,seats,selected:null,inspected:null,dialog:saved&&humanTurnNeedsHandoff(state,seats)?'handoff':null,held:!!saved&&(saved.held||computer),running:false,message:saved&&computer?'Computer turn restored. Tap Resume when ready.':'Select a territory when the phase allows.'};});
+  const [setupDraft,setSetupDraft]=useState<SetupDraft>(()=>({seats:session.seats,map:isCaptureNewGameMap(session.state.mapId)?session.state.mapId:'earth-classic-v1'}));
   const [historyDetails,setHistoryDetails]=useState<CaptureHistorySelector|null>(null);
   const historyIdentity=useRef(saved?.historyId??`local-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const [activityGeneration,setActivityGeneration]=useState(0),[activityStream,setActivityStream]=useState<{revision:number;events:CaptureActivityEvent[]}>({revision:saved?.historyRevision??0,events:[]});
@@ -116,7 +122,7 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
       if(historyDetails){setHistoryDetails(null);return true;}
       if(mapControlsOpen.current){changeMapControls(false,true);return true;}
       if(!value.dialog)return false;
-      if(value.dialog!=='handoff'){if(value.dialog==='cards')restoreCardsFocus.current=true;else restoreDialogFocus.current=true;update({...value,dialog:null});}return true;},
+      if(value.dialog!=='handoff'){if(value.dialog==='cards')restoreCardsFocus.current=true;else restoreDialogFocus.current=true;update({...value,dialog:value.dialog==='new-local'?'new':null});}return true;},
     getSnapshot:()=>{const value=current.current;return{state:value.state,seats:value.seats,held:value.held,historyId:historyIdentity.current,historyRevision:activitySequence.current};},
     suspend:()=>{restoreCardsFocus.current=false;restoreDialogFocus.current=false;restoreMapFocus.current=false;changeMapControls(false);clearWork();const value=current.current,turn=currentCaptureActor(value.state),index=turn?value.state.players.findIndex(player=>player.actorId===turn):-1;
       const computer=index>=0&&value.seats[index]?.kind==='computer',next:Session={...value,held:computer,running:false,selected:null,inspected:null,dialog:humanTurnNeedsHandoff(value.state,value.seats)?'handoff':null,message:computer?'Computer paused. Tap Resume when ready.':'Turn saved.'};current.current=next;setSession(next);}});
@@ -124,6 +130,8 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
   const closeDialog=()=>{if(current.current!==session)return;
     if(androidDialog(session.dialog)){if(session.dialog==='cards')restoreCardsFocus.current=true;else if(session.dialog!=='handoff')restoreDialogFocus.current=true;}
     update({...session,dialog:null},session.dialog==='handoff');};
+  const backFromDialog=()=>{if(current.current.dialog==='new-local')update({...current.current,dialog:'new'});else closeDialog();};
+  const openNewGame=()=>{if(current.current!==session)return;clearWork();setSetupDraft({seats:session.seats.map(seat=>({...seat})),map:isCaptureNewGameMap(state.mapId)?state.mapId:'earth-classic-v1'});update({...session,held:computerTurn?true:session.held,running:false,dialog:'new'});};
   useEffect(()=>{
     if(session.dialog!==null){if(session.dialog==='handoff'){restoreCardsFocus.current=false;restoreDialogFocus.current=false;}return;}
     if(!restoreCardsFocus.current&&!restoreDialogFocus.current)return;
@@ -189,6 +197,7 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
   const history=useCaptureHistory({identity:`offline:${historyIdentity.current}`,revision:activityStream.revision,events:activityStream.events,ownTurn:!computerTurn,ownTurnKey:`${actor}:${state.turnNumber}`});
   const historyControls=<CaptureHistoryToolbar history={history} disabled={!!session.dialog||turnNotice.visible} onDetails={()=>setHistoryDetails({})}/>;
   const playerColor=CAPTURE_SEAT_COLORS[singleHuman?.index??actorIndex];
+  const mapPlayers=useMemo(()=>state.players.map(player=>player.actorId),[state.players]);
   const map=getCaptureMap(state.mapId),territoryName=(id:string)=>map.territories.find(territory=>territory.id===id)?.name??'Territory';
   const inspected=session.inspected??session.selected,selectedState=session.selected?state.territories[session.selected]:undefined,inspectedState=inspected?state.territories[inspected]:undefined,selectedDefinition=map.territories.find(territory=>territory.id===inspected);
   const legalActions=actor?availableCaptureActions(state,actor):[];
@@ -244,15 +253,16 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
       {session.dialog==='actions'&&state.phase==='attack'&&phaseButton}
       {!computerTurn&&state.phase==='occupy'&&state.pendingOccupation&&<Button label={`Choose occupation · ${state.pendingOccupation.minimum}–${state.pendingOccupation.maximum}`} onPress={()=>update({...session,dialog:{type:'occupy',amount:state.pendingOccupation!.minimum}})}/>}
       {session.dialog==='actions'&&state.phase==='fortify'&&phaseButton}
+      <Button label="Turn preferences" secondary disabled={session.running} onPress={()=>{if(current.current===session)update({...session,dialog:'preferences'});}}/>
   </>;
   const inWindowDialog=androidDialog(session.dialog),mapOverlay=Platform.OS==='android'&&mapControlsShown,SessionDialog=inWindowDialog?CaptureInWindowDialog:BoardGameDialog,cardsDisabled=!!computerTurn||session.running||!!session.dialog;
-  if(remote&&multiplayer)return <LocalNetworkScreen onExit={onExit} client={multiplayer} gameId="capture-globe.conquest.v1" onClose={()=>setRemote(false)}/>;
+  if(remote&&multiplayer)return <LocalNetworkScreen onExit={onExit} client={multiplayer} gameId="capture-globe.conquest.v1" closeLabel="Back to play options" onClose={fromMatch=>{setRemote(false);const value=current.current;if(value.dialog!=='handoff')update({...value,dialog:fromMatch?null:'new'});}}/>;
   return <CapturePlayerTheme color={playerColor}><View testID="capture-globe-screen" onLayout={({nativeEvent:{layout}})=>setScreenSize({width:layout.width,height:layout.height})} style={[styles.screen,immersive&&landscapeStyles.screen]}>
     <View testID="capture-play-content" pointerEvents={inWindowDialog||turnNotice.visible||!!historyDetails?'none':'auto'} accessibilityElementsHidden={inWindowDialog||turnNotice.visible||!!historyDetails} importantForAccessibility={inWindowDialog||turnNotice.visible||!!historyDetails?'no-hide-descendants':'auto'} style={{flex:1,minHeight:0,gap:immersive?0:8}}>
     {!immersive&&<View testID="capture-header" pointerEvents={mapOverlay?'none':'auto'} accessibilityElementsHidden={mapOverlay} importantForAccessibility={mapOverlay?'no-hide-descendants':'auto'} style={[styles.header,wide&&styles.headerWide]}><View style={styles.heading}><Copy accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2} style={styles.title}>Capture the Globe</Copy><Copy accessibilityLiveRegion="polite" numberOfLines={2} style={styles.status}>{status}</Copy></View>
-      <View style={[styles.toolbar,wide&&styles.toolbarWide]}><View style={styles.toolbarItem}>{Platform.OS==='android'?<Pressable ref={cardsControl} testID="capture-cards-trigger" accessibilityRole="button" accessibilityLabel="Cards" accessibilityState={{disabled:cardsDisabled}} disabled={cardsDisabled} onPress={()=>update({...session,dialog:'cards'})} style={({pressed})=>[uiStyles.button,uiStyles.secondary,playerColor&&{backgroundColor:capturePlayerDarkColor(playerColor),borderColor:playerColor},cardsDisabled&&{opacity:.45},pressed&&!cardsDisabled&&{opacity:.8}]}><Copy maxFontSizeMultiplier={1.3} style={[uiStyles.buttonText,{color:playerColor?'#ffffff':'#243b44'}]}>Cards</Copy></Pressable>:<Button label="Cards" secondary disabled={cardsDisabled} onPress={()=>update({...session,dialog:'cards'})}/>}</View><View style={styles.toolbarItem}><Button label="New" secondary disabled={session.running||session.dialog==='handoff'} onPress={()=>{clearWork();update({...session,held:computerTurn?true:session.held,running:false,dialog:'new'})}}/></View><View style={styles.toolbarItem}><Button label="Help" secondary disabled={session.running||session.dialog==='handoff'} onPress={()=>update({...session,dialog:'help'})}/></View></View></View>}
+      <View style={[styles.toolbar,wide&&styles.toolbarWide]}><View style={styles.toolbarItem}>{Platform.OS==='android'?<Pressable ref={cardsControl} testID="capture-cards-trigger" accessibilityRole="button" accessibilityLabel="Cards" accessibilityState={{disabled:cardsDisabled}} disabled={cardsDisabled} onPress={()=>update({...session,dialog:'cards'})} style={({pressed})=>[uiStyles.button,uiStyles.secondary,playerColor&&{backgroundColor:capturePlayerDarkColor(playerColor),borderColor:playerColor},cardsDisabled&&{opacity:.45},pressed&&!cardsDisabled&&{opacity:.8}]}><Copy maxFontSizeMultiplier={1.3} style={[uiStyles.buttonText,{color:playerColor?'#ffffff':'#243b44'}]}>Cards</Copy></Pressable>:<Button label="Cards" secondary disabled={cardsDisabled} onPress={()=>update({...session,dialog:'cards'})}/>}</View><View style={styles.toolbarItem}><Button label="New" secondary disabled={session.running||session.dialog==='handoff'} onPress={openNewGame}/></View><View style={styles.toolbarItem}><Button label="Help" secondary disabled={session.running||session.dialog==='handoff'} onPress={()=>update({...session,dialog:'help'})}/></View></View></View>}
     <View testID="capture-body" style={[styles.body,wide&&!immersive&&styles.bodyWide,immersive&&landscapeStyles.fill]}>
-      <GlobeMap actionSourceTerritoryId={actionSource} troopPreviews={troopPreviews} history={history.visible?history.aggregates:null} onHistoryDetails={setHistoryDetails} territoryActions={territoryActions} actionTerritoryId={session.selected} onTerritoryAction={territoryAction} cameraBlocked={!!session.dialog||!!historyDetails||turnNotice.visible} cameraBottomInset={activity.battle?(immersive?212:164):undefined} cameraRequest={activity.cameraRequest} onManualCameraChange={activity.cancelFollow} statusOverlay={<CaptureBattleBanner battle={activity.battle} mapId={state.mapId} immersive={immersive} pendingOccupation={state.pendingOccupation} turnActorId={actor}/>} controlsDisabled={!!session.dialog||turnNotice.visible} immersive={immersive} mapId={state.mapId} territories={state.territories} players={state.players.map(player=>player.actorId)} viewerActorId={actor} selected={session.selected??inspected} legalTargets={legalTargets}
+      <GlobeMap actionSourceTerritoryId={actionSource} troopPreviews={troopPreviews} history={history.visible?history.aggregates:null} onHistoryDetails={setHistoryDetails} territoryActions={territoryActions} actionTerritoryId={session.selected} onTerritoryAction={territoryAction} cameraBlocked={!!session.dialog||!!historyDetails||turnNotice.visible} cameraBottomInset={activity.battle?(immersive?212:164):undefined} cameraRequest={activity.cameraRequest} onManualCameraChange={activity.cancelFollow} statusOverlay={<CaptureBattleBanner onDismiss={activity.dismissBattle} battle={activity.battle} mapId={state.mapId} immersive={immersive} pendingOccupation={state.pendingOccupation} turnActorId={actor}/>} controlsDisabled={!!session.dialog||turnNotice.visible} immersive={immersive} mapId={state.mapId} territories={state.territories} players={mapPlayers} viewerActorId={actor} selected={session.selected??inspected} legalTargets={legalTargets}
         compact={compact} inWindowControls={Platform.OS==='android'} controlsOpen={Platform.OS==='android'?mapControlsShown:undefined} controlsTriggerRef={mapControlsControl} disabled={!!session.dialog||!!historyDetails||session.running&&!history.visible||turnNotice.visible} onControlsOpenChange={changeMapControls} onTerritory={press} onResetSelection={()=>update({...current.current,selected:null,inspected:null,error:null})}/>
       {!immersive&&<View testID="capture-action-panel" pointerEvents={mapOverlay?'none':'auto'} accessibilityElementsHidden={mapOverlay} importantForAccessibility={mapOverlay?'no-hide-descendants':'auto'} style={[styles.panel,wide&&styles.panelWide,compact&&styles.panelCompact]}>
         {!compact&&actor&&<View style={styles.identity}><View accessible={false} style={[styles.seatSwatch,{backgroundColor:CAPTURE_SEAT_COLORS[actorIndex]}]}/><Copy testID="capture-seat-identity" style={styles.identityText}>{`${computerTurn?'Computer turn':'Your turn'} · P${actorIndex+1} · ${CAPTURE_SEAT_COLOR_NAMES[actorIndex]}`}</Copy></View>}
@@ -276,16 +286,25 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
       {session.error&&<Copy accessibilityRole="alert" accessibilityLiveRegion="assertive" numberOfLines={2} style={landscapeStyles.notice}>{session.error}</Copy>}
     </>}
     </View>
-    {session.dialog&&<SessionDialog closeIcon key={inWindowDialog?(typeof session.dialog==='string'?session.dialog:session.dialog.type):'public'} title={session.dialog==='end-turn'?'End without fortifying?':session.dialog==='menu'?'Match menu':session.dialog==='actions'?'Turn actions':session.dialog==='details'?'Match details':session.dialog==='help'?'How to play Capture the Globe':session.dialog==='new'?'Start a new match?':session.dialog==='cards'?'Territory cards':session.dialog==='resign'?'Resign this player?':session.dialog==='handoff'?`Pass to Player ${actorIndex+1}`:session.dialog.type==='deploy'?'Deploy troops':session.dialog.type==='attack'?'Choose attack dice':session.dialog.type==='occupy'?'Choose occupation troops':'Choose fortification troops'}
-      dismissible={session.dialog!=='handoff'} closeLabel={session.dialog==='handoff'?`Reveal Player ${actorIndex+1} turn`:'Close'} onClose={closeDialog}>
+    {session.dialog&&<SessionDialog closeIcon key={inWindowDialog?(typeof session.dialog==='string'?session.dialog:session.dialog.type):'public'} title={session.dialog==='end-turn'?'End without fortifying?':session.dialog==='menu'?'Match menu':session.dialog==='actions'?'Turn actions':session.dialog==='details'?'Match details':session.dialog==='help'?'How to play Capture the Globe':session.dialog==='preferences'?'Turn preferences':session.dialog==='new'?'New match':session.dialog==='new-local'?'Single device setup':session.dialog==='cards'?'Territory cards':session.dialog==='resign'?'Resign this player?':session.dialog==='handoff'?`Pass to Player ${actorIndex+1}`:session.dialog.type==='deploy'?'Deploy troops':session.dialog.type==='attack'?'Choose attack dice':session.dialog.type==='occupy'?'Choose occupation troops':'Choose fortification troops'}
+      dismissible={session.dialog!=='handoff'} closeLabel={session.dialog==='handoff'?`Reveal Player ${actorIndex+1} turn`:'Close'} onClose={closeDialog} onBack={backFromDialog}>
       {session.error&&session.dialog!=='handoff'&&<Copy accessibilityRole="alert" accessibilityLiveRegion="assertive">{session.error}</Copy>}
       {session.dialog==='handoff'?<><Copy>Hand the device to Player {actorIndex+1}. Keep the screen covered until that player is ready to reveal their turn and private cards.</Copy><Copy>No hand is shown until the reveal control is pressed.</Copy></>
-      :session.dialog==='menu'?<><Button label="Cards" secondary disabled={!!computerTurn||session.running} onPress={()=>update({...session,dialog:'cards'})}/><Button label="New" secondary onPress={()=>{clearWork();update({...session,held:computerTurn?true:session.held,running:false,dialog:'new'})}}/><Button label="Help" secondary onPress={()=>update({...session,dialog:'help'})}/>{onExit&&<Button label="All games" secondary onPress={onExit}/>}</>
+      :session.dialog==='menu'?<><Button label="Cards" secondary disabled={!!computerTurn||session.running} onPress={()=>update({...session,dialog:'cards'})}/><Button label="New" secondary onPress={openNewGame}/><Button label="Help" secondary onPress={()=>update({...session,dialog:'help'})}/><Button label="Turn preferences" secondary onPress={()=>{if(current.current===session)update({...session,dialog:'preferences'});}}/>{onExit&&<Button label="All games" secondary onPress={onExit}/>}</>
       :session.dialog==='actions'?<><Copy style={styles.dialogLabel}>{`Player ${actorIndex+1} · ${CAPTURE_SEAT_COLOR_NAMES[actorIndex]} · ${PHASE_NAMES[state.phase]}`}</Copy><Copy>{guidance}</Copy>{selectedDefinition&&<Copy>{selectionSummary}</Copy>}{actionControls}</>
       :session.dialog==='details'?<><CaptureDetails mapId={state.mapId} territories={state.territories} players={state.players} selected={inspected} guidance={guidance} battle={session.battle?.detail}/>{canResign&&<Button label="Resign" secondary onPress={()=>update({...session,dialog:'resign'})}/>}</>
-      :session.dialog==='help'?<><CaptureHelp/><CaptureTurnAlertSettings/></>
-      :session.dialog==='new'?<Setup initialSeats={session.seats} mapId={state.mapId} onCancel={closeDialog} onNetwork={multiplayer?()=>{clearWork();update({...session,held:!!computerTurn,dialog:humanTurnNeedsHandoff(state,session.seats)?'handoff':null});setRemote(true);}:undefined}
-        onStart={(seats,mapId)=>{clearWork();setHistoryDetails(null);historyIdentity.current=`local-${Date.now()}-${Math.random().toString(36).slice(2)}`;setActivityGeneration(value=>value+1);setActivityStream({revision:0,events:[]});activitySequence.current=0;const state=newState(seats,mapId);update({state,seats,selected:null,inspected:null,dialog:humanTurnNeedsHandoff(state,seats)?'handoff':null,held:false,running:false,message:'New match ready'});}}/>
+      :session.dialog==='help'?<CaptureHelp/>
+      :session.dialog==='preferences'?<CaptureTurnAlertSettings/>
+      :session.dialog==='new'?<>
+        <Copy>How would you like to play? Your current match stays saved until you start a new single-device match.</Copy>
+        <Button label="Single device" onPress={()=>{if(current.current===session)update({...session,dialog:'new-local'});}}/>
+        <Copy>Play offline against computers or share this device with other players.</Copy>
+        <Button label="Play on local network" disabled={!multiplayer} onPress={()=>{if(current.current!==session||!multiplayer)return;clearWork();update({...session,held:!!computerTurn,running:false,dialog:humanTurnNeedsHandoff(state,session.seats)?'handoff':'new'});setRemote(true);}}/>
+        <Copy>{multiplayer?'Use separate devices on the same Wi-Fi or LAN. Connect to a trusted server to create, join, or watch a room.':'Local network play is unavailable in this session. You can still play on a single device.'}</Copy>
+        <Button label="Cancel" secondary onPress={closeDialog}/>
+      </>
+      :session.dialog==='new-local'?<Setup draft={setupDraft} onChange={setSetupDraft} onCancel={closeDialog} onBack={()=>{if(current.current===session)update({...session,dialog:'new'});}}
+        onStart={(seats,mapId)=>{if(current.current!==session||session.dialog!=='new-local')return;clearWork();setHistoryDetails(null);historyIdentity.current=`local-${Date.now()}-${Math.random().toString(36).slice(2)}`;setActivityGeneration(value=>value+1);setActivityStream({revision:0,events:[]});activitySequence.current=0;const state=newState(seats,mapId);update({state,seats,selected:null,inspected:null,dialog:humanTurnNeedsHandoff(state,seats)?'handoff':null,held:false,running:false,message:'New match ready'});}}/>
       :session.dialog==='cards'?<CardDialog cards={cards} state={state} actorId={actor} required={cards.length>=5} bonusAvailable={state.cardBonusesThisTurn===0} onTrade={(ids,bonusTerritoryId)=>apply({type:'trade',cardIds:ids,bonusTerritoryId},'Cards traded. Reinforcements added.')} onClose={closeDialog}/>
       :session.dialog==='end-turn'?<><Copy>You can still move troops between connected territories you own. End this turn without fortifying?</Copy><View style={styles.row}><Copy>Don’t remind me about unused fortification</Copy><Switch accessible accessibilityLabel="Don’t remind me about unused fortification" value={!fortifyWarning.enabled} disabled={!fortifyWarning.ready} onValueChange={value=>fortifyWarning.setEnabled(!value)}/></View><Button label="Keep playing" secondary onPress={closeDialog}/><Button label="End without fortifying" disabled={!canEndPhase||state.phase!=='fortify'} onPress={()=>{if(current.current!==session||session.dialog!=='end-turn'||!canEndPhase||state.phase!=='fortify')return;apply({type:'end-turn'},'Turn ended');}}/></>
       :session.dialog==='resign'?<><Copy>Your territories become neutral with their troops in place, your cards are discarded, and your player is eliminated. Leaving the screen never resigns.</Copy><Button label="Confirm resignation" onPress={()=>{const value=current.current;if(!actor)return;const result=resignCapturePlayer(value.state,actor,commandContext('offline_resign'));if(result.accepted){recordActivity(result.events);update({...value,state:result.state,dialog:humanTurnNeedsHandoff(result.state,value.seats)?'handoff':null,selected:null,held:false,message:'Player resigned'});}}}/><Button label="Keep playing" secondary onPress={closeDialog}/></>
@@ -298,7 +317,7 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
       :<AmountDialog label="troops" description={`Fortify: ${territoryName(session.dialog.from)} → ${territoryName(session.dialog.to)}.`} preview={`${state.territories[session.dialog.from]!.troops-session.dialog.amount} troops stay behind; ${state.territories[session.dialog.to]!.troops+session.dialog.amount} will defend the destination. Confirming this move ends your turn.`} min={1} max={Math.min(state.territories[session.dialog.from]!.troops-1,CAPTURE_MAX_TROOPS-state.territories[session.dialog.to]!.troops)} value={session.dialog.amount} setValue={amount=>update({...session,dialog:{...session.dialog as Extract<Dialog,{type:'fortify'}>,amount}})}
         onConfirm={()=>{const value=current.current.dialog;if(value&&typeof value==='object'&&value.type==='fortify')apply({type:'fortify',from:value.from,to:value.to,troops:value.amount},'Fortification complete · turn ended')}}/>}
     </SessionDialog>}
-    {historyDetails&&!session.dialog&&<CaptureHistoryPanel history={history} mapId={state.mapId} players={state.players.map(player=>player.actorId)} selector={historyDetails} onClose={()=>setHistoryDetails(null)}/>}
+    {historyDetails&&!session.dialog&&<CaptureHistoryPanel history={history} mapId={state.mapId} players={mapPlayers} selector={historyDetails} onClose={()=>setHistoryDetails(null)}/>}
     {turnNotice.visible&&singleHuman&&<CaptureTurnNotice playerNumber={singleHuman.index+1} color={CAPTURE_SEAT_COLORS[singleHuman.index]??'#276f65'} detail={guidance} onClose={turnNotice.dismiss}/>}
   </View></CapturePlayerTheme>;
 }

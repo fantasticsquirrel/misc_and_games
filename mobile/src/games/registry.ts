@@ -22,5 +22,5 @@ export const gameModules: readonly GameModule[] = [
   { id: 'kaleidrift', session: kaleidriftSessionCodec, title: 'Polygon Panic', accent: '#102342', immersive: true, Screen: PolygonPanicScreen, Preview: PreviewPolygonPanic },
   { id: 'chess', session: chessSessionCodec, title: 'Chess', accent: '#e9eedf', description: 'Computer · 5 levels · 2 players', showBest: false, Screen: ChessScreen, Preview: PreviewChess },
   { id: 'checkers', session: checkersSessionCodec, title: 'Checkers', accent: '#f4ded1', description: 'Computer · 5 levels · 2 players', showBest: false, Screen: CheckersScreen, Preview: PreviewCheckers },
-  { id: 'capture-globe', session: captureGlobeSessionCodec, title: 'Capture the Globe', accent: '#e8dfc7', description: '2–8 players · 4 maps · 5 AI levels', showBest: false, Screen: CaptureGlobeScreen, Preview: PreviewCaptureGlobe },
+  { id: 'capture-globe', session: captureGlobeSessionCodec, title: 'Capture the Globe', accent: '#e8dfc7', description: '2–8 players · Earth + Shattered · 5 AI levels', showBest: false, Screen: CaptureGlobeScreen, Preview: PreviewCaptureGlobe },
 ];

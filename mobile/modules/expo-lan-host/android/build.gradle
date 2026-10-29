@@ -1,0 +1,72 @@
+import java.security.MessageDigest
+import groovy.json.JsonSlurper
+apply plugin: 'com.android.library'
+apply plugin: 'expo-module-gradle-plugin'
+group = 'com.littlegamehub'
+version = '0.1.0'
+
+// No downloads, npm hooks, or implicit enabling. This is an action-time approval
+// gate, not a statement that these prerelease artifacts have been reviewed.
+def enabled = project.findProperty('lghHostRuntimeReviewed') == 'true'
+def runtimePath = project.findProperty('lghHostRuntimeRoot')
+def bundlePath = project.findProperty('lghHostBundleRoot')
+def expectedRuntimeHashes = [
+  'arm64-v8a': 'fd0212ffe75fe0e4843642644deffc2658174a5a2bf3803fecab4e8fafec651b',
+  'armeabi-v7a': 'b1fb756863f868795d663344a406a88642422ca48a5bc4a01a7eb837073c90bd',
+  'x86_64': 'dd937abf1e501eefe0f0c39ffe8b89710a2762ca69509ea385b1e7c6135881bb'
+]
+def supportedAbis = expectedRuntimeHashes.keySet().toList()
+def requestedAbis = project.findProperty('reactNativeArchitectures')?.toString()?.split(',')?.collect { it.trim() } ?: supportedAbis
+def buildAbis = requestedAbis.unique()
+if (enabled && (buildAbis.isEmpty() || buildAbis.any { !supportedAbis.contains(it) }))
+  throw new GradleException('Android hosting supports only arm64-v8a, armeabi-v7a, and x86_64')
+def sha256 = { File inputFile ->
+  def digest = MessageDigest.getInstance('SHA-256')
+  inputFile.withInputStream { input -> byte[] buffer = new byte[65536]; int count; while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count) }
+  digest.digest().encodeHex().toString()
+}
+if (enabled) {
+  if (!runtimePath || !bundlePath) throw new GradleException('Reviewed host runtime and bundle roots are required')
+  def root = file(runtimePath)
+  def manifest = new JsonSlurper().parse(new File(root, 'verified-runtime.json'))
+  if (manifest.archiveSha256 != 'd6fd9f610fe5d81fede8f0d400c5a62723247725a19831835f15abf4f0604250' || manifest.version != '24.22.1-0')
+    throw new GradleException('Unrecognized host runtime provenance')
+  def expectedLibraries = expectedRuntimeHashes.keySet().collect { "${it}/libnode.so".toString() }.toSet()
+  def runtimeLibraries = fileTree(new File(root, 'jniLibs')).matching { include '**/*.so' }.files.collect { new File(root, 'jniLibs').toPath().relativize(it.toPath()).toString().replace('\\', '/') }.toSet()
+  if (runtimeLibraries != expectedLibraries) throw new GradleException('Unexpected native libraries in reviewed runtime root')
+  supportedAbis.each { abi ->
+    def name = "jniLibs/${abi}/libnode.so"
+    def lib = new File(root, name)
+    if (!lib.isFile() || manifest.files[name] != expectedRuntimeHashes[abi]) throw new GradleException("Missing or unrecognized runtime ${name}")
+    if (sha256(lib) != expectedRuntimeHashes[abi]) throw new GradleException("Runtime hash mismatch ${name}")
+  }
+  def bundle = new File(file(bundlePath), 'gamehub-host/main.cjs')
+  def bundleManifestFile = new File(file(bundlePath), 'gamehub-host/bundle-manifest.json')
+  if (!bundle.isFile() || !bundleManifestFile.isFile()) throw new GradleException('Missing offline host entry bundle or manifest')
+  def bundleManifest = new JsonSlurper().parse(bundleManifestFile)
+  if (bundleManifest.schemaVersion != 1 || bundleManifest.node != '24.22.1' || bundleManifest.bytes != bundle.length() || bundleManifest.sha256 != sha256(bundle))
+    throw new GradleException('Offline host bundle does not match its manifest')
+}
+android {
+  ndkVersion rootProject.ext.ndkVersion
+  namespace 'com.littlegamehub.lanhost'
+  buildFeatures { buildConfig true }
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+    minSdk 24
+    buildConfigField 'boolean', 'HOST_RUNTIME_VERIFIED', enabled.toString()
+    if (enabled) {
+      ndk { abiFilters(*buildAbis) }
+      externalNativeBuild { cmake { arguments "-DLGH_RUNTIME_ROOT=${file(runtimePath).absolutePath}", '-DANDROID_STL=c++_shared' } }
+    }
+  }
+  if (enabled) {
+    externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1' } }
+    sourceSets.main.jniLibs.srcDirs += "${file(runtimePath).absolutePath}/jniLibs"
+    sourceSets.main.assets.srcDirs += file(bundlePath)
+    sourceSets.main.assets.includes = ['gamehub-host/main.cjs', 'gamehub-host/bundle-manifest.json', 'third-party/nodejs-mobile/LICENSE.nodejs-mobile.txt', 'third-party/nodejs-mobile/NOTICE.android-ndk.txt', 'third-party/nodejs-mobile/NOTICE.android-ndk-toolchain.txt', 'third-party/nodejs-mobile/SQLITE-NOTICE.txt', 'third-party/nodejs-mobile/PROVENANCE.json']
+  }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { testImplementation 'junit:junit:4.13.2' }

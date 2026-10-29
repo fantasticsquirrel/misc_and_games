@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { Board, type BoardCell } from '../../components/board-games/Board';
 import { BoardGameLayout } from '../../components/board-games/BoardGameLayout';
 import { BoardGameDialog } from '../../components/board-games/BoardGameDialog';
-import { BoardMatchSetup, DEFAULT_MATCH, difficultyName } from '../../components/board-games/BoardMatchSetup';
+import { BoardMatchSetup, BoardPlayOptions, DEFAULT_MATCH, difficultyName } from '../../components/board-games/BoardMatchSetup';
 import { Button, Copy } from '../../components/ui';
 import type { GameProps } from '../types';
 import { readSavedGame } from '../session';
@@ -18,7 +18,7 @@ import { LocalNetworkScreen } from '../../multiplayer/LocalNetworkScreen';
 const names = {p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
 const glyphs = {w:{p:'♙',n:'♘',b:'♗',r:'♖',q:'♕',k:'♔'},b:{p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}};
 const promotions = [{name:'Queen',type:'q'}, {name:'Rook',type:'r'}, {name:'Bishop',type:'b'}, {name:'Knight',type:'n'}] as const;
-type Dialog = 'help' | 'new' | {from:string;to:string} | null;
+type Dialog = 'help' | 'new' | 'new-local' | {from:string;to:string} | null;
 type Session = {position:ChessState;selected:string|null;flipped:boolean;dialog:Dialog;options:BoardMatchOptions;held:boolean};
 const humanSide=(s:Session)=>s.options.humanFirst?'w':'b';
 
@@ -30,6 +30,7 @@ export default function ChessScreen({store,data,registerSession,multiplayer}:Gam
       options:saved?.options??{...DEFAULT_MATCH},flipped:saved?.flipped??false,
       selected:null,dialog:null,held:saved?.options.opponent==='computer'};
   });
+  const [setupDraft,setSetupDraft]=useState(()=>({...session.options}));
   const current=useRef(session);
   const update=(next:Session)=>{
     const previous=current.current;
@@ -52,6 +53,7 @@ export default function ChessScreen({store,data,registerSession,multiplayer}:Gam
   });
   const paused=session.held || computer.paused;
   const {checkpoint}=useGameSession({store,codec:chessSessionCodec,registerSession,intervalMs:0,
+    handleBack:()=>{if(remote||!current.current.dialog)return false;back();return true;},
     getSnapshot:()=>{
       const s=current.current;
       return {position:s.position,options:s.options,flipped:s.flipped};
@@ -76,7 +78,9 @@ export default function ChessScreen({store,data,registerSession,multiplayer}:Gam
   const status=computerMode
     ? `${analysis.status==='playing' && paused?`${result} · Computer paused`:computerTurn?`Computer thinking · ${side}`:`${result} · vs Computer`} · ${session.options.level} ${difficultyName(session.options.level)}`
     : result;
-  const close = () => change({...current.current,dialog:null,selected:null});
+  const close=()=>{if(current.current!==session)return;change({...session,dialog:null,selected:null});};
+  const back=()=>{if(current.current!==session)return;if(session.dialog==='new-local')change({...session,dialog:'new'});else close();};
+  const openNew=()=>{if(current.current!==session)return;const value=current.current;setSetupDraft({...value.options});change({...value,dialog:'new'});};
   const play = (move:ChessMove) => {
     const s=current.current;
     if(s.options.opponent==='computer' && (s.held || paused || analyzeChess(s.position).turn!==humanSide(s))) return;
@@ -121,21 +125,24 @@ export default function ChessScreen({store,data,registerSession,multiplayer}:Gam
     });
     return <Board gameId="chess" size={size} cells={cells} flipped={session.flipped} winner={winner} onPress={press}/>;
   };
-  if(remote&&multiplayer)return <LocalNetworkScreen client={multiplayer} gameId="chess.casual.v1" onClose={()=>setRemote(false)}/>;
+  if(remote&&multiplayer)return <LocalNetworkScreen client={multiplayer} gameId="chess.casual.v1" closeLabel="Back to play options" onClose={fromMatch=>{setRemote(false);change({...current.current,dialog:fromMatch?null:'new'});}}/>;
   return <>
     <BoardGameLayout title="Chess" status={status} board={board}
       onResume={computerMode && paused?resume:undefined}
       onFlip={()=>update({...current.current,flipped:!current.current.flipped})}
-      onNew={()=>change({...current.current,dialog:'new'})} onHelp={()=>change({...current.current,dialog:'help'})}/>
-    {session.dialog && <BoardGameDialog title={session.dialog==='help'?'How to play Chess':session.dialog==='new'?'Start a new game?':'Promote pawn'} onClose={close}>
+      onNew={openNew} onHelp={()=>change({...current.current,dialog:'help'})}/>
+    {session.dialog && <BoardGameDialog title={session.dialog==='help'?'How to play Chess':session.dialog==='new'?'New game':session.dialog==='new-local'?'Single device setup':'Promote pawn'} onClose={close} onBack={back}>
       {session.dialog==='help'?<>
         <Copy>Two players on the same device, or play an offline computer. New game lets you choose five difficulties and your side. White moves first. Select a piece, then a marked destination. Checkmate the other king to win.</Copy>
         <Copy>Castling and en passant follow standard chess rules. At the far rank, choose Queen, Rook, Bishop or Knight.</Copy>
         <Copy>Stalemate and insufficient material draw. For casual play, threefold repetition and the fifty-move rule end the game automatically, without a tournament claim.</Copy>
         <Copy>Moves cannot be undone in either mode. Flip board changes the view only. Backgrounding pauses the computer until Resume computer. The position and options are saved when returning to the library or closing the app. Restored computer games wait for Resume computer.</Copy>
-      </>:session.dialog==='new'?<BoardMatchSetup options={session.options} sides={['White','Black']} onCancel={close}
-        onLocalNetwork={multiplayer?()=>{computer.cancel();update({...current.current,held:computerMode,selected:null,dialog:null});setRemote(true);}:undefined} onStart={options=>{
-        if(current.current.dialog!=='new') return;
+      </>:session.dialog==='new'?<BoardPlayOptions onCancel={close}
+        onSingleDevice={()=>{if(current.current===session)change({...session,dialog:'new-local'});}}
+        onLocalNetwork={multiplayer?()=>{if(current.current!==session)return;computer.cancel();update({...session,held:computerMode,selected:null,dialog:'new'});setRemote(true);}:undefined}/>
+      :session.dialog==='new-local'?<BoardMatchSetup options={setupDraft} onChange={setSetupDraft} onBack={back} sides={['White','Black']} onCancel={close}
+        onStart={options=>{
+        if(current.current!==session||session.dialog!=='new-local') return;
         change({position:createChess(),selected:null,flipped:options.opponent==='computer'?!options.humanFirst:current.current.flipped,dialog:null,options,held:false});
       }}/>:<>
         <Copy>Choose the piece your pawn becomes.</Copy>

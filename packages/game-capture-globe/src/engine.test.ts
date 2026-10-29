@@ -30,10 +30,10 @@ function winningAttackSeed(state:CaptureState,actorId:string,from:string,to:stri
 }
 
 test('original and versioned maps have their canonical territory counts, connected regions, reciprocal borders, and genuinely different topology',()=>{
-  expect(Object.keys(CAPTURE_MAPS)).toEqual(['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1','earth-classic-v1']);
+  expect(Object.keys(CAPTURE_MAPS)).toEqual(['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1','earth-classic-v1','shattered-reaches-v2']);
   for(const map of Object.values(CAPTURE_MAPS)){
     expect(auditCaptureMap(map)).toEqual([]);
-    expect(map.territories).toHaveLength(map.id==='earth-classic-v1'?42:48);expect(map.regions).toHaveLength(map.id==='ringlands-v3'?4:map.id==='meridian-reach-v1'||map.id==='shattered-reaches-v1'?7:6);
+    expect(map.territories).toHaveLength(map.id==='shattered-reaches-v2'?59:map.id==='earth-classic-v1'?42:48);expect(map.regions).toHaveLength(map.id==='shattered-reaches-v2'?10:map.id==='ringlands-v3'?4:map.id==='meridian-reach-v1'||map.id==='shattered-reaches-v1'?7:6);
     expect(new Set(map.territories.map(territory=>territory.name)).size).toBe(map.territories.length);
     expect(map.territories.every(territory=>territory.points.length>=4)).toBe(true);
   }

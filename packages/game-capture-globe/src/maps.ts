@@ -6,6 +6,7 @@ import type {
   CaptureRegionDefinition,
   CaptureTerritoryDefinition,
 } from './types.js';
+import { SHATTERED_REACHES_V2_MAP } from './generated/shattered-reaches-v2.js';
 import { buildClassicEarthMap } from './classic-earth-v1.js';
 import { captureGeometryArea, capturePointInGeometry } from './geometry.js';
 import { buildCaptureIslandCoast } from './refinement.js';
@@ -142,12 +143,23 @@ export const CAPTURE_MAPS:Readonly<Record<CaptureMapId,CaptureMapDefinition>>={
   'meridian-reach-v1':buildMeridianReachV1Map(),
   'shattered-reaches-v1':buildShatteredReachesV1Map(),
   'earth-classic-v1':buildClassicEarthMap(),
+  'shattered-reaches-v2':SHATTERED_REACHES_V2_MAP,
 };
+
+/** Public new-game catalogue. The complete registry above remains immutable legacy resolution. */
+export const CAPTURE_NEW_GAME_MAPS = [
+  {id:'earth-classic-v1',name:'Earth (Classic)'},
+  {id:'shattered-reaches-v2',name:'Shattered Reaches'},
+] as const;
+export type CaptureNewGameMapId = typeof CAPTURE_NEW_GAME_MAPS[number]['id'];
+export function isCaptureNewGameMap(id:unknown):id is CaptureNewGameMapId {
+  return CAPTURE_NEW_GAME_MAPS.some(map=>map.id===id);
+}
 
 export function getCaptureMap(id:CaptureMapId):CaptureMapDefinition{return CAPTURE_MAPS[id];}
 
 export function auditCaptureMap(map:CaptureMapDefinition):readonly string[]{
-  const issues:string[]=[],expectedRegionCount=map.id==='ringlands-v3'?4:map.id==='meridian-reach-v1'||map.id==='shattered-reaches-v1'?7:6;if(map.territories.length!==(map.id==='earth-classic-v1'?42:48))issues.push('territory-count');if(map.regions.length!==expectedRegionCount)issues.push('region-count');
+  const issues:string[]=[],expectedRegionCount=map.id==='shattered-reaches-v2'?10:map.id==='ringlands-v3'?4:map.id==='meridian-reach-v1'||map.id==='shattered-reaches-v1'?7:6;if(map.territories.length!==(map.id==='shattered-reaches-v2'?59:map.id==='earth-classic-v1'?42:48))issues.push('territory-count');if(map.regions.length!==expectedRegionCount)issues.push('region-count');
   const ids=new Set(map.territories.map(territory=>territory.id));if(ids.size!==map.territories.length)issues.push('duplicate-territory');const byId=new Map(map.territories.map(territory=>[territory.id,territory]));
   for(const territory of map.territories){if(territory.points.length<3||!territory.geometry.length||captureGeometryArea(territory.geometry)<.01)issues.push(`shape:${territory.id}`);if(!capturePointInGeometry(territory.center,territory.geometry))issues.push(`center:${territory.id}`);if(!territory.adjacent.length)issues.push(`isolated:${territory.id}`);if(territory.adjacent.includes(territory.id))issues.push(`self-link:${territory.id}`);if(new Set(territory.adjacent).size!==territory.adjacent.length)issues.push(`duplicate-link:${territory.id}`);
     if(territory.geometry.flatMap(polygon=>[polygon.outer,...polygon.holes]).flat().some(point=>!Number.isFinite(point.x)||!Number.isFinite(point.y)||point.x<0||point.x>map.width||point.y<0||point.y>map.height))issues.push(`bounds:${territory.id}`);

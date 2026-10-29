@@ -12,7 +12,7 @@ test('attack feedback explicitly labels aggregate losses, route and pending occu
   expect(result.props.accessibilityLabel).toContain('Egypt → North Africa');
   expect(result.props.accessibilityLabel).toContain('Defences cleared — occupy to capture');
   expect(result.props.accessibilityLiveRegion).toBe('polite');
-  expect(view.getByTestId('capture-battle-overlay').props.pointerEvents).toBe('none');
+  expect(view.getByTestId('capture-battle-overlay').props.pointerEvents).toBe('box-none');
 });
 test('confirmed occupation stands out and capture-only feedback never invents loss totals',()=>{
   const view=render(<CaptureBattleBanner battle={{...battle,rolls:0,attackerLosses:0,defenderLosses:0,capturedTerritoryIds:['north-africa']}} mapId="earth-classic-v1"/>);
@@ -38,5 +38,17 @@ test('popup shows actual red attacker and white defender faces labeled separatel
   expect(view.getByText('Latest roll')).toBeTruthy();
   view.rerender(<CaptureBattleBanner battle={battle} mapId="earth-classic-v1"/>);
   expect(view.queryByTestId('capture-latest-roll')).toBeNull();
+  expect(view.getByTestId('capture-battle-result').props.accessibilityLabel).toContain('Attackers lost 2');
+});
+
+test('top-right dismissal has a 48dp accessible target isolated from map touches and keeps dice/history text unchanged',()=>{
+  const dismiss=jest.fn(),stopPropagation=jest.fn();
+  const view=render(<CaptureBattleBanner battle={battle} mapId="earth-classic-v1" onDismiss={dismiss}/>);
+  const control=view.getByRole('button',{name:'Dismiss attack result'});
+  expect(control.props.style).toMatchObject({position:'absolute',right:0,top:0,width:48,height:48});
+  for(const event of ['touchStart','touchMove','touchEnd'])fireEvent(control,event,{stopPropagation});
+  fireEvent.press(control,{stopPropagation});expect(stopPropagation).toHaveBeenCalledTimes(4);expect(dismiss).toHaveBeenCalledTimes(1);
+  expect(control.props.onResponderTerminationRequest()).toBe(false);
+  expect(view.getByTestId('capture-battle-result').props.pointerEvents).toBe('none');
   expect(view.getByTestId('capture-battle-result').props.accessibilityLabel).toContain('Attackers lost 2');
 });

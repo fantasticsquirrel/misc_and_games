@@ -42,7 +42,7 @@ test('map negotiation consumes only a bounded, unique capability query and prese
   }
 });
 
-test('Earth alone requires explicit map support; module pins and legacy maps are unchanged', () => {
+test('Versioned Earth and Shattered require explicit map support; module pins and legacy maps are unchanged', () => {
   assert.throws(() => requireCaptureMapSupport(gameId, { mapId: earth }, []), { code: 'game-update-required' });
   assert.throws(() => requirePersistedCaptureMapSupport(gameId, { data: { mapId: earth } }, []), { code: 'game-update-required' });
   requireCaptureMapSupport(gameId, { mapId: earth }, supported);
@@ -60,10 +60,10 @@ test('unsupported Earth creation fails before opening a transaction or creating 
   assert.deepEqual(h.queries, []);
 });
 
-test('updated Earth and legacy globe creation both retain normal room/host membership writes', async () => {
-  for (const mapId of [earth, 'globe']) {
+test('updated Earth and Shattered creation retain normal room/host membership writes', async () => {
+  for (const mapId of [earth, 'shattered-reaches-v2']) {
     const h = harness(); h.lobby.getRoom = async (_token, id) => ({ id }) as RoomView;
-    const created = await h.lobby.createRoom('token', gameId, { mapId }, mapId === earth ? supported : []);
+    const created = await h.lobby.createRoom('token', gameId, { mapId }, [mapId]);
     assert.match(created.roomCode, /^[A-HJ-NP-Z2-9]{4}$/);
     assert.equal(h.queries.filter(mutation).length, 2);
     assert(h.queries.some(sql => sql.startsWith('INSERT INTO rooms')));
@@ -133,7 +133,7 @@ for (const earthServer of [false, true]) test(`client negotiates map requests on
     const url = new URL(request.path, 'https://localhost');
     if (url.pathname === '/v1/server') return { status: 200, body: { protocolVersion: 3, serverId: `lgh_${'B'.repeat(43)}`,
       serverName: 'Test', certificatePin: pin, games: [{ ...manifest, clientCapabilities: [
-        ...manifest.clientCapabilities.filter(capability => capability !== 'capture-earth-classic-v1'), ...(earthServer ? ['capture-earth-classic-v1'] : []),
+        ...manifest.clientCapabilities.filter(capability => !['capture-earth-classic-v1','capture-shattered-reaches-v2'].includes(capability)), ...(earthServer ? ['capture-earth-classic-v1'] : []),
       ] }] } };
     if (url.pathname === '/v1/pairings/redeem') return { status: 201, body: { deviceCredential: `dev_${'D'.repeat(43)}`,
       sessionToken: `sess_${'S'.repeat(43)}`, sessionExpiresAt: '2027-01-01T00:00:00Z', playerId, displayName: 'Player' } };
@@ -147,7 +147,7 @@ for (const earthServer of [false, true]) test(`client negotiates map requests on
   await assert.rejects(client.createRoom({ mapId: earth }), { code: earthServer ? 'test-request-reached-server' : 'game-update-required' });
   assert.equal(requests.filter(request => request.method === 'POST' && request.path.startsWith('/v1/rooms')).length, earthServer ? 1 : 0);
   if (!earthServer) assert.match(client.getSnapshot().error ?? '', /version|update/i);
-  await assert.rejects(client.createRoom({ mapId: 'globe' }), { code: 'test-request-reached-server' });
+  await assert.rejects(client.createRoom({ mapId: 'globe' }), { code: 'game-update-required' });
   await assert.rejects(client.joinRoom('ABCD234567'), { code: 'test-request-reached-server' });
   await assert.rejects(client.watchRoom('ABCD234567'), { code: 'test-request-reached-server' });
   await assert.rejects(client.openRoom(roomId), { code: 'test-request-reached-server' });
@@ -157,4 +157,36 @@ for (const earthServer of [false, true]) test(`client negotiates map requests on
     assert.equal(url.searchParams.get('supportedCaptureMaps'), earthServer && /^\/v1\/(rooms|matches)/.test(url.pathname) ? earth : null);
   }
   assert(requests.some(request => request.path.includes('sinceRevision=0')), 'capability keeps the existing reconciliation parameter');
+});
+
+for (const mapId of ['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meridian-reach-v1','shattered-reaches-v1']) test(`new room rejects retired ${mapId} before database writes while legacy reads remain supported`, async () => {
+  const h=harness();
+  await assert.rejects(h.lobby.createRoom('token',gameId,{mapId},[earth,'shattered-reaches-v2']),{code:'invalid-request'});
+  assert.deepEqual(h.queries,[]);
+  requirePersistedCaptureMapSupport(gameId,{data:{mapId}},[]);
+});
+test('Shattered v2 requires explicit client support on creates and persisted reads', async()=>{
+  const mapId='shattered-reaches-v2',h=harness();
+  await assert.rejects(h.lobby.createRoom('token',gameId,{mapId},[earth]),{code:'game-update-required'});
+  assert.deepEqual(h.queries,[]);
+  assert.throws(()=>requirePersistedCaptureMapSupport(gameId,{data:{mapId}},[earth]),{code:'game-update-required'});
+  requirePersistedCaptureMapSupport(gameId,{data:{mapId}},[mapId]);
+});
+
+for(const shatteredServer of [false,true]) test(`client advertises Shattered v2 only to a capable host (${shatteredServer})`,async t=>{
+  const requests:Array<Parameters<RequestTransport['request']>[0]>=[];
+  const manifest=createProductionRegistry().get(gameId).manifest,pin=`sha256/${'A'.repeat(43)}=`;
+  const transport:RequestTransport={cancelAll(){},async request(request){
+    requests.push(request);const url=new URL(request.path,'https://localhost');
+    if(url.pathname==='/v1/server')return{status:200,body:{protocolVersion:3,serverId:`lgh_${'B'.repeat(43)}`,serverName:'Test',certificatePin:pin,games:[{...manifest,clientCapabilities:manifest.clientCapabilities.filter(capability=>shatteredServer||capability!=='capture-shattered-reaches-v2')} ]}};
+    if(url.pathname==='/v1/pairings/redeem')return{status:201,body:{deviceCredential:`dev_${'D'.repeat(43)}`,sessionToken:`sess_${'S'.repeat(43)}`,sessionExpiresAt:'2027-01-01T00:00:00Z',playerId,displayName:'Player'}};
+    if(url.pathname==='/v1/matches')return{status:200,body:{matches:[]}};
+    if(url.pathname==='/v1/rooms'&&request.method==='GET')return{status:200,body:{rooms:[]}};
+    return{status:409,body:{error:{code:'test-request-reached-server'}}};
+  }};
+  const client=new LanMultiplayerClient(()=>transport,createMemoryVault(),()=> 'command',60000);t.after(()=>client.changeServer());
+  await client.connect({host:'127.0.0.1',port:8443,certificatePin:pin},gameId,'PAIR');
+  await assert.rejects(client.createRoom({mapId:'shattered-reaches-v2'}),{code:shatteredServer?'test-request-reached-server':'game-update-required'});
+  assert.equal(requests.filter(request=>request.method==='POST'&&request.path.startsWith('/v1/rooms')).length,shatteredServer?1:0);
+  for(const request of requests){const url=new URL(request.path,'https://localhost');if(/^\/v1\/(rooms|matches)/.test(url.pathname))assert.equal(url.searchParams.get('supportedCaptureMaps'),shatteredServer?`${earth},shattered-reaches-v2`:earth);}
 });

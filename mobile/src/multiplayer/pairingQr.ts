@@ -8,7 +8,7 @@ export interface PairingQr {
 
 const PREFIX = 'LGHPAIR1:';
 const FIELDS = ['certificatePin', 'expiresAt', 'host', 'pairingCode', 'port'];
-const INVALID = 'This is not a supported Game Hub pairing QR. On the computer, choose Pair a phone and scan its new QR code.';
+const INVALID = 'This is not a supported Game Hub pairing QR. Scan the QR from Android host controls or Pair a phone on Ubuntu.';
 
 /** Parse data only: never open a scanned URL, contact a server, or echo a QR secret. */
 export function parsePairingQr(input: string, now = Date.now()): PairingQr {
@@ -35,7 +35,7 @@ export function parsePairingQr(input: string, now = Date.now()): PairingQr {
     || typeof expiresAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(expiresAt)) throw new Error(INVALID);
   const expiry = Date.parse(expiresAt);
   if (!Number.isFinite(expiry) || new Date(expiry).toISOString() !== expiresAt) throw new Error(INVALID);
-  if (expiry <= now) throw new Error('This pairing QR has expired. Ask the computer for a new QR code.');
+  if (expiry <= now) throw new Error('This pairing QR has expired. Ask the host for a new QR code.');
   if (expiry > now + 15 * 60_000) throw new Error('This pairing QR has an unexpected expiry. Check the date and time on both devices, then request a new QR code.');
   return {connection: {host, port, certificatePin}, pairingCode, expiresAt: expiry};
 }

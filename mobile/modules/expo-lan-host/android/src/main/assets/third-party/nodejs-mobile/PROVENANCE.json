@@ -1,0 +1,25 @@
+{
+  "version": "24.22.1-0",
+  "archiveSha256": "d6fd9f610fe5d81fede8f0d400c5a62723247725a19831835f15abf4f0604250",
+  "files": {
+    "jniLibs/arm64-v8a/libnode.so": "fd0212ffe75fe0e4843642644deffc2658174a5a2bf3803fecab4e8fafec651b",
+    "jniLibs/armeabi-v7a/libnode.so": "b1fb756863f868795d663344a406a88642422ca48a5bc4a01a7eb837073c90bd",
+    "jniLibs/x86_64/libnode.so": "dd937abf1e501eefe0f0c39ffe8b89710a2762ca69509ea385b1e7c6135881bb"
+  },
+  "repository": "https://github.com/fogtape/nodejs-mobile",
+  "tag": "v24.22.1-0",
+  "tagObject": "421dd797441369a6911989a3d9c3d94a718a4678",
+  "sourceCommit": "b5bcc8d8e70f055333cd5efc317e3eb55bf0c9a5",
+  "recipeCommit": "d4aedf536d035bf4eeab7a7a6e18b73d154d0ea5",
+  "sourceTree": "59a1f9b50b39080936dc0e78838b3945da83d8e0",
+  "tagSignature": "unsigned",
+  "binaryReproductionVerified": false,
+  "archiveUrl": "https://github.com/fogtape/nodejs-mobile/releases/download/v24.22.1-0/nodejs-mobile-android-24.22.1-0.zip",
+  "noticeFiles": {
+    "LICENSE.nodejs-mobile.txt": "c373dabed995013e091b1908996a69a1647ef19d400e6c1fd4b7fb06d8bc0f66",
+    "NOTICE.android-ndk-toolchain.txt": "cbe3237be53c0a819f8df6aac5358fdee848eee3b6571b4e2ca20767ebd7465e",
+    "NOTICE.android-ndk.txt": "4d5224d1c0b54ffa88b0dc0088191638fdbb7227835095dfb98f7f66b416a323",
+    "SQLITE-NOTICE.txt": "79c6e70107c6d95acabc9c0aff886c8e748ed1004dc2205d21395e990705ef78"
+  },
+  "ndkVersion": "27.3.13750724"
+}

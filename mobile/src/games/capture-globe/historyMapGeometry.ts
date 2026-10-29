@@ -1,3 +1,4 @@
+import type { CaptureMapDefinition, CaptureTerritoryDefinition } from '@little-game-hub/game-capture-globe';
 export interface CaptureHistorySelector {territoryId?:string;from?:string;to?:string;actorId?:string;type?:string}
 export interface HistoryPoint {x:number;y:number}
 export interface HistorySegment {from:HistoryPoint;to:HistoryPoint}
@@ -21,4 +22,20 @@ export function historyRouteDistance(point:HistoryPoint,segments:readonly Histor
 export function historyRouteMidpoint(segments:readonly HistorySegment[]):HistoryPoint{
   const longest=[...segments].sort((a,b)=>Math.hypot(b.to.x-b.from.x,b.to.y-b.from.y)-Math.hypot(a.to.x-a.from.x,a.to.y-a.from.y))[0]!;
   return{x:(longest.from.x+longest.to.x)/2,y:(longest.from.y+longest.to.y)/2};
+}
+
+/** Use the approved coastal path for this new map's direct sea movements.
+ * Route keys are unordered; the route tuple, not lexical ID order, records path direction.
+ * Legacy maps and land/nonadjacent fortifications retain their existing depiction.
+ */
+export function captureMovementRouteSegments(map:CaptureMapDefinition,from:CaptureTerritoryDefinition,to:CaptureTerritoryDefinition):HistorySegment[]{
+  if(map.id==='shattered-reaches-v2'){
+    const route=map.routes.find(([a,b])=>(a===from.id&&b===to.id)||(a===to.id&&b===from.id));
+    const authored=route?map.routeGeometry?.[[from.id,to.id].sort().join(':')]:undefined;
+    if(route&&authored?.length){
+      const paths=route[0]===from.id?authored:[...authored].reverse().map(path=>[...path].reverse());
+      return paths.flatMap(path=>path.slice(1).map((point,index)=>({from:path[index]!,to:point})));
+    }
+  }
+  return historyRouteSegments(from.center,to.center,map.width);
 }

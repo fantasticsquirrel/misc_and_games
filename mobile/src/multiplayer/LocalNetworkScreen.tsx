@@ -1,12 +1,14 @@
+import { CAPTURE_NEW_GAME_MAPS, type CaptureNewGameMapId } from '@little-game-hub/game-capture-globe';
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Platform, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
-import type { ClientSnapshot, LanMultiplayerClient, SupportedGameId } from '@little-game-hub/multiplayer-client';
+import { AppState, BackHandler, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { SUPPORTED_GAMES, type ClientSnapshot, type LanMultiplayerClient, type SupportedGameId } from '@little-game-hub/multiplayer-client';
 import { Button, Copy, colors, styles } from '../components/ui';
 import { BoardGameDialog } from '../components/board-games/BoardGameDialog';
 import { PairingQrScanner } from './PairingQrScanner';
 import { isServerQr, type HostQr } from './pairingQr';
 import { useMultiplayer } from './useMultiplayer';
 import { RemoteMatch } from './RemoteMatch';
+import {HostPanel, type LocalHostJoin} from '../hosting/HostPanel';
 import { loadServerProfiles, saveServerProfile, serverProfileKey, type SavedServerProfile } from './credentials';
 
 function Field({label,value,onChange,secret=false,placeholder}:{label:string;value:string;onChange:(value:string)=>void;secret?:boolean;placeholder?:string}) {
@@ -14,18 +16,41 @@ function Field({label,value,onChange,secret=false,placeholder}:{label:string;val
     autoCapitalize="none" autoCorrect={false} secureTextEntry={secret} spellCheck={false} style={local.input}/></View>;
 }
 
-export function LocalNetworkScreen({client,gameId,onClose,onExit}:{client:LanMultiplayerClient;gameId:SupportedGameId;onClose:()=>void;onExit?:()=>void}) {
+const CAPTURE_DIFFICULTIES=['Novice','Cautious','Tactical','Strategic','Expert'] as const;
+const gameTitle=(id:string)=>SUPPORTED_GAMES[id as SupportedGameId]?.title??'Network game';
+const roomAction=(role:string,status:string)=>role==='viewer'?'Resume watching':status==='lobby'?'Resume lobby':'Open room';
+function ResumeButton({label,context,disabled,onPress}:{label:string;context:string;disabled:boolean;onPress:()=>void}){
+  return <Pressable accessibilityRole="button" accessibilityLabel={`${label} · ${context}`} accessibilityState={{disabled}} disabled={disabled} onPress={onPress}
+    style={({pressed})=>[styles.button,styles.secondary,disabled&&{opacity:.45},pressed&&!disabled&&{opacity:.8}]}>
+    <Copy maxFontSizeMultiplier={1.3} style={[styles.buttonText,{color:colors.ink}]}>{label}</Copy>
+  </Pressable>;
+}
+function startRequirements(snapshot:ClientSnapshot,busy:boolean){
+  const room=snapshot.room,current=room?.members.find(member=>member.playerId===snapshot.identity?.playerId);
+  const waiting=room?.seats.filter(seat=>!seat.ready).map(seat=>`Player ${seat.seatIndex+1}`)??[];
+  return [
+    {met:snapshot.connectivity==='connected',label:snapshot.connectivity==='connected'?'Connected to server':'Reconnect to the server before starting'},
+    {met:!busy,label:busy?'Wait for the current request to finish':'No request in progress'},
+    {met:current?.role==='host'&&room?.hostPlayerId===snapshot.identity?.playerId,label:current?.role==='host'&&room?.hostPlayerId===snapshot.identity?.playerId?'You are the host':'Only the host can start this match'},
+    {met:snapshot.stage==='lobby'&&room?.status==='lobby',label:room?.status==='lobby'?'Lobby is open':'This lobby is no longer open'},
+    {met:!!room&&room.seats.length>=room.minSeats,label:room&&room.seats.length>=room.minSeats?`${room.seats.length} players seated`:`Seat at least ${room?.minSeats??2} players (${room?.seats.length??0} seated)`},
+    {met:!!room?.seats.some(seat=>seat.kind==='human'),label:room?.seats.some(seat=>seat.kind==='human')?'At least one human player is seated':'Seat at least one human player'},
+    {met:waiting.length===0,label:waiting.length?`Waiting for ${waiting.join(', ')} to ready`:'All seated players are ready'},
+  ];
+}
+
+export function LocalNetworkScreen({client,gameId,onClose,onExit,closeLabel='Back to offline game'}:{client:LanMultiplayerClient;gameId:SupportedGameId;onClose:(fromMatch?:boolean)=>void;onExit?:()=>void;closeLabel?:string}) {
   const compact=useWindowDimensions().width<520;
   const snapshot=useMultiplayer(client,true);
   const [host,setHost]=useState(''),[port,setPort]=useState('8443'),[pin,setPin]=useState(''),[pairing,setPairing]=useState(''),[label,setLabel]=useState('Family device');
   const [roomCode,setRoomCode]=useState(''),[busy,setBusy]=useState(false),[localError,setLocalError]=useState<string|null>(null);
-  const [captureMap,setCaptureMap]=useState<'earth-classic-v1'|'archipelago'|'meridian-reach-v1'|'shattered-reaches-v1'>('earth-classic-v1');
-  const [confirmLeave,setConfirmLeave]=useState(false);
+  const [captureMap,setCaptureMap]=useState<CaptureNewGameMapId>('earth-classic-v1');
+  const [confirmLeave,setConfirmLeave]=useState(false),[difficultySeat,setDifficultySeat]=useState<number|null>(null);
   const [scanning,setScanning]=useState(false),[guestName,setGuestName]=useState(''),[reusableQr,setReusableQr]=useState(false);
   const [expectedServerId,setExpectedServerId]=useState<string|undefined>(undefined);
   const [profiles,setProfiles]=useState<SavedServerProfile[]>([]),[profileNote,setProfileNote]=useState<string|null>(null);
   const formEdited=useRef(false),operationOwner=useRef(0),mounted=useRef(true),busyRef=useRef(false),savedProfile=useRef('');
-  const resetTransient=()=>{operationOwner.current+=1;busyRef.current=false;setBusy(false);setScanning(false);setReusableQr(false);setPairing('');setRoomCode('');setConfirmLeave(false);setCaptureMap('earth-classic-v1');setLocalError(null);setProfileNote(null);};
+  const resetTransient=()=>{operationOwner.current+=1;busyRef.current=false;setBusy(false);setScanning(false);setReusableQr(false);setPairing('');setRoomCode('');setConfirmLeave(false);setDifficultySeat(null);setCaptureMap('earth-classic-v1');setLocalError(null);setProfileNote(null);};
   const useProfile=(profile:SavedServerProfile)=>{resetTransient();client.changeServer();formEdited.current=true;setExpectedServerId(profile.serverId);setHost(profile.connection.host);setPort(String(profile.connection.port));setPin(profile.connection.certificatePin);setLabel(profile.displayName);setProfileNote('Saved server selected. Connect securely when you are ready. If its address changed, update it here and ask the operator for a fresh pairing code. Keep the certificate PIN unless the operator confirms a replacement.');};
   const changeServer=()=>{resetTransient();client.changeServer();};
   const newServer=()=>{resetTransient();client.changeServer();formEdited.current=true;setExpectedServerId(undefined);setHost('');setPort('8443');setPin('');setLabel('Family device');};
@@ -39,7 +64,15 @@ export function LocalNetworkScreen({client,gameId,onClose,onExit}:{client:LanMul
   },[snapshot.connection,snapshot.server,snapshot.identity,snapshot.stage]);
   useEffect(()=>{let current=true;resetTransient();void client.selectGame(gameId).catch(()=>{if(current)setLocalError(client.getSnapshot().error?null:'This server does not offer a compatible version of this game. Choose another server.');});return()=>{current=false;};},[client,gameId]);
   const run=(operation:()=>Promise<void>)=>{if(busyRef.current)return;busyRef.current=true;const owner=++operationOwner.current;setBusy(true);setLocalError(null);void operation().catch(()=>{if(mounted.current&&owner===operationOwner.current)setLocalError(client.getSnapshot().error?null:'That request did not finish. Check the server and that both devices are on the same Wi-Fi or LAN, then try again.');}).finally(()=>{if(mounted.current&&owner===operationOwner.current){busyRef.current=false;setBusy(false);}});};
-  const close=()=>{operationOwner.current+=1;setScanning(false);setPairing('');client.leaveScreen();onClose();};
+  const close=()=>{operationOwner.current+=1;setScanning(false);setDifficultySeat(null);setPairing('');client.leaveScreen();onClose(snapshot.stage==='match');};
+  useEffect(()=>{
+    if(Platform.OS!=='android'||snapshot.stage==='match')return;
+    const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{
+      if(scanning)setScanning(false);else if(confirmLeave)setConfirmLeave(false);else close();
+      return true;
+    });
+    return()=>subscription.remove();
+  },[snapshot.stage,scanning,confirmLeave,onClose]);
   useEffect(()=>{const subscription=AppState.addEventListener('change',state=>{if(state!=='active'){setPairing('');setScanning(false);}});return()=>subscription.remove();},[]);
   const linkQr=(qr:HostQr,deviceLabel:string)=>{
     setScanning(false);setPairing('');setReusableQr(isServerQr(qr));formEdited.current=true;
@@ -50,14 +83,32 @@ export function LocalNetworkScreen({client,gameId,onClose,onExit}:{client:LanMul
     run(()=>client.connect(qr.connection,gameId,isServerQr(qr)?undefined:qr.pairingCode,deviceLabel,expected));
   };
   const startScan=()=>{if(busyRef.current)return;setPairing('');setLocalError(null);setScanning(true);};
+  useEffect(()=>{setDifficultySeat(null);},[snapshot.room?.id,snapshot.stage]);
+  const joinLocalHost=async(join:LocalHostJoin)=>{
+    if(busyRef.current||!mounted.current||(client.getSnapshot().gameId!==null&&client.getSnapshot().gameId!==gameId))throw new Error('The selected game or network action changed');
+    resetTransient();formEdited.current=true;setExpectedServerId(join.serverId);setHost(join.connection.host);setPort(String(join.connection.port));setPin(join.connection.certificatePin);setLabel(join.deviceLabel);
+    await client.connect(join.connection,gameId,join.pairingCode,join.deviceLabel,join.serverId);
+  };
   const current=snapshot.room?.members.find(member=>member.playerId===snapshot.identity?.playerId);
-  if(snapshot.gameId!==null&&snapshot.gameId!==gameId)return <View style={{padding:16,gap:12}}><Copy accessibilityRole="header" style={styles.title}>Game unavailable</Copy><Copy>{localError??'Checking this game with the selected server…'}</Copy><Button label="Choose a different server" onPress={changeServer}/><Button label="Back to offline game" secondary onPress={close}/></View>;
-  if(snapshot.stage==='match'&&snapshot.match)return <RemoteMatch onExit={onExit} roomCode={snapshot.room?.id===snapshot.match.roomId&&current?.role==='host'?snapshot.roomCode:null} viewerMembership={snapshot.room?.id===snapshot.match.roomId&&current?.role==='viewer'} match={snapshot.match} pending={snapshot.pending} connectivity={snapshot.connectivity} error={localError??snapshot.error} notice={snapshot.notice} client={client} onLeave={close}/>;
+  if(snapshot.gameId!==null&&snapshot.gameId!==gameId)return <View style={{padding:16,gap:12}}><Copy accessibilityRole="header" style={styles.title}>Game unavailable</Copy><Copy>{localError??'Checking this game with the selected server…'}</Copy><Button label="Choose a different server" onPress={changeServer}/><Button label={closeLabel} secondary onPress={close}/></View>;
+  if(snapshot.stage==='match'&&snapshot.match)return <View style={{flex:1}}><HostPanel compact canJoin={false} onJoin={joinLocalHost}/><View style={{flex:1}}><RemoteMatch onExit={onExit} roomCode={snapshot.room?.id===snapshot.match.roomId&&current?.role==='host'?snapshot.roomCode:null} viewerMembership={snapshot.room?.id===snapshot.match.roomId&&current?.role==='viewer'} match={snapshot.match} pending={snapshot.pending} connectivity={snapshot.connectivity} error={localError??snapshot.error} notice={snapshot.notice} client={client} onLeave={close}/></View></View>;
   const title=gameId==='chess.casual.v1'?'Chess':gameId==='checkers.american.v1'?'Checkers':'Capture the Globe';
   const viewing=current?.role==='viewer';
   const canEditRoom=!viewing&&!busy&&snapshot.connectivity==='connected';
+  const requirements=startRequirements(snapshot,busy);
+  const changeComputer=(index:number,level:1|2|3|4|5|null)=>{
+    const latest=client.getSnapshot(),member=latest.room?.members.find(item=>item.playerId===latest.identity?.playerId);
+    if(busyRef.current||latest.room!==snapshot.room||latest.stage!=='lobby'||latest.room?.status!=='lobby'||latest.connectivity!=='connected'||member?.role!=='host'||latest.room.hostPlayerId!==latest.identity?.playerId)return;
+    setDifficultySeat(null);run(()=>client.setComputerSeat(index,level));
+  };
+  const startMatch=()=>{
+    const latest=client.getSnapshot();
+    if(latest.room!==snapshot.room||startRequirements(latest,busyRef.current).some(item=>!item.met))return;
+    run(()=>client.startMatch());
+  };
   return <ScrollView testID={`lan-${snapshot.stage}`} keyboardShouldPersistTaps="handled" contentContainerStyle={local.page}>
-    <View style={[local.heading,compact&&local.headingCompact]}><View style={compact?local.headingTextCompact:local.headingText}><Copy accessibilityRole="header" style={[styles.title,compact&&local.compactTitle]}>{title} · Local network</Copy><Copy style={styles.subtitle}>Play or watch together on your local network.</Copy></View><View style={compact&&local.backCompact}><Button label="Back to offline game" secondary onPress={close}/></View></View>
+    <View style={[local.heading,compact&&local.headingCompact]}><View style={compact?local.headingTextCompact:local.headingText}><Copy accessibilityRole="header" style={[styles.title,compact&&local.compactTitle]}>{title} · Local network</Copy><Copy style={styles.subtitle}>Play or watch together on your local network.</Copy></View><View style={compact&&local.backCompact}><Button label={closeLabel} secondary onPress={close}/></View></View>
+    <HostPanel canJoin={!busy&&snapshot.stage!=='connecting'} onJoin={joinLocalHost}/>
     {(snapshot.error||localError)&&<View style={[local.notice,{backgroundColor:'#f9e4cb'}]}><Copy accessibilityLiveRegion="polite">{localError??snapshot.error}</Copy></View>}
     {profileNote&&snapshot.stage!=='match'&&<View style={local.notice}><Copy accessibilityLiveRegion="polite">{profileNote}</Copy></View>}
     {(snapshot.connectivity==='reconnecting'||snapshot.connectivity==='paused')&&['home','lobby'].includes(snapshot.stage)&&<View style={local.notice}><Copy>{snapshot.connectivity==='paused'?'Network updates are paused. Your room membership stays on the server.':'Trying to reconnect. Check the server is running and both devices are on the same Wi-Fi or LAN.'}</Copy><Button label={snapshot.connectivity==='paused'?'Resume network updates':'Retry connection'} disabled={busy} onPress={()=>run(()=>client.reconnect())}/><Button label="Choose a different server" secondary onPress={changeServer}/></View>}
@@ -66,7 +117,7 @@ export function LocalNetworkScreen({client,gameId,onClose,onExit}:{client:LanMul
       <Copy accessibilityRole="header" style={local.cardTitle}>Choose your server</Copy>
       {profiles.length>0&&<View style={{gap:8}}><Copy style={local.label}>Saved trusted servers</Copy>{[...profiles].reverse().map(profile=><Button key={serverProfileKey(profile)} label={`${profile.serverName} · ${profile.connection.host}:${profile.connection.port} · ${profile.displayName}`} secondary disabled={busy||snapshot.stage==='connecting'} onPress={()=>useProfile(profile)}/>)}<Copy style={local.fine}>Selecting a saved server fills its details. It does not reconnect or resume a match until you choose to.</Copy></View>}
       {(profiles.length>0||expectedServerId)&&<Button label="Enter another server" secondary disabled={busy||snapshot.stage==='connecting'} onPress={newServer}/>}
-      {Platform.OS==='android'&&<><Button label="Scan host QR code" disabled={busy||snapshot.stage==='connecting'} onPress={startScan}/><Copy>Scan the reusable host printout, or on the computer choose Pair a phone for a one-time QR. Review the server identity before connecting.</Copy></>}
+      {Platform.OS==='android'&&<><Button label="Scan host QR code" disabled={busy||snapshot.stage==='connecting'} onPress={startScan}/><Copy>Scan the QR in Android host controls, a reusable host printout, or the one-time QR from Pair a phone on Ubuntu. Review the server identity before connecting.</Copy></>}
       <Copy style={local.label}>Manual entry (if you cannot scan)</Copy>
       <Copy>Enter the private numeric address and the certificate identity supplied by the server operator. The PIN identifies the HTTPS certificate; it is not the one-time pairing code.</Copy>
       <Field label="Private IPv4 address" value={host} onChange={value=>{formEdited.current=true;setHost(value);}} placeholder="192.168.1.10"/><Field label="HTTPS port" value={port} onChange={value=>{formEdited.current=true;setPort(value);}} placeholder="8443"/>
@@ -79,7 +130,7 @@ export function LocalNetworkScreen({client,gameId,onClose,onExit}:{client:LanMul
       <Copy accessibilityRole="header" style={local.cardTitle}>Pair this device</Copy>
       {reusableQr&&!snapshot.server?.pairingApproval&&<Copy>This host needs an update for printed QR approval. Ask its operator for a fresh one-time pairing QR instead.</Copy>}
       {snapshot.server?.pairingApproval&&<><Copy>Request approval for this device. The host must compare the six-digit code on your screen before approving; your name alone is not enough.</Copy><Field label="Your name" value={guestName} onChange={setGuestName} placeholder="Up to 40 characters"/><Field label="Device name for host approval" value={label} onChange={setLabel}/><Button label="Request host approval" disabled={busy||!guestName.trim()||!label.trim()} onPress={()=>run(()=>client.requestPairingApproval(guestName,label))}/><Copy style={local.label}>Or use a one-time pairing code</Copy></>}
-      {snapshot.server&&<ServerIdentity snapshot={snapshot}/>}{Platform.OS==='android'&&<Button label="Scan host QR code" disabled={busy} onPress={startScan}/>}<Copy>On the computer, choose Pair a phone. Scan its QR, or enter the fresh one-time pairing code below. It will not be saved or shown after submission.</Copy>
+      {snapshot.server&&<ServerIdentity snapshot={snapshot}/>}{Platform.OS==='android'&&<Button label="Scan host QR code" disabled={busy} onPress={startScan}/>}<Copy>For an Android host, scan its host QR and request approval. On Ubuntu, you can also choose Pair a phone and enter its fresh one-time pairing code below. The code will not be saved or shown after submission.</Copy>
       <Field label="One-time pairing code" value={pairing} onChange={setPairing} secret/><Field label="Device name" value={label} onChange={value=>{formEdited.current=true;setLabel(value);}}/>
       <Button label="Pair device" disabled={busy||!pairing.trim()} onPress={()=>{const code=pairing.trim();setPairing('');run(()=>client.pair(code,label.trim()));}}/><Button label="Choose a different server" secondary onPress={changeServer}/>
     </View>}
@@ -92,25 +143,26 @@ export function LocalNetworkScreen({client,gameId,onClose,onExit}:{client:LanMul
     </View>}
     {snapshot.stage==='home'&&<>
       <View style={local.card}><ServerIdentity snapshot={snapshot}/><Copy>Signed in as {snapshot.identity?.displayName}. Offline saves are separate from every local-network match.</Copy>
-        {gameId==='capture-globe.conquest.v1'&&<><Copy style={local.label}>Map for a new room</Copy><View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>{([['earth-classic-v1','Earth (Classic)'],['archipelago','Archipelagos'],['meridian-reach-v1','Meridian Reach'],['shattered-reaches-v1','Shattered Reaches']] as const).map(([id,label])=><View key={id} style={{flexGrow:1,minWidth:110}}><Button label={`${captureMap===id?'✓ ':''}${label}`} secondary={captureMap!==id} onPress={()=>setCaptureMap(id)}/></View>)}</View></>}
+        {gameId==='capture-globe.conquest.v1'&&<><Copy style={local.label}>Map for a new room</Copy><View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>{CAPTURE_NEW_GAME_MAPS.map(({id,name:label})=><View key={id} style={{flexGrow:1,minWidth:110}}><Button label={`${captureMap===id?'✓ ':''}${label}`} secondary={captureMap!==id} onPress={()=>setCaptureMap(id)}/></View>)}</View></>}
         <Button label={`Create ${title} room`} disabled={busy} onPress={()=>run(()=>client.createRoom(gameId==='capture-globe.conquest.v1'?{mapId:captureMap}:{}))}/>
         <Field label="Room code" value={roomCode} onChange={value=>setRoomCode(value.replace(/[a-z]/g, character=>character.toUpperCase()))} placeholder="4-character code"/><Button label="Join room" secondary disabled={busy||!roomCode.trim()} onPress={()=>run(()=>client.joinRoom(roomCode.trim()))}/><Button label="Watch room" secondary disabled={busy||!roomCode.trim()} onPress={()=>run(()=>client.watchRoom(roomCode.trim()))}/><Copy style={local.fine}>New room codes are 4 characters. Older 10-character codes still work.</Copy><Copy style={local.fine}>Watch in read-only view mode, even when all player slots are full or the match has started.</Copy><Button label="Refresh rooms and matches" secondary disabled={busy} onPress={()=>run(()=>client.refreshMatches())}/><Button label="Choose a different server" secondary onPress={changeServer}/></View>
-      <View style={local.card}><Copy accessibilityRole="header" style={local.cardTitle}>Resume rooms</Copy>{snapshot.rooms.length===0?<Copy>No unfinished rooms found on this server.</Copy>:snapshot.rooms.map(room=><View key={room.roomId} style={local.row}><View style={{flex:1}}><Copy style={{fontWeight:'800'}}>{room.role==='viewer'?(room.status==='lobby'?'Watching lobby':'Watching match'):room.status==='lobby'?'Unfinished lobby':'Started room'}</Copy><Copy style={local.fine}>{new Date(room.createdAt).toLocaleDateString()} · Room {room.roomId.slice(0,8)}</Copy></View><Button label={room.role==='viewer'?'Resume watching':room.status==='lobby'?'Resume lobby':'Open room'} secondary disabled={busy} onPress={()=>run(()=>client.openRoom(room.roomId))}/></View>)}{snapshot.roomsNextCursor&&<Button label="Load older rooms" secondary disabled={busy} onPress={()=>run(()=>client.loadMoreRooms())}/>}</View>
-      <View style={local.card}><Copy accessibilityRole="header" style={local.cardTitle}>Resume matches</Copy>{snapshot.matches.length===0?<Copy>No saved network matches on this server yet.</Copy>:snapshot.matches.map(match=><View key={match.matchId} style={local.row}><View style={{flex:1}}><Copy style={{fontWeight:'800'}}>{match.lifecycle==='active'?'Active match':'Finished match'}</Copy><Copy style={local.fine}>Revision {match.revision} · {new Date(match.createdAt).toLocaleDateString()}</Copy></View><Button label="Open" secondary disabled={busy} onPress={()=>run(()=>client.openMatch(match.matchId))}/></View>)}{snapshot.matchesNextCursor&&<Button label="Load older matches" secondary disabled={busy} onPress={()=>run(()=>client.loadMoreMatches())}/>}</View>
+      <View style={local.card}><Copy accessibilityRole="header" style={local.cardTitle}>Resume rooms</Copy>{snapshot.rooms.length===0?<Copy>No unfinished rooms found on this server.</Copy>:snapshot.rooms.map(room=><View key={room.roomId} style={local.row}><View style={{flex:1}}><Copy style={{fontWeight:'800'}}>{gameTitle(room.gameId)} · {room.status==='lobby'?'Lobby':'Started room'}</Copy><Copy style={local.fine}>{room.role==='viewer'?'Watching · Read-only':room.role==='host'?'You host this room':'You joined this room'} · {new Date(room.createdAt).toLocaleString()}</Copy><Copy style={local.fine}>Room {room.roomId.slice(0,8)}</Copy></View><ResumeButton label={roomAction(room.role,room.status)} context={`${gameTitle(room.gameId)} · Room ${room.roomId}`} disabled={busy} onPress={()=>run(()=>client.openRoom(room.roomId))}/></View>)}{snapshot.roomsNextCursor&&<Button label="Load older rooms" secondary disabled={busy} onPress={()=>run(()=>client.loadMoreRooms())}/>}</View>
+      <View style={local.card}><Copy accessibilityRole="header" style={local.cardTitle}>Resume matches</Copy>{snapshot.matches.length===0?<Copy>No saved network matches on this server yet.</Copy>:<><Copy style={local.fine}>Open a match to see its map, players and current turn. This list shows only the details supplied by the server.</Copy>{snapshot.matches.map(match=><View key={match.matchId} style={local.row}><View style={{flex:1}}><Copy style={{fontWeight:'800'}}>{gameTitle(match.gameId)} · {match.lifecycle==='active'?'In progress':match.lifecycle==='completed'?'Completed':'Abandoned'}</Copy><Copy style={local.fine}>{/^seat_[1-8]$/.test(match.actorId)?`You: Player ${match.actorId.slice(5)} · `:''}Revision {match.revision} · {new Date(match.createdAt).toLocaleString()}</Copy><Copy style={local.fine}>Match {match.matchId.slice(0,8)} · Room {match.roomId.slice(0,8)}</Copy></View><ResumeButton label="Open match" context={`${gameTitle(match.gameId)} · Match ${match.matchId}`} disabled={busy} onPress={()=>run(()=>client.openMatch(match.matchId))}/></View>)}</>}{snapshot.matchesNextCursor&&<Button label="Load older matches" secondary disabled={busy} onPress={()=>run(()=>client.loadMoreMatches())}/>}</View>
     </>}
     {snapshot.stage==='lobby'&&snapshot.room&&<View style={local.card}>
       <Copy accessibilityRole="header" style={local.cardTitle}>Room lobby</Copy>{viewing&&<View style={local.notice}><Copy style={{fontWeight:'800'}}>View mode · Read-only</Copy><Copy>Waiting for the host to start. You’ll see the match here automatically. You don’t take a player or need to ready up.</Copy></View>}{current?.role==='host'&&snapshot.roomCode&&<View style={local.code}><Copy>Share this room code</Copy><Copy selectable style={{fontSize:24,fontWeight:'900',letterSpacing:2}}>{snapshot.roomCode}</Copy></View>}
       {snapshot.room.members.filter(member=>member.seatIndex===null).map(member=><View key={member.playerId} style={local.member}><View style={{flex:1}}><Copy style={{fontWeight:'800'}}>{member.displayName}{member.playerId===snapshot.identity?.playerId?' · You':''}</Copy><Copy style={local.fine}>{member.role==='viewer'?'Viewer · Read-only':`No player${member.role==='host'?' · Host':''}`}</Copy></View></View>)}
       <View style={local.seatGrid}>{Array.from({length:snapshot.room.maxSeats},(_,index)=>{const occupied=snapshot.room!.seats.find(seat=>seat.seatIndex===index),isHost=current?.role==='host',own=occupied?.playerId===snapshot.identity?.playerId;
         return <View key={index} style={local.seatCard}><Copy style={{fontWeight:'900'}}>Player {index+1}</Copy>{occupied?<><Copy numberOfLines={1} style={local.fine}>{occupied.displayName}{own?' · You':''}</Copy><Copy style={local.fine}>{occupied.ready?'Ready':'Not ready'}</Copy>
-          {occupied.kind==='computer'&&isHost&&<><Button label={`AI ${occupied.aiLevel} · next`} secondary disabled={!canEditRoom} onPress={()=>run(()=>client.setComputerSeat(index,(((occupied.aiLevel??1)%5)+1) as 1|2|3|4|5))}/><Button label="Remove AI" secondary disabled={!canEditRoom} onPress={()=>run(()=>client.setComputerSeat(index,null))}/></>}</>
-          :viewing?<Copy style={local.fine}>Open player slot</Copy>:<><Button label={`Play as Player ${index+1}`} secondary disabled={!canEditRoom} onPress={()=>run(()=>client.claimSeat(index))}/>{gameId==='capture-globe.conquest.v1'&&isHost&&<Button label="Add AI · level 3" secondary disabled={!canEditRoom} onPress={()=>run(()=>client.setComputerSeat(index,3))}/>}</>}</View>})}</View>
+          {occupied.kind==='computer'&&isHost&&<><Button label={`Player ${index+1} difficulty · ${occupied.aiLevel} ${CAPTURE_DIFFICULTIES[(occupied.aiLevel??1)-1]}`} secondary disabled={!canEditRoom} onPress={()=>setDifficultySeat(value=>value===index?null:index)}/>
+            {difficultySeat===index&&<View accessibilityRole="radiogroup" accessibilityLabel={`Player ${index+1} computer difficulty`} style={{gap:6}}>{CAPTURE_DIFFICULTIES.map((name,offset)=><Pressable key={name} accessibilityRole="radio" accessibilityLabel={`Player ${index+1} · ${offset+1} ${name}`} accessibilityState={{checked:occupied.aiLevel===offset+1,disabled:!canEditRoom}} disabled={!canEditRoom} onPress={()=>changeComputer(index,(offset+1) as 1|2|3|4|5)} style={[local.difficultyChoice,occupied.aiLevel===offset+1&&{borderColor:colors.teal,backgroundColor:colors.mint},!canEditRoom&&{opacity:.45}]}><Copy>{occupied.aiLevel===offset+1?'✓ ':''}{offset+1} · {name}</Copy></Pressable>)}</View>}
+            <Button label={`Remove Player ${index+1} computer`} secondary disabled={!canEditRoom} onPress={()=>changeComputer(index,null)}/></>}</>
+          :viewing?<Copy style={local.fine}>Open player slot</Copy>:<><Button label={`Play as Player ${index+1}`} secondary disabled={!canEditRoom} onPress={()=>run(()=>client.claimSeat(index))}/>{gameId==='capture-globe.conquest.v1'&&isHost&&<Button label={`Add Player ${index+1} computer · Tactical`} secondary disabled={!canEditRoom} onPress={()=>changeComputer(index,3)}/>}</>}</View>})}</View>
       {!viewing&&current?.seatIndex!==null&&current&&
         <Button label={current.ready?'Not ready':'I’m ready'} disabled={!canEditRoom} onPress={()=>run(()=>client.setReady(!current.ready))}/>
       }
-      {current?.role==='host'&&
-        <Button label="Start match" disabled={!canEditRoom||snapshot.room.seats.length<snapshot.room.minSeats||!snapshot.room.seats.some(seat=>seat.kind==='human')||snapshot.room.seats.some(seat=>!seat.ready)} onPress={()=>run(()=>client.startMatch())}/>
-      }
+      {!viewing&&<View testID="lobby-start-checklist" accessibilityLiveRegion="polite" style={local.notice}><Copy style={local.label}>Before the match starts</Copy>{requirements.filter(item=>!item.met).length?requirements.filter(item=>!item.met).map(item=><Copy key={item.label} style={local.fine}>{item.label}</Copy>):<Copy style={local.fine}>Ready to start · connected, enough players seated, and everyone ready.</Copy>}</View>}
+      {current?.role==='host'&&<Button label="Start match" disabled={requirements.some(item=>!item.met)} onPress={startMatch}/>}
       <Button label="Back without leaving room" secondary onPress={close}/><Button label={viewing?"Stop watching":"Leave room"} secondary disabled={busy} onPress={()=>setConfirmLeave(true)}/><Copy style={local.fine}>{viewing?"Going back keeps your viewer access so you can resume later. Stop watching removes only your access; the players and match are unchanged.":"Going back or disconnecting keeps your membership. Leave room explicitly removes it; an active match must be resigned first."}</Copy>
     </View>}
     {Platform.OS==='web'&&<Copy style={local.fine}>Web preview does not persist network credentials. Closing or refreshing the page requires pairing again.</Copy>}
@@ -120,4 +172,4 @@ export function LocalNetworkScreen({client,gameId,onClose,onExit}:{client:LanMul
 }
 
 function ServerIdentity({snapshot}:{snapshot:ClientSnapshot}) {return <View style={local.identity}><Copy style={{fontWeight:'800'}}>{snapshot.server?.serverName}</Copy><Copy selectable style={local.fine}>Server ID · {snapshot.server?.serverId}</Copy><Copy selectable style={local.fine}>Certificate identity · {snapshot.server?.certificatePin}</Copy></View>}
-const local=StyleSheet.create({approvalCode:{fontSize:36,fontWeight:'800',letterSpacing:6},page:{padding:4,paddingBottom:24,gap:12,width:'100%',maxWidth:760,alignSelf:'center'},heading:{flexDirection:'row',alignItems:'center',gap:12},headingCompact:{flexDirection:'column',alignItems:'stretch'},headingText:{flex:1,minWidth:0},headingTextCompact:{minWidth:0,flexGrow:0,flexShrink:0,flexBasis:'auto'},compactTitle:{fontSize:29,lineHeight:35},backCompact:{width:'100%'},card:{backgroundColor:colors.white,borderWidth:1,borderColor:colors.line,borderRadius:20,padding:16,gap:12},cardTitle:{fontSize:24,lineHeight:30,fontWeight:'800'},label:{fontWeight:'800',fontSize:14,lineHeight:19},input:{minHeight:48,borderWidth:1,borderColor:'#aebdb8',borderRadius:12,paddingHorizontal:12,paddingVertical:9,fontSize:16,color:colors.ink,backgroundColor:colors.paper},notice:{padding:12,borderRadius:12,backgroundColor:colors.mint},fine:{fontSize:13,lineHeight:18,color:colors.muted},identity:{gap:3,padding:12,borderRadius:12,backgroundColor:colors.blue},row:{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:6,borderBottomWidth:1,borderBottomColor:colors.line},member:{flexDirection:'row',padding:10,borderRadius:12,backgroundColor:colors.paper},seatGrid:{flexDirection:'row',flexWrap:'wrap',gap:8},seatCard:{width:'48%',minWidth:150,flexGrow:1,gap:5,padding:10,borderRadius:12,borderWidth:1,borderColor:colors.line,backgroundColor:colors.paper},code:{alignItems:'center',gap:3,padding:12,borderRadius:12,backgroundColor:colors.mint}});
+const local=StyleSheet.create({difficultyChoice:{minHeight:48,padding:10,borderWidth:2,borderColor:colors.line,borderRadius:10,justifyContent:'center'},approvalCode:{fontSize:36,fontWeight:'800',letterSpacing:6},page:{padding:4,paddingBottom:24,gap:12,width:'100%',maxWidth:760,alignSelf:'center'},heading:{flexDirection:'row',alignItems:'center',gap:12},headingCompact:{flexDirection:'column',alignItems:'stretch'},headingText:{flex:1,minWidth:0},headingTextCompact:{minWidth:0,flexGrow:0,flexShrink:0,flexBasis:'auto'},compactTitle:{fontSize:29,lineHeight:35},backCompact:{width:'100%'},card:{backgroundColor:colors.white,borderWidth:1,borderColor:colors.line,borderRadius:20,padding:16,gap:12},cardTitle:{fontSize:24,lineHeight:30,fontWeight:'800'},label:{fontWeight:'800',fontSize:14,lineHeight:19},input:{minHeight:48,borderWidth:1,borderColor:'#aebdb8',borderRadius:12,paddingHorizontal:12,paddingVertical:9,fontSize:16,color:colors.ink,backgroundColor:colors.paper},notice:{padding:12,borderRadius:12,backgroundColor:colors.mint},fine:{fontSize:13,lineHeight:18,color:colors.muted},identity:{gap:3,padding:12,borderRadius:12,backgroundColor:colors.blue},row:{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:6,borderBottomWidth:1,borderBottomColor:colors.line},member:{flexDirection:'row',padding:10,borderRadius:12,backgroundColor:colors.paper},seatGrid:{flexDirection:'row',flexWrap:'wrap',gap:8},seatCard:{width:'48%',minWidth:150,flexGrow:1,gap:5,padding:10,borderRadius:12,borderWidth:1,borderColor:colors.line,backgroundColor:colors.paper},code:{alignItems:'center',gap:3,padding:12,borderRadius:12,backgroundColor:colors.mint}});

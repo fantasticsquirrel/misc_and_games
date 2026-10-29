@@ -92,3 +92,57 @@ SOFTWARE.
 ## Ubuntu QR encoder dependency
 
 The graphical host depends on Ubuntu’s `python3-qrcode` (7.4.2 or newer) package to generate QR matrices locally. It is installed and licensed as an Ubuntu dependency, not fetched from a QR web service or vendored in this repository. Its installed notices are in `/usr/share/doc/python3-qrcode/copyright`; upstream: https://github.com/lincolnloop/python-qrcode (BSD-3-Clause, with its upstream notices).
+
+## toqr 0.1.1
+
+Local Android-host QR encoding. https://github.com/kitten/toqr — MIT.
+
+MIT License
+
+Copyright (c) Phil Pluckthun,
+Copyright (c) 650 Industries, Inc. (aka Expo),
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+## Android-host test tooling
+
+`esbuild` 0.28.2 and `zxing-wasm` 3.1.6 are MIT-licensed development dependencies used for isolated test compilation and independent QR decoding. Their complete package licenses remain in the installed packages. They are not downloaded at app runtime.
+
+An enabled embedded Node runtime requires the matching Node and bundled third-party notices to accompany any future distribution. The prerelease runtime is not vendored in this source tree. See `mobile/modules/expo-lan-host/README.md` for the pinned candidate and verification boundary.
+
+## Android embedded host: nodejs-mobile 24.22.1-0
+
+The Android host embeds the full Node.js mobile runtime from
+[fogtape/nodejs-mobile](https://github.com/fogtape/nodejs-mobile/releases/tag/v24.22.1-0).
+Node.js is MIT-licensed and contains components under additional licenses.
+The complete, unmodified upstream `LICENSE`, including bundled dependency
+notices, is included at
+`mobile/modules/expo-lan-host/android/src/main/assets/third-party/nodejs-mobile/LICENSE.nodejs-mobile.txt`.
+The adjacent SQLite notice preserves its source's copyright disclaimer.
+The Android NDK r27d `NOTICE` and `NOTICE.toolchain` are included unchanged
+for the shared C++ runtime and toolchain runtime code; these broad notices
+also cover components not necessarily present in this application.
+
+These files and `PROVENANCE.json` are packaged inside the APK under
+`assets/third-party/nodejs-mobile/`. The original runtime archive omitted
+license files; the Node notices here are retrieved from its exact source tag.
+See [source provenance and rebuild instructions](docs/android-host-runtime-provenance.md).
+This section concerns the embedded native host runtime, not a complete
+inventory of every npm/Expo dependency used by the application.

@@ -67,3 +67,20 @@ test.each(['wrong-map','missing-territory','extra-territory','out-of-range-card'
   if(corruption==='out-of-range-trade-card')value.availableActions=[{type:'trade',required:false,cardIds:[44]}];
   await expect(open(value)).rejects.toMatchObject({code:'invalid-match-response'});
 });
+
+test.each([2,3,4,5,6,7,8])('LAN accepts Shattered59 actor and spectator views with %i players', async count=>{
+  for(const spectator of [false,true]){
+    const expected=projected(create('shattered-reaches-v2',count),spectator),client=await open(expected);
+    expect(client.getSnapshot().match).toEqual(expected);
+    expect(Object.keys((client.getSnapshot().match!.state as any).territories)).toHaveLength(59);
+  }
+});
+test('LAN accepts 61 Shattered cards and rejects old-map reinterpretation',async()=>{
+  const base=create('shattered-reaches-v2'),state={...base,deck:[],players:base.players.map((player,index)=>index===0?{...player,cards:base.deck}:player)};
+  const client=await open(projected(state));
+  expect((client.getSnapshot().match!.state as any).hand).toHaveLength(61);
+  for(const id of ['shattered-reaches-v1','earth-classic-v1']){
+    const value=JSON.parse(JSON.stringify(projected(base)));value.state.mapId=id;
+    await expect(open(value)).rejects.toMatchObject({code:'invalid-match-response'});
+  }
+});

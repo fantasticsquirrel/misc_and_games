@@ -89,7 +89,7 @@ test('opting out and closing warning never commits; settings can restore the war
  fireEvent.press(view.getByRole('button',{name:'Close'}));expect(client.sendAction).not.toHaveBeenCalled();
  await act(async()=>{fireEvent.press(view.getByRole('button',{name:'End turn'}));});
  expect(client.sendAction).toHaveBeenCalledWith({type:'end-turn'});expect(view.queryByRole('header',{name:'End turn without fortifying?'})).toBeNull();
- fireEvent.press(view.getByRole('button',{name:'Turn alerts'}));fireEvent(view.getByLabelText('Warn about unused fortification'),'valueChange',true);
+ fireEvent.press(view.getByRole('button',{name:'Turn preferences'}));fireEvent(view.getByLabelText('Warn about unused fortification'),'valueChange',true);
  fireEvent.press(view.getByRole('button',{name:'Close'}));fireEvent.press(view.getByRole('button',{name:'End turn'}));
  expect(view.getByRole('header',{name:'End turn without fortifying?'})).toBeTruthy();expect(client.sendAction).toHaveBeenCalledTimes(1);
 });

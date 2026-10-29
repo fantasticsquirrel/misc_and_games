@@ -1,4 +1,4 @@
-export type CaptureMapId = 'earth-classic-v1' | 'globe' | 'archipelago' | 'ringlands' | 'ringlands-v2' | 'ringlands-v3' | 'meridian-reach-v1' | 'shattered-reaches-v1';
+export type CaptureMapId = 'earth-classic-v1' | 'globe' | 'archipelago' | 'ringlands' | 'ringlands-v2' | 'ringlands-v3' | 'meridian-reach-v1' | 'shattered-reaches-v1' | 'shattered-reaches-v2';
 export type CaptureSymbol = 'chevron' | 'diamond' | 'circle' | 'wild';
 export type CapturePhase = 'trade' | 'deploy' | 'attack' | 'occupy' | 'fortify' | 'completed';
 export type CaptureAiLevel = 1 | 2 | 3 | 4 | 5;
@@ -20,6 +20,8 @@ export interface CaptureTerritoryDefinition {
   readonly points: readonly CapturePoint[];
   /** Authoritative polygon/multipolygon geometry, including interior holes. */
   readonly geometry: CaptureMultiPolygonGeometry;
+  /** Optional exact stitched boundary rings for rendering cell-based maps without internal cell seams. */
+  readonly displayGeometry?: CaptureMultiPolygonGeometry;
   readonly adjacent: readonly string[];
 }
 export interface CaptureRegionDefinition {
