@@ -8,7 +8,7 @@ const MAX_MATCHES=8;
 export type CaptureHistoryMode='since-cleared'|'last-turn';
 export interface CaptureHistoryRecord {
   key:string; revision:number; ordinal:number; actorId:string;
-  type:'turn.started'|'troops.deployed'|'battle.rolled'|'territory.occupied'|'fortified';
+  type:'turn.started'|'troops.deployed'|'battle.rolled'|'territory.occupied'|'fortified'|'troops.marched';
   turnKey:string|null; turnNumber?:number; territoryId?:string; from?:string; to?:string; troops?:number;
   attackerLosses?:number; defenderLosses?:number;
 }
@@ -32,7 +32,7 @@ export function captureHistoryRecord(record:CaptureActivityEvent):CaptureHistory
     return {...base,type:event.type,turnNumber:event.turnNumber};
   if(event.type==='troops.deployed'&&validId(event.territoryId)&&positive(event.troops))return {...base,type:event.type,territoryId:event.territoryId,troops:event.troops};
   if(!validId(event.from)||!validId(event.to)||event.from===event.to)return null;
-  if((event.type==='territory.occupied'||event.type==='fortified')&&positive(event.troops))return {...base,type:event.type,from:event.from,to:event.to,troops:event.troops};
+  if((event.type==='territory.occupied'||event.type==='fortified'||event.type==='troops.marched')&&positive(event.troops))return {...base,type:event.type,from:event.from,to:event.to,troops:event.troops};
   if(event.type==='battle.rolled') {
     const battle=captureActivityBatch([record],'history').battle;
     if(battle?.rolls===1)return {...base,type:event.type,from:event.from,to:event.to,attackerLosses:battle.attackerLosses,defenderLosses:battle.defenderLosses};
@@ -64,7 +64,7 @@ export function filterCaptureHistory(ledger:CaptureHistoryLedger,mode:CaptureHis
 export function aggregateCaptureHistory(records:readonly CaptureHistoryRecord[]) {
   const groups={deployments:new Map<string,CaptureHistoryAggregate>(),attacks:new Map<string,CaptureHistoryAggregate>(),captures:new Map<string,CaptureHistoryAggregate>(),fortifications:new Map<string,CaptureHistoryAggregate>()};
   for(const record of records){
-    const group=record.type==='troops.deployed'?groups.deployments:record.type==='battle.rolled'?groups.attacks:record.type==='territory.occupied'?groups.captures:record.type==='fortified'?groups.fortifications:null;
+    const group=record.type==='troops.deployed'?groups.deployments:record.type==='battle.rolled'?groups.attacks:record.type==='territory.occupied'?groups.captures:(record.type==='fortified'||record.type==='troops.marched')?groups.fortifications:null;
     if(!group)continue;
     const key=JSON.stringify([record.actorId,record.territoryId??record.from,record.to]);
     const value=group.get(key)??{key,actorId:record.actorId,territoryId:record.territoryId,from:record.from,to:record.to,troops:0,rolls:0,attackerLosses:0,defenderLosses:0,records:[]};
@@ -95,7 +95,7 @@ function loadHistory():Promise<void>{
         if(r.type==='turn.started'&&Number.isSafeInteger(r.turnNumber)&&r.turnNumber!>=0)return [{...base,type:r.type,turnNumber:r.turnNumber}];
         if(r.type==='troops.deployed'&&validId(r.territoryId)&&positive(r.troops))return [{...base,type:r.type,territoryId:r.territoryId,troops:r.troops}];
         if(!validId(r.from)||!validId(r.to)||r.from===r.to)return [];
-        if((r.type==='fortified'||r.type==='territory.occupied')&&positive(r.troops))return [{...base,type:r.type,from:r.from,to:r.to,troops:r.troops}];
+        if((r.type==='fortified'||r.type==='troops.marched'||r.type==='territory.occupied')&&positive(r.troops))return [{...base,type:r.type,from:r.from,to:r.to,troops:r.troops}];
         if(r.type==='battle.rolled'&&Number.isInteger(r.attackerLosses)&&r.attackerLosses!>=0&&Number.isInteger(r.defenderLosses)&&r.defenderLosses!>=0&&r.attackerLosses!+r.defenderLosses!>=1&&r.attackerLosses!+r.defenderLosses!<=2)return [{...base,type:r.type,from:r.from,to:r.to,attackerLosses:r.attackerLosses,defenderLosses:r.defenderLosses}];
         return [];
       }) as CaptureHistoryRecord[];

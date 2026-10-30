@@ -26,13 +26,13 @@ export const CAPTURE_FOLLOW_STEP_MS=280;
 export const CAPTURE_FOLLOW_MAX_TARGETS=16;
 /** Phase bookkeeping stays quick; meaningful actions get a small readable beat. */
 export function captureAiVisualDelay(events:readonly unknown[]):number {
-  return events.some(event=>event&&typeof event==='object'&&['troops.deployed','battle.rolled','territory.occupied','fortified'].includes(String((event as {type?:unknown}).type)))?CAPTURE_AI_VISIBLE_STEP_MS:80;
+  return events.some(event=>event&&typeof event==='object'&&['troops.deployed','battle.rolled','territory.occupied','fortified','troops.marched'].includes(String((event as {type?:unknown}).type)))?CAPTURE_AI_VISIBLE_STEP_MS:80;
 }
 export const CAPTURE_ATTACK_MIN_READ_MS=4000;
 export const CAPTURE_ATTACK_EXPIRE_MS=8000;
 const positive=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>0;
 const id=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&value.length<=256;
-const dice=(value:unknown,max:number):value is number[]=>Array.isArray(value)&&value.length>0&&value.length<=max&&value.every(roll=>positive(roll)&&roll<=6);
+const dice=(value:unknown,max:number,commander=false,fortress=false):value is number[]=>Array.isArray(value)&&value.length>0&&value.length<=max&&value.every(roll=>positive(roll)&&roll<=6+Number(commander)+Number(fortress))&&value.reduce((sum,roll)=>sum+Math.max(0,roll-6),0)<=Number(commander)+Number(fortress);
 
 /** Bounded aggregate presentation, without inventing losses from territory deltas. */
 export function mergeCaptureAttackResults(left:CaptureAttackResult|null,right:CaptureAttackResult):CaptureAttackResult {
@@ -69,7 +69,7 @@ export function captureActivityBatch(events:readonly CaptureActivityEvent[],iden
     if(!id(event.from)||!id(event.to)||event.from===event.to)continue;
     if(event.type==='battle.rolled') {
       const legacy=event.attackerDice===undefined&&event.defenderDice===undefined;
-      if(!legacy&&(!dice(event.attackerDice,3)||!dice(event.defenderDice,2)))continue;
+      if(!legacy&&(!dice(event.attackerDice,3,event.attackerCommander===true)||!dice(event.defenderDice,2,event.defenderCommander===true,event.defenderFortress===true)))continue;
       let attackerLosses=0,defenderLosses=0;
       if(legacy){
         // Older receipts can provide losses without faces. Never fabricate a roll.
@@ -105,7 +105,7 @@ export function captureFollowTargets(events:readonly CaptureActivityEvent[],iden
     let target=captureActivityBatch([record],identity).cameraRequest;
     const event=record.event as Record<string,unknown>|null;
     if(!target&&Number.isSafeInteger(record.revision)&&record.revision>=0&&Number.isSafeInteger(record.ordinal)&&record.ordinal>=0
-      &&event&&typeof event==='object'&&event.type==='fortified'&&id(event.actorId)&&id(event.from)&&id(event.to)&&event.from!==event.to&&positive(event.troops))target={key,territoryIds:[event.from,event.to]};
+      &&event&&typeof event==='object'&&(event.type==='fortified'||event.type==='troops.marched')&&id(event.actorId)&&id(event.from)&&id(event.to)&&event.from!==event.to&&positive(event.troops))target={key,territoryIds:[event.from,event.to]};
     if(!target)continue;
     const last=targets[targets.length-1];
     if(last&&last.territoryIds.join('|')===target.territoryIds.join('|'))targets[targets.length-1]=target;

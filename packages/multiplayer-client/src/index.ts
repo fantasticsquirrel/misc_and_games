@@ -3,6 +3,16 @@ const CAPTURE_EARTH_CAPABILITY = 'capture-earth-classic-v1';
 const CAPTURE_EARTH_MAP_ID = 'earth-classic-v1';
 const CAPTURE_SHATTERED_MAP_ID = 'shattered-reaches-v2';
 const CAPTURE_SHATTERED_CAPABILITY = 'capture-shattered-reaches-v2';
+const CAPTURE_COMMANDERS_CAPABILITY = 'capture-commanders-v1';
+const CAPTURE_COMMANDERS_SUPPORT = 'commanders-v1';
+const CAPTURE_CLASSIC_SETUP_CAPABILITY = 'capture-classic-setup-v1';
+const CAPTURE_CLASSIC_SETUP_SUPPORT = 'classic-setup-v1';
+const CAPTURE_TACTICAL_CAPABILITY = 'capture-tactical-deck-v1';
+const CAPTURE_TACTICAL_SUPPORT = 'tactical-deck-v1';
+const CAPTURE_CAPITAL_CAPABILITY='capture-capital-cities-v1';
+const CAPTURE_CAPITAL_SUPPORT='capital-cities-v1';
+const CAPTURE_MARCH_CAPABILITY='capture-forced-march-v1';
+const CAPTURE_MARCH_SUPPORT='forced-march-v1';
 const MAX_REVISION = 2_147_483_647;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ACTOR = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -242,11 +252,20 @@ function captureIds(mapId:string):Set<string>|null{
 }
 function captureCard(value:unknown,ids:Set<string>):boolean{return record(value)&&exact(value,['id','territoryId','symbol'])&&Number.isInteger(value.id)&&Number(value.id)>=0&&Number(value.id)<ids.size+2
   &&(value.territoryId===null||(typeof value.territoryId==='string'&&ids.has(value.territoryId)))&&['chevron','diamond','circle','wild'].includes(String(value.symbol));}
+const TACTICAL_TYPES=['fortress','critical-hit','impervious-defense','ambush','reinforce','forced-march'];
+function tacticalCard(value:unknown, maximum=64):boolean{return record(value)&&exact(value,['id','type'])&&boundedInteger(value.id,0,maximum)&&value.type===TACTICAL_TYPES[Number(value.id)<10?0:Number(value.id)<25?1:Number(value.id)<35?2:Number(value.id)<45?3:Number(value.id)<55?4:5];}
+function tacticalIds(value:unknown):value is number[]{return Array.isArray(value)&&value.length<=65&&new Set(value).size===value.length&&value.every(id=>boundedInteger(id,0,64));}
 function captureActionHint(value:unknown,ids:Set<string>):boolean{
   if(!record(value)||typeof value.type!=='string')return false;
   const territoryIds=(items:unknown)=>Array.isArray(items)&&items.length<=ids.size&&new Set(items).size===items.length&&items.every(id=>typeof id==='string'&&ids.has(id));
+  if(value.type==='place-capital')return exact(value,['type','territoryIds'])&&territoryIds(value.territoryIds);
+  if(value.type==='forced-march')return exact(value,['type','cardIds','sources'])&&tacticalIds(value.cardIds)&&Array.isArray(value.sources)&&value.sources.length<=ids.size&&value.sources.every(source=>record(source)&&exact(source,['id','targets'])&&typeof source.id==='string'&&ids.has(source.id)&&territoryIds(source.targets));
+  if(value.type==='place-fortress')return exact(value,['type','cardIds','territoryIds'])&&tacticalIds(value.cardIds)&&territoryIds(value.territoryIds);
+  if(value.type==='defend')return exact(value,['type','cardIds'])&&tacticalIds(value.cardIds);
   if(value.type==='trade')return exact(value,['type','required','cardIds'])&&typeof value.required==='boolean'&&Array.isArray(value.cardIds)&&value.cardIds.length<=ids.size+2&&new Set(value.cardIds).size===value.cardIds.length&&value.cardIds.every(id=>Number.isInteger(id)&&Number(id)>=0&&Number(id)<ids.size+2);
   if(value.type==='begin-deploy'||value.type==='finish-deploy'||value.type==='end-attack'||value.type==='end-turn')return exact(value,['type']);
+  if(value.type==='claim-territory'||value.type==='reinforce-start')return exact(value,['type','territoryIds','remaining'])&&territoryIds(value.territoryIds)&&boundedInteger(value.remaining,1,1_000_000);
+  if(value.type==='place-commander')return exact(value,['type','territoryIds','remaining'])&&territoryIds(value.territoryIds)&&boundedInteger(value.remaining,1,2);
   if(value.type==='deploy')return exact(value,['type','territoryIds','remaining'])&&territoryIds(value.territoryIds)&&boundedInteger(value.remaining,0,1_000_000);
   if(value.type==='occupy')return exact(value,['type','minimum','maximum'])&&boundedInteger(value.minimum,1,1_000_000)&&boundedInteger(value.maximum,Number(value.minimum),1_000_000);
   if(value.type==='fortify')return exact(value,['type','territoryIds'])&&territoryIds(value.territoryIds);
@@ -256,9 +275,23 @@ function captureActionHint(value:unknown,ids:Set<string>):boolean{
 }
 function captureProjection(state:Record<string,unknown>,actions:unknown[],viewerActor:string|null):boolean{
   const ids=typeof state.mapId==='string'?captureIds(state.mapId):null;if(!ids)return false;
-  if(!exact(state,['mapId','turnActorId','phase','reinforcements','pendingOccupation','territories','players','hand','tradeCount','turnNumber','winner','conqueredThisTurn','cardBonusAvailable'])
+  const optionalFields=['customRules','commanderPlacementRemaining','initialTroopsRemaining','tacticalHand','pendingBattle','capitals','tacticalDeckVersion','forcedMarchUsedThisTurn'].filter(key=>key in state);
+  const tactical=record(state.customRules)&&state.customRules.tacticalDeck===true;
+  const capitals=record(state.customRules)&&state.customRules.capitalCities===true;
+  const deckSize=state.tacticalDeckVersion===2?65:55;
+  if(state.tacticalDeckVersion!==undefined&&(!tactical||state.tacticalDeckVersion!==2))return false;
+  if(state.forcedMarchUsedThisTurn!==undefined&&(!tactical||state.tacticalDeckVersion!==2||typeof state.forcedMarchUsedThisTurn!=='boolean'))return false;
+  if(state.phase==='capital-setup'&&!capitals)return false;
+  const commanders=record(state.customRules)&&state.customRules.commanders===true;
+  const classic=record(state.customRules)&&state.customRules.classicSetup===true,initialPhase=['setup-claim','setup-reinforce'].includes(String(state.phase));
+  if(initialPhase&&(!classic||!record(state.initialTroopsRemaining)))return false;
+  if(state.initialTroopsRemaining!==undefined&&!initialPhase)return false;
+  if(state.customRules!==undefined&&(!record(state.customRules)||!exact(state.customRules,['commanders',...('classicSetup' in state.customRules?['classicSetup']:[]),...('tacticalDeck' in state.customRules?['tacticalDeck']:[]),...('capitalCities' in state.customRules?['capitalCities']:[])])||typeof state.customRules.commanders!=='boolean'||('classicSetup' in state.customRules&&typeof state.customRules.classicSetup!=='boolean')||('tacticalDeck' in state.customRules&&typeof state.customRules.tacticalDeck!=='boolean')||('capitalCities' in state.customRules&&typeof state.customRules.capitalCities!=='boolean')))return false;
+  if(state.commanderPlacementRemaining!==undefined&&(!commanders||!boundedInteger(state.commanderPlacementRemaining,1,2)||!['commander-setup','commander-replace'].includes(String(state.phase))))return false;
+  if(['commander-setup','commander-replace'].includes(String(state.phase))&&(!commanders||state.commanderPlacementRemaining===undefined))return false;
+  if(!exact(state,[...optionalFields,'mapId','turnActorId','phase','reinforcements','pendingOccupation','territories','players','hand','tradeCount','turnNumber','winner','conqueredThisTurn','cardBonusAvailable'])
     ||!(state.turnActorId===null||(typeof state.turnActorId==='string'&&ACTOR.test(state.turnActorId)))
-    ||!['trade','deploy','attack','occupy','fortify','completed'].includes(String(state.phase))||!boundedInteger(state.reinforcements,0,1_000_000)||!boundedInteger(state.tradeCount,0,1_000_000)||!boundedInteger(state.turnNumber,1,Number.MAX_SAFE_INTEGER)
+    ||!['trade','deploy','attack','occupy','fortify','completed','commander-setup','commander-replace','setup-claim','setup-reinforce','defend','capital-setup'].includes(String(state.phase))||!boundedInteger(state.reinforcements,0,1_000_000)||!boundedInteger(state.tradeCount,0,1_000_000)||!boundedInteger(state.turnNumber,1,Number.MAX_SAFE_INTEGER)
     ||typeof state.conqueredThisTurn!=='boolean'||typeof state.cardBonusAvailable!=='boolean'||!(state.winner===null||(typeof state.winner==='string'&&ACTOR.test(state.winner)))||!record(state.territories)
     ||Object.keys(state.territories).length!==ids.size||!Array.isArray(state.players)||state.players.length<2||state.players.length>8||!Array.isArray(state.hand)||state.hand.length>ids.size+2)return false;
   if(new Set(Object.keys(state.territories)).size!==ids.size||Object.keys(state.territories).some(id=>!ids.has(id)))return false;
@@ -267,19 +300,37 @@ function captureProjection(state:Record<string,unknown>,actions:unknown[],viewer
     &&boundedInteger(state.pendingOccupation.minimum,1,1_000_000)
     &&boundedInteger(state.pendingOccupation.maximum,Number(state.pendingOccupation.minimum),1_000_000))))return false;
   const actors=new Set<string>(),stats=new Map<string,{territoryCount:number;troopCount:number;cardCount:number}>();
-  for(const player of state.players){if(!record(player)||!exact(player,['actorId','eliminated','territoryCount','troopCount','cardCount'])||typeof player.actorId!=='string'||!ACTOR.test(player.actorId)||actors.has(player.actorId)
+  for(const player of state.players){if(!record(player)||!exact(player,['actorId','eliminated','territoryCount','troopCount','cardCount',...('tacticalCardCount' in player?['tacticalCardCount']:[])])||(tactical? !boundedInteger(player.tacticalCardCount,0,deckSize):player.tacticalCardCount!==undefined)||typeof player.actorId!=='string'||!ACTOR.test(player.actorId)||actors.has(player.actorId)
     ||typeof player.eliminated!=='boolean'||!boundedInteger(player.territoryCount,0,ids.size)||!boundedInteger(player.troopCount,0,ids.size*1_000_000)||!boundedInteger(player.cardCount,0,ids.size+2))return false;
     actors.add(player.actorId);stats.set(player.actorId,{territoryCount:Number(player.territoryCount),troopCount:Number(player.troopCount),cardCount:Number(player.cardCount)});}
+  if(state.initialTroopsRemaining!==undefined&&(!record(state.initialTroopsRemaining)||Object.keys(state.initialTroopsRemaining).length!==actors.size||Object.entries(state.initialTroopsRemaining).some(([actor,n])=>!actors.has(actor)||!boundedInteger(n,0,1_000_000))))return false;
+  if(capitals){if(!record(state.capitals)||Object.entries(state.capitals).some(([actor,id])=>!actors.has(actor)||typeof id!=='string'||!ids.has(id))||new Set(Object.values(state.capitals)).size!==Object.keys(state.capitals).length)return false;}else if(state.capitals!==undefined)return false;
   const observed=new Map([...actors].map(actor=>[actor,{territoryCount:0,troopCount:0}]));
+  const commanderCounts=new Map<string,number>();
   for(const [id,territory] of Object.entries(state.territories)){const pendingDestination=state.phase==='occupy'&&record(state.pendingOccupation)&&state.pendingOccupation.to===id;
-    if(!ids.has(id)||!record(territory)||!exact(territory,['owner','troops'])||typeof territory.owner!=='string'
-    ||(!actors.has(territory.owner)&&territory.owner!=='neutral-buffer')||!boundedInteger(territory.troops,pendingDestination?0:1,1_000_000)||(Number(territory.troops)===0&&!pendingDestination))return false;
+    const unclaimed=record(territory)&&territory.owner==='unclaimed'&&state.phase==='setup-claim'&&classic;
+    if(!ids.has(id)||!record(territory)||!exact(territory,['owner','troops',...('commander' in territory?['commander']:[]),...('fortress' in territory?['fortress']:[])])||(territory.fortress!==undefined&&(!tactical||!boundedInteger(territory.fortress,0,9)||(territory.owner==='unclaimed'||territory.owner==='neutral-buffer')))||(territory.commander!==undefined&&(territory.commander!==true||!commanders||(territory.owner==='neutral-buffer'||territory.owner==='unclaimed')))||typeof territory.owner!=='string'
+    ||(!actors.has(territory.owner)&&territory.owner!=='neutral-buffer'&&!unclaimed)||!boundedInteger(territory.troops,pendingDestination||unclaimed?0:1,1_000_000)||(Number(territory.troops)===0&&!pendingDestination&&!unclaimed)||(unclaimed&&territory.troops!==0))return false;
+    if(territory.commander===true){const count=(commanderCounts.get(territory.owner)??0)+1;if(count>2||Number(territory.troops)===0)return false;commanderCounts.set(territory.owner,count);}
     const current=observed.get(territory.owner);if(current){current.territoryCount+=1;current.troopCount+=Number(territory.troops);}}
   for(const actor of actors){const publicStats=stats.get(actor)!,actual=observed.get(actor)!;if(publicStats.territoryCount!==actual.territoryCount||publicStats.troopCount!==actual.troopCount)return false;}
   if((state.turnActorId!==null&&!actors.has(String(state.turnActorId)))||(state.winner!==null&&!actors.has(String(state.winner))))return false;
   if(!state.hand.every(card=>captureCard(card,ids))||new Set((state.hand as Array<{id:number}>).map(card=>card.id)).size!==state.hand.length)return false;
   if(viewerActor===null&&state.hand.length!==0)return false;
   if(viewerActor!==null&&stats.get(viewerActor)?.cardCount!==state.hand.length)return false;
+  if(tactical){
+    if(!Array.isArray(state.tacticalHand)||state.tacticalHand.length>deckSize||!state.tacticalHand.every(card=>tacticalCard(card,deckSize-1))||new Set(state.tacticalHand.map(card=>(card as {id:number}).id)).size!==state.tacticalHand.length)return false;
+    if(viewerActor===null&&state.tacticalHand.length!==0)return false;
+    if(viewerActor!==null&&(state.players as Array<Record<string,unknown>>).find(p=>p.actorId===viewerActor)?.tacticalCardCount!==state.tacticalHand.length)return false;
+    const fortresses=Object.values(state.territories).filter(t=>record(t)&&t.fortress!==undefined).map(t=>(t as Record<string,unknown>).fortress);
+    if(new Set(fortresses).size!==fortresses.length||state.tacticalHand.some(card=>fortresses.includes((card as {id:number}).id)))return false;
+  }else if(state.tacticalHand!==undefined||state.pendingBattle!==undefined||state.phase==='defend')return false;
+  if(state.phase==='defend'){
+    const b=state.pendingBattle;
+    if(!tactical||!record(b)||!exact(b,['attackerId','defenderId','from','to','dice','attackerCardTypes'])||typeof b.attackerId!=='string'||typeof b.defenderId!=='string'||!actors.has(b.attackerId)||!actors.has(b.defenderId)||b.attackerId===b.defenderId||state.turnActorId!==b.defenderId||typeof b.from!=='string'||typeof b.to!=='string'||!ids.has(b.from)||!ids.has(b.to)||b.from===b.to||!boundedInteger(b.dice,1,3)||!Array.isArray(b.attackerCardTypes)||b.attackerCardTypes.some(t=>!['critical-hit','ambush'].includes(String(t)))||new Set(b.attackerCardTypes).size!==b.attackerCardTypes.length)return false;
+    const from=state.territories[b.from],to=state.territories[b.to];
+    if(!record(from)||!record(to)||from.owner!==b.attackerId||to.owner!==b.defenderId||Number(from.troops)<=Number(b.dice))return false;
+  }else if(state.pendingBattle!==undefined)return false;
   return actions.every(action=>captureActionHint(action,ids)&&isJson(action));
 }
 function parseMatch(value: unknown, expectedMatchId: string, expectedGame: SupportedGameId): MatchView {
@@ -313,12 +364,14 @@ function parseMatch(value: unknown, expectedMatchId: string, expectedGame: Suppo
     for (const item of history.events) {
       if (!record(item) || !exact(item, ['revision', 'ordinal', 'event']) || !revision(item.revision) || Number(item.revision) > Number(value.revision)
         || !Number.isSafeInteger(item.ordinal) || Number(item.ordinal) < 0 || !record(item.event) || !isJson(item.event)
-        || !['turn.started', 'troops.deployed', 'battle.rolled', 'territory.occupied', 'fortified'].includes(String(item.event.type))
+        || !['turn.started', 'troops.deployed', 'battle.rolled', 'territory.occupied', 'fortified', 'troops.marched'].includes(String(item.event.type))
         || Number(item.revision) < previousRevision || Number(item.revision) === previousRevision && Number(item.ordinal) <= previousOrdinal) throw new ClientError('invalid-match-response');
       const fields = item.event.type === 'turn.started' ? ['type', 'actorId', 'turnNumber', 'reinforcements']
         : item.event.type === 'troops.deployed' ? ['type', 'actorId', 'territoryId', 'troops']
         : item.event.type === 'battle.rolled' ? ['type', 'actorId', 'from', 'to', 'attackerDice', 'defenderDice', 'attackerLosses', 'defenderLosses']
         : ['type', 'actorId', 'from', 'to', 'troops'];
+      if(item.event.type==='battle.rolled'){for(const key of ['attackerCommander','defenderCommander','defenderFortress'])if(key in item.event){if(typeof item.event[key]!=='boolean')throw new ClientError('invalid-match-response');fields.push(key);}}
+      if((item.event.type==='fortified'||item.event.type==='troops.marched')&&'commanderMoved' in item.event){if(typeof item.event.commanderMoved!=='boolean')throw new ClientError('invalid-match-response');fields.push('commanderMoved');}
       if (!exact(item.event, fields)) throw new ClientError('invalid-match-response');
       previousRevision = Number(item.revision); previousOrdinal = Number(item.ordinal);
     }
@@ -466,6 +519,11 @@ export class LanMultiplayerClient {
       && /^\/v1\/(rooms|matches)(?:\/|\?|$)/.test(path)) {
       const maps = [CAPTURE_EARTH_MAP_ID];
       if (this.#snapshot.server?.games.some(game => game.gameId === 'capture-globe.conquest.v1' && game.clientCapabilities.includes(CAPTURE_SHATTERED_CAPABILITY))) maps.push(CAPTURE_SHATTERED_MAP_ID);
+      if(this.#snapshot.server?.games.some(game=>game.gameId==='capture-globe.conquest.v1'&&game.clientCapabilities.includes(CAPTURE_COMMANDERS_CAPABILITY)))maps.push(CAPTURE_COMMANDERS_SUPPORT);
+      if(this.#snapshot.server?.games.some(game=>game.gameId==='capture-globe.conquest.v1'&&game.clientCapabilities.includes(CAPTURE_CLASSIC_SETUP_CAPABILITY)))maps.push(CAPTURE_CLASSIC_SETUP_SUPPORT);
+      if(this.#snapshot.server?.games.some(game=>game.gameId==='capture-globe.conquest.v1'&&game.clientCapabilities.includes(CAPTURE_TACTICAL_CAPABILITY)))maps.push(CAPTURE_TACTICAL_SUPPORT);
+      if(this.#snapshot.server?.games.some(game=>game.gameId==='capture-globe.conquest.v1'&&game.clientCapabilities.includes(CAPTURE_CAPITAL_CAPABILITY)))maps.push(CAPTURE_CAPITAL_SUPPORT);
+      if(this.#snapshot.server?.games.some(game=>game.gameId==='capture-globe.conquest.v1'&&game.clientCapabilities.includes(CAPTURE_MARCH_CAPABILITY)))maps.push(CAPTURE_MARCH_SUPPORT);
       path += `${path.includes('?') ? '&' : '?'}supportedCaptureMaps=${maps.join(',')}`;
     }
     const response = await context.transport.request({ method, path, ...(body === undefined ? {} : { body }), ...(token ? { token } : {}) });
@@ -764,6 +822,11 @@ export class LanMultiplayerClient {
       this.#publish({ error: publicMessage(error) });
       throw error;
     }
+    if(gameId==='capture-globe.conquest.v1'&&record(settings)&&record(settings.customRules)&&settings.customRules.commanders===true&&!this.#snapshot.server?.games.some(game=>game.gameId===gameId&&game.clientCapabilities.includes(CAPTURE_COMMANDERS_CAPABILITY))){const error=new ClientError('game-update-required');this.#publish({error:publicMessage(error)});throw error;}
+    if(gameId==='capture-globe.conquest.v1'&&record(settings)&&record(settings.customRules)&&settings.customRules.classicSetup===true&&!this.#snapshot.server?.games.some(game=>game.gameId===gameId&&game.clientCapabilities.includes(CAPTURE_CLASSIC_SETUP_CAPABILITY))){const error=new ClientError('game-update-required');this.#publish({error:publicMessage(error)});throw error;}
+    if(gameId==='capture-globe.conquest.v1'&&record(settings)&&record(settings.customRules)&&settings.customRules.tacticalDeck===true&&!this.#snapshot.server?.games.some(game=>game.gameId===gameId&&game.clientCapabilities.includes(CAPTURE_TACTICAL_CAPABILITY))){const error=new ClientError('game-update-required');this.#publish({error:publicMessage(error)});throw error;}
+    if(gameId==='capture-globe.conquest.v1'&&record(settings)&&record(settings.customRules)&&settings.customRules.capitalCities===true&&!this.#snapshot.server?.games.some(game=>game.gameId===gameId&&game.clientCapabilities.includes(CAPTURE_CAPITAL_CAPABILITY))){const error=new ClientError('game-update-required');this.#publish({error:publicMessage(error)});throw error;}
+    if(gameId==='capture-globe.conquest.v1'&&record(settings)&&record(settings.customRules)&&settings.customRules.tacticalDeck===true&&!this.#snapshot.server?.games.some(game=>game.gameId===gameId&&game.clientCapabilities.includes(CAPTURE_MARCH_CAPABILITY))){const error=new ClientError('game-update-required');this.#publish({error:publicMessage(error)});throw error;}
     let value: unknown;
     try {
       value = await this.#raw(context, 'POST', '/v1/rooms', { gameId, settings }, true, () => this.#assertView(context, navigation, 'home'));
@@ -984,7 +1047,9 @@ export class LanMultiplayerClient {
       this.#publish({ pending: reconciling, notice: body.status === 'accepted' ? (pending.commandType === 'game.action' ? 'Move confirmed.' : pending.commandType==='match.lifecycle'?'Match decision confirmed.':'Computer work confirmed.') : 'The server refused that request. Restoring the current match.' });
       const rejectionNotice = body.status !== 'rejected' ? undefined : body.gameCode === 'state-limit-reached' || body.reason === 'state-limit-reached'
         ? 'This move exceeds the game’s safe troop or turn limit. Try a smaller move or start a new game.'
-        : 'The server refused that request. The current match has been restored.';
+        : body.gameCode==='initial-setup-in-progress'||body.reason==='initial-setup-in-progress'
+          ? 'Finish territory selection and starting troop placement before resigning. You can leave this screen and resume later.'
+          : 'The server refused that request. The current match has been restored.';
       await this.#reconcile(context, navigation, pending.matchId, { commandId: pending.commandId, minimumRevision, notice: rejectionNotice });
     } catch (error) {
       try { this.#assertView(context, navigation, 'match', pending.matchId); } catch { return; }

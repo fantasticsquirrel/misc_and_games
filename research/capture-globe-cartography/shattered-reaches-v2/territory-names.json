@@ -1,0 +1,360 @@
+{
+  "mapId": "shattered-reaches-v2",
+  "policy": "Distinct easy-to-read territory names; two or three familiar syllables where possible. Preserve original region names. Pronunciations are intended English readings, not claims about the generated fantasy language.",
+  "territories": [
+    {
+      "id": "1",
+      "originalName": "Kinevenia",
+      "name": "Kinvale",
+      "pronunciation": "KIN-vayl"
+    },
+    {
+      "id": "2",
+      "originalName": "Lostia",
+      "name": "Lostmere",
+      "pronunciation": "LOST-meer"
+    },
+    {
+      "id": "3",
+      "originalName": "Milia",
+      "name": "Millhaven",
+      "pronunciation": "MIL-hay-vun"
+    },
+    {
+      "id": "4",
+      "originalName": "Soleshilia",
+      "name": "Solhaven",
+      "pronunciation": "SOL-hay-vun"
+    },
+    {
+      "id": "5",
+      "originalName": "Numesjar A",
+      "name": "Numevale",
+      "pronunciation": "NOOM-vayl"
+    },
+    {
+      "id": "6",
+      "originalName": "Engen A",
+      "name": "Emberfall",
+      "pronunciation": "EM-ber-fawl"
+    },
+    {
+      "id": "7",
+      "originalName": "Tutburia",
+      "name": "Tidewatch",
+      "pronunciation": "TYDE-watch"
+    },
+    {
+      "id": "8",
+      "originalName": "Ithexand A",
+      "name": "Ithwell",
+      "pronunciation": "ITH-wel"
+    },
+    {
+      "id": "9",
+      "originalName": "Tolocolia A",
+      "name": "Tolmere",
+      "pronunciation": "TOL-meer"
+    },
+    {
+      "id": "10",
+      "originalName": "Orsvogland",
+      "name": "Orswick",
+      "pronunciation": "ORZ-wik"
+    },
+    {
+      "id": "11",
+      "originalName": "Cudland",
+      "name": "Cudwell",
+      "pronunciation": "KUD-wel"
+    },
+    {
+      "id": "12",
+      "originalName": "Feltonlia",
+      "name": "Felton",
+      "pronunciation": "FEL-tun"
+    },
+    {
+      "id": "13",
+      "originalName": "Cantania",
+      "name": "Cantan",
+      "pronunciation": "KAN-tan"
+    },
+    {
+      "id": "14",
+      "originalName": "Flostia",
+      "name": "Flora Bay",
+      "pronunciation": "FLOR-uh bay"
+    },
+    {
+      "id": "15",
+      "originalName": "Leikave A",
+      "name": "Lakevale",
+      "pronunciation": "LAYK-vayl"
+    },
+    {
+      "id": "16",
+      "originalName": "Dunsia",
+      "name": "Dunridge",
+      "pronunciation": "DUN-rij"
+    },
+    {
+      "id": "17",
+      "originalName": "Causteria A",
+      "name": "Causton",
+      "pronunciation": "KAW-stun"
+    },
+    {
+      "id": "18",
+      "originalName": "Stotesia",
+      "name": "Stonebay",
+      "pronunciation": "STONE-bay"
+    },
+    {
+      "id": "19",
+      "originalName": "Gourcytos A",
+      "name": "Gourwick",
+      "pronunciation": "GOR-wik"
+    },
+    {
+      "id": "20",
+      "originalName": "Holkesvi",
+      "name": "Hollowfen",
+      "pronunciation": "HOL-oh-fen"
+    },
+    {
+      "id": "21",
+      "originalName": "Mekurduria A",
+      "name": "Mekura",
+      "pronunciation": "meh-KOOR-uh"
+    },
+    {
+      "id": "22",
+      "originalName": "Mitia",
+      "name": "Mithaven",
+      "pronunciation": "MITH-hay-vun"
+    },
+    {
+      "id": "23",
+      "originalName": "Newbolia",
+      "name": "Newbrook",
+      "pronunciation": "NOO-brook"
+    },
+    {
+      "id": "24",
+      "originalName": "Aringham",
+      "name": "Arinford",
+      "pronunciation": "AIR-in-ford"
+    },
+    {
+      "id": "25",
+      "originalName": "Tarporlia",
+      "name": "Tarrow",
+      "pronunciation": "TAR-oh"
+    },
+    {
+      "id": "26",
+      "originalName": "Hwacheon",
+      "name": "Havenwood",
+      "pronunciation": "HAY-vun-wood"
+    },
+    {
+      "id": "27",
+      "originalName": "Nunovegasia",
+      "name": "Nunora",
+      "pronunciation": "noo-NOR-uh"
+    },
+    {
+      "id": "28",
+      "originalName": "Knutsland",
+      "name": "Kestrel Isle",
+      "pronunciation": "KES-trul yle"
+    },
+    {
+      "id": "29",
+      "originalName": "Coclesia",
+      "name": "Coralreach",
+      "pronunciation": "KOR-ul-reech"
+    },
+    {
+      "id": "30",
+      "originalName": "Cytheia",
+      "name": "Cyther Bay",
+      "pronunciation": "SY-thur bay"
+    },
+    {
+      "id": "31",
+      "originalName": "Towcesland",
+      "name": "Towerfen",
+      "pronunciation": "TOW-er-fen"
+    },
+    {
+      "id": "32",
+      "originalName": "Modetia",
+      "name": "Morrow",
+      "pronunciation": "MOR-oh"
+    },
+    {
+      "id": "33",
+      "originalName": "Ivik",
+      "name": "Ivendale",
+      "pronunciation": "EYE-ven-dayl"
+    },
+    {
+      "id": "34",
+      "originalName": "Bruga",
+      "name": "Brugate",
+      "pronunciation": "BROO-gayt"
+    },
+    {
+      "id": "35",
+      "originalName": "Tjarholtia",
+      "name": "Jarlowe",
+      "pronunciation": "JAR-loh"
+    },
+    {
+      "id": "36",
+      "originalName": "Santia",
+      "name": "Sandmere",
+      "pronunciation": "SAND-meer"
+    },
+    {
+      "id": "37",
+      "originalName": "Numesjar B",
+      "name": "Bracken",
+      "pronunciation": "BRAK-un"
+    },
+    {
+      "id": "38",
+      "originalName": "Engen B",
+      "name": "Englen",
+      "pronunciation": "ENG-len"
+    },
+    {
+      "id": "39",
+      "originalName": "Ithexand B",
+      "name": "Thornfield",
+      "pronunciation": "THORN-feeld"
+    },
+    {
+      "id": "40",
+      "originalName": "Ithexand C",
+      "name": "Westhaven",
+      "pronunciation": "WEST-hay-vun"
+    },
+    {
+      "id": "41",
+      "originalName": "Ithexand D",
+      "name": "Oakmere",
+      "pronunciation": "OAK-meer"
+    },
+    {
+      "id": "42",
+      "originalName": "Tolocolia B",
+      "name": "Foxhollow",
+      "pronunciation": "FOKS-hol-oh"
+    },
+    {
+      "id": "43",
+      "originalName": "Tolocolia C",
+      "name": "Cloverden",
+      "pronunciation": "KLOH-ver-den"
+    },
+    {
+      "id": "44",
+      "originalName": "Leikave B",
+      "name": "Larkspur",
+      "pronunciation": "LARK-spur"
+    },
+    {
+      "id": "45",
+      "originalName": "Causteria B",
+      "name": "Alderwick",
+      "pronunciation": "AWL-der-wik"
+    },
+    {
+      "id": "46",
+      "originalName": "Causteria C",
+      "name": "Roseward",
+      "pronunciation": "ROHZ-ward"
+    },
+    {
+      "id": "47",
+      "originalName": "Gourcytos B",
+      "name": "Glenmoor",
+      "pronunciation": "GLEN-moor"
+    },
+    {
+      "id": "48",
+      "originalName": "Mekurduria B",
+      "name": "Kurdale",
+      "pronunciation": "KUR-dayl"
+    },
+    {
+      "id": "49",
+      "originalName": "Mekurduria C",
+      "name": "Ravenholt",
+      "pronunciation": "RAY-ven-holt"
+    },
+    {
+      "id": "50",
+      "originalName": "Mekurduria D",
+      "name": "Birchfell",
+      "pronunciation": "BERCH-fel"
+    },
+    {
+      "id": "51",
+      "originalName": "Gourcytos A North",
+      "name": "Gullford",
+      "pronunciation": "GUL-ford"
+    },
+    {
+      "id": "52",
+      "originalName": "Ithexand C North",
+      "name": "Highmeadow",
+      "pronunciation": "HYE-med-oh"
+    },
+    {
+      "id": "53",
+      "originalName": "Northwest Isles",
+      "name": "Whisper Isles",
+      "pronunciation": "WIS-per ylz"
+    },
+    {
+      "id": "54",
+      "originalName": "Northern Chain",
+      "name": "Frostchain",
+      "pronunciation": "FROST-chayn"
+    },
+    {
+      "id": "55",
+      "originalName": "Midsea Isle",
+      "name": "Pearl Isle",
+      "pronunciation": "PERL yle"
+    },
+    {
+      "id": "56",
+      "originalName": "Western Keys",
+      "name": "Driftwood Keys",
+      "pronunciation": "DRIFT-wood keez"
+    },
+    {
+      "id": "57",
+      "originalName": "Southwest Isle",
+      "name": "Sable Isle",
+      "pronunciation": "SAY-bul yle"
+    },
+    {
+      "id": "58",
+      "originalName": "Southern Sliver",
+      "name": "Silverhook",
+      "pronunciation": "SIL-ver-hook"
+    },
+    {
+      "id": "59",
+      "originalName": "Engen North",
+      "name": "Eaglecrest",
+      "pronunciation": "EE-gul-krest"
+    }
+  ]
+}

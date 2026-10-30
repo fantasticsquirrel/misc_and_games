@@ -24,6 +24,12 @@ Optional [Android hosting](docs/android-hosting.md) shares the Ubuntu server's g
 - Switching a mode pauses the current game. Cancel keeps the paused run; Start new game resets it. Best scores are independent by mode (and by Snake pace); legacy Snake mode records map to Easy, while generic Polygon Panic records map to Arcade. Mode dialogs may scroll, gameplay never does.
 - All seven games save locally on accepted actions or ongoing checkpoints and on lifecycle/exit boundaries. LAN play and restored computer matches wait for explicit Resume. An abrupt OS kill can restore only the last durable checkpoint, not an unsent final frame. The Polygon Panic debug sandbox never replaces the saved normal run. Offline modes run entirely on the tablet; optional Chess/Checkers/Capture LAN play uses the separately installed household server and does not require internet matchmaking. A save failure shows a warning and a retry button without preventing play.
 
+## Capture map appearance
+
+Open **Map style** in the match menu (or portrait turn controls) to choose **Classic**, **Coastal Atlas**, or **Night Command**. Classic remains the default. Coastal Atlas uses light water, soft coast outlines and circular troop counters; Night Command uses dark water, high-contrast labels and hexagonal troop counters. Detailed zoomed troop figures, commanders, fortresses and capital markers remain visible.
+
+The choice is saved on this device and applies to offline, LAN and spectator maps. It is a display preference, not a custom game rule or shared room setting: it never changes territory geometry, connections, bonuses, saves, or other devices' views. Loading/saving errors are shown with retry rather than silently overwriting the stored preference. These source changes require a new APK; this documentation does not announce a packaged release.
+
 ## Optional household LAN server
 
 For **Ubuntu 24.04 amd64 desktop**, use the [graphical Ubuntu host installer](docs/multiplayer/UBUNTU-HOST.md): open the current `.deb`, install it, then open **Little Game Hub Host Setup** to review and set up or update the server. No source build or terminal is needed in the normal desktop flow. Administrator approval and deliberate phone pairing remain required.

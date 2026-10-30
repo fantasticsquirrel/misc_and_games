@@ -1,9 +1,10 @@
 import React from 'react';
-import {Pressable,StyleSheet,View} from 'react-native';
+import {Pressable,StyleSheet,View,Text} from 'react-native';
 
 const PIPS:Readonly<Record<number,readonly number[]>>={1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
-/** Original, resolution-independent die artwork. A face is always an actual 1–6 value. */
+/** Original, resolution-independent die artwork. Commander and fortress totals may reach 8. */
 export function CaptureDie({face,attacker=false,size=26}:{face:number;attacker?:boolean;size?:number}){
+  if(face===7||face===8)return <View testID={`capture-die-${attacker?'attacker':'defender'}-${face}`} accessible={false} style={[styles.die,{width:size,height:size,alignItems:'center',justifyContent:'center',borderRadius:size*.18,backgroundColor:attacker?'#ad282d':'#fffaf0'}]}><Text style={{fontWeight:'900',fontSize:size*.52,color:attacker?'#fffaf0':'#172b26'}}>{face}</Text></View>;
   if(!PIPS[face])return null;
   return <View testID={`capture-die-${attacker?'attacker':'defender'}-${face}`} accessible={false} style={[styles.die,{width:size,height:size,borderRadius:size*.18,backgroundColor:attacker?'#ad282d':'#fffaf0',borderColor:attacker?'#ffd3cf':'#25332f'}]}>
     {Array.from({length:9},(_,index)=><View key={index} testID={PIPS[face]!.includes(index)?'capture-die-pip':undefined} style={{position:'absolute',width:size*.14,height:size*.14,borderRadius:size*.07,left:size*(.19+(index%3)*.24),top:size*(.19+Math.floor(index/3)*.24),backgroundColor:PIPS[face]!.includes(index)?attacker?'#fffaf0':'#172b26':'transparent'}}/>)}

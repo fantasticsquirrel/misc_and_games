@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {CAPTURE_PRESETS_KEY} from '../games/capture-globe/captureRulePresetStorage';
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { LanMultiplayerClient, SUPPORTED_GAMES, createMemoryVault, type RequestTransport, type RoomView, type SupportedGameId, type MatchView } from '@little-game-hub/multiplayer-client';
@@ -184,12 +186,32 @@ test('new LAN room explicitly defaults to classic Earth rather than the legacy o
   expect(view.queryByRole('button',{name:'Archipelagos'})).toBeNull();
   expect(view.queryByRole('button',{name:'Meridian Reach'})).toBeNull();
   expect(view.getByRole('button',{name:'Shattered Reaches'})).toBeTruthy();
+  await waitFor(()=>expect(view.getByRole('button',{name:'Create Capture the Globe room'})).toBeEnabled());
   fireEvent.press(view.getByRole('button',{name:'Create Capture the Globe room'}));
   await waitFor(()=>expect(createRoom).toHaveBeenCalledWith({mapId:'earth-classic-v1'}));
   fireEvent.press(view.getByRole('button',{name:'Shattered Reaches'}));
+  await waitFor(()=>expect(view.getByRole('button',{name:'Create Capture the Globe room'})).toBeEnabled());
   fireEvent.press(view.getByRole('button',{name:'Create Capture the Globe room'}));
   await waitFor(()=>expect(createRoom).toHaveBeenLastCalledWith({mapId:'shattered-reaches-v2'}));
-  view.unmount();client.changeServer();
+  expect(view.getByLabelText('Commanders').props.value).toBe(false);
+  fireEvent(view.getByLabelText('Commanders'),'valueChange',true);
+  await waitFor(()=>expect(view.getByRole('button',{name:'Create Capture the Globe room'})).toBeEnabled());
+  fireEvent.press(view.getByRole('button',{name:'Create Capture the Globe room'}));
+  await waitFor(()=>expect(createRoom).toHaveBeenLastCalledWith({mapId:'shattered-reaches-v2',customRules:{commanders:true}}));
+  await waitFor(()=>expect(view.getByLabelText('Commanders').props.value).toBe(false));
+  fireEvent(view.getByLabelText('Classic setup'),'valueChange',true);
+  await waitFor(()=>expect(view.getByRole('button',{name:'Create Capture the Globe room'})).toBeEnabled());
+  fireEvent.press(view.getByRole('button',{name:'Create Capture the Globe room'}));
+  await waitFor(()=>expect(createRoom).toHaveBeenLastCalledWith({mapId:'shattered-reaches-v2',customRules:{commanders:false,classicSetup:true}}));
+  await waitFor(()=>expect(view.getByLabelText('Classic setup').props.value).toBe(false));
+  view.unmount();
+  const read=jest.spyOn(AsyncStorage,'getItem');read.mockImplementation(async key=>key===CAPTURE_PRESETS_KEY?JSON.stringify({version:1,defaultId:'family',presets:[{id:'family',name:'Family',rules:{commanders:true,classicSetup:true,tacticalDeck:true,capitalCities:true}}]}):null);
+  const reopened=render(<LocalNetworkScreen client={client} gameId="capture-globe.conquest.v1" onClose={jest.fn()}/>);
+  await waitFor(()=>expect(reopened.getByRole('button',{name:'Create Capture the Globe room'})).toBeEnabled());
+  expect(reopened.getByRole('switch',{name:'Capital cities'}).props.value).toBe(true);
+  fireEvent.press(reopened.getByRole('button',{name:'Create Capture the Globe room'}));
+  await waitFor(()=>expect(createRoom).toHaveBeenLastCalledWith({mapId:'earth-classic-v1',customRules:{commanders:true,capitalCities:true,tacticalDeck:true,classicSetup:true}}));
+  reopened.unmount();read.mockRestore();client.changeServer();
 });
 
 

@@ -1804,5 +1804,11 @@
       "rationale": "Exact original state name with the greatest land-cell presence inside this approved region; ties would use the lowest original state ID."
     }
   ],
-  "displayGeometryPolicy": "Optional displayGeometry stitches exact original cell-edge boundaries per territory, cancels paired reverse interior edges only, preserves every remaining vertex and hole, and applies no smoothing or simplification. Authoritative geometry remains unchanged for hit testing."
+  "displayGeometryPolicy": "Optional displayGeometry stitches exact original cell-edge boundaries per territory, cancels paired reverse interior edges only, preserves every remaining vertex and hole, and applies no smoothing or simplification. Authoritative geometry remains unchanged for hit testing.",
+  "presentationRefinement": {
+    "territoryNames": "territory-names.json",
+    "labelAnchors": "label-anchor-audit.json",
+    "generator": "scripts/refine-shattered-labels.py",
+    "policy": "Names and optional labelCenter/labelClearance are presentation overlays; original geographic source, routing centers, IDs, regions, bonuses and all graph edges remain unchanged."
+  }
 }

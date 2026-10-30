@@ -4,8 +4,8 @@ import {DialogCloseButton} from '../../components/board-games/DialogCloseButton'
 import { Button, colors, styles as uiStyles } from '../../components/ui';
 
 /** Android Capture dialogs stay in the Activity window so blur remains observable. */
-export function CaptureInWindowDialog({title,onClose,onBack,children,closeLabel='Close',dismissible=true,compact=false}: {
-  title:string;onClose:()=>void;onBack?:()=>void;children:React.ReactNode;closeLabel?:string;dismissible?:boolean;compact?:boolean;closeIcon?:boolean;
+export function CaptureInWindowDialog({title,onClose,onBack,children,closeLabel='Close',hideCloseButton=false,dismissible=true,compact=false}: {
+  title:string;onClose:()=>void;onBack?:()=>void;children:React.ReactNode;closeLabel?:string;hideCloseButton?:boolean;dismissible?:boolean;compact?:boolean;closeIcon?:boolean;
 }) {
   const current=useRef({onClose,onBack,dismissible});current.current={onClose,onBack,dismissible};
   const heading=useRef<Text|null>(null),focused=useRef(false);
@@ -30,12 +30,12 @@ export function CaptureInWindowDialog({title,onClose,onBack,children,closeLabel=
     <View testID="capture-private-dialog" accessibilityViewIsModal onAccessibilityEscape={()=>{if(dismissible)onClose();}} style={styles.dialog}>
       <View testID="capture-dialog-header" style={[styles.header,compact&&{paddingLeft:8}]}>
         <Text ref={heading} testID="capture-private-heading" accessibilityRole="header" onLayout={focusHeading} style={[uiStyles.copy,styles.heading,compact&&{fontSize:18,lineHeight:24}]}>{title}</Text>
-        {dismissible&&<DialogCloseButton label={closeLabel} onPress={onClose}/>}
+        {dismissible&&!hideCloseButton&&<DialogCloseButton label={closeLabel} onPress={onClose}/>}
       </View>
       <ScrollView testID="capture-private-scroll" style={{flexGrow:0,flexShrink:1,minHeight:0}} contentContainerStyle={[styles.content,compact&&{padding:8,gap:8}]} showsVerticalScrollIndicator>
         {children}
       </ScrollView>
-      {!dismissible&&<View testID="capture-dialog-footer" style={[styles.footer,compact&&{padding:6}]}><Button label={closeLabel} secondary onPress={onClose}/></View>}
+      {!hideCloseButton&&!dismissible&&<View testID="capture-dialog-footer" style={[styles.footer,compact&&{padding:6}]}><Button label={closeLabel} secondary onPress={onClose}/></View>}
     </View>
   </View>;
 }

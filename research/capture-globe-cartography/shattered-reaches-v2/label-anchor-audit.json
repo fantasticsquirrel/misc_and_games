@@ -1,0 +1,891 @@
+{
+  "method": "Largest stitched land polygon; maximum interior boundary clearance; holes excluded.",
+  "precisionMapUnits": 0.05,
+  "territories": [
+    {
+      "id": "1",
+      "name": "Kinvale",
+      "originalCenter": {
+        "x": 774.0067340067341,
+        "y": 342.8819973718791
+      },
+      "labelCenter": {
+        "x": 768.40146,
+        "y": 339.965412
+      },
+      "labelClearance": 9.719842,
+      "polygonIndex": 0,
+      "polygonArea": 1226.025368
+    },
+    {
+      "id": "2",
+      "name": "Lostmere",
+      "originalCenter": {
+        "x": 559.074074074074,
+        "y": 532.3038107752957
+      },
+      "labelCenter": {
+        "x": 551.788927,
+        "y": 534.844148
+      },
+      "labelClearance": 5.389379,
+      "polygonIndex": 0,
+      "polygonArea": 420.302604
+    },
+    {
+      "id": "3",
+      "name": "Millhaven",
+      "originalCenter": {
+        "x": 831.456228956229,
+        "y": 391.93613666228646
+      },
+      "labelCenter": {
+        "x": 849.499682,
+        "y": 389.750001
+      },
+      "labelClearance": 14.237142,
+      "polygonIndex": 0,
+      "polygonArea": 1207.402995
+    },
+    {
+      "id": "4",
+      "name": "Solhaven",
+      "originalCenter": {
+        "x": 763.1902356902357,
+        "y": 440.40367936925094
+      },
+      "labelCenter": {
+        "x": 777.031034,
+        "y": 414.581395
+      },
+      "labelClearance": 28.445636,
+      "polygonIndex": 0,
+      "polygonArea": 5277.612114
+    },
+    {
+      "id": "5",
+      "name": "Numevale",
+      "originalCenter": {
+        "x": 580.892255892256,
+        "y": 530.0714848883049
+      },
+      "labelCenter": {
+        "x": 595.208978,
+        "y": 507.428287
+      },
+      "labelClearance": 17.752938,
+      "polygonIndex": 0,
+      "polygonArea": 2511.999092
+    },
+    {
+      "id": "6",
+      "name": "Emberfall",
+      "originalCenter": {
+        "x": 604.3939393939394,
+        "y": 291.9214191852825
+      },
+      "labelCenter": {
+        "x": 604.24976,
+        "y": 288.7828
+      },
+      "labelClearance": 16.990877,
+      "polygonIndex": 0,
+      "polygonArea": 3047.44406
+    },
+    {
+      "id": "7",
+      "name": "Tidewatch",
+      "originalCenter": {
+        "x": 918.5101010101012,
+        "y": 388.6202365308804
+      },
+      "labelCenter": {
+        "x": 908.223816,
+        "y": 386.136428
+      },
+      "labelClearance": 9.661758,
+      "polygonIndex": 0,
+      "polygonArea": 486.892663
+    },
+    {
+      "id": "8",
+      "name": "Ithwell",
+      "originalCenter": {
+        "x": 597.7356902356903,
+        "y": 403.74139290407356
+      },
+      "labelCenter": {
+        "x": 603.891187,
+        "y": 379.816908
+      },
+      "labelClearance": 19.243116,
+      "polygonIndex": 0,
+      "polygonArea": 2959.62952
+    },
+    {
+      "id": "9",
+      "name": "Tolmere",
+      "originalCenter": {
+        "x": 362.54208754208753,
+        "y": 215.7779237844941
+      },
+      "labelCenter": {
+        "x": 348.10837,
+        "y": 224.759029
+      },
+      "labelClearance": 25.733208,
+      "polygonIndex": 0,
+      "polygonArea": 5645.650515
+    },
+    {
+      "id": "10",
+      "name": "Orswick",
+      "originalCenter": {
+        "x": 820.2777777777778,
+        "y": 273.826544021025
+      },
+      "labelCenter": {
+        "x": 821.859741,
+        "y": 245.569459
+      },
+      "labelClearance": 25.973696,
+      "polygonIndex": 0,
+      "polygonArea": 6375.043336
+    },
+    {
+      "id": "11",
+      "name": "Cudwell",
+      "originalCenter": {
+        "x": 857.996632996633,
+        "y": 251.2833114323259
+      },
+      "labelCenter": {
+        "x": 843.552329,
+        "y": 293.785553
+      },
+      "labelClearance": 23.492092,
+      "polygonIndex": 0,
+      "polygonArea": 4332.197932
+    },
+    {
+      "id": "12",
+      "name": "Felton",
+      "originalCenter": {
+        "x": 772.7188552188553,
+        "y": 470.996320630749
+      },
+      "labelCenter": {
+        "x": 814.593477,
+        "y": 444.958262
+      },
+      "labelClearance": 15.060536,
+      "polygonIndex": 0,
+      "polygonArea": 2366.584052
+    },
+    {
+      "id": "13",
+      "name": "Cantan",
+      "originalCenter": {
+        "x": 179.52861952861954,
+        "y": 214.5884362680683
+      },
+      "labelCenter": {
+        "x": 170.655342,
+        "y": 185.898688
+      },
+      "labelClearance": 22.089898,
+      "polygonIndex": 0,
+      "polygonArea": 4229.078752
+    },
+    {
+      "id": "14",
+      "name": "Flora Bay",
+      "originalCenter": {
+        "x": 763.6279461279462,
+        "y": 221.19579500657028
+      },
+      "labelCenter": {
+        "x": 782.808073,
+        "y": 193.158641
+      },
+      "labelClearance": 21.084213,
+      "polygonIndex": 0,
+      "polygonArea": 3216.999435
+    },
+    {
+      "id": "15",
+      "name": "Lakevale",
+      "originalCenter": {
+        "x": 721.9696969696971,
+        "y": 214.9957950065703
+      },
+      "labelCenter": {
+        "x": 716.619045,
+        "y": 249.338222
+      },
+      "labelClearance": 27.997358,
+      "polygonIndex": 0,
+      "polygonArea": 5519.559075
+    },
+    {
+      "id": "16",
+      "name": "Dunridge",
+      "originalCenter": {
+        "x": 784.0488215488216,
+        "y": 337.5618922470433
+      },
+      "labelCenter": {
+        "x": 790.16953,
+        "y": 331.293519
+      },
+      "labelClearance": 7.123833,
+      "polygonIndex": 0,
+      "polygonArea": 362.281863
+    },
+    {
+      "id": "17",
+      "name": "Causton",
+      "originalCenter": {
+        "x": 628.8299663299663,
+        "y": 376.5705650459921
+      },
+      "labelCenter": {
+        "x": 655.289181,
+        "y": 348.468312
+      },
+      "labelClearance": 30.171881,
+      "polygonIndex": 0,
+      "polygonArea": 8013.010423
+    },
+    {
+      "id": "18",
+      "name": "Stonebay",
+      "originalCenter": {
+        "x": 916.9612794612794,
+        "y": 397.33771353482257
+      },
+      "labelCenter": {
+        "x": 935.734629,
+        "y": 399.135864
+      },
+      "labelClearance": 13.382196,
+      "polygonIndex": 0,
+      "polygonArea": 1970.787933
+    },
+    {
+      "id": "19",
+      "name": "Gourwick",
+      "originalCenter": {
+        "x": 434.1582491582492,
+        "y": 438.6601839684625
+      },
+      "labelCenter": {
+        "x": 464.3138,
+        "y": 408.781803
+      },
+      "labelClearance": 21.239992,
+      "polygonIndex": 0,
+      "polygonArea": 2877.257589
+    },
+    {
+      "id": "20",
+      "name": "Hollowfen",
+      "originalCenter": {
+        "x": 902.3063973063975,
+        "y": 184.557950065703
+      },
+      "labelCenter": {
+        "x": 898.427272,
+        "y": 194.899645
+      },
+      "labelClearance": 21.142744,
+      "polygonIndex": 0,
+      "polygonArea": 4498.77911
+    },
+    {
+      "id": "21",
+      "name": "Mekura",
+      "originalCenter": {
+        "x": 497.2390572390573,
+        "y": 306.39894875164254
+      },
+      "labelCenter": {
+        "x": 483.274084,
+        "y": 285.069124
+      },
+      "labelClearance": 30.262678,
+      "polygonIndex": 0,
+      "polygonArea": 7553.493507
+    },
+    {
+      "id": "22",
+      "name": "Mithaven",
+      "originalCenter": {
+        "x": 311.3720538720539,
+        "y": 210.36005256241785
+      },
+      "labelCenter": {
+        "x": 322.323394,
+        "y": 200.512241
+      },
+      "labelClearance": 4.167675,
+      "polygonIndex": 0,
+      "polygonArea": 232.746464
+    },
+    {
+      "id": "23",
+      "name": "Newbrook",
+      "originalCenter": {
+        "x": 778.2828282828284,
+        "y": 377.6948751642575
+      },
+      "labelCenter": {
+        "x": 804.261212,
+        "y": 365.584746
+      },
+      "labelClearance": 23.758808,
+      "polygonIndex": 0,
+      "polygonArea": 3433.797532
+    },
+    {
+      "id": "24",
+      "name": "Arinford",
+      "originalCenter": {
+        "x": 853.8468013468014,
+        "y": 361.25387647831803
+      },
+      "labelCenter": {
+        "x": 862.987668,
+        "y": 364.071703
+      },
+      "labelClearance": 7.860266,
+      "polygonIndex": 0,
+      "polygonArea": 539.914355
+    },
+    {
+      "id": "25",
+      "name": "Tarrow",
+      "originalCenter": {
+        "x": 827.8703703703704,
+        "y": 399.65965834428386
+      },
+      "labelCenter": {
+        "x": 822.621394,
+        "y": 407.20375
+      },
+      "labelClearance": 13.268002,
+      "polygonIndex": 0,
+      "polygonArea": 853.207759
+    },
+    {
+      "id": "26",
+      "name": "Havenwood",
+      "originalCenter": {
+        "x": 431.2878787878788,
+        "y": 343.44415243101184
+      },
+      "labelCenter": {
+        "x": 426.936783,
+        "y": 343.465727
+      },
+      "labelClearance": 8.453648,
+      "polygonIndex": 0,
+      "polygonArea": 952.492602
+    },
+    {
+      "id": "27",
+      "name": "Nunora",
+      "originalCenter": {
+        "x": 627.946127946128,
+        "y": 407.04099868593954
+      },
+      "labelCenter": {
+        "x": 629.430241,
+        "y": 407.688113
+      },
+      "labelClearance": 11.45546,
+      "polygonIndex": 0,
+      "polygonArea": 778.578662
+    },
+    {
+      "id": "28",
+      "name": "Kestrel Isle",
+      "originalCenter": {
+        "x": 873.2996632996634,
+        "y": 429.77161629434954
+      },
+      "labelCenter": {
+        "x": 881.788441,
+        "y": 439.346808
+      },
+      "labelClearance": 12.330812,
+      "polygonIndex": 0,
+      "polygonArea": 1091.338326
+    },
+    {
+      "id": "29",
+      "name": "Coralreach",
+      "originalCenter": {
+        "x": 918.8047138047139,
+        "y": 409.79474375821286
+      },
+      "labelCenter": {
+        "x": 915.476879,
+        "y": 427.848105
+      },
+      "labelClearance": 11.536521,
+      "polygonIndex": 0,
+      "polygonArea": 1405.627251
+    },
+    {
+      "id": "30",
+      "name": "Cyther Bay",
+      "originalCenter": {
+        "x": 339.90740740740745,
+        "y": 460.7716162943495
+      },
+      "labelCenter": {
+        "x": 361.273708,
+        "y": 451.64414
+      },
+      "labelClearance": 9.913022,
+      "polygonIndex": 0,
+      "polygonArea": 996.401478
+    },
+    {
+      "id": "31",
+      "name": "Towerfen",
+      "originalCenter": {
+        "x": 772.3232323232323,
+        "y": 458.71852825229956
+      },
+      "labelCenter": {
+        "x": 760.645932,
+        "y": 464.10567
+      },
+      "labelClearance": 8.432432,
+      "polygonIndex": 0,
+      "polygonArea": 505.465272
+    },
+    {
+      "id": "32",
+      "name": "Morrow",
+      "originalCenter": {
+        "x": 598.1144781144781,
+        "y": 435.15689881734556
+      },
+      "labelCenter": {
+        "x": 559.402491,
+        "y": 505.202147
+      },
+      "labelClearance": 16.662429,
+      "polygonIndex": 0,
+      "polygonArea": 4998.056477
+    },
+    {
+      "id": "33",
+      "name": "Ivendale",
+      "originalCenter": {
+        "x": 364.6801346801347,
+        "y": 83.52483574244414
+      },
+      "labelCenter": {
+        "x": 381.00693,
+        "y": 106.438274
+      },
+      "labelClearance": 10.010621,
+      "polygonIndex": 1,
+      "polygonArea": 886.92307
+    },
+    {
+      "id": "34",
+      "name": "Brugate",
+      "originalCenter": {
+        "x": 780.3451178451179,
+        "y": 129.94743758212877
+      },
+      "labelCenter": {
+        "x": 790.272681,
+        "y": 125.499403
+      },
+      "labelClearance": 17.519153,
+      "polygonIndex": 0,
+      "polygonArea": 2735.897737
+    },
+    {
+      "id": "35",
+      "name": "Jarlowe",
+      "originalCenter": {
+        "x": 747.1212121212122,
+        "y": 192.39553219448095
+      },
+      "labelCenter": {
+        "x": 738.400787,
+        "y": 153.548878
+      },
+      "labelClearance": 31.01008,
+      "polygonIndex": 0,
+      "polygonArea": 5730.737502
+    },
+    {
+      "id": "36",
+      "name": "Sandmere",
+      "originalCenter": {
+        "x": 198.98989898989902,
+        "y": 182.41524310118265
+      },
+      "labelCenter": {
+        "x": 203.107967,
+        "y": 182.466659
+      },
+      "labelClearance": 4.563173,
+      "polygonIndex": 0,
+      "polygonArea": 106.579098
+    },
+    {
+      "id": "37",
+      "name": "Bracken",
+      "originalCenter": {
+        "x": 605.0589225589225,
+        "y": 420.2068331143232
+      },
+      "labelCenter": {
+        "x": 609.99862,
+        "y": 462.880371
+      },
+      "labelClearance": 15.789178,
+      "polygonIndex": 0,
+      "polygonArea": 3339.739345
+    },
+    {
+      "id": "38",
+      "name": "Englen",
+      "originalCenter": {
+        "x": 636.1111111111112,
+        "y": 186.40735873850198
+      },
+      "labelCenter": {
+        "x": 638.76397,
+        "y": 200.300215
+      },
+      "labelClearance": 17.100417,
+      "polygonIndex": 0,
+      "polygonArea": 3403.236604
+    },
+    {
+      "id": "39",
+      "name": "Thornfield",
+      "originalCenter": {
+        "x": 466.05218855218857,
+        "y": 436.23232588699085
+      },
+      "labelCenter": {
+        "x": 481.961327,
+        "y": 466.929777
+      },
+      "labelClearance": 31.542469,
+      "polygonIndex": 0,
+      "polygonArea": 5485.632753
+    },
+    {
+      "id": "40",
+      "name": "Westhaven",
+      "originalCenter": {
+        "x": 510.496632996633,
+        "y": 414.7237844940867
+      },
+      "labelCenter": {
+        "x": 524.478003,
+        "y": 416.993654
+      },
+      "labelClearance": 20.458042,
+      "polygonIndex": 0,
+      "polygonArea": 2879.850164
+    },
+    {
+      "id": "41",
+      "name": "Oakmere",
+      "originalCenter": {
+        "x": 572.6767676767678,
+        "y": 434.5214191852825
+      },
+      "labelCenter": {
+        "x": 572.306514,
+        "y": 421.299366
+      },
+      "labelClearance": 14.487527,
+      "polygonIndex": 0,
+      "polygonArea": 1825.360238
+    },
+    {
+      "id": "42",
+      "name": "Foxhollow",
+      "originalCenter": {
+        "x": 222.07070707070707,
+        "y": 231.12720105124833
+      },
+      "labelCenter": {
+        "x": 224.752206,
+        "y": 225.843198
+      },
+      "labelClearance": 12.832765,
+      "polygonIndex": 0,
+      "polygonArea": 1661.339666
+    },
+    {
+      "id": "43",
+      "name": "Cloverden",
+      "originalCenter": {
+        "x": 267.72727272727275,
+        "y": 260.807358738502
+      },
+      "labelCenter": {
+        "x": 263.295869,
+        "y": 256.842355
+      },
+      "labelClearance": 22.672313,
+      "polygonIndex": 0,
+      "polygonArea": 3887.526519
+    },
+    {
+      "id": "44",
+      "name": "Larkspur",
+      "originalCenter": {
+        "x": 685.6986531986532,
+        "y": 202.40026281208935
+      },
+      "labelCenter": {
+        "x": 683.273795,
+        "y": 196.349752
+      },
+      "labelClearance": 20.061455,
+      "polygonIndex": 0,
+      "polygonArea": 2714.005405
+    },
+    {
+      "id": "45",
+      "name": "Alderwick",
+      "originalCenter": {
+        "x": 675.8080808080808,
+        "y": 383.66675427069646
+      },
+      "labelCenter": {
+        "x": 687.162423,
+        "y": 415.912552
+      },
+      "labelClearance": 19.616572,
+      "polygonIndex": 0,
+      "polygonArea": 3515.375164
+    },
+    {
+      "id": "46",
+      "name": "Roseward",
+      "originalCenter": {
+        "x": 728.8804713804714,
+        "y": 366.30512483574245
+      },
+      "labelCenter": {
+        "x": 713.829192,
+        "y": 369.69885
+      },
+      "labelClearance": 18.376046,
+      "polygonIndex": 0,
+      "polygonArea": 1930.443912
+    },
+    {
+      "id": "47",
+      "name": "Glenmoor",
+      "originalCenter": {
+        "x": 421.0606060606061,
+        "y": 432.94086727989486
+      },
+      "labelCenter": {
+        "x": 432.195069,
+        "y": 457.95738
+      },
+      "labelClearance": 13.63486,
+      "polygonIndex": 0,
+      "polygonArea": 2205.424829
+    },
+    {
+      "id": "48",
+      "name": "Kurdale",
+      "originalCenter": {
+        "x": 597.6262626262627,
+        "y": 206.78344283837055
+      },
+      "labelCenter": {
+        "x": 593.503524,
+        "y": 203.174641
+      },
+      "labelClearance": 15.623354,
+      "polygonIndex": 0,
+      "polygonArea": 2708.547111
+    },
+    {
+      "id": "49",
+      "name": "Ravenholt",
+      "originalCenter": {
+        "x": 527.8198653198654,
+        "y": 206.34349540078844
+      },
+      "labelCenter": {
+        "x": 540.41766,
+        "y": 210.961361
+      },
+      "labelClearance": 21.044219,
+      "polygonIndex": 0,
+      "polygonArea": 4324.810908
+    },
+    {
+      "id": "50",
+      "name": "Birchfell",
+      "originalCenter": {
+        "x": 534.7390572390573,
+        "y": 253.14086727989485
+      },
+      "labelCenter": {
+        "x": 583.007127,
+        "y": 239.474563
+      },
+      "labelClearance": 16.441939,
+      "polygonIndex": 0,
+      "polygonArea": 2553.107401
+    },
+    {
+      "id": "51",
+      "name": "Gullford",
+      "originalCenter": {
+        "x": 446.26262626262627,
+        "y": 312.6152431011826
+      },
+      "labelCenter": {
+        "x": 473.646251,
+        "y": 359.321026
+      },
+      "labelClearance": 13.401658,
+      "polygonIndex": 0,
+      "polygonArea": 3050.070555
+    },
+    {
+      "id": "52",
+      "name": "Highmeadow",
+      "originalCenter": {
+        "x": 495.89225589225595,
+        "y": 333.9934296977661
+      },
+      "labelCenter": {
+        "x": 507.618678,
+        "y": 344.738428
+      },
+      "labelClearance": 17.568782,
+      "polygonIndex": 0,
+      "polygonArea": 2028.634558
+    },
+    {
+      "id": "53",
+      "name": "Whisper Isles",
+      "originalCenter": {
+        "x": 304.2087542087542,
+        "y": 97.03285151116951
+      },
+      "labelCenter": {
+        "x": 300.043839,
+        "y": 97.478485
+      },
+      "labelClearance": 4.603322,
+      "polygonIndex": 0,
+      "polygonArea": 245.558163
+    },
+    {
+      "id": "54",
+      "name": "Frostchain",
+      "originalCenter": {
+        "x": 511.3973063973064,
+        "y": 120.01603153745071
+      },
+      "labelCenter": {
+        "x": 460.276283,
+        "y": 149.01384
+      },
+      "labelClearance": 6.917131,
+      "polygonIndex": 1,
+      "polygonArea": 515.882097
+    },
+    {
+      "id": "55",
+      "name": "Pearl Isle",
+      "originalCenter": {
+        "x": 426.506734006734,
+        "y": 197.20236530880422
+      },
+      "labelCenter": {
+        "x": 423.667864,
+        "y": 193.868987
+      },
+      "labelClearance": 7.678461,
+      "polygonIndex": 0,
+      "polygonArea": 511.961638
+    },
+    {
+      "id": "56",
+      "name": "Driftwood Keys",
+      "originalCenter": {
+        "x": 267.7020202020202,
+        "y": 454.6367936925098
+      },
+      "labelCenter": {
+        "x": 242.320347,
+        "y": 419.032729
+      },
+      "labelClearance": 6.926082,
+      "polygonIndex": 1,
+      "polygonArea": 298.134853
+    },
+    {
+      "id": "57",
+      "name": "Sable Isle",
+      "originalCenter": {
+        "x": 318.30808080808083,
+        "y": 508.2533508541393
+      },
+      "labelCenter": {
+        "x": 317.237794,
+        "y": 516.762715
+      },
+      "labelClearance": 14.362796,
+      "polygonIndex": 0,
+      "polygonArea": 1379.999573
+    },
+    {
+      "id": "58",
+      "name": "Silverhook",
+      "originalCenter": {
+        "x": 427.8787878787879,
+        "y": 505.7684625492772
+      },
+      "labelCenter": {
+        "x": 426.087854,
+        "y": 509.271129
+      },
+      "labelClearance": 5.862857,
+      "polygonIndex": 0,
+      "polygonArea": 398.838519
+    },
+    {
+      "id": "59",
+      "name": "Eaglecrest",
+      "originalCenter": {
+        "x": 655.925925925926,
+        "y": 235.57555847568986
+      },
+      "labelCenter": {
+        "x": 644.454215,
+        "y": 248.997182
+      },
+      "labelClearance": 18.684092,
+      "polygonIndex": 0,
+      "polygonArea": 3522.438317
+    }
+  ]
+}

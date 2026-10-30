@@ -29,7 +29,7 @@ export function CaptureHistoryPanel({history,mapId,players,selector,onClose}:{hi
       const detail=record.type==='troops.deployed'?`${name(record.territoryId)}: +${record.troops} troops`
         :record.type==='battle.rolled'?`${name(record.from)} → ${name(record.to)}: attackers lost ${record.attackerLosses}; defenders lost ${record.defenderLosses}`
         :record.type==='territory.occupied'?`Captured ${name(record.to)} from ${name(record.from)}; moved ${record.troops} troops`
-        :`${name(record.from)} → ${name(record.to)}: fortified with ${record.troops} troops`;
+        :`${name(record.from)} → ${name(record.to)}: ${record.type==='troops.marched'?'Forced March with':'fortified with'} ${record.troops} troops`;
       return <Copy key={record.key} testID="capture-history-event">{index+1}. {player} · {detail}</Copy>;
     })}
   </CaptureInWindowDialog>;

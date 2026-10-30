@@ -154,7 +154,7 @@ for (const earthServer of [false, true]) test(`client negotiates map requests on
   await assert.rejects(client.openMatch(matchId), { code: 'test-request-reached-server' });
   for (const request of requests) {
     const url = new URL(request.path, 'https://localhost');
-    assert.equal(url.searchParams.get('supportedCaptureMaps'), earthServer && /^\/v1\/(rooms|matches)/.test(url.pathname) ? earth : null);
+    assert.equal(url.searchParams.get('supportedCaptureMaps'), earthServer && /^\/v1\/(rooms|matches)/.test(url.pathname) ? `${earth},commanders-v1,classic-setup-v1,tactical-deck-v1,capital-cities-v1,forced-march-v1` : null);
   }
   assert(requests.some(request => request.path.includes('sinceRevision=0')), 'capability keeps the existing reconciliation parameter');
 });
@@ -188,5 +188,79 @@ for(const shatteredServer of [false,true]) test(`client advertises Shattered v2 
   await client.connect({host:'127.0.0.1',port:8443,certificatePin:pin},gameId,'PAIR');
   await assert.rejects(client.createRoom({mapId:'shattered-reaches-v2'}),{code:shatteredServer?'test-request-reached-server':'game-update-required'});
   assert.equal(requests.filter(request=>request.method==='POST'&&request.path.startsWith('/v1/rooms')).length,shatteredServer?1:0);
-  for(const request of requests){const url=new URL(request.path,'https://localhost');if(/^\/v1\/(rooms|matches)/.test(url.pathname))assert.equal(url.searchParams.get('supportedCaptureMaps'),shatteredServer?`${earth},shattered-reaches-v2`:earth);}
+  for(const request of requests){const url=new URL(request.path,'https://localhost');if(/^\/v1\/(rooms|matches)/.test(url.pathname))assert.equal(url.searchParams.get('supportedCaptureMaps'),shatteredServer?`${earth},shattered-reaches-v2,commanders-v1,classic-setup-v1,tactical-deck-v1,capital-cities-v1,forced-march-v1`:`${earth},commanders-v1,classic-setup-v1,tactical-deck-v1,capital-cities-v1,forced-march-v1`);}
+});
+
+
+test('commander games require explicit rule support on room and persisted match boundaries',()=>{
+ const settings={mapId:earth,customRules:{commanders:true}};
+ assert.throws(()=>requireCaptureMapSupport(gameId,settings,[earth]),{code:'game-update-required'});
+ assert.throws(()=>requirePersistedCaptureMapSupport(gameId,{data:settings},[earth]),{code:'game-update-required'});
+ requireCaptureMapSupport(gameId,settings,[earth,'commanders-v1']);
+ requireCaptureMapSupport(gameId,{mapId:earth,customRules:{commanders:false}},[earth]);
+});
+test('commander creation rejects old clients and malformed rules before mutation',async()=>{
+ const h=harness();
+ await assert.rejects(h.lobby.createRoom('token',gameId,{mapId:earth,customRules:{commanders:true}},[earth]),{code:'game-update-required'});
+ for(const customRules of [null,[],{commanders:'yes'},{commanders:true,other:true},{}]){
+  await assert.rejects(h.lobby.createRoom('token',gameId,{mapId:earth,customRules} as any,[earth,'commanders-v1']),{code:'invalid-request'});
+ }
+ assert.deepEqual(h.queries,[]);
+});
+
+test('classic setup compatibility is independently negotiated',()=>{
+ const settings={mapId:earth,customRules:{commanders:false,classicSetup:true}};
+ assert.throws(()=>requireCaptureMapSupport(gameId,settings,[earth,'commanders-v1']),{code:'game-update-required'});
+ requireCaptureMapSupport(gameId,settings,[earth,'classic-setup-v1']);
+ assert.throws(()=>requirePersistedCaptureMapSupport(gameId,{data:{...settings,customRules:{commanders:true,classicSetup:true}}},[earth,'classic-setup-v1']),{code:'game-update-required'});
+ requireCaptureMapSupport(gameId,{...settings,customRules:{commanders:true,classicSetup:true}},[earth,'classic-setup-v1','commanders-v1']);
+});
+
+
+test('tactical deck rule is independently negotiated and malformed settings rejected',async()=>{
+ const settings={mapId:earth,customRules:{commanders:false,tacticalDeck:true}};
+ assert.throws(()=>requireCaptureMapSupport(gameId,settings,[earth,'commanders-v1','classic-setup-v1']),{code:'game-update-required'});
+ requireCaptureMapSupport(gameId,settings,[earth,'tactical-deck-v1','forced-march-v1']);
+ assert.throws(()=>requirePersistedCaptureMapSupport(gameId,{data:settings},[earth]),{code:'game-update-required'});
+ const h=harness();
+ await assert.rejects(h.lobby.createRoom('token',gameId,settings,[earth]),{code:'game-update-required'});
+ await assert.rejects(h.lobby.createRoom('token',gameId,{...settings,customRules:{commanders:false,tacticalDeck:'yes'}} as any,[earth,'tactical-deck-v1']),{code:'invalid-request'});
+ assert.deepEqual(h.queries,[]);
+});
+
+
+test('Capital Cities independently gates old clients and rejects malformed settings',async()=>{
+ const settings={mapId:earth,customRules:{commanders:false,capitalCities:true}};
+ assert.throws(()=>requireCaptureMapSupport(gameId,settings,[earth]),{code:'game-update-required'});
+ requireCaptureMapSupport(gameId,settings,[earth,'capital-cities-v1']);
+ const h=harness();
+ await assert.rejects(h.lobby.createRoom('token',gameId,{...settings,customRules:{commanders:false,capitalCities:'yes'}} as any,[earth,'capital-cities-v1']),{code:'invalid-request'});
+ assert.deepEqual(h.queries,[]);
+});
+
+test('Forced March gates new tactical games but legacy 55-card persisted matches retain compatibility',()=>{
+ const settings={mapId:earth,customRules:{commanders:false,tacticalDeck:true}};
+ assert.throws(()=>requireCaptureMapSupport(gameId,settings,[earth,'tactical-deck-v1']),{code:'game-update-required'});
+ requireCaptureMapSupport(gameId,settings,[earth,'tactical-deck-v1','forced-march-v1']);
+ requirePersistedCaptureMapSupport(gameId,{data:{...settings,territories:{}}},[earth,'tactical-deck-v1']);
+ assert.throws(()=>requirePersistedCaptureMapSupport(gameId,{data:{...settings,territories:{},tacticalDeckVersion:2}},[earth,'tactical-deck-v1']),{code:'game-update-required'});
+ requirePersistedCaptureMapSupport(gameId,{data:{...settings,territories:{},tacticalDeckVersion:2}},[earth,'tactical-deck-v1','forced-march-v1']);
+});
+
+for(const [rule,capability] of [['capitalCities','capture-capital-cities-v1'],['tacticalDeck','capture-forced-march-v1']] as const)test(`new client refuses ${rule} against old host before create request`,async t=>{
+ const requests:Array<Parameters<RequestTransport['request']>[0]>=[];
+ const manifest=createProductionRegistry().get(gameId).manifest,pin=`sha256/${'A'.repeat(43)}=`;
+ const transport:RequestTransport={cancelAll(){},async request(request){
+  requests.push(request);const url=new URL(request.path,'https://localhost');
+  if(url.pathname==='/v1/server')return{status:200,body:{protocolVersion:3,serverId:`lgh_${'B'.repeat(43)}`,serverName:'Old host',certificatePin:pin,games:[{...manifest,clientCapabilities:manifest.clientCapabilities.filter(c=>c!==capability)}]}};
+  if(url.pathname==='/v1/pairings/redeem')return{status:201,body:{deviceCredential:`dev_${'D'.repeat(43)}`,sessionToken:`sess_${'S'.repeat(43)}`,sessionExpiresAt:'2027-01-01T00:00:00Z',playerId,displayName:'Player'}};
+  if(url.pathname==='/v1/matches')return{status:200,body:{matches:[]}};
+  if(url.pathname==='/v1/rooms'&&request.method==='GET')return{status:200,body:{rooms:[]}};
+  return{status:409,body:{error:{code:'test-request-reached-server'}}};
+ }};
+ const client=new LanMultiplayerClient(()=>transport,createMemoryVault(),()=> 'command',60000);t.after(()=>client.changeServer());
+ await client.connect({host:'127.0.0.1',port:8443,certificatePin:pin},gameId,'PAIR');
+ await assert.rejects(client.createRoom({mapId:earth,customRules:{commanders:false,[rule]:true}}),{code:'game-update-required'});
+ assert.equal(requests.filter(r=>r.method==='POST'&&r.path.startsWith('/v1/rooms')).length,0);
+ assert.match(client.getSnapshot().error??'',/version|update/i);
 });

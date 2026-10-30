@@ -13,7 +13,7 @@ import { randomId, secureRandom, stableJson, type SecretHasher } from './securit
 const MAX_RECONCILE_EVENTS = 256;
 const MAX_CAPTURE_HISTORY_EVENTS = 512;
 const MAX_CAPTURE_HISTORY_CACHE_MATCHES = 32;
-const CAPTURE_HISTORY_TYPES = ['turn.started', 'troops.deployed', 'battle.rolled', 'territory.occupied', 'fortified'];
+const CAPTURE_HISTORY_TYPES = ['turn.started', 'troops.deployed', 'battle.rolled', 'territory.occupied', 'fortified', 'troops.marched'];
 
 export type CommandResponse =
   | {
@@ -840,7 +840,8 @@ export class MatchCoordinator {
       ? await this.#rematchParticipants(client, match) : null;
     if (viewer.kind === 'actor') {
       if (match.lifecycle === 'active' && activeSeats.some(seat => seat.actor_id === viewer.actorId)) {
-        if (module.applyResignation || twoHumans) available.push('resign');
+        const initialCaptureSetup=match.game_id==='capture-globe.conquest.v1'&&['capital-setup','setup-claim','setup-reinforce','defend'].includes(module.getPhase(decoded.state).id);
+        if (!initialCaptureSetup&&(module.applyResignation || twoHumans)) available.push('resign');
         if (drawAllowed && match.draw_offered_by === null) available.push('draw.offer');
         else if (drawAllowed && match.draw_offered_by !== viewer.actorId) {
           if (!drawAccepted.includes(viewer.actorId)) available.push('draw.accept');
