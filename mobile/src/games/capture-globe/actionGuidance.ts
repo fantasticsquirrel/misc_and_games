@@ -25,6 +25,14 @@ export function captureActionGuidance(
   if (state.phase === 'completed') return 'Match complete. Inspect the map or start a new match.';
   if (!actorId) return 'View only. Tap any territory to inspect it; drag to pan and pinch to zoom.';
   switch (state.phase) {
+    case 'capital-setup':return source ? `Choose ${name(source)} as your permanent capital. It cannot move.` : 'Select a territory you own, then choose your permanent capital.';
+    case 'setup-claim':
+      return source ? `Claim ${name(source)} with one starting troop, then pass to the next player.` : 'Select an unclaimed territory, then tap Claim territory. Players take turns picking one territory each.';
+    case 'setup-reinforce':
+      return source ? `Place one starting troop in ${name(source)}, then pass to the next player.` : 'Select your territory, then tap Place starting troop. Take turns until all starting troops are used.';
+    case 'commander-setup':
+    case 'commander-replace':
+      return source ? `Place a commander in ${name(source)} using Place commander.` : 'Select one of your territories without a commander, then tap Place commander.';
     case 'trade':
       return cardCount >= 5 ? 'Trade required: open Cards and select a valid set of 3 before deploying.'
         : hasTrade ? `Trade cards for extra troops, or tap Deploy troops to place your ${state.reinforcements} reinforcements.`
@@ -36,6 +44,7 @@ export function captureActionGuidance(
       if (source && CAPTURE_MAX_TROOPS - state.territories[source]!.troops < state.reinforcements) return `Only ${CAPTURE_MAX_TROOPS - state.territories[source]!.troops} more troops fit in ${name(source)}. Choose amount, then deploy the rest elsewhere.`;
       return source ? `Deploy to ${name(source)}: choose an amount or Deploy all here.`
         : `Select your territory to deploy ${state.reinforcements} troops. Your markers show your player number.`;
+    case 'defend':return 'Choose a tactical defense card or Continue to resolve the pending roll.';
     case 'attack':
       if (source) {
         if (inspected && inspected !== source && territory?.owner === actorId && territory.troops < 2) return `${name(inspected)} must keep its last troop. Attack from ${name(source)}, or choose another source with 2+ troops.`;

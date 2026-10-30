@@ -2,20 +2,23 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 export type CaptureTurnObservation={
-  matchKey:string;viewerActorId:string|null;turnActorId:string|null;turnNumber:number;playing:boolean;
+  matchKey:string;viewerActorId:string|null;turnActorId:string|null;turnNumber:number;playing:boolean;phase?:string;
 };
+const isSetup=(phase:string|undefined)=>phase==='capital-setup'||phase==='setup-claim'||phase==='setup-reinforce'||phase==='commander-setup';
 const turnKey=(value:CaptureTurnObservation)=>`${value.turnNumber}:${value.turnActorId??''}`;
 
 /** Initial joins/restores are not turn transitions; a later new turn may be. */
 export function captureTurnBecameYours(previous:CaptureTurnObservation,next:CaptureTurnObservation):boolean {
   return next.playing&&next.viewerActorId!==null&&next.turnActorId===next.viewerActorId
     &&previous.matchKey===next.matchKey&&previous.viewerActorId===next.viewerActorId
-    &&previous.playing&&next.turnNumber>previous.turnNumber&&turnKey(previous)!==turnKey(next);
+    &&previous.playing&&turnKey(previous)!==turnKey(next)
+    &&(next.turnNumber>previous.turnNumber
+      ||next.turnNumber===previous.turnNumber&&next.turnActorId!==previous.turnActorId&&(isSetup(previous.phase)||isSetup(next.phase)));
 }
 
 /** Preserve reading panels during incoming turns, not stale move confirmations. */
 export function preserveCaptureReadingPanel<T>(dialog:T):T|null {
-  return typeof dialog==='string'&&['menu','actions','help','preferences','details','cards','draw'].includes(dialog)?dialog:null;
+  return typeof dialog==='string'&&['rules','menu','actions','help','preferences','details','cards','draw'].includes(dialog)?dialog:null;
 }
 
 export function useCaptureTurnNotice(observation:CaptureTurnObservation,blocked=false) {
@@ -28,7 +31,7 @@ export function useCaptureTurnNotice(observation:CaptureTurnObservation,blocked=
     if(captureTurnBecameYours(before,observation))setPending(currentKey);
     else if(before.matchKey!==observation.matchKey||before.viewerActorId!==observation.viewerActorId
       ||!observation.playing||observation.turnActorId!==observation.viewerActorId||turnKey(before)!==currentKey)setPending(null);
-  },[observation.matchKey,observation.viewerActorId,observation.turnActorId,observation.turnNumber,observation.playing]);
+  },[observation.matchKey,observation.viewerActorId,observation.turnActorId,observation.turnNumber,observation.playing,observation.phase]);
   useEffect(()=>{
     if(observation.viewerActorId===null)return;
     setForeground(AppState.currentState==null||AppState.currentState==='active');

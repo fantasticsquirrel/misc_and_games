@@ -17,7 +17,7 @@ function mockAppStateEvents(){
   return events;
 }
 
-test('renders the complete authored map, accessible non-gesture controls, researched help, and 2–8 mixed-player setup',()=>{
+test('renders the complete authored map, accessible non-gesture controls, researched help, and 2–8 mixed-player setup',async()=>{
   const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={emptyData()}/>);
   act(()=>view.getByTestId('capture-globe-screen').props.onLayout({nativeEvent:{layout:{width:320,height:640}}}));
   expect(StyleSheet.flatten(view.getByTestId('capture-header').props.style).flexDirection).toBeUndefined();
@@ -32,7 +32,7 @@ test('renders the complete authored map, accessible non-gesture controls, resear
   fireEvent.press(view.getByRole('button',{name:'Fit map'}));expect(view.queryAllByTestId(/^territory-label-/)).toHaveLength(0);
   act(()=>view.getByTestId('capture-globe-screen').props.onLayout({nativeEvent:{layout:{width:900,height:700}}}));expect(StyleSheet.flatten(view.getByTestId('capture-header').props.style).flexDirection).toBe('row');
   fireEvent.press(view.getByRole('button',{name:'Help'}));expect(view.getByText(/Defenders roll up to two and win ties/)).toBeTruthy();fireEvent.press(view.getByRole('button',{name:'Close'}));
-  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));for(let count=2;count<=8;count+=1)expect(view.getByRole('button',{name:`${count} players`})).toBeTruthy();
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});for(let count=2;count<=8;count+=1)expect(view.getByRole('button',{name:`${count} players`})).toBeTruthy();
   expect(view.queryByRole('radio',{name:'Meridian Reach'})).toBeNull();expect(view.getByRole('radio',{name:'Shattered Reaches'})).toBeTruthy();expect(view.queryByRole('radio',{name:'Ringlands Continents'})).toBeNull();expect(view.queryByRole('radio',{name:'Ringlands'})).toBeNull();fireEvent.press(view.getByRole('radio',{name:'Shattered Reaches'}));
   fireEvent.press(view.getByRole('button',{name:'8 players'}));expect(view.getByText('Player 8')).toBeTruthy();
   expect(view.getAllByText(/^Player [1-8]$/)).toHaveLength(8);fireEvent.press(view.getByRole('button',{name:'Start new match'}));
@@ -41,9 +41,9 @@ test('renders the complete authored map, accessible non-gesture controls, resear
   expect(view.getByTestId('territory-1')).toBeTruthy();expect(view.queryByTestId('territory-veyra-1')).toBeNull();
 });
 
-test('starts Shattered59 under a new identity with only Classic Earth and Shattered offered',()=>{
+test('starts Shattered59 under a new identity with only Classic Earth and Shattered offered',async()=>{
   const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={emptyData()}/>);
-  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});
   for(const name of ['Earth \\(Classic\\)','Shattered Reaches'])expect(view.getByRole('radio',{name:new RegExp(name)})).toBeTruthy();
   fireEvent.press(view.getByRole('radio',{name:'Shattered Reaches'}));fireEvent.press(view.getByRole('button',{name:'Start new match'}));
   expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain('Shattered Reaches');expect(view.getByTestId('territory-59')).toBeTruthy();
@@ -347,19 +347,19 @@ test('Android blur cancels queued computer work and focus cannot resume it',()=>
   expect(view.getByRole('button',{name:'Resume computer'})).toBeEnabled();expect(JSON.stringify(store.getSnapshot().data.sessions['capture-globe'])).toBe(checkpoint);
 });
 
-test('legacy Atlas save stays 48 territories until an explicit new classic Earth start',()=>{
+test('legacy Atlas save stays 48 territories until an explicit new classic Earth start',async()=>{
   const state=createCaptureGame({mapId:'globe',seed:91},['seat_1','seat_2','seat_3'],{random}),data=emptyData();
   data.sessions['capture-globe']={version:1,state:{state,seats:[{kind:'human',level:3},{kind:'computer',level:3},{kind:'computer',level:2}],held:false}};
   const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={data}/>);
   expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain('Atlas Front');
   expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(48);
-  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});
   expect(view.getByRole('radio',{name:/Earth \(Classic\)/}).props.accessibilityState.checked).toBe(true);
   expect(view.queryByRole('radio',{name:/Atlas Front/})).toBeNull();
   fireEvent.press(view.getByRole('button',{name:'Cancel'}));
   expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(48);
   expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain('Atlas Front');
-  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));fireEvent.press(view.getByRole('button',{name:'2 players'}));fireEvent.press(view.getByRole('button',{name:'Start new match'}));
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});fireEvent.press(view.getByRole('button',{name:'2 players'}));fireEvent.press(view.getByRole('button',{name:'Start new match'}));
   expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain(getCaptureMap('earth-classic-v1').name);
   expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(42);
   expect(view.getAllByTestId(/^capture-owner-/).filter(node=>node.props.children==='N')).toHaveLength(14);

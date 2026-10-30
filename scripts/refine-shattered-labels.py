@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Offline presentation-only Shattered label generator. No third-party packages.
+
+Find a pole of inaccessibility in the largest stitched land polygon: subdivide
+square cells by their conservative maximum boundary-clearance bound until the
+best possible improvement is <=0.05 map units. Holes remain exclusion zones.
+The immutable cell geometry and routing centers are never rewritten.
+Run --check to verify generated data without modifying files.
+"""
+import argparse
+import heapq
+import json
+import math
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+MAP = ROOT / 'packages/game-capture-globe/src/generated/shattered-reaches-v2.ts'
+LABELS = ROOT / 'packages/game-capture-globe/src/generated/shattered-reaches-v2-labels.ts'
+NAMES = ROOT / 'research/capture-globe-cartography/shattered-reaches-v2/territory-names.json'
+AUDIT = ROOT / 'research/capture-globe-cartography/shattered-reaches-v2/label-anchor-audit.json'
+PRECISION = 0.05
+
+
+def area(ring):
+    return sum(a['x'] * b['y'] - b['x'] * a['y'] for a, b in zip(ring, ring[1:] + ring[:1])) / 2
+
+
+def polygon_area(polygon):
+    return abs(area(polygon['outer'])) - sum(abs(area(hole)) for hole in polygon['holes'])
+
+
+def inside_ring(x, y, ring):
+    inside = False
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        if (a['y'] > y) != (b['y'] > y) and x < (b['x'] - a['x']) * (y - a['y']) / (b['y'] - a['y']) + a['x']:
+            inside = not inside
+    return inside
+
+
+def distance(x, y, polygon):
+    inside = inside_ring(x, y, polygon['outer']) and not any(inside_ring(x, y, hole) for hole in polygon['holes'])
+    minimum = math.inf
+    for ring in [polygon['outer'], *polygon['holes']]:
+        for a, b in zip(ring, ring[1:] + ring[:1]):
+            dx, dy = b['x'] - a['x'], b['y'] - a['y']
+            length = dx * dx + dy * dy
+            t = max(0, min(1, ((x - a['x']) * dx + (y - a['y']) * dy) / length)) if length else 0
+            minimum = min(minimum, (x - a['x'] - t * dx) ** 2 + (y - a['y'] - t * dy) ** 2)
+    return math.sqrt(minimum) * (1 if inside else -1)
+
+
+def interior_anchor(polygon):
+    ring = polygon['outer']
+    min_x, max_x = min(p['x'] for p in ring), max(p['x'] for p in ring)
+    min_y, max_y = min(p['y'] for p in ring), max(p['y'] for p in ring)
+    size = min(max_x - min_x, max_y - min_y)
+    if size <= 0:
+        raise ValueError('Degenerate polygon cannot have an interior label')
+    twice_area = sum(a['x'] * b['y'] - b['x'] * a['y'] for a, b in zip(ring, ring[1:] + ring[:1]))
+    centroid = tuple(sum((a[k] + b[k]) * (a['x'] * b['y'] - b['x'] * a['y']) for a, b in zip(ring, ring[1:] + ring[:1])) / (3 * twice_area) for k in ('x', 'y'))
+    bx, by = centroid
+    best = (distance(bx, by, polygon), bx, by)
+    x, y = (min_x + max_x) / 2, (min_y + max_y) / 2
+    if distance(x, y, polygon) > best[0]:
+        best = (distance(x, y, polygon), x, y)
+    heap = []
+    def push(x, y, half):
+        d = distance(x, y, polygon)
+        heapq.heappush(heap, (-(d + half * math.sqrt(2)), x, y, half, d))
+    x = min_x
+    while x < max_x:
+        y = min_y
+        while y < max_y:
+            push(x + size / 2, y + size / 2, size / 2)
+            y += size
+        x += size
+    while heap:
+        negative_bound, x, y, half, d = heapq.heappop(heap)
+        if d > best[0]:
+            best = (d, x, y)
+        if -negative_bound - best[0] <= PRECISION:
+            continue
+        half /= 2
+        for dx, dy in ((-half, -half), (-half, half), (half, -half), (half, half)):
+            push(x + dx, y + dy, half)
+    point = {'x': round(best[1], 6), 'y': round(best[2], 6)}
+    clearance = distance(point['x'], point['y'], polygon)
+    assert clearance > 0
+    return point, clearance
+
+
+def generated():
+    raw = re.search(r'String.raw`(.*)`', MAP.read_text()).group(1)
+    original = json.loads(raw)
+    names = json.loads(NAMES.read_text())['territories']
+    assert len(names) == len(original['territories']) == 59
+    assert len({t['name'].casefold() for t in names}) == 59
+    by_id = {t['id']: t for t in names}
+    labels, audit = {}, []
+    for territory in original['territories']:
+        name = by_id[territory['id']]
+        assert name['originalName'] == territory['name']
+        polygons = territory['displayGeometry']
+        index = max(range(len(polygons)), key=lambda i: polygon_area(polygons[i]))
+        point, clearance = interior_anchor(polygons[index])
+        labels[territory['id']] = {'name': name['name'], 'labelCenter': point, 'labelClearance': math.floor(clearance * 1000000) / 1000000}
+        audit.append({'id': territory['id'], 'name': name['name'], 'originalCenter': territory['center'], 'labelCenter': point, 'labelClearance': labels[territory['id']]['labelClearance'], 'polygonIndex': index, 'polygonArea': round(polygon_area(polygons[index]), 6)})
+    label_text = '// Generated by scripts/refine-shattered-labels.py. Presentation only; routing centers stay frozen.\nexport const SHATTERED_REACHES_V2_LABELS: Readonly<Record<string, {readonly name:string;readonly labelCenter:{readonly x:number;readonly y:number};readonly labelClearance:number}>> = ' + json.dumps(labels, indent=2) + ';\n'
+    audit_text = json.dumps({'method': 'Largest stitched land polygon; maximum interior boundary clearance; holes excluded.', 'precisionMapUnits': PRECISION, 'territories': audit}, indent=2) + '\n'
+    return [(LABELS, label_text), (AUDIT, audit_text)]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--check', action='store_true')
+    args = parser.parse_args()
+    for path, content in generated():
+        if args.check:
+            if not path.exists() or path.read_text() != content:
+                raise SystemExit(f'Generated presentation data out of date: {path.relative_to(ROOT)}')
+        else:
+            path.write_text(content)
+    print('Shattered59 names and interior anchors verified' if args.check else 'Generated Shattered59 names and interior anchors')
+
+
+if __name__ == '__main__':
+    main()

@@ -15,12 +15,12 @@ describe('frozen approved Shattered59 map', () => {
     expect(map.territories.map(t => t.id)).toEqual(Array.from({ length: 59 }, (_, i) => String(i + 1)));
   });
 
-  it('retains every approved polygon, center, outline, territory name and graph edge', () => {
+  it('retains every approved polygon, routing center, outline and graph edge', () => {
     expect(map.territories).toHaveLength(59);
     expect(map.territories.reduce((n, t) => n + t.geometry.length, 0)).toBe(reference.polygonCount);
     for (const territory of map.territories) {
       const frozen = reference.territories.find(t => t.id === territory.id)!;
-      expect({ id: territory.id, name: territory.name, regionId: territory.regionId, center: territory.center, adjacent: territory.adjacent }).toEqual({ id: frozen.id, name: frozen.name, regionId: frozen.regionId, center: frozen.center, adjacent: frozen.adjacent });
+      expect({ id: territory.id, regionId: territory.regionId, center: territory.center, adjacent: territory.adjacent }).toEqual({ id: frozen.id, regionId: frozen.regionId, center: frozen.center, adjacent: frozen.adjacent });
       expect(fingerprint(territory.geometry)).toBe(frozen.geometrySha256);
       expect(fingerprint(territory.points)).toBe(frozen.pointsSha256);
       expect(capturePointInGeometry(territory.center, territory.geometry)).toBe(true);

@@ -118,11 +118,11 @@ test('restored AI work and a background interruption both stay paused until expl
 
 test('a computer-first setup does not run before Start new match confirms the new game', async () => {
   const { view, saved } = await fixture([computer, human]);
-  fireEvent.press(view.getByRole('button', { name: 'New' }));fireEvent.press(view.getByRole('button',{name:'Single device'})); progress();
+  fireEvent.press(view.getByRole('button', { name: 'New' }));fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{}); progress();
   expect(choose).not.toHaveBeenCalled();
   fireEvent.press(view.getByRole('button', { name: 'Cancel' })); progress();
   expect(choose).not.toHaveBeenCalled();
-  fireEvent.press(view.getByRole('button', { name: 'New' }));fireEvent.press(view.getByRole('button',{name:'Single device'}));
+  fireEvent.press(view.getByRole('button', { name: 'New' }));fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});
   fireEvent.press(view.getByRole('button', { name: 'Start new match' }));
   expect(view.getByRole('button', { name: 'Computer moving…' })).toBeDisabled();
   progress(); expect(choose).toHaveBeenCalledTimes(4);

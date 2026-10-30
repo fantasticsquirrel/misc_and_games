@@ -53,3 +53,31 @@ test('changing viewer or match discards queued notice instead of revealing the p
   AppState.currentState='active';const view=render(<Harness/>);view.rerender(<Harness value={mine} blocked/>);
   view.rerender(<Harness value={{...mine,matchKey:'replacement'}}/>);expect(view.queryByText('Your turn')).toBeNull();
 });
+
+test.each(['setup-claim','setup-reinforce','commander-setup'])('%s actor rotations notify at the same turn number without reconnect or phase-change duplicates',phase=>{
+ const before={...observation,turnNumber:1,phase},after={...before,turnActorId:'seat_1'};
+ expect(captureTurnBecameYours(before,after)).toBe(true);
+ expect(captureTurnBecameYours(after,{...after})).toBe(false);
+ expect(captureTurnBecameYours(after,{...after,phase:'setup-reinforce'})).toBe(false);
+ expect(captureTurnBecameYours(before,{...after,matchKey:'other'})).toBe(false);
+ expect(captureTurnBecameYours(before,{...after,viewerActorId:null})).toBe(false);
+ expect(captureTurnBecameYours({...before,turnNumber:2},after)).toBe(false);
+});
+
+test('setup rotations can notify on each new pick, while initial load, reconnect and same-actor phase changes stay quiet',()=>{
+ AppState.currentState='active';
+ const other={...observation,turnNumber:1,phase:'setup-claim'},own={...other,turnActorId:'seat_1'};
+ const view=render(<Harness value={own}/>);expect(view.queryByRole('header',{name:'Your turn'})).toBeNull();
+ view.rerender(<Harness value={other}/>);view.rerender(<Harness value={own}/>);
+ expect(view.getByRole('header',{name:'Your turn'})).toBeTruthy();fireEvent.press(view.getByRole('button',{name:"Let's play"}));
+ view.rerender(<Harness value={{...own}}/>);expect(view.queryByRole('header',{name:'Your turn'})).toBeNull();
+ view.rerender(<Harness value={other}/>);view.rerender(<Harness value={{...own,phase:'setup-reinforce'}}/>);
+ expect(view.getByRole('header',{name:'Your turn'})).toBeTruthy();fireEvent.press(view.getByRole('button',{name:"Let's play"}));
+ view.rerender(<Harness value={{...own,phase:'commander-setup'}}/>);expect(view.queryByRole('header',{name:'Your turn'})).toBeNull();
+});
+
+test('final setup handoff into the first normal turn notifies, but same-actor transition does not',()=>{
+ const other={...observation,turnNumber:1,phase:'commander-setup'},own={...other,turnActorId:'seat_1',phase:'trade'};
+ expect(captureTurnBecameYours(other,own)).toBe(true);
+ expect(captureTurnBecameYours({...own,phase:'commander-setup'},own)).toBe(false);
+});
