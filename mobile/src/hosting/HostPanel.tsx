@@ -4,6 +4,7 @@ import type {ServerConnection} from '@little-game-hub/multiplayer-client';
 import {Button,Copy,colors} from '../components/ui';
 import {BoardGameDialog} from '../components/board-games/BoardGameDialog';
 import {HostQr} from './HostQr';
+import {hostActionFailure} from './errors';
 import {hostApi,publicHostQr,type HostApi,type HostStatus,type PairingRequestSnapshot} from './client';
 
 export interface LocalHostJoin {connection:ServerConnection;serverId:string;pairingCode:string;deviceLabel:string}
@@ -31,7 +32,7 @@ export function HostPanel({onJoin,compact=false,canJoin=true,api=hostApi}:{onJoi
   },[api]);
   if(Platform.OS!=='android')return null;
   const run=(task:()=>Promise<void>)=>{if(locked.current||!active.current)return;locked.current=true;revision.current++;setBusy(true);setError(null);
-    void task().catch(()=>{if(mounted.current){setVerified(false);setError('That hosting action did not finish. Refresh the host status before trying again.');}})
+    void task().catch(error=>{if(mounted.current){setVerified(false);setError(hostActionFailure(error));}})
       .finally(()=>{locked.current=false;if(mounted.current)setBusy(false);});};
   const refresh=()=>run(async()=>{const next=await api.getStatus();if(!mounted.current)return;publish(next);if(next.state==='hosting'){const pending=await api.listPairingRequests();if(mounted.current)setRequests(pending.filter(item=>Date.parse(item.expiresAt)>Date.now()));}});
   const start=()=>run(async()=>{const next=await api.start({serverName:serverName.trim().replace(/\s+/gu,' ')});if(mounted.current)publish(next);});

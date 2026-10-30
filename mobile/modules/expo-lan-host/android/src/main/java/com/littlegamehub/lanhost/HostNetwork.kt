@@ -5,6 +5,7 @@ import java.net.Inet4Address
 import org.json.JSONObject
 
 internal class HostNetwork(context: Context, private val lost: () -> Unit) {
+  internal val callbackGate=HostNetworkCallbackGate()
   private val manager = context.getSystemService(ConnectivityManager::class.java)
   private var selected: Network? = null
   private var callback: ConnectivityManager.NetworkCallback? = null
@@ -33,15 +34,15 @@ internal class HostNetwork(context: Context, private val lost: () -> Unit) {
     val subnetText = subnetBytes.joinToString(".") { (it.toInt() and 255).toString() }
     selected = network; address = link.address.hostAddress
     val cb = object : ConnectivityManager.NetworkCallback() {
-      override fun onAvailable(n: Network) { if(n != selected) lost() }
+      override fun onAvailable(n: Network) { callbackGate.dispatch { if(n != selected) lost() } }
       override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) {
-        if(n == selected && (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))) lost()
+        callbackGate.dispatch { if(n == selected && (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))) lost() }
       }
-      override fun onLost(n: Network) { if(n == selected) lost() }
+      override fun onLost(n: Network) { callbackGate.dispatch { if(n == selected) lost() } }
       override fun onLinkPropertiesChanged(n: Network, lp: LinkProperties) {
-        if(n==selected && lp.linkAddresses.none { it.address.hostAddress == address && it.prefixLength == link.prefixLength }) lost()
+        callbackGate.dispatch { if(n==selected && lp.linkAddresses.none { it.address.hostAddress == address && it.prefixLength == link.prefixLength }) lost() }
       }
-      override fun onUnavailable() { lost() }
+      override fun onUnavailable() { callbackGate.dispatch { lost() } }
     }
     callback = cb
     // Requesting the Wi-Fi transport makes CHANGE_NETWORK_STATE meaningful,
@@ -50,6 +51,6 @@ internal class HostNetwork(context: Context, private val lost: () -> Unit) {
     return JSONObject().put("interfaceName",props.interfaceName ?: error("Wi-Fi interface unavailable"))
       .put("bindAddress",address).put("allowedSubnet","$subnetText/${link.prefixLength}")
   }
-  fun close() { callback?.let { runCatching { manager.unregisterNetworkCallback(it) } }; callback=null; selected=null }
+  fun close() { callbackGate.close(); callback?.let { runCatching { manager.unregisterNetworkCallback(it) } }; callback=null; selected=null }
   private fun isPrivate(b: ByteArray): Boolean { val a=b[0].toInt() and 255;val c=b[1].toInt() and 255;return a==10 || a==172 && c in 16..31 || a==192 && c==168 }
 }

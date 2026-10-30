@@ -61,7 +61,13 @@ class HostService : Service() {
     if(op=="start"){
       check(!active && !starting);starting=true
       foreground()
-      val selected=HostNetwork(this){main.post{failClosed("Wi-Fi changed; hosting stopped")}}
+      lateinit var selected:HostNetwork
+      selected=HostNetwork(this){main.post{
+        // A callback can already be queued when a previous network is closed.
+        // It must not stop a subsequently started host or an already stopped one.
+        if(selected.callbackGate.mayStop(network?.callbackGate,active,starting))
+          failClosed("Wi-Fi changed; hosting stopped")
+      }}
       network=selected
       val payload=value.getJSONObject("payload")
       val name=payload.optString("serverName","Game Hub");require(name.length in 1..80)

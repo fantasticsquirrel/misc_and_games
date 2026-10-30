@@ -84,3 +84,13 @@ test('closing host controls while local pairing is pending cancels late navigati
  fireEvent.press(view.getByRole('button',{name:'Close host controls'}));await act(async()=>{resolve({pairingCode:'pair_late',expiresAt:pending.expiresAt});});
  expect(onJoin).not.toHaveBeenCalled();expect(api.stop).not.toHaveBeenCalled();
 });
+
+test('foreground rejection shows a safe diagnostic without losing the stopped status',async()=>{
+ const {view,api}=harness({state:'stopped',available:true});
+ api.start.mockRejectedValue({code:'ERR_HOST_BACKGROUND',message:'private internal token'});await act(async()=>{});
+ fireEvent.press(view.getByRole('button',{name:'Host on this device…'}));
+ fireEvent.press(view.getByRole('button',{name:'Host on this device'}));
+ await waitFor(()=>expect(view.getByText(/HOST_BACKGROUND/)).toBeTruthy());
+ expect(view.queryByText(/private internal token/)).toBeNull();
+ expect(view.queryByText('Hosting on this Android device')).toBeNull();
+});

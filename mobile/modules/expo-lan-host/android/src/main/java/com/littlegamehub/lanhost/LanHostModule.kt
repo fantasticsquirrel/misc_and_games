@@ -3,7 +3,9 @@ import android.Manifest
 import android.content.*
 import android.content.pm.PackageManager
 import android.os.*
-import android.view.ViewTreeObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -15,7 +17,7 @@ class LanHostModule : Module() {
   private var bound=false
   private var permissionPending:Promise?=null
   private var disposed=false
-  private var permissionFocusCleanup:(() -> Unit)?=null
+  private var permissionResumeCleanup:(() -> Unit)?=null
   private val pending=mutableMapOf<String,Promise>()
   private val queued=mutableListOf<String>()
   private val replies=Messenger(object:Handler(Looper.getMainLooper()){
@@ -44,7 +46,7 @@ class LanHostModule : Module() {
     AsyncFunction("request") { id:String,op:String,payload:String,promise:Promise ->
       main.post { request(id,op,payload,promise) }
     }
-    OnDestroy { main.post { disposed=true;permissionFocusCleanup?.invoke();permissionFocusCleanup=null;permissionPending?.reject("ERR_HOST_DETACHED","Host UI detached",null);permissionPending=null;disconnect("Host UI detached") } }
+    OnDestroy { main.post { disposed=true;permissionResumeCleanup?.invoke();permissionResumeCleanup=null;permissionPending?.reject("ERR_HOST_DETACHED","Host UI detached",null);permissionPending=null;disconnect("Host UI detached") } }
   }
   private fun request(id:String,op:String,payload:String,promise:Promise,permissionsChecked:Boolean=false){
     try {
@@ -56,7 +58,7 @@ class LanHostModule : Module() {
       if(!(Build.VERSION.SDK_INT >= 26 && BuildConfig.HOST_RUNTIME_VERIFIED)){promise.resolve(JSONObject().put("id",id).put("ok",true).put("result",JSONObject().put("state","unavailable").put("available",false).put("message","Android hosting requires Android 8 or newer and an enabled reviewed runtime")).toString());return}
       val context=appContext.reactContext ?: error("Android context unavailable")
       if(op=="start"){
-        check(appContext.currentActivity?.hasWindowFocus()==true){"Open Game Hub before starting hosting"}
+        if(!HostActivityGate.canStart(appContext.currentActivity)){promise.reject("ERR_HOST_BACKGROUND","Open Game Hub before starting hosting",null);return}
         val localRequired=Build.VERSION.SDK_INT>=37 && context.applicationInfo.targetSdkVersion>=37
         val needed=mutableListOf<String>()
         if(localRequired && context.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK")!=PackageManager.PERMISSION_GRANTED)needed.add("android.permission.ACCESS_LOCAL_NETWORK")
@@ -88,21 +90,29 @@ class LanHostModule : Module() {
       }
     }catch(e:Exception){pending.remove(id);queued.removeAll { runCatching { JSONObject(it).optString("id") == id }.getOrDefault(true) };promise.reject("ERR_HOST_REQUEST",e.message ?: "Hosting unavailable",null)}
   }
+  // React Native Modal uses a separate Dialog window. It legitimately takes
+  // focus from its resumed owner Activity, so window focus is not foreground
+  // eligibility. Keep background starts fail-closed using the Activity lifecycle.
   private fun resumeAfterPermission(id:String,op:String,payload:String,promise:Promise){
     val activity=appContext.currentActivity
-    if(activity==null || activity.isFinishing || activity.isDestroyed){permissionPending=null;promise.reject("ERR_HOST_BACKGROUND","Open Game Hub before starting hosting",null);return}
-    if(activity.hasWindowFocus()){permissionPending=null;request(id,op,payload,promise,true);return}
-    // Permission callbacks may precede window-focus restoration. Wait for the
-    // actual focused owner Activity, never merely sleep then start in background.
-    val observer=activity.window.decorView.viewTreeObserver
-    lateinit var listener:ViewTreeObserver.OnWindowFocusChangeListener
-    fun cleanup(){if(observer.isAlive)observer.removeOnWindowFocusChangeListener(listener);permissionFocusCleanup=null}
-    listener=ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-      if(focused && permissionPending===promise && appContext.currentActivity===activity){
-        cleanup();permissionPending=null;request(id,op,payload,promise,true)
+    val owner=activity as? LifecycleOwner
+    if(activity==null || owner==null || activity.isFinishing || activity.isDestroyed){permissionPending=null;promise.reject("ERR_HOST_BACKGROUND","Open Game Hub before starting hosting",null);return}
+    if(HostActivityGate.canStart(activity)){permissionPending=null;request(id,op,payload,promise,true);return}
+    // Android may deliver permission results before onResume. Wait only for
+    // this same Activity's actual resume; a timer never starts hosting itself.
+    val lifecycle=owner.lifecycle
+    lateinit var listener:LifecycleEventObserver
+    fun cleanup(){lifecycle.removeObserver(listener);permissionResumeCleanup=null}
+    listener=LifecycleEventObserver { _,event ->
+      if(permissionPending===promise){
+        if(event==Lifecycle.Event.ON_DESTROY){
+          cleanup();permissionPending=null;promise.reject("ERR_HOST_BACKGROUND","Open Game Hub before starting hosting",null)
+        }else if(HostActivityGate.canStart(activity) && appContext.currentActivity===activity){
+          cleanup();permissionPending=null;request(id,op,payload,promise,true)
+        }
       }
     }
-    permissionFocusCleanup={cleanup()};observer.addOnWindowFocusChangeListener(listener)
+    permissionResumeCleanup={cleanup()};lifecycle.addObserver(listener)
     main.postDelayed({if(permissionPending===promise){cleanup();permissionPending=null;promise.reject("ERR_HOST_BACKGROUND","Return to Game Hub and start hosting again",null)}},3_000)
   }
   private fun send(value:String){try {remote?.send(Message.obtain(null,HostService.REQUEST).apply{replyTo=replies;data=Bundle().apply{putString("json",value)}}) ?: error("Host service unavailable")}catch(_:Exception){disconnect("Host service disconnected")}}
