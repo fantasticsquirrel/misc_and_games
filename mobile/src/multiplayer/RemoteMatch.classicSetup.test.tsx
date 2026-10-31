@@ -57,6 +57,6 @@ test.each(['setup-claim','setup-reinforce'] as const)('%s prompts new local acto
  const {match}=fixture(phase),state=match.state as Record<string,Json>,viewer={kind:'actor' as const,actorId:'seat_1'};
  const waiting={...match,viewer,availableActions:[]};const view=render(screen(waiting));expect(view.queryByTestId('capture-your-turn')).toBeNull();
  const next={...match,viewer,revision:11,state:{...state,turnActorId:'seat_1'},phase:{id:phase,eligibleActors:['seat_1'],pendingActors:[]}};
- view.rerender(screen(next));expect(view.getByTestId('capture-your-turn')).toBeTruthy();fireEvent.press(view.getByRole('button',{name:"Let's play"}));
+ view.rerender(screen(next));expect(view.getByTestId('capture-your-turn')).toBeTruthy();fireEvent.press(view.getByRole('button',{name:"Okay"}));
  view.rerender(screen({...next,revision:12}));expect(view.queryByTestId('capture-your-turn')).toBeNull();expect(client.sendAction).not.toHaveBeenCalled();
 });

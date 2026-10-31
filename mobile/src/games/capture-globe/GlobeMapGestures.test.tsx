@@ -26,12 +26,12 @@ test.each([
   const territory = getCaptureMap(state.mapId).territories[0]!;
   const press = () => target === 'marker'
     ? fireEvent.press(screen.getByTestId(`territory-${territory.id}`))
-    : fireEvent.press(screen.getByTestId('capture-map-hit-surface'), { nativeEvent: { locationX: territory.center.x * 0.6, locationY: territory.center.y * 0.6 } });
-  const transform = () => StyleSheet.flatten(screen.getByTestId('capture-map-canvas').props.style).transform as Array<Record<string, number>>;
+    : fireEvent.press(screen.getByTestId('capture-map-hit-surface'), { nativeEvent: { locationX: screen.getByTestId('capture-map-camera').props.matrix[4]+territory.center.x*screen.getByTestId('capture-map-camera').props.matrix[0], locationY: screen.getByTestId('capture-map-camera').props.matrix[5]+territory.center.y*screen.getByTestId('capture-map-camera').props.matrix[0] } });
+  const translateX=()=>{const m=screen.getByTestId('capture-map-camera').props.matrix;return m[4]+getCaptureMap(state.mapId).width/2*m[0]-300;};
 
   act(() => config.onPanResponderGrant!(touch(100, 100) as never, {} as never));
   act(() => config.onPanResponderMove!(touch(125, 110) as never, {} as never));
-  expect(transform().find(item => 'translateX' in item)?.translateX).toBe(25);
+  expect(translateX()).toBe(25);
   expect(config.onStartShouldSetPanResponderCapture).toBeDefined();
   // A start notification during an owned gesture must not clear drag suppression.
   act(() => { expect(config.onStartShouldSetPanResponderCapture!(touch(125, 110) as never, {} as never)).toBe(false); });

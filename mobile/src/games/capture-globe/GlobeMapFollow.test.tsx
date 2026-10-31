@@ -1,7 +1,7 @@
 import React from 'react';
 import {PanResponder,Platform,StyleSheet,View} from 'react-native';
 import {act,cleanup,fireEvent,render} from '@testing-library/react-native';
-import {createCaptureGame} from '@little-game-hub/game-capture-globe';
+import {createCaptureGame,getCaptureMap} from '@little-game-hub/game-capture-globe';
 import {GlobeMap,type CaptureMapCameraRequest} from './GlobeMap';
 import * as webGestures from './webMapGestures';
 import type {MapTransform} from './gestures';
@@ -9,7 +9,7 @@ import type {MapTransform} from './gestures';
 const state=createCaptureGame({mapId:'earth-classic-v1',seed:91},['seat_1','seat_2'],{random:{integer:()=>0}});
 const base={mapId:state.mapId,territories:state.territories,players:state.players.map(player=>player.actorId),selected:'alaska',onTerritory:jest.fn()};
 const request=(key:string,territoryIds=['egypt']):CaptureMapCameraRequest=>({key,territoryIds});
-const transform=(view:ReturnType<typeof render>)=>StyleSheet.flatten(view.getByTestId('capture-map-canvas',{includeHiddenElements:true}).props.style).transform as Array<Record<string,number>>;
+const transform=(view:ReturnType<typeof render>)=>{const m=view.getByTestId('capture-map-camera',{includeHiddenElements:true}).props.matrix as number[],v=view.getByTestId('capture-map-vectors',{includeHiddenElements:true}).props;const w=Number(v.bbWidth),h=Number(v.bbHeight),map=getCaptureMap(state.mapId),fit=Math.min(w/map.width,h/map.height);return[{translateX:m[4]!+map.width*m[0]!/2-w/2},{translateY:m[5]!+map.height*m[0]!/2-h/2},{scale:m[0]!/fit}];};
 const layout=(view:ReturnType<typeof render>,width=1024,height=459)=>act(()=>view.getByTestId('capture-map',{includeHiddenElements:true}).props.onLayout({nativeEvent:{layout:{width,height}}}));
 afterEach(()=>{cleanup();jest.restoreAllMocks();base.onTerritory.mockClear();});
 
@@ -112,4 +112,29 @@ test('banner inset changes affect only the next fresh request, not an already-fo
   view.rerender(<GlobeMap {...base} cameraRequest={request('event:2')} cameraBottomInset={160}/>);
   expect(transform(view)).not.toEqual(applied);
   expect(transform(view).find(value=>'translateY' in value)!.translateY).toBeLessThan(applied.find(value=>'translateY' in value)!.translateY!);
+});
+
+test('battle decision framing respects the side sheet once, and restoring it preserves manual inspection',()=>{
+  const battle={...request('pending:1',['alaska','kamchatka']),fitToVisibleArea:true};
+  const view=render(<GlobeMap {...base} immersive cameraBlocked={false} cameraRequest={battle} cameraRightInset={341}/>);layout(view,812,375);
+  const focused=transform(view);expect(focused.find(value=>'translateX' in value)!.translateX).not.toBe(0);
+  view.rerender(<GlobeMap {...base} immersive cameraBlocked={false} cameraRequest={battle} cameraRightInset={0}/>);
+  expect(transform(view)).toEqual(focused);
+  fireEvent.press(view.getByRole('button',{name:'Map controls'}));fireEvent.press(view.getByRole('button',{name:'Zoom in'}));fireEvent.press(view.getByRole('button',{name:'Close'}));
+  const explored=transform(view);expect(explored).not.toEqual(focused);
+  view.rerender(<GlobeMap {...base} immersive cameraBlocked={false} cameraRequest={battle} cameraRightInset={341}/>);
+  expect(transform(view)).toEqual(explored);
+  view.rerender(<GlobeMap {...base} immersive cameraBlocked={false} cameraRequest={{...battle,key:'pending:2'}} cameraRightInset={341}/>);
+  expect(transform(view)).toEqual(focused);expect(base.onTerritory).not.toHaveBeenCalled();
+});
+
+test('explicit decision camera can frame with map menus disabled but respects privacy blocking',()=>{
+  const battle={...request('pending:1',['alaska','kamchatka']),fitToVisibleArea:true};
+  const view=render(<GlobeMap {...base} controlsDisabled cameraBlocked cameraRequest={battle} cameraRightInset={341}/>);layout(view,812,375);
+  expect(transform(view)).toContainEqual({scale:1});
+  view.rerender(<GlobeMap {...base} controlsDisabled cameraBlocked={false} cameraRequest={battle} cameraRightInset={341}/>);
+  expect(transform(view).find(value=>'translateX' in value)!.translateX).not.toBe(0);
+  const focused=transform(view);
+  view.rerender(<GlobeMap {...base} controlsDisabled cameraBlocked={false} cameraRequest={request('ordinary-follow')}/>);
+  expect(transform(view)).toEqual(focused);
 });

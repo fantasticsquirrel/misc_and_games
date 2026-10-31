@@ -48,7 +48,7 @@ test('guides a complete cards, split deployment, attack, occupation and fortific
   fireEvent.changeText(view.getByLabelText('troops amount'), '2');
   expect(view.getByText('12 troops after deployment; 1 reinforcements left to place.')).toBeTruthy();
   press('Confirm 2 troops');
-  expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('12');
+  expect(view.getByTestId(`capture-troops-${from.id}`,{includeHiddenElements:true})).toHaveTextContent('12');
   expect(view.queryByRole('button', { name: 'Begin attacks' })).toBeNull();
   territory(from.id); press('Deploy all here');
   expect(view.queryByRole('button', { name: 'Begin attacks' })).toBeNull();
@@ -61,7 +61,7 @@ test('guides a complete cards, split deployment, attack, occupation and fortific
   territory(to.id);
   expect(view.getByText(`${from.name} (13 troops) → ${to.name} (1 troops).`)).toBeTruthy();
   press('Close');
-  expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('13');
+  expect(view.getByTestId(`capture-troops-${from.id}`,{includeHiddenElements:true})).toHaveTextContent('13');
   territory(to.id); press('Confirm 3 dice');
   expect(view.getByRole('header',{name:'Choose occupation troops'})).toBeTruthy();
   press('Close');
@@ -90,12 +90,12 @@ test('cancel and repeated stale amount confirmations cannot deploy twice', () =>
   fireEvent.press(view.getByTestId(`territory-${from.id}`));
   fireEvent.press(view.getByRole('button', { name: 'Choose amount' }));
   fireEvent.press(view.getByRole('button', { name: 'Close' }));
-  expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('10');
+  expect(view.getByTestId(`capture-troops-${from.id}`,{includeHiddenElements:true})).toHaveTextContent('10');
   fireEvent.press(view.getByRole('button', { name: 'Choose amount' }));
   fireEvent.changeText(view.getByLabelText('troops amount'), '1');
   const confirm = view.UNSAFE_getAllByType(Button).find(button => button.props.label === 'Confirm 1 troops')!.props.onPress;
   act(() => { confirm(); confirm(); });
-  expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('11');
+  expect(view.getByTestId(`capture-troops-${from.id}`,{includeHiddenElements:true})).toHaveTextContent('11');
   expect(view.getByText(/Deploy · 2 troops/)).toBeTruthy();
 });
 
@@ -138,7 +138,7 @@ test('territory popup exposes a legal deploy and opens amount choice without pla
   expect(props.territoryActions).toEqual(['deploy']);
   act(()=>props.onTerritoryAction('deploy'));
   expect(view.getByText(`Deploy to ${from.name} · 10 troops now.`)).toBeTruthy();
-  expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('10');
+  expect(view.getByTestId(`capture-troops-${from.id}`,{includeHiddenElements:true})).toHaveTextContent('10');
   fireEvent.press(view.getByRole('button',{name:'Close'}));
   act(()=>props.onTerritoryAction('deploy'));
   expect(view.queryByText(`Deploy to ${from.name} · 10 troops now.`)).toBeNull();
@@ -155,7 +155,7 @@ test('territory attack shortcut selects destinations and leaves dice confirmatio
   expect(view.queryByText(/Choose dice:/)).toBeNull();
   fireEvent.press(view.getByTestId(`territory-${to.id}`));
   expect(view.getByRole('button',{name:'Confirm 3 dice'})).toBeTruthy();
-  expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('10');
+  expect(view.getByTestId(`capture-troops-${from.id}`,{includeHiddenElements:true})).toHaveTextContent('10');
 });
 
  test('territory shortcut hides attack when RNG budget makes every roll illegal',()=>{
@@ -173,7 +173,7 @@ test('territory attack shortcut selects destinations and leaves dice confirmatio
   act(()=>props.onTerritoryAction('fortify'));
   fireEvent.press(view.getByTestId(`territory-${to.id}`));
   expect(view.getByText(`Fortify: ${from.name} → ${to.name}.`)).toBeTruthy();
-  expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('10');
+  expect(view.getByTestId(`capture-troops-${from.id}`,{includeHiddenElements:true})).toHaveTextContent('10');
 });
  test('already-used fortification offers no territory shortcut',()=>{
   const {view,from}=fixture({phase:'fortify',fortified:true});

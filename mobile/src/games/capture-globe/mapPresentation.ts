@@ -48,14 +48,14 @@ export function captureFigureBoxOnLand(territory:CaptureTerritoryDefinition,box:
 }
 
 /** Pieces are detail, never a substitute for the exact count. Tiny islands retain the count until a group fits. */
-export function captureFigurePlacement(territory:CaptureTerritoryDefinition,pixelsPerMapUnit:number,markerPixels:number,layout:(size:number)=>{width:number;height:number}):CaptureFigurePlacement|null{
+export function captureFigurePlacement(territory:CaptureTerritoryDefinition,pixelsPerMapUnit:number,markerPixels:number,layout:(size:number)=>{width:number;height:number},reserved:readonly {x:number;y:number;width:number;height:number}[]=[]):CaptureFigurePlacement|null{
   for(const size of [26,22,18]){
     const {width,height}=layout(size);if(!width||!height)return null;
     const gap=6,edge=markerPixels/2+gap;
     // Lateral groups must clear the label below the marker, including two-row armies.
     const sideY=Math.min(-height/2,markerPixels/2-4-height);
     const offsets=[{x:-width/2,y:-edge-height},{x:edge,y:sideY},{x:-edge-width,y:sideY},{x:-width/2,y:edge+36}];
-    for(const offset of offsets){const box={...offset,width,height};if(captureFigureBoxOnLand(territory,box,pixelsPerMapUnit))return {...box,size};}
+    for(const offset of offsets){const box={...offset,width,height};if(reserved.some(area=>box.x<area.x+area.width&&box.x+box.width>area.x&&box.y<area.y+area.height&&box.y+box.height>area.y))continue;if(captureFigureBoxOnLand(territory,box,pixelsPerMapUnit))return {...box,size};}
   }
   return null;
 }

@@ -2,11 +2,17 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const {PNG}=require('pngjs');
+const {normalizeCaptureCamera}=require('./capture-map-camera.cjs');
 const {captureControl,clickCaptureControl,closeCaptureReadingControls}=require('./capture-control-helpers.cjs');
 
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const territorySelector='[role="button"][data-testid^="territory-"]';
-async function matrix(page){return page.getByTestId('capture-map-canvas').evaluate(node=>{const value=getComputedStyle(node).transform;if(!value||value==='none')return{a:1,d:1,e:0,f:0};const m=new DOMMatrix(value);return{a:m.a,d:m.d,e:m.e,f:m.f};});}
+async function matrix(page){return normalizeCaptureCamera(await page.getByTestId('capture-map-camera').evaluate(node=>{
+  const m=node.transform.baseVal.consolidate()?.matrix,svg=node.ownerSVGElement,frame=document.querySelector('[data-testid="capture-map-geography"]');
+  if(!m||!svg||!frame)throw new Error('SVG camera and geography frame must be mounted');
+  const bounds=svg.viewBox.baseVal,style=getComputedStyle(frame);
+  return{a:m.a,d:m.d,e:m.e,f:m.f,viewportWidth:bounds.width,viewportHeight:bounds.height,projectedWidth:parseFloat(style.width),projectedHeight:parseFloat(style.height)};
+}));}
 async function visiblySelectedTerritories(page){return page.locator(territorySelector).evaluateAll(nodes=>nodes.filter(node=>[...node.children].some(child=>{const style=getComputedStyle(child);return parseFloat(style.borderTopWidth)>0&&style.borderTopColor==='rgb(255, 243, 196)';})).map(node=>node.getAttribute('data-testid')));}
 async function touch(cdp,type,touchPoints){await cdp.send('Input.dispatchTouchEvent',{type,touchPoints});}
 async function exposedTerritoryHit(page,selector){return page.locator(selector).evaluateAll(nodes=>{

@@ -25,8 +25,11 @@ test('Capture browser journey measures distinct contacts, bounded transforms, an
   const map=text('mobile/src/games/capture-globe/GlobeMap.tsx');
   for(const evidence of ['touchStart','touchMove','touchEnd','Fit map','before-full-','before-component-','after-full-','after-component-'])assert.ok(source.includes(evidence));
   assert.match(source,/pinch never accepts a territory tap/);assert.match(source,/pan does not move the page/);assert.match(source,/renderer:'chromium-headless-software'/);
-  assert.match(map,/<View testID="capture-map-canvas" pointerEvents="box-none" style=\{\[styles\.canvas,\{[^\n]*transform:/,'the transformed map canvas has a deterministic test contract');
-  assert.match(source,/page\.getByTestId\('capture-map-canvas'\)\.evaluate/,'transform evidence reads the transformed canvas directly');
+  assert.match(map,/<G testID="capture-map-camera" transform=\{\[projection.scale,0,0,projection.scale,projection.x,projection.y\]\}/,'map camera is applied inside the SVG renderer');
+  assert.doesNotMatch(map,/<View testID="capture-map-canvas"[^\n]*transform:/,'native parent must not magnify a cached map bitmap');
+  assert.match(source,/page\.getByTestId\('capture-map-camera'\)\.evaluate/,'camera evidence reads the actual SVG group directly');
+  assert.match(source,/node\.transform\.baseVal\.consolidate\(\)\?\.matrix/,'browser evidence uses the rendered SVG matrix');
+  assert.match(source,/normalizeCaptureCamera/,'projection is normalized using fitted geography, not CSS View scaling');
   assert.doesNotMatch(source,/\[data-testid="capture-map"\] > div/,'transform evidence does not depend on child order');
   assert.match(source,/pinched\.a>1&&pinched\.a<=3\.2/,'pinch proof requires actual bounded scale growth');
   assert.equal(source.match(/newCDPSession/g)?.length,1,'one CDP session owns every touch event in the smoke');
@@ -114,4 +117,13 @@ test('AI browser regression uses the reported d3 opening and bounds reply waitin
   assert.match(source,/'chess','Chess','White','Black','d2','d3'/);
   assert.match(source,/timeout:5000/);
   assert.match(source,/timing.elapsedMs\s*<=\s*6000/);
+});
+
+test('SVG browser camera normalization preserves zoom and pan for letterboxed maps',()=>{
+ const {normalizeCaptureCamera}=require('../qa/capture-map-camera.cjs');
+ for(const [viewportWidth,viewportHeight,mapWidth,mapHeight] of [[812,375,1000,620],[375,812,1000,620],[1000,620,1000,620]])for(const zoom of [1,1.44,3.2,6])for(const [x,y] of [[0,0],[40,-27]]){
+   const fit=Math.min(viewportWidth/mapWidth,viewportHeight/mapHeight),a=fit*zoom;
+   const actual=normalizeCaptureCamera({a,d:a,e:viewportWidth/2+x-mapWidth*a/2,f:viewportHeight/2+y-mapHeight*a/2,viewportWidth,viewportHeight,projectedWidth:mapWidth*a,projectedHeight:mapHeight*a});
+   assert(Math.abs(actual.a-zoom)<1e-9);assert(Math.abs(actual.d-zoom)<1e-9);assert(Math.abs(actual.e-x)<1e-9);assert(Math.abs(actual.f-y)<1e-9);
+ }
 });

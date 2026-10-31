@@ -35,20 +35,21 @@ function CaptureCardMark({symbol}:{symbol:CaptureCardSymbol}){
   return <WildMark/>;
 }
 
-export function CaptureCardChoice({symbol,name,selected,onPress}:{symbol:CaptureCardSymbol;name:string;selected:boolean;onPress:()=>void}){
+export function CaptureCardChoice({symbol,name,selected,onPress,compact=false}:{symbol:CaptureCardSymbol;name:string;selected:boolean;onPress:()=>void;compact?:boolean}){
   const label=`${symbol} · ${name}`;
   return <Pressable accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{checked:selected}} onPress={onPress}
-    style={[styles.card,selected&&styles.cardSelected]}>
-    <View style={styles.artPanel}><View style={styles.artFrame}><CaptureCardMark symbol={symbol}/></View><Copy maxFontSizeMultiplier={1.2} style={styles.artCaption}>{symbolNames[symbol]}</Copy></View>
-    <View style={styles.copy}><Copy maxFontSizeMultiplier={1.3} style={styles.kicker}>ATLAS COMMAND // {String(symbol==='wild'?'00':symbol==='chevron'?'01':symbol==='diamond'?'02':'03')}</Copy>
-      <Copy style={styles.name}>{name}</Copy><Copy style={styles.symbol}>{symbol.toUpperCase()}</Copy></View>
-    <View accessible={false} style={[styles.selection,selected&&styles.selectionSelected]}><Copy allowFontScaling={false} style={styles.selectionText}>{selected?'✓':'+'}</Copy></View>
+    style={[styles.card,compact&&styles.compactCard,selected&&styles.cardSelected]}>
+    <View style={[styles.artPanel,compact&&styles.compactArt]}><View style={[styles.artFrame,compact&&styles.compactFrame]}><View style={compact&&styles.compactMark}><CaptureCardMark symbol={symbol}/></View></View>{!compact&&<Copy maxFontSizeMultiplier={1.2} style={styles.artCaption}>{symbolNames[symbol]}</Copy>}</View>
+    <View style={[styles.copy,compact&&styles.compactCopy]}>{!compact&&<Copy maxFontSizeMultiplier={1.3} style={styles.kicker}>ATLAS COMMAND // {String(symbol==='wild'?'00':symbol==='chevron'?'01':symbol==='diamond'?'02':'03')}</Copy>}
+      <Copy style={[styles.name,compact&&styles.compactName]}>{name}</Copy><Copy style={styles.symbol}>{symbol.toUpperCase()}</Copy></View>
+    <View accessible={false} style={[styles.selection,compact&&styles.compactSelection,selected&&styles.selectionSelected]}><Copy allowFontScaling={false} style={styles.selectionText}>{selected?'✓':'+'}</Copy></View>
   </Pressable>;
 }
 
 const ink='#24302b',paper='#f5f0e1',rust='#a44a3c',olive='#67724c',gold='#b69a57';
 const styles=StyleSheet.create({
   card:{minHeight:104,flexDirection:'row',alignItems:'stretch',overflow:'hidden',borderWidth:2,borderColor:ink,borderRadius:12,backgroundColor:paper},
+  compactCard:{minHeight:56,minWidth:130},compactArt:{width:38,paddingVertical:4},compactFrame:{width:32,height:32,borderRadius:16},compactMark:{transform:[{scale:.55}]},compactCopy:{gap:0,paddingHorizontal:6,paddingVertical:4},compactName:{fontSize:14,lineHeight:18},compactSelection:{width:22},
   cardSelected:{borderWidth:3,borderColor:olive,backgroundColor:'#dde3ce'},
   artPanel:{width:92,alignItems:'center',justifyContent:'center',gap:3,paddingVertical:8,borderRightWidth:1,borderRightColor:ink,backgroundColor:'#ded5b9'},
   artFrame:{width:62,height:62,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:ink,borderRadius:31,backgroundColor:'#e8dfc7'},

@@ -36,7 +36,7 @@ test('camera movement reuses history geometry while zoom-dependent outlines rema
   const touch=(x:number,y:number)=>({nativeEvent:{touches:[{identifier:1,pageX:x,pageY:y}]}});
   act(()=>config.onPanResponderGrant!(touch(100,100) as never,{} as never));
   act(()=>config.onPanResponderMove!(touch(125,110) as never,{} as never));
-  expect(StyleSheet.flatten(view.getByTestId('capture-map-canvas').props.style).transform).toContainEqual({translateX:25});
+  const matrix=view.getByTestId('capture-map-camera').props.matrix;expect(matrix[4]+map.width/2*matrix[0]-300).toBeCloseTo(25);
   expect(segments).toHaveBeenCalledTimes(calls);
   expect(route()).toBe(originalPath);
   view.rerender(<GlobeMap {...props} history={history(7)}/>);

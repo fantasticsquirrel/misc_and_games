@@ -66,7 +66,7 @@ test('Capture LAN exposes the full mandatory occupation range and cannot bypass 
   const occupying:MatchView={...base,state:state as Json,phase:{id:'occupy',eligibleActors:['seat_1'],pendingActors:['seat_1']},availableActions:[{type:'occupy',minimum:2,maximum:4}]};
   const screen=render(<RemoteMatch match={occupying} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
   expect(screen.queryByRole('button',{name:'Resign player'})).toBeNull();
-  fireEvent.press(screen.getByRole('button',{name:'Choose occupation · 2–4'}));
+  expect(screen.getByRole('header',{name:'Occupation troops'})).toBeTruthy();
   expect(screen.getByRole('button',{name:'Minimum'})).toBeTruthy();expect(screen.getByRole('button',{name:'Maximum'})).toBeTruthy();fireEvent.changeText(screen.getByLabelText('troops amount'),'4');
   fireEvent.press(screen.getByRole('button',{name:'Confirm 4 troops'}));
   expect(client.sendAction).toHaveBeenCalledWith({type:'occupy',troops:4});
@@ -304,12 +304,12 @@ test('Capture viewers keep zoom, pan, region and territory inspection through li
   act(()=>screen.getByTestId('remote-capture-map').props.onLayout({nativeEvent:{layout:{width:600,height:400}}}));
   for(const name of ['Zoom in','Zoom out','Fit map','Reset map and selection'])expect(StyleSheet.flatten(screen.getByRole('button',{name}).props.style)).toMatchObject({width:48,minHeight:48});
   fireEvent.press(screen.getByRole('button',{name:'Zoom in'}));
-  const transform=()=>StyleSheet.flatten(screen.getByTestId('capture-map-canvas').props.style).transform as Array<Record<string,number>>;
+  const transform=()=>{const m=screen.getByTestId('capture-map-camera').props.matrix as number[],map=getCaptureMap(state.mapId),fit=Math.min(600/map.width,400/map.height);return [{scale:m[0]!/fit},{translateX:m[4]!+map.width*m[0]!/2-300},{translateY:m[5]!+map.height*m[3]!/2-200}];};
   expect(transform().find(item=>'scale' in item)?.scale).toBeGreaterThan(1);
   const gesture=responder.mock.calls.at(-1)![0],touch=(x:number,y:number)=>({nativeEvent:{touches:[{identifier:1,pageX:x,pageY:y,locationX:200-x,locationY:200-y}]}});
   act(()=>gesture.onPanResponderGrant!(touch(100,100) as never,{} as never));
   act(()=>gesture.onPanResponderMove!(touch(125,110) as never,{} as never));
-  expect(transform().find(item=>'translateX' in item)?.translateX).toBe(25);
+  expect(transform().find(item=>'translateX' in item)?.translateX).toBeCloseTo(25);
   act(()=>gesture.onPanResponderRelease!({} as never,{} as never));
   await act(async()=>{await new Promise(resolve=>setTimeout(resolve,1));});
   fireEvent.press(screen.getByRole('button',{name:'Regions view'}));expect(screen.queryByTestId('region-legend')).toBeNull();fireEvent.press(screen.getByRole('button',{name:'Regions'}));expect(screen.getByTestId('region-legend')).toBeTruthy();fireEvent.press(screen.getByRole('button',{name:'Close'}));
@@ -433,7 +433,7 @@ test('Capture LAN explains an invalid attack target without dropping its source 
   expect(screen.getByTestId(`territory-${to.id}`).props.accessibilityLabel).toContain('legal target');
   expect(client.sendAction).not.toHaveBeenCalled();
   fireEvent.press(screen.getByTestId(`territory-${to.id}`));
-  expect(screen.getByText(`Attack ${to.name} from ${from.name}. One roll, up to three dice; defenders win ties.`)).toBeTruthy();
+  expect(screen.getByText(`Attack ${to.name} from ${from.name}. Defender wins ties.`)).toBeTruthy();
   fireEvent.press(screen.getByRole('button',{name:'Close'}));
   expect(client.sendAction).not.toHaveBeenCalled();
   fireEvent.press(screen.getByTestId(`territory-${to.id}`));
@@ -531,10 +531,10 @@ test('Capture LAN automatically opens empty-card deployment without closing a re
   fireEvent.press(screen.getByRole('button',{name:'Cards · 0'}));
   await waitFor(()=>expect(client.sendAction).toHaveBeenCalledWith({type:'begin-deploy'}));
   expect(client.sendAction).toHaveBeenCalledTimes(1);
-  expect(screen.getByText('0 private cards.')).toBeTruthy();
+  expect(screen.getByText(/0 cards ·/)).toBeTruthy();
   const state={...(base.state as Record<string,Json>),phase:'deploy'};
   screen.rerender(<RemoteMatch match={{...base,revision:1,state}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
-  expect(screen.getByText('0 private cards.')).toBeTruthy();
+  expect(screen.getByText(/0 cards ·/)).toBeTruthy();
   fireEvent.press(screen.getByRole('button',{name:'Close'}));
   expect(screen.getByRole('button',{name:'Choose amount'})).toBeDisabled();
   expect(client.sendAction).toHaveBeenCalledTimes(1);
@@ -645,21 +645,20 @@ test('LAN trade screen previews progressive pool reward, required trade and sele
   const trading={...base,state:state as Json,availableActions:[{type:'trade',required:true,cardIds:[0,1,2,3,4]}]};
   const screen=render(<RemoteMatch match={trading} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
   fireEvent.press(screen.getByRole('button',{name:'Cards · 5'}));
-  expect(screen.getByText('Next set reward: +20 troops to your reinforcement pool.')).toBeTruthy();
-  expect(screen.getByText(/9 in pool now · 29 after a valid trade/)).toBeTruthy();
-  expect(screen.getByText(/Trade required: you have 5 or more cards/)).toBeTruthy();
+  expect(screen.getByText('Next trade: +20 troops to deploy.')).toBeTruthy();
+  expect(screen.getByText(/Trade before deployment/)).toBeTruthy();
   const cards=screen.getAllByRole('radio');fireEvent.press(cards[0]!);fireEvent.press(cards[1]!);fireEvent.press(cards[2]!);
-  expect(screen.getByText(/Separate territory bonus: choose one matching owned territory/)).toBeTruthy();
+  expect(screen.getByText(/Choose a matching territory for/)).toBeTruthy();
   const name=getCaptureMap(state.mapId).territories.find(t=>t.id===owned[1])!.name;
   fireEvent.press(screen.getByRole('button',{name}));
-  expect(screen.getByText(`Separate territory bonus: +2 troops directly to ${name}, not to the reinforcement pool.`)).toBeTruthy();
+  expect(screen.getByText(`Separate territory bonus: +2 troops directly to ${name}, not the reinforcement pool.`)).toBeTruthy();
   expect(client.sendAction).not.toHaveBeenCalled();
   fireEvent.press(cards[0]!);
-  expect(screen.getByText(/Select a valid set of 3 cards to preview/)).toBeTruthy();
+  expect(screen.getByText(/Select a valid set of three cards/)).toBeTruthy();
   screen.rerender(<RemoteMatch match={{...trading,revision:1,state:{...state,tradeCount:7,cardBonusAvailable:false}}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
-  expect(screen.getByText('Next set reward: +25 troops to your reinforcement pool.')).toBeTruthy();
+  expect(screen.getByText('Next trade: +25 troops to deploy.')).toBeTruthy();
   fireEvent.press(screen.getAllByRole('radio')[0]!);
-  expect(screen.getByText(/once-per-turn \+2 bonus has already been used/)).toBeTruthy();
+  expect(screen.getByText(/already received this turn/)).toBeTruthy();
 });
 
 
@@ -669,7 +668,7 @@ test('LAN waiting card reward preview never attributes opponent pool or spent bo
   state.hand=[{id:0,territoryId:null,symbol:'wild'},{id:1,territoryId:null,symbol:'wild'},{id:2,territoryId:null,symbol:'wild'}];state.players[0].cardCount=3;
   const screen=render(<RemoteMatch match={{...base,state:state as Json,availableActions:[]}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
   fireEvent.press(screen.getByRole('button',{name:'Cards · 3'}));
-  expect(screen.getByText('Next set reward: +10 troops to your reinforcement pool.')).toBeTruthy();
+  expect(screen.getByText('Next trade: +10 troops to deploy.')).toBeTruthy();
   expect(screen.queryByText(/in pool now/)).toBeNull();
   expect(screen.getByText(/if available on your turn/)).toBeTruthy();
   expect(screen.queryByText(/bonus has already been used/)).toBeNull();

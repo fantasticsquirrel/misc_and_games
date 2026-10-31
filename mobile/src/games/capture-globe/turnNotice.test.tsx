@@ -35,7 +35,7 @@ test('queues a turn notice behind cards, dismisses explicitly, and never repeats
   view.rerender(<Harness value={observation} blocked/>);view.rerender(<Harness value={mine} blocked/>);
   expect(view.queryByText('Your turn')).toBeNull();
   view.rerender(<Harness value={mine}/>);expect(view.getByRole('header',{name:'Your turn'})).toBeTruthy();
-  fireEvent.press(view.getByRole('button',{name:"Let's play"}));view.rerender(<Harness value={{...mine}}/>);
+  fireEvent.press(view.getByRole('button',{name:"Okay"}));view.rerender(<Harness value={{...mine}}/>);
   expect(view.queryByText('Your turn')).toBeNull();
 });
 
@@ -69,10 +69,10 @@ test('setup rotations can notify on each new pick, while initial load, reconnect
  const other={...observation,turnNumber:1,phase:'setup-claim'},own={...other,turnActorId:'seat_1'};
  const view=render(<Harness value={own}/>);expect(view.queryByRole('header',{name:'Your turn'})).toBeNull();
  view.rerender(<Harness value={other}/>);view.rerender(<Harness value={own}/>);
- expect(view.getByRole('header',{name:'Your turn'})).toBeTruthy();fireEvent.press(view.getByRole('button',{name:"Let's play"}));
+ expect(view.getByRole('header',{name:'Your turn'})).toBeTruthy();fireEvent.press(view.getByRole('button',{name:"Okay"}));
  view.rerender(<Harness value={{...own}}/>);expect(view.queryByRole('header',{name:'Your turn'})).toBeNull();
  view.rerender(<Harness value={other}/>);view.rerender(<Harness value={{...own,phase:'setup-reinforce'}}/>);
- expect(view.getByRole('header',{name:'Your turn'})).toBeTruthy();fireEvent.press(view.getByRole('button',{name:"Let's play"}));
+ expect(view.getByRole('header',{name:'Your turn'})).toBeTruthy();fireEvent.press(view.getByRole('button',{name:"Okay"}));
  view.rerender(<Harness value={{...own,phase:'commander-setup'}}/>);expect(view.queryByRole('header',{name:'Your turn'})).toBeNull();
 });
 

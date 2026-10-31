@@ -12,8 +12,7 @@ for(const mapId of ['earth-classic-v1','shattered-reaches-v2'] as const)test(`${
  const original=ids.map(id=>view.getByTestId(id).props.strokeWidth);
  for(let i=1;i<=6;i++){
    fireEvent.press(view.getByRole('button',{name:'Zoom in'}));
-   const transform=StyleSheet.flatten(view.getByTestId('capture-map-canvas').props.style).transform as Array<{scale?:number}>;
-   const scale=transform.find(value=>value.scale!==undefined)!.scale!;
+   const scale=view.getByTestId('capture-map-camera').props.matrix[0]/Math.min(1000/map.width,620/map.height);
    ids.forEach((id,index)=>expect(view.getByTestId(id).props.strokeWidth*scale).toBeCloseTo(original[index],8));
  }
 });
