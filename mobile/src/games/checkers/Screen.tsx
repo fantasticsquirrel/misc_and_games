@@ -29,6 +29,7 @@ function Piece({piece,size}: {piece:CheckersPiece;size:number}) {
 
 export default function CheckersScreen({store,data,registerSession,multiplayer}:GameProps) {
   const [remote,setRemote]=useState(false);
+  const [networkIntent,setNetworkIntent]=useState<'host'|'join'>('join');
   const [session,setSession]=useState<Session>(()=>{
     const saved=readSavedGame(data.sessions,checkersSessionCodec);
     return {position:saved?restoreCheckersPosition(saved):createCheckers(),
@@ -120,7 +121,7 @@ export default function CheckersScreen({store,data,registerSession,multiplayer}:
     }));
     return <Board gameId="checkers" size={size} cells={cells} flipped={session.flipped} winner={winner} onPress={press}/>;
   };
-  if(remote&&multiplayer)return <LocalNetworkScreen client={multiplayer} gameId="checkers.american.v1" closeLabel="Back to play options" onClose={fromMatch=>{setRemote(false);change({...current.current,dialog:fromMatch?null:'new'});}}/>;
+  if(remote&&multiplayer)return <LocalNetworkScreen initialIntent={networkIntent} client={multiplayer} gameId="checkers.american.v1" closeLabel="Back to play options" onClose={fromMatch=>{setRemote(false);change({...current.current,dialog:fromMatch?null:'new'});}}/>;
   return <>
     <BoardGameLayout title="Checkers" status={status} board={board}
       onResume={computerMode && paused?resume:undefined}
@@ -135,7 +136,7 @@ export default function CheckersScreen({store,data,registerSession,multiplayer}:
         <Copy>Moves cannot be undone in either mode, including unfinished jumps. Flip board changes only the view. Backgrounding pauses the computer until Resume computer. The position, unfinished jumps and options are saved when returning to the library or closing the app. Restored computer games wait for Resume computer.</Copy>
       </>:session.dialog==='new'?<BoardPlayOptions onCancel={close}
         onSingleDevice={()=>{if(current.current===session)change({...session,dialog:'new-local'});}}
-        onLocalNetwork={multiplayer?()=>{if(current.current!==session)return;computer.cancel();update({...session,held:computerMode,selected:null,dialog:'new'});setRemote(true);}:undefined}/>
+        onLocalNetwork={multiplayer?intent=>{if(current.current!==session)return;computer.cancel();update({...session,held:computerMode,selected:null,dialog:'new'});setNetworkIntent(intent);setRemote(true);}:undefined}/>
       :<BoardMatchSetup options={setupDraft} onChange={setSetupDraft} onBack={back} sides={['Black','Red']} onCancel={close}
         onStart={options=>{
         if(current.current!==session||session.dialog!=='new-local') return;

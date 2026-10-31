@@ -16,11 +16,11 @@ const store=()=>createStore({getItem:async()=>null,setItem:async()=>undefined});
 test('custom rules are per new match: back retains draft, cancel discards, starting requires placement',async()=>{
  const view=render(<Screen store={store()} data={emptyData()}/>);await act(async()=>{});
  const press=(name:string)=>fireEvent.press(view.getByRole('button',{name}));
- press('New');press('Single device');await act(async()=>{});
+ press('New');press('Play locally');await act(async()=>{});
  expect(view.getByRole('switch',{name:'Commanders'}).props.value).toBe(false);
  fireEvent(view.getByRole('switch',{name:'Commanders'}),'valueChange',true);
- press('Back');press('Single device');await act(async()=>{});expect(view.getByRole('switch',{name:'Commanders'}).props.value).toBe(true);
- press('Cancel');press('New');press('Single device');await act(async()=>{});expect(view.getByRole('switch',{name:'Commanders'}).props.value).toBe(false);
+ press('Back');press('Play locally');await act(async()=>{});expect(view.getByRole('switch',{name:'Commanders'}).props.value).toBe(true);
+ press('Cancel');press('New');press('Play locally');await act(async()=>{});expect(view.getByRole('switch',{name:'Commanders'}).props.value).toBe(false);
  fireEvent(view.getByRole('switch',{name:'Commanders'}),'valueChange',true);press('Start new match');
  expect(view.getByText('Place your starting commanders')).toBeTruthy();
  expect(view.getByRole('button',{name:'Place commander · 2 left'})).toBeDisabled();
@@ -33,7 +33,7 @@ test('custom rules are per new match: back retains draft, cancel discards, start
  expect(view.getByRole('button',{name:'Place commander · 1 left'})).toBeDisabled();
  press('Active custom rules');expect(view.getByText('Commanders · Active')).toBeTruthy();press('Close');
  expect(view.getByRole('button',{name:'Place commander · 1 left'})).toBeTruthy();
- press('New');press('Single device');await act(async()=>{});expect(view.getByRole('switch',{name:'Commanders'}).props.value).toBe(false);
+ press('New');press('Play locally');await act(async()=>{});expect(view.getByRole('switch',{name:'Commanders'}).props.value).toBe(false);
 });
 
 test('active custom rules explain standard and commander matches without edit controls',()=>{

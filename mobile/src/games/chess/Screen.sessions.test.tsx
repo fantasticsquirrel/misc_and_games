@@ -17,7 +17,7 @@ afterEach(()=>{cleanup();jest.clearAllTimers();jest.useRealTimers();jest.restore
 test('cold human-turn computer game preserves options and orientation but requires explicit Resume',async()=>{
   const db=disk(),store=db.store();const data=(await store.hydrate(),store.getSnapshot().data);
   const view=render(<Screen store={store} data={data}/>);
-  fireEvent.press(view.getByRole('button',{name:'New game'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));
+  fireEvent.press(view.getByRole('button',{name:'New game'}));fireEvent.press(view.getByRole('button',{name:'Play locally'}));
   fireEvent.press(view.getByRole('radio',{name:'Play computer'}));
   fireEvent.press(view.getByRole('radio',{name:'5 · Expert'}));
   fireEvent.press(view.getByRole('button',{name:'Start new game'}));

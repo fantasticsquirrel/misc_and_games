@@ -94,3 +94,50 @@ test('foreground rejection shows a safe diagnostic without losing the stopped st
  expect(view.queryByText(/private internal token/)).toBeNull();
  expect(view.queryByText('Hosting on this Android device')).toBeNull();
 });
+test('menu-only host panel has no map banner and retains status and stop controls',async()=>{
+ const first=harness();const api=first.api;first.view.unmount();
+ const view=render(<HostPanel api={api} onJoin={async()=>{}} compact openSignal={0} canJoin={false}/>);await act(async()=>{});
+ expect(view.queryByRole('button',{name:'Host controls · Hosting'})).toBeNull();expect(view.queryByText('Hosting on this Android device')).toBeNull();
+ view.rerender(<HostPanel api={api} onJoin={async()=>{}} compact openSignal={1} canJoin={false}/>);await act(async()=>{});
+ expect(view.getByText('Hosting on this Android device')).toBeTruthy();expect(view.getByRole('button',{name:'Stop hosting…'})).toBeTruthy();
+ fireEvent.press(view.getByRole('button',{name:'Close host controls'}));expect(api.stop).not.toHaveBeenCalled();view.unmount();expect(api.stop).not.toHaveBeenCalled();
+});
+
+test('retained menu signal does not reopen host controls on remount or same-value render',async()=>{
+ const first=harness();const api=first.api;first.view.unmount();
+ const props={api,onJoin:async()=>{},compact:true,canJoin:false};
+ const view=render(<HostPanel {...props} openSignal={3}/>);await act(async()=>{});
+ expect(view.queryByText('Hosting on this Android device')).toBeNull();
+ view.rerender(<HostPanel {...props} openSignal={3}/>);await act(async()=>{});
+ expect(view.queryByText('Hosting on this Android device')).toBeNull();
+ view.rerender(<HostPanel {...props} openSignal={4}/>);await act(async()=>{});
+ expect(view.getByText('Hosting on this Android device')).toBeTruthy();
+ expect(view.queryByRole('button',{name:'Play or watch on this device'})).toBeNull();
+ view.unmount();
+ const remounted=render(<HostPanel {...props} openSignal={4}/>);await act(async()=>{});
+ expect(remounted.queryByText('Hosting on this Android device')).toBeNull();
+ expect(api.stop).not.toHaveBeenCalled();expect(api.issueLocalPairing).not.toHaveBeenCalled();
+});
+
+test('host invitation and connection identity are explicit disclosures distinct from room codes',async()=>{
+ const {view,api}=harness();await act(async()=>{});fireEvent.press(view.getByRole('button',{name:'Manage this Android host'}));
+ expect(view.queryByText(/Certificate identity:/)).toBeNull();
+ expect(view.getByRole('header',{name:'Invite devices'})).toBeTruthy();
+ fireEvent.press(view.getByRole('button',{name:'Server address and identity'}));expect(view.getByText(/Certificate identity:/)).toBeTruthy();
+ fireEvent.press(view.getByRole('button',{name:'Hide server identity'}));expect(view.queryByText(/Certificate identity:/)).toBeNull();
+ fireEvent.press(view.getByRole('button',{name:'Show host QR code'}));expect(view.getByText(/share the room code from the lobby separately/)).toBeTruthy();
+ expect(api.start).not.toHaveBeenCalled();expect(api.stop).not.toHaveBeenCalled();expect(api.issueLocalPairing).not.toHaveBeenCalled();
+});
+test('approval input keeps raw non-digit text invalid instead of transforming it into an approved code',async()=>{
+ const {view,api}=harness();await act(async()=>{});fireEvent.press(view.getByRole('button',{name:'Manage this Android host'}));
+ fireEvent.changeText(view.getByLabelText('Code shown on Tablet'),'12x456');
+ expect(view.getByLabelText('Code shown on Tablet').props.value).toBe('12x456');expect(view.getByRole('button',{name:'Approve Guest · Tablet'})).toBeDisabled();expect(api.approvePairing).not.toHaveBeenCalled();
+});
+
+test('changing navigation presentation preserves unsubmitted host-name drafts without starting',async()=>{
+ const {view,api,onJoin}=harness({state:'stopped',available:true});await act(async()=>{});fireEvent.press(view.getByRole('button',{name:'Host on this device…'}));
+ fireEvent.changeText(view.getByLabelText('Android host name'),'Saturday games');fireEvent.press(view.getByRole('button',{name:'Close host controls'}));
+ view.rerender(<HostPanel api={api} onJoin={onJoin} compact openSignal={0} canJoin={false}/>);
+ view.rerender(<HostPanel api={api} onJoin={onJoin}/>);fireEvent.press(view.getByRole('button',{name:'Host on this device…'}));
+ expect(view.getByLabelText('Android host name').props.value).toBe('Saturday games');expect(api.start).not.toHaveBeenCalled();
+});

@@ -17,13 +17,23 @@ function Choice({label,checked,onPress}: {label:string;checked:boolean;onPress:(
     <Copy maxFontSizeMultiplier={1.3} style={{fontWeight:checked?'800':'500'}}>{checked?'✓ ':''}{label}</Copy>
   </Pressable>;
 }
-export function BoardPlayOptions({onSingleDevice,onLocalNetwork,onCancel}:{onSingleDevice:()=>void;onLocalNetwork?:()=>void;onCancel:()=>void}) {
+export type NetworkPlayIntent = 'host' | 'join';
+export function BoardPlayOptions({onSingleDevice,onLocalNetwork,onCancel}:{onSingleDevice:()=>void;onLocalNetwork?:(intent:NetworkPlayIntent)=>void;onCancel:()=>void}) {
   return <>
-    <Copy>How would you like to play? Your current game stays saved until you start a new single-device game.</Copy>
-    <Button label="Single device" onPress={onSingleDevice}/>
-    <Copy>Play offline against a computer or share this device with another player.</Copy>
-    <Button label="Play on local network" disabled={!onLocalNetwork} onPress={()=>onLocalNetwork?.()}/>
-    <Copy>{onLocalNetwork?'Use separate devices on the same Wi-Fi or LAN. Connect to a trusted server to create, join, or watch a room.':'Local network play is unavailable in this session. You can still play on a single device.'}</Copy>
+    <Copy>Your current game stays saved until you start a new local game.</Copy>
+    <View style={{gap:6,padding:12,borderRadius:14,backgroundColor:colors.paper}}>
+      <Button label="Play locally" onPress={onSingleDevice}/>
+      <Copy>Computers or pass-and-play on this device. No server needed.</Copy>
+    </View>
+    <View style={{gap:6,padding:12,borderRadius:14,backgroundColor:colors.paper}}>
+      <Button label="Host a game" disabled={!onLocalNetwork} onPress={()=>onLocalNetwork?.('host')}/>
+      <Copy>Create a room on Android or a LAN server. Everyone uses the same Wi-Fi.</Copy>
+    </View>
+    <View style={{gap:6,padding:12,borderRadius:14,backgroundColor:colors.paper}}>
+      <Button label="Join a game" disabled={!onLocalNetwork} onPress={()=>onLocalNetwork?.('join')}/>
+      <Copy>Use a host’s room code to play or watch, or resume a network game.</Copy>
+    </View>
+    {!onLocalNetwork&&<Copy>Local network play is unavailable in this session. You can still play locally.</Copy>}
     <Button label="Cancel" secondary onPress={onCancel}/>
   </>;
 }

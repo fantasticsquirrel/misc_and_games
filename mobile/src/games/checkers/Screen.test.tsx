@@ -101,7 +101,7 @@ test('flip, help, native modal Back and confirmed restart preserve unrelated sav
   expect(view.queryByTestId('board-game-dialog')).toBeNull();
   fireEvent.press(button('New game')); fireEvent.press(button('Cancel'));
   expect(square('d4').props.accessibilityLabel).toMatch(/Black/i);
-  fireEvent.press(button('New game')); fireEvent.press(button('Single device')); fireEvent.press(button('Start new game'));
+  fireEvent.press(button('New game')); fireEvent.press(button('Play locally')); fireEvent.press(button('Start new game'));
   expect(square('c3').props.accessibilityLabel).toMatch(/Black/i);
   expect(view.queryByRole('button',{name:/undo/i,includeHiddenElements:true})).toBeNull();
   expect(save).not.toHaveBeenCalled(); expect(progress).not.toHaveBeenCalled();

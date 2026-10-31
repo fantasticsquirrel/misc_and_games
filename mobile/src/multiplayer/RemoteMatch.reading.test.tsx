@@ -44,7 +44,7 @@ test('own cards stay open and selected while another player updates the map, and
 });
 
 test('help remains open during opponent activity, but a viewer identity change closes private cards',()=>{
-  const base=fixture(),view=render(renderMatch(base));fireEvent.press(view.getByRole('button',{name:'Help'}));
+  const base=fixture(),view=render(renderMatch(base));fireEvent.press(view.getByRole('button',{name:'Menu'}));fireEvent.press(view.getByRole('button',{name:'Help'}));
   view.rerender(renderMatch({...base,revision:1}));expect(view.getByRole('header',{name:'How to play Capture the Globe'})).toBeTruthy();
   fireEvent.press(view.getByRole('button',{name:'Close'}));fireEvent.press(view.getByRole('button',{name:'Cards · 1'}));
   view.rerender(renderMatch({...base,revision:2,viewer:{kind:'spectator'}}));

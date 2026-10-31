@@ -43,14 +43,14 @@ test('guides a complete cards, split deployment, attack, occupation and fortific
   territory(to.id);
   expect(view.getByRole('button', { name: 'Choose amount' })).toBeDisabled();
   expect(view.getByTestId('capture-next-action')).toHaveTextContent(/is not yours/);
-  territory(from.id); press('Choose amount');
+  territory(from.id);
   expect(view.getByText(`Deploy to ${from.name} · 10 troops now.`)).toBeTruthy();
   fireEvent.changeText(view.getByLabelText('troops amount'), '2');
   expect(view.getByText('12 troops after deployment; 1 reinforcements left to place.')).toBeTruthy();
   press('Confirm 2 troops');
   expect(view.getByTestId(`capture-troops-${from.id}`,{includeHiddenElements:true})).toHaveTextContent('12');
   expect(view.queryByRole('button', { name: 'Begin attacks' })).toBeNull();
-  territory(from.id); press('Deploy all here');
+  territory(from.id); press('Confirm 1 troops');
   expect(view.queryByRole('button', { name: 'Begin attacks' })).toBeNull();
   expect(view.getByRole('button', { name: 'Finish attacks' })).toBeEnabled();
   territory(from.id);
@@ -88,7 +88,6 @@ test('guides a complete cards, split deployment, attack, occupation and fortific
 test('cancel and repeated stale amount confirmations cannot deploy twice', () => {
   const { view, from } = fixture();
   fireEvent.press(view.getByTestId(`territory-${from.id}`));
-  fireEvent.press(view.getByRole('button', { name: 'Choose amount' }));
   fireEvent.press(view.getByRole('button', { name: 'Close' }));
   expect(view.getByTestId(`capture-troops-${from.id}`,{includeHiddenElements:true})).toHaveTextContent('10');
   fireEvent.press(view.getByRole('button', { name: 'Choose amount' }));
@@ -102,7 +101,7 @@ test('cancel and repeated stale amount confirmations cannot deploy twice', () =>
 test('one-troop sources explain the rule and the player can skip attack and fortify', () => {
   const { view, from, lone } = fixture();
   fireEvent.press(view.getByTestId(`territory-${from.id}`));
-  fireEvent.press(view.getByRole('button', { name: 'Deploy all here' }));
+  fireEvent.press(view.getByRole('button', { name: 'Confirm 3 troops' }));
   fireEvent.press(view.getByTestId(`territory-${lone.id}`));
   expect(view.getByTestId('capture-next-action')).toHaveTextContent(/must keep its last troop/);
   expect(view.UNSAFE_getByType(GlobeMap).props.legalTargets).toEqual([]);
@@ -135,8 +134,8 @@ test('territory popup exposes a legal deploy and opens amount choice without pla
   expect(view.UNSAFE_getByType(GlobeMap).props.territoryActions).toEqual([]);
   fireEvent.press(view.getByTestId(`territory-${from.id}`));
   const props=view.UNSAFE_getByType(GlobeMap).props;
-  expect(props.territoryActions).toEqual(['deploy']);
-  act(()=>props.onTerritoryAction('deploy'));
+  expect(props.territoryActions).toEqual([]);
+  expect(view.queryByTestId('capture-territory-action-deploy')).toBeNull();
   expect(view.getByText(`Deploy to ${from.name} · 10 troops now.`)).toBeTruthy();
   expect(view.getByTestId(`capture-troops-${from.id}`,{includeHiddenElements:true})).toHaveTextContent('10');
   fireEvent.press(view.getByRole('button',{name:'Close'}));

@@ -96,6 +96,7 @@ test('resume cards use truthful available metadata and unique full-identity acti
     {matchId:first,roomId:ROOM,gameId:'capture-globe.conquest.v1',revision:12,lifecycle:'active',actorId:'seat_2',createdAt},
     {matchId:second,roomId:ROOM,gameId:'capture-globe.conquest.v1',revision:19,lifecycle:'abandoned',actorId:'other_actor',createdAt},
   ]});await act(async()=>{});
+  fireEvent.press(h.view.getByRole('tab',{name:'Resume'}));
   expect(h.view.getByText('Capture the Globe · In progress')).toBeTruthy();expect(h.view.getByText('Capture the Globe · Abandoned')).toBeTruthy();
   expect(h.view.getByText(/You: Player 2 · Revision 12/)).toBeTruthy();expect(h.view.queryByText(/You: Player other_actor/)).toBeNull();
   expect(h.view.getByText(/Open a match to see its map, players and current turn/)).toBeTruthy();

@@ -42,5 +42,6 @@ test('Shattered marker and action anchors use visual center without changing geo
  const style=StyleSheet.flatten(view.getByTestId(`territory-${target.id}`).props.style);
  expect(style.left+style.width/2).toBeCloseTo(target.labelCenter!.x,5);
  expect(style.top+style.height/2).toBeCloseTo(target.labelCenter!.y,5);
- expect(view.getByTestId(`territory-label-${target.id}`).props.children).toBe('Causton');
+ expect(view.getByTestId(`territory-${target.id}`).props.accessibilityLabel).toContain('Causton');
+ expect(view.queryByTestId(`territory-label-${target.id}`)).toBeNull(); // name would cover a neighbor at this zoom
 });

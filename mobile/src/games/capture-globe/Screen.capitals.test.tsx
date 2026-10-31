@@ -23,9 +23,9 @@ import {CAPTURE_PRESETS_KEY} from './captureRulePresetStorage';
 test('saved default loads only for a new flow; Back keeps draft edits and Cancel leaves running match untouched',async()=>{
  const get=jest.spyOn(AsyncStorage,'getItem');get.mockImplementation(async key=>key===CAPTURE_PRESETS_KEY?JSON.stringify({version:1,defaultId:'family',presets:[{id:'family',name:'Family',rules:{commanders:false,classicSetup:false,tacticalDeck:true,capitalCities:true}}]}):null);
  const view=render(<Screen store={store()} data={emptyData()}/>);await act(async()=>{});const press=(name:string)=>fireEvent.press(view.getByRole('button',{name}));const before=view.UNSAFE_getByType(GlobeMap).props.territories;
- press('New');press('Single device');await act(async()=>{});expect(view.getByRole('switch',{name:'Capital cities'}).props.value).toBe(true);expect(view.getByRole('switch',{name:'Tactical deck'}).props.value).toBe(true);
- fireEvent(view.getByRole('switch',{name:'Capital cities'}),'valueChange',false);press('Back');press('Single device');await act(async()=>{});expect(view.getByRole('switch',{name:'Capital cities'}).props.value).toBe(false);
- press('Cancel');expect(view.UNSAFE_getByType(GlobeMap).props.territories).toBe(before);press('New');press('Single device');await act(async()=>{});expect(view.getByRole('switch',{name:'Capital cities'}).props.value).toBe(true);get.mockRestore();
+ press('New');press('Play locally');await act(async()=>{});expect(view.getByRole('switch',{name:'Capital cities'}).props.value).toBe(true);expect(view.getByRole('switch',{name:'Tactical deck'}).props.value).toBe(true);
+ fireEvent(view.getByRole('switch',{name:'Capital cities'}),'valueChange',false);press('Back');press('Play locally');await act(async()=>{});expect(view.getByRole('switch',{name:'Capital cities'}).props.value).toBe(false);
+ press('Cancel');expect(view.UNSAFE_getByType(GlobeMap).props.territories).toBe(before);press('New');press('Play locally');await act(async()=>{});expect(view.getByRole('switch',{name:'Capital cities'}).props.value).toBe(true);get.mockRestore();
 });
 test('selected occupied capital exposes original owner and current holder',async()=>{
  const base=createCaptureGame({mapId:'earth-classic-v1',seed:91},['seat_1','seat_2'],{random:{integer:()=>0}});

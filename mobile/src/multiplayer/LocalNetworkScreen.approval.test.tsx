@@ -48,7 +48,7 @@ test('printed QR verifies the host but never silently creates or redeems a pairi
 });
 test('a printed identity conflicting with saved trust stops before any request', async () => {
   (loadServerProfiles as jest.Mock).mockResolvedValue([{connection: {host: '192.168.1.10', port: 8443, certificatePin: PIN}, serverId: `lgh_${'B'.repeat(43)}`, serverName: 'Saved', displayName: 'Alex'}]);
-  const h = harness();await waitFor(() => expect(h.view.getByLabelText('Private IPv4 address').props.value).toBe('192.168.1.10'));
+  const h = harness();fireEvent.press(h.view.getByRole('button',{name:'Enter connection details manually'}));await waitFor(() => expect(h.view.getByLabelText('Private IPv4 address').props.value).toBe('192.168.1.10'));
   fireEvent.press(h.view.getByRole('button', {name: 'Scan host QR code'}));fireEvent(h.view.getByTestId('pairing-camera'), 'onBarcodeScanned', {data: qr()});fireEvent.press(h.view.getByRole('button', {name: 'Connect to host'}));
   expect(h.view.getByText(/does not match your saved server identity/)).toBeTruthy();expect(h.request).not.toHaveBeenCalled();expect(h.vault.load).not.toHaveBeenCalled();h.view.unmount();h.client.changeServer();
 });

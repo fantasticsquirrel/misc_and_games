@@ -22,3 +22,13 @@ test('territory border colors have stronger contrast in all three themes',()=>{
   expect(CAPTURE_MAP_STYLE_THEMES['coastal-atlas'].edge).toBe('#435e5b');
   expect(CAPTURE_MAP_STYLE_THEMES['night-command'].edge).toBe('#c7dbd5');
 });
+test('compact metrics have a real 18 dp single line and exact counts expand horizontally',()=>{
+  for(const style of CAPTURE_MAP_STYLES)for(const label of ['P1','P6','N','?'])for(const troops of [0,1,127,99999,Number.MAX_SAFE_INTEGER]){
+    const m=captureArmyBadgeMetrics(24,label,troops,style,true);
+    expect(m.height).toBe(18);expect(m.troopFont).toBe(11);expect(m.troopLine).toBe(14);
+    const prefix=label==='N'||label==='?'?m.ownerFont*.8+2:0;
+    expect(m.width).toBeGreaterThanOrEqual(String(troops).length*m.troopFont*.8+prefix+(style==='night-command'?16:8));
+  }
+  expect(captureArmyBadgeMetrics(24,'P1',1,'coastal-atlas',true).width).toBe(18);
+  expect(captureArmyBadgeMetrics(34,'P1',1,'coastal-atlas').height).toBe(38);
+});
