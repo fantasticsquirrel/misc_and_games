@@ -8,8 +8,6 @@ Built with native React Native views through Expo SDK 56 — not a WebView. Both
 
 Optional [Android hosting](docs/android-hosting.md) shares the Ubuntu server's game authority and protocol, with local SQLite persistence and a separate foreground service. Ubuntu remains supported. Android hosting requires an explicitly enabled reviewed runtime and native/device acceptance; ordinary builds do not download or enable the candidate automatically.
 
-**Kart Racer** is a separate Godot 4.7.2 game, **not** a Hub game. Its source, roadmap, art pipeline, and tests moved to the standalone [`fantasticsquirrel/kart-racer`](https://github.com/fantasticsquirrel/kart-racer) repository. The supported realtime four-kart path preserves shared chassis physics, difficulty, earned drift/boost, confirmed restart and paused schema-6 saves; obsolete speculative planners are retired. The user reported that the private **Kart Racer Realtime vc6** APK worked really well. That exact APK remains the working baseline, not a generic Android/16-KiB release or measured device-performance matrix. Separate app identities keep older saves intact; no cross-package import is implemented.
-
 ## Play
 
 - **2048:** choose a classic 4×4 or larger 5×5 board, then swipe or tap the arrows to merge equal tiles. Each size keeps its own current game and best score; switching sizes does not reset either board. Existing saves and records stay with 4×4, the default. Tiles slide to their destinations before merges and new tiles appear. Static tile numbers are unmounted during slides, so no duplicate source number is left behind. Reduced-motion settings skip the animation. Your board and best score are saved as soon as a move is accepted. Reach 2048 and keep going, or confirm a fresh start without losing your best.
@@ -77,7 +75,6 @@ The tablet smoke runner starts its own local preview server. If one is already r
 - [Android build and verification](docs/android-build.md)
 - [Privacy and dependency notes](docs/privacy.md)
 - [Implementation plan and sibling-app research](docs/implementation-plan.md)
-- [Standalone Godot Kart Racer repository](https://github.com/fantasticsquirrel/kart-racer)
 
 ## Structure
 
