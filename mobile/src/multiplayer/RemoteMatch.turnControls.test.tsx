@@ -36,7 +36,7 @@ test('LAN highlights only server-advertised attack destinations and clears them 
 });
 test('LAN deploy preview tracks explicit amount without committing',()=>{
  const {match,from}=phaseFixture('deploy'),view=render(screen(match));
- fireEvent.press(view.getByTestId(`territory-${from.id}`));fireEvent.press(view.getByRole('button',{name:'Choose amount'}));
+ fireEvent.press(view.getByTestId(`territory-${from.id}`));
  expect(view.UNSAFE_getByType(GlobeMap).props.troopPreviews).toEqual({[from.id]:9});
  expect(view.getByTestId('capture-troop-preview-summary')).toHaveTextContent(/9 troops/);
  fireEvent.press(view.getByRole('button',{name:'Fewer'}));expect(view.UNSAFE_getByType(GlobeMap).props.troopPreviews).toEqual({[from.id]:8});

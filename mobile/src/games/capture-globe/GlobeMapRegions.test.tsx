@@ -195,12 +195,14 @@ test('selection outlines the exact whole territory in black and white and remain
   expect(view.getByTestId('capture-selected-outline').props.strokeWidth*fitScale).toBeCloseTo(3);
   expect(view.getByTestId(`capture-target-outline-${target}`).props.strokeDasharray).toBeTruthy();
   expect(view.getByTestId('capture-selected-outline').props.strokeDasharray).toBeFalsy();
-  expect(StyleSheet.flatten(view.getByTestId('capture-selected-marker-halo').props.style)).toMatchObject({width:40,height:40,borderColor:'#ffffff',borderStyle:'solid'});
+  const badge=StyleSheet.flatten(view.getByTestId(`capture-marker-${selected}`).props.style);
+  expect(StyleSheet.flatten(view.getByTestId('capture-selected-marker-halo').props.style)).toMatchObject({width:badge.width+10,height:badge.height+10,borderColor:'#ffffff',borderStyle:'solid'});
   expect(StyleSheet.flatten(view.getByTestId(`capture-target-marker-${target}`).props.style)).toMatchObject({borderColor:'#ffd666',borderStyle:'dashed'});
-  expect(view.getByTestId(`territory-label-${selected}`)).toHaveTextContent(map.territories[0]!.name);
+  expect(view.getByTestId(`territory-${selected}`).props.accessibilityLabel).toContain(map.territories[0]!.name);
+  expect(view.queryByTestId(`territory-label-${selected}`)).toBeNull(); // crowded name must not cover neighboring counts
   fireEvent.press(view.getByRole('button',{name:'Zoom in'}));
   expect(view.getByTestId('capture-selected-edge').props.strokeWidth*fitScale*1.2).toBeCloseTo(7);
-  expect(Number(StyleSheet.flatten(view.getByTestId('capture-selected-marker-halo').props.style).width)).toBeCloseTo(40);
+  expect(Number(StyleSheet.flatten(view.getByTestId('capture-selected-marker-halo').props.style).width)).toBeCloseTo(badge.width+10);
   view.rerender(<GlobeMap {...props} selected={null} legalTargets={[]}/>);
   expect(view.queryByTestId('capture-selected-outline')).toBeNull();
   expect(view.queryByTestId(`capture-target-outline-${target}`)).toBeNull();

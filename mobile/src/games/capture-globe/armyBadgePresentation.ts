@@ -11,7 +11,16 @@ export function captureBadgeTextColor(background:string):'#000000'|'#ffffff'{
 }
 
 /** Screen-pixel metrics, never divided by camera zoom or rendered under a scaled ancestor. */
-export function captureArmyBadgeMetrics(size:number,ownerLabel:string,troops:number,style:CaptureMapStyle){
+export function captureArmyBadgeMetrics(size:number,ownerLabel:string,troops:number,style:CaptureMapStyle,compact=false){
+  if(compact){
+    const ownerFont=9,troopFont=11,ownerLine=14,troopLine=14,height=18;
+    const specialOwner=ownerLabel==='N'||ownerLabel==='?';
+    // One count line, never a hidden two-line minimum. Wide exact totals grow sideways.
+    // Keep neutral/unclaimed distinguishable without restoring the player label row.
+    const contentWidth=String(troops).length*troopFont*.8+(specialOwner?ownerFont*.8+2:0);
+    const width=Math.ceil(Math.max(height,contentWidth+(style==='night-command'?16:8)));
+    return {width,height,ownerFont,troopFont,ownerLine,troopLine};
+  }
   const large=size>=34,ownerFont=large?11:8,troopFont=large?15:11;
   const ownerLine=large?14:10,troopLine=large?18:14;
   const height=Math.max(size,ownerLine+troopLine+6);

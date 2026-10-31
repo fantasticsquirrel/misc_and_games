@@ -21,7 +21,7 @@ function setup(game:typeof games[number]) {
   const view=render(<Screen store={store} data={emptyData()}/>);
   const square=(at:string)=>view.getByTestId(`${id}-square-${at}`);
   const button=(name:string)=>view.getByRole('button',{name});
-  const press=(name:string)=>{fireEvent.press(button(name));if(name==='New game')fireEvent.press(button('Single device'));};
+  const press=(name:string)=>{fireEvent.press(button(name));if(name==='New game')fireEvent.press(button('Play locally'));};
   const select=(name:string)=>fireEvent.press(view.getByRole('radio',{name}));
   const start=(level=levels[0]!,human=first as string)=>{
     press('New game');select('Play computer');select(level);select(`Play ${human}`);press('Start new game');

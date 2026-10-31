@@ -17,10 +17,10 @@ function reveal(view:ReturnType<typeof render>){const button=view.queryByRole('b
 test('Classic setup is independently selectable, retained on Back and reset on reopening',async()=>{
  const view=render(<Screen store={store()} data={emptyData()}/>);await act(async()=>{});
  const press=(name:string)=>fireEvent.press(view.getByRole('button',{name}));
- press('New');press('Single device');await act(async()=>{});expect(view.getByRole('switch',{name:'Classic setup'}).props.value).toBe(false);
+ press('New');press('Play locally');await act(async()=>{});expect(view.getByRole('switch',{name:'Classic setup'}).props.value).toBe(false);
  fireEvent(view.getByRole('switch',{name:'Classic setup'}),'valueChange',true);expect(view.getByRole('switch',{name:'Commanders'}).props.value).toBe(false);
- press('Back');press('Single device');await act(async()=>{});expect(view.getByRole('switch',{name:'Classic setup'}).props.value).toBe(true);
- press('Cancel');press('New');press('Single device');await act(async()=>{});expect(view.getByRole('switch',{name:'Classic setup'}).props.value).toBe(false);
+ press('Back');press('Play locally');await act(async()=>{});expect(view.getByRole('switch',{name:'Classic setup'}).props.value).toBe(true);
+ press('Cancel');press('New');press('Play locally');await act(async()=>{});expect(view.getByRole('switch',{name:'Classic setup'}).props.value).toBe(false);
 });
 
 test('classic claim uses explicit confirmation, unclaimed map labels, handoff and stale-callback protection',async()=>{

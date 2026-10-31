@@ -30,6 +30,7 @@ import {
 } from '@little-game-hub/game-capture-globe';
 import { BoardGameDialog } from '../../components/board-games/BoardGameDialog';
 import { Button, Copy, styles as uiStyles } from '../../components/ui';
+import { BoardPlayOptions } from '../../components/board-games/BoardMatchSetup';
 import { LocalNetworkScreen } from '../../multiplayer/LocalNetworkScreen';
 import { readSavedGame } from '../session';
 import type { GameProps } from '../types';
@@ -110,6 +111,7 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
   const immersive=useCaptureLandscape();
   const fortifyWarning=useCaptureFortifyWarning();
   const saved=readSavedGame(data.sessions,captureGlobeSessionCodec),[remote,setRemote]=useState(false);
+  const [networkIntent,setNetworkIntent]=useState<'host'|'join'>('join');
   const [screenSize,setScreenSize]=useState({width:0,height:0}),[mapControlsShown,setMapControlsShown]=useState(false);
   const [session,setSession]=useState<Session>(()=>{const seats=saved?.seats??defaultSeats(),state=saved?.state??newState(seats,'earth-classic-v1'),turn=currentCaptureActor(state),computer=turn?seats[state.players.findIndex(player=>player.actorId===turn)]?.kind==='computer':false;
     return{state,seats,selected:null,inspected:null,dialog:saved&&humanTurnNeedsHandoff(state,seats)?'handoff':null,held:!!saved&&(saved.held||computer),running:false,message:saved&&computer?'Computer turn restored. Tap Resume when ready.':'Select a territory when the phase allows.'};});
@@ -302,7 +304,7 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
   </>;
   const actionSheet=!!session.dialog&&(typeof session.dialog==='object'||['defend','forced-march','cards','end-turn','resign'].includes(session.dialog));
   const inWindowDialog=androidDialog(session.dialog),mapBlocked=!!session.dialog&&!defenseOpen,mapOverlay=Platform.OS==='android'&&mapControlsShown,SessionDialog=actionSheet?CaptureActionSheet:inWindowDialog?CaptureInWindowDialog:BoardGameDialog,cardsDisabled=!!computerTurn||session.running||!!session.dialog;
-  if(remote&&multiplayer)return <LocalNetworkScreen onExit={onExit} client={multiplayer} gameId="capture-globe.conquest.v1" closeLabel="Back to play options" onClose={fromMatch=>{setRemote(false);const value=current.current;if(value.dialog!=='handoff')update({...value,dialog:fromMatch?null:'new'});}}/>;
+  if(remote&&multiplayer)return <LocalNetworkScreen initialIntent={networkIntent} onExit={onExit} client={multiplayer} gameId="capture-globe.conquest.v1" closeLabel="Back to play options" onClose={fromMatch=>{setRemote(false);const value=current.current;if(value.dialog!=='handoff')update({...value,dialog:fromMatch?null:'new'});}}/>;
   return <CapturePlayerTheme color={playerColor}><View testID="capture-globe-screen" onLayout={({nativeEvent:{layout}})=>setScreenSize({width:layout.width,height:layout.height})} style={[styles.screen,immersive&&landscapeStyles.screen]}>
     <View testID="capture-play-content" pointerEvents={mapBlocked||turnNotice.visible||!!historyDetails?'none':'auto'} accessibilityElementsHidden={mapBlocked||turnNotice.visible||!!historyDetails} importantForAccessibility={mapBlocked||turnNotice.visible||!!historyDetails?'no-hide-descendants':'auto'} style={{flex:1,minHeight:0,gap:immersive?0:8}}>
     {!immersive&&<View testID="capture-header" pointerEvents={mapOverlay?'none':'auto'} accessibilityElementsHidden={mapOverlay} importantForAccessibility={mapOverlay?'no-hide-descendants':'auto'} style={[styles.header,wide&&styles.headerWide]}><View style={styles.heading}><Copy accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2} style={styles.title}>Capture the Globe</Copy><Copy accessibilityLiveRegion="polite" numberOfLines={2} style={styles.status}>{defenseOpen&&inspected?selectionSummary:status}</Copy></View>
@@ -342,14 +344,9 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
       :session.dialog==='details'?<><CaptureDetails mapId={state.mapId} territories={state.territories} players={state.players} selected={inspected} guidance={guidance} battle={session.battle?.detail}/>{initialSetup&&<Copy>Resignation is unavailable during starting setup. You can leave and resume this saved match later.</Copy>}{canResign&&<Button label="Resign" secondary onPress={()=>update({...session,dialog:'resign'})}/>}</>
       :session.dialog==='help'?<CaptureHelp/>
       :session.dialog==='map-style'?<CaptureMapStylePicker preference={mapStylePreference}/>:session.dialog==='preferences'?<CaptureTurnAlertSettings/>
-      :session.dialog==='new'?<>
-        <Copy>How would you like to play? Your current match stays saved until you start a new single-device match.</Copy>
-        <Button label="Single device" onPress={()=>{if(current.current===session)update({...session,dialog:'new-local'});}}/>
-        <Copy>Play offline against computers or share this device with other players.</Copy>
-        <Button label="Play on local network" disabled={!multiplayer} onPress={()=>{if(current.current!==session||!multiplayer)return;clearWork();update({...session,held:!!computerTurn,running:false,dialog:humanTurnNeedsHandoff(state,session.seats)?'handoff':'new'});setRemote(true);}}/>
-        <Copy>{multiplayer?'Use separate devices on the same Wi-Fi or LAN. Connect to a trusted server to create, join, or watch a room.':'Local network play is unavailable in this session. You can still play on a single device.'}</Copy>
-        <Button label="Cancel" secondary onPress={closeDialog}/>
-      </>
+      :session.dialog==='new'?<BoardPlayOptions onCancel={closeDialog}
+        onSingleDevice={()=>{if(current.current===session)update({...session,dialog:'new-local'});}}
+        onLocalNetwork={multiplayer?intent=>{if(current.current!==session)return;clearWork();update({...session,held:!!computerTurn,running:false,dialog:humanTurnNeedsHandoff(state,session.seats)?'handoff':'new'});setNetworkIntent(intent);setRemote(true);}:undefined}/>
       :session.dialog==='new-local'?<Setup draft={setupDraft} onChange={setSetupDraft} onCancel={closeDialog} onBack={()=>{if(current.current===session)update({...session,dialog:'new'});}}
         onStart={(seats,mapId,commanders,classicSetup,tacticalDeck,capitalCities)=>{if(current.current!==session||session.dialog!=='new-local')return;clearWork();setHistoryDetails(null);historyIdentity.current=`local-${Date.now()}-${Math.random().toString(36).slice(2)}`;setActivityGeneration(value=>value+1);setActivityStream({revision:0,events:[]});activitySequence.current=0;const state=newState(seats,mapId,commanders,classicSetup,tacticalDeck,capitalCities);update({state,seats,selected:null,inspected:null,dialog:humanTurnNeedsHandoff(state,seats)?'handoff':null,held:false,running:false,message:'New match ready'});}}/>
       :session.dialog==='cards'?<CardDialog cards={cards} state={state} actorId={actor} required={cards.length>=5} bonusAvailable={state.cardBonusesThisTurn===0} onTrade={(ids,bonusTerritoryId)=>apply({type:'trade',cardIds:ids,bonusTerritoryId},'Cards traded. Reinforcements added.')} onClose={closeDialog}/>

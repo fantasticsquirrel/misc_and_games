@@ -1,5 +1,5 @@
 import React from 'react';
-import {act,cleanup,fireEvent,render} from '@testing-library/react-native';
+import {act,cleanup,fireEvent,render,within} from '@testing-library/react-native';
 import {createCaptureGame,captureGlobeGameModule,type CaptureTacticalCard} from '@little-game-hub/game-capture-globe';
 import type {Json,LanMultiplayerClient,MatchView} from '@little-game-hub/multiplayer-client';
 import {RemoteMatch} from './RemoteMatch';
@@ -78,7 +78,7 @@ test('rejected request after minimizing restores visible error and preserves car
  let reject!:(reason:Error)=>void;(client.sendAction as jest.Mock).mockImplementationOnce(()=>new Promise((_,no)=>{reject=no;}));
  const view=render(screen(fixture([{id:1,type:'reinforce'}],[1])));fireEvent.press(view.getByRole('button',{name:'Reinforce'}));fireEvent.press(view.getByRole('button',{name:'Play cards and roll'}));fireEvent.press(view.getByRole('button',{name:'Minimize battle response'}));
  await act(async()=>reject(new Error('offline')));
- expect(view.getByText(/The move was not confirmed/)).toBeTruthy();expect(view.getByRole('button',{name:'✓ Reinforce'})).toBeTruthy();expect(view.getByRole('button',{name:'Play cards and roll'})).not.toBeDisabled();
+ expect(within(view.getByTestId('capture-action-sheet')).getByText(/The move was not confirmed/)).toBeTruthy();expect(view.getByRole('button',{name:'✓ Reinforce'})).toBeTruthy();expect(view.getByRole('button',{name:'Play cards and roll'})).not.toBeDisabled();
 });
 test('late same-battle pending event does not clear a draft initially loaded without events',()=>{
  const match=fixture([{id:1,type:'reinforce'}],[1]),view=render(screen(match));fireEvent.press(view.getByRole('button',{name:'Reinforce'}));fireEvent.press(view.getByRole('button',{name:'Minimize battle response'}));

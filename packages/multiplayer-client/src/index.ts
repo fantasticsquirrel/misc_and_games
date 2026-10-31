@@ -976,7 +976,7 @@ export class LanMultiplayerClient {
     } catch (error) { if (await this.#viewerAccessEnded(context, navigation, error)) return; if (this.#reportFailure(context, navigation, error)) throw error; }
     finally { if (this.#context === context && this.#navigation === navigation) this.#schedulePoll(); }
   }
-  async #reconcile(context: OperationContext, navigation: number, matchId: string, resolution?: { commandId: string; minimumRevision: number; notice?: string }): Promise<void> {
+  async #reconcile(context: OperationContext, navigation: number, matchId: string, resolution?: { commandId: string; minimumRevision: number; notice?: string | null }): Promise<void> {
     const current = this.#snapshot.match, gameId = this.#snapshot.gameId; if (!current || current.matchId !== matchId || !gameId) return;
     const match = parseMatch(await this.#raw(context, 'GET', `/v1/matches/${matchId}?sinceRevision=${current.revision}`), matchId, gameId);
     this.#assertView(context, navigation, 'match', matchId);
@@ -986,12 +986,12 @@ export class LanMultiplayerClient {
     let pending = this.#snapshot.pending;
     if (resolution && pending?.commandId === resolution.commandId && latestRevision >= resolution.minimumRevision) { this.#pendingByMatch.delete(matchId); pending = null; }
     if (match.revision < latestRevision) {
-      if (pending !== this.#snapshot.pending) this.#publish({ pending, connectivity: 'connected', error: null, notice: resolution?.notice ?? 'Confirmation received. The server-confirmed match is current.' });
+      if (pending !== this.#snapshot.pending) this.#publish({ pending, connectivity: 'connected', error: null, notice: resolution?.notice !== undefined ? resolution.notice : 'Confirmation received. The server-confirmed match is current.' });
       return;
     }
     const gap = match.revision > current.revision + 1 || !match.reconciliation.completeEventWindow;
     if (resolution && pending?.commandId === resolution.commandId && match.revision >= resolution.minimumRevision) { this.#pendingByMatch.delete(matchId); pending = null; }
-    this.#publish({ match, pending, connectivity: 'connected', error: null, notice: resolution?.notice ?? (gap ? 'The latest authoritative position was restored after missed updates.' : pending ? this.#snapshot.notice : resolution ? 'The authoritative position is up to date.' : null) });
+    this.#publish({ match, pending, connectivity: 'connected', error: null, notice: resolution?.notice !== undefined ? resolution.notice : (gap ? 'The latest authoritative position was restored after missed updates.' : pending ? this.#snapshot.notice : resolution ? 'The authoritative position is up to date.' : null) });
   }
   async reconcile(): Promise<void> {
     if (this.#paused) { await this.reconnect(); return; }
@@ -1043,9 +1043,15 @@ export class LanMultiplayerClient {
         &&(!Number.isInteger(body.actions)||Number(body.actions)<1||Number(body.actions)>64||typeof body.complete!=='boolean'))throw new ClientError('invalid-command-response');
       const minimumRevision = body.status === 'accepted' && revision(body.revision) ? body.revision : body.status === 'rejected' && revision(body.currentRevision) ? body.currentRevision : null;
       if (minimumRevision === null) throw new ClientError('invalid-command-response');
+      // Every connected human may drive bounded computer work. A newer revision
+      // means another client won that race, not that a player's move failed.
+      // Keep the pending command until the authoritative read confirms that revision.
+      const computerRevisionRace = pending.commandType === 'match.computers.advance'
+        && body.status === 'rejected' && body.code === 'revision-conflict'
+        && minimumRevision > pending.expectedRevision;
       const reconciling = { ...pending, state: 'reconciling' as const }; this.#pendingByMatch.set(pending.matchId, reconciling);
-      this.#publish({ pending: reconciling, notice: body.status === 'accepted' ? (pending.commandType === 'game.action' ? 'Move confirmed.' : pending.commandType==='match.lifecycle'?'Match decision confirmed.':'Computer work confirmed.') : 'The server refused that request. Restoring the current match.' });
-      const rejectionNotice = body.status !== 'rejected' ? undefined : body.gameCode === 'state-limit-reached' || body.reason === 'state-limit-reached'
+      this.#publish({ pending: reconciling, notice: computerRevisionRace ? null : body.status === 'accepted' ? (pending.commandType === 'game.action' ? 'Move confirmed.' : pending.commandType==='match.lifecycle'?'Match decision confirmed.':'Computer work confirmed.') : 'The server refused that request. Restoring the current match.' });
+      const rejectionNotice = computerRevisionRace ? null : body.status !== 'rejected' ? undefined : body.gameCode === 'state-limit-reached' || body.reason === 'state-limit-reached'
         ? 'This move exceeds the game’s safe troop or turn limit. Try a smaller move or start a new game.'
         : body.gameCode==='initial-setup-in-progress'||body.reason==='initial-setup-in-progress'
           ? 'Finish territory selection and starting troop placement before resigning. You can leave this screen and resume later.'

@@ -35,14 +35,14 @@ test.each(['globe','archipelago','ringlands','ringlands-v2','ringlands-v3','meri
   const data=emptyData();data.sessions['capture-globe']={version:1,state:{state,seats,held:false}};
   const view=render(<Screen store={store()} data={data}/>);
   expect(view.UNSAFE_getByType(GlobeMap).props.mapId).toBe(mapId);
-  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Play locally'}));await act(async()=>{});
   expect(view.getByRole('radio',{name:/Earth \(Classic\)/}).props.accessibilityState.checked).toBe(true);
   expect(view.getByRole('radio',{name:'Shattered Reaches'})).toBeTruthy();
   expect(view.queryByRole('radio',{name:'Far Archipelagos'})).toBeNull();
   expect(view.queryByRole('radio',{name:'Meridian Reach'})).toBeNull();
   fireEvent.press(view.getByRole('button',{name:'Cancel'}));
   expect(view.UNSAFE_getByType(GlobeMap).props.mapId).toBe(mapId);
-  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Play locally'}));await act(async()=>{});
   fireEvent.press(view.getByRole('radio',{name:'Shattered Reaches'}));
   fireEvent.press(view.getByRole('button',{name:'Start new match'}));
   expect(view.UNSAFE_getByType(GlobeMap).props.mapId).toBe('shattered-reaches-v2');

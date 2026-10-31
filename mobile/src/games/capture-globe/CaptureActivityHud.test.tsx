@@ -52,3 +52,14 @@ test('top-right dismissal has a 48dp accessible target isolated from map touches
   expect(view.getByTestId('capture-battle-result').props.pointerEvents).toBe('none');
   expect(view.getByTestId('capture-battle-result').props.accessibilityLabel).toContain('Attackers lost 2');
 });
+
+test('routine battle feedback is compact without losing accessible no-capture status',()=>{
+ const view=render(<CaptureBattleBanner battle={{...battle,latestAttackerDice:[6,3,1],latestDefenderDice:[5,4]}} mapId="earth-classic-v1" onDismiss={jest.fn()}/>);
+ expect(view.queryByText('No capture confirmed')).toBeNull();
+ expect(view.getByTestId('capture-battle-result').props.accessibilityLabel).toContain('No capture confirmed');
+ expect(view.getByText('Losses: Attackers 2 · Defenders 4')).toBeTruthy();
+ const die=view.getByTestId('capture-die-attacker-6');
+ expect(require('react-native').StyleSheet.flatten(die.props.style)).toMatchObject({width:22,height:22});
+ let card=view.getByTestId('capture-battle-result').parent!;while(card.parent&&!require('react-native').StyleSheet.flatten(card.props.style)?.maxWidth)card=card.parent;
+ expect(require('react-native').StyleSheet.flatten(card.props.style)).toMatchObject({maxWidth:400,paddingVertical:7});
+});

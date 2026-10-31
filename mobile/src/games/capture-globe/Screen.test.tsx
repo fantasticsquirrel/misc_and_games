@@ -28,11 +28,11 @@ test('renders the complete authored map, accessible non-gesture controls, resear
   expect(view.getByTestId('map-command-rail')).toBeTruthy();expect(view.queryAllByTestId(/^territory-label-/)).toHaveLength(0);
   for(const label of ['Zoom in','Zoom out','Fit map','Reset map and selection'])expect(StyleSheet.flatten(view.getByRole('button',{name:label}).props.style)).toMatchObject({width:48,minHeight:48});
   fireEvent.press(view.getByRole('button',{name:'Zoom in'}));fireEvent.press(view.getByRole('button',{name:'Zoom in'}));fireEvent.press(view.getByRole('button',{name:'Zoom in'}));
-  expect(view.queryAllByTestId(/^territory-label-/).length).toBeGreaterThan(0);expect(view.queryAllByTestId(/^territory-label-/).length).toBeLessThan(42);
+  expect(view.queryAllByTestId(/^territory-label-/).length).toBeLessThan(42); // names must not obscure neighboring counts
   fireEvent.press(view.getByRole('button',{name:'Fit map'}));expect(view.queryAllByTestId(/^territory-label-/)).toHaveLength(0);
   act(()=>view.getByTestId('capture-globe-screen').props.onLayout({nativeEvent:{layout:{width:900,height:700}}}));expect(StyleSheet.flatten(view.getByTestId('capture-header').props.style).flexDirection).toBe('row');
   fireEvent.press(view.getByRole('button',{name:'Help'}));expect(view.getByText(/Defenders roll up to two and win ties/)).toBeTruthy();fireEvent.press(view.getByRole('button',{name:'Close'}));
-  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});for(let count=2;count<=8;count+=1)expect(view.getByRole('button',{name:`${count} players`})).toBeTruthy();
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Play locally'}));await act(async()=>{});for(let count=2;count<=8;count+=1)expect(view.getByRole('button',{name:`${count} players`})).toBeTruthy();
   expect(view.queryByRole('radio',{name:'Meridian Reach'})).toBeNull();expect(view.getByRole('radio',{name:'Shattered Reaches'})).toBeTruthy();expect(view.queryByRole('radio',{name:'Ringlands Continents'})).toBeNull();expect(view.queryByRole('radio',{name:'Ringlands'})).toBeNull();fireEvent.press(view.getByRole('radio',{name:'Shattered Reaches'}));
   fireEvent.press(view.getByRole('button',{name:'8 players'}));expect(view.getByText('Player 8')).toBeTruthy();
   expect(view.getAllByText(/^Player [1-8]$/)).toHaveLength(8);fireEvent.press(view.getByRole('button',{name:'Start new match'}));
@@ -43,7 +43,7 @@ test('renders the complete authored map, accessible non-gesture controls, resear
 
 test('starts Shattered59 under a new identity with only Classic Earth and Shattered offered',async()=>{
   const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={emptyData()}/>);
-  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Play locally'}));await act(async()=>{});
   for(const name of ['Earth \\(Classic\\)','Shattered Reaches'])expect(view.getByRole('radio',{name:new RegExp(name)})).toBeTruthy();
   fireEvent.press(view.getByRole('radio',{name:'Shattered Reaches'}));fireEvent.press(view.getByRole('button',{name:'Start new match'}));
   expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain('Shattered Reaches');expect(view.getByTestId('territory-59')).toBeTruthy();
@@ -109,22 +109,22 @@ test('large card rewards follow the normal trade, territory selection, and bulk 
   for(const card of cards.slice(0,3)){const name=getCaptureMap('globe').territories.find(territory=>territory.id===card.territoryId)!.name;fireEvent.press(view.getByRole('radio',{name:`${card.symbol} · ${name}`}));}
   expect(view.getByTestId('capture-trade-bonus')).toHaveTextContent(/No territory bonus/);
   fireEvent.press(view.getByRole('button',{name:'Trade selected cards'}));
-  const target=Object.keys(state.territories).find(id=>state.territories[id].owner===actor)!,targetName=getCaptureMap('globe').territories.find(territory=>territory.id===target)!.name;fireEvent.press(view.getByTestId(`territory-${target}`));expect(view.getByRole('button',{name:'Deploy all here'})).toBeEnabled();
-  expect(view.getByTestId('selection-summary').props.children).toContain(targetName);
-  expect(view.getByText(/Deploy · 1\d\d troops/)).toBeTruthy();fireEvent.press(view.getByRole('button',{name:'Deploy all here'}));expect(view.getByRole('button',{name:'Finish attacks'})).toBeEnabled();
+  const target=Object.keys(state.territories).find(id=>state.territories[id].owner===actor)!,targetName=getCaptureMap('globe').territories.find(territory=>territory.id===target)!.name;fireEvent.press(view.getByTestId(`territory-${target}`));expect(view.getByRole('button',{name:/Confirm 1\d\d troops/})).toBeEnabled();
+  expect(view.getByTestId('selection-summary',{includeHiddenElements:true}).props.children).toContain(targetName);
+  expect(view.getByText(/Deploy · 1\d\d troops/,{includeHiddenElements:true})).toBeTruthy();fireEvent.press(view.getByRole('button',{name:/Confirm 1\d\d troops/}));expect(view.getByRole('button',{name:'Finish attacks'})).toBeEnabled();
 });
 
 test('canceling setup and suspending a human turn never leave the turn-based map latched',()=>{
   const store=createStore({getItem:async()=>null,setItem:async()=>undefined});let participant:{suspendAndSave:()=>void}|undefined;
   const view=render(<Screen store={store} data={emptyData()} registerSession={value=>{participant=value;return()=>undefined;}}/>);
-  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));fireEvent.press(view.getByRole('button',{name:'Cancel'}));expect(view.getByRole('button',{name:'Choose amount'})).toBeDisabled();
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Play locally'}));fireEvent.press(view.getByRole('button',{name:'Cancel'}));expect(view.getByRole('button',{name:'Choose amount'})).toBeDisabled();
   act(()=>participant!.suspendAndSave());expect(view.getByRole('button',{name:'Choose amount'})).toBeDisabled();expect(view.queryByRole('button',{name:'Resume computer'})).toBeNull();
 });
 
 test('returning from the LAN setup keeps an offline human turn playable',()=>{
   const multiplayer=new LanMultiplayerClient(()=>({request:async()=>({status:500,body:{}}),cancelAll:()=>undefined}),createMemoryVault());
   const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={emptyData()} multiplayer={multiplayer}/>);
-  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Play on local network'}));
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Join a game'}));
   fireEvent.press(view.getByRole('button',{name:'Back to play options'}));fireEvent.press(view.getByRole('button',{name:'Cancel'}));
   expect(view.getByRole('button',{name:'Choose amount'})).toBeDisabled();expect(view.queryByRole('button',{name:'Resume computer'})).toBeNull();
 });
@@ -164,18 +164,21 @@ test('backgrounding an unrevealed or revealed hotseat turn conceals the private 
 });
 
 test('map ownership is readable without color and larger labels retain all 48 accessible controls',()=>{
+  jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:300,height:220,scale:1,fontScale:1});
   const state=createCaptureGame({mapId:'shattered-reaches-v1',seed:91},['seat_1','seat_2'],{random});
   const view=render(<GlobeMap mapId={state.mapId} territories={state.territories} players={state.players.map(player=>player.actorId)} selected={null} onTerritory={()=>{}}/>);
   act(()=>view.getByTestId('capture-map').props.onLayout({nativeEvent:{layout:{width:300,height:220}}}));
   for(const [id,territory] of Object.entries(state.territories)){
     const index=state.players.findIndex(player=>player.actorId===territory.owner);
-    expect(view.getByTestId(`capture-owner-${id}`).props.children).toBe(index<0?'N':`P${index+1}`);
+    expect(view.getByTestId(`territory-${id}`).props.accessibilityLabel).toContain(index<0?'neutral buffer':`player ${index+1}`);
+    if(index>=0)expect(view.queryByTestId(`capture-owner-${id}`)).toBeNull();
     expect(view.getByTestId(`capture-troops-${id}`).props.children).toBe(territory.troops);
   }
   const first=Object.keys(state.territories)[0]!,before=StyleSheet.flatten(view.getByTestId(`capture-troops-${first}`).props.style).fontSize;
   fireEvent.press(view.getByRole('button',{name:'Larger map labels'}));
   expect(StyleSheet.flatten(view.getByTestId(`capture-troops-${first}`).props.style).fontSize).toBeGreaterThan(before);
-  expect(view.queryAllByTestId(/^territory-label-/).length).toBeGreaterThan(0);
+  expect(view.getByTestId(`capture-owner-${first}`)).toBeTruthy();
+  expect(view.queryAllByTestId(/^territory-label-/).length).toBeLessThan(48);
   expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(48);
   expect(view.getByRole('button',{name:'Larger map labels'}).props.accessibilityState.selected).toBe(true);
   fireEvent.press(view.getByRole('button',{name:'Larger map labels'}));
@@ -204,8 +207,8 @@ test('offline amount controls respect destination capacity and public battle res
   data.sessions['capture-globe']={version:1,state:{state,seats:[{kind:'human',level:3},{kind:'computer',level:3},{kind:'computer',level:3}],held:false}};
   const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={data}/>);
   fireEvent.press(view.getByTestId(`territory-${to}`));expect(view.getByRole('button',{name:'Choose amount'})).toBeDisabled();
-  fireEvent.press(view.getByTestId(`territory-${from.id}`));expect(view.getByRole('button',{name:'Deploy all here'})).toBeDisabled();
-  fireEvent.press(view.getByRole('button',{name:'Choose amount'}));fireEvent.changeText(view.getByLabelText('troops amount'),'100');
+  fireEvent.press(view.getByTestId(`territory-${from.id}`));expect(view.getByRole('button',{name:'Confirm 2 troops'})).toBeEnabled();
+  fireEvent.changeText(view.getByLabelText('troops amount'),'100');
   expect(view.getByRole('button',{name:'Confirm 2 troops'})).toBeTruthy();fireEvent.press(view.getByRole('button',{name:'Confirm 2 troops'}));
   expect(view.getByTestId(`capture-troops-${from.id}`).props.children).toBe(1_000_000);view.unmount();
 
@@ -226,7 +229,7 @@ test('stale resignation and new-match confirmations cannot mutate a concealed ho
   const handler=(label:string)=>label==='Close'?view.UNSAFE_getByType(DialogCloseButton).props.onPress:view.UNSAFE_getAllByType(Button).find(button=>button.props.label===label)!.props.onPress;
   fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));fireEvent.press(view.getByRole('button',{name:'Match details'}));fireEvent.press(view.getByRole('button',{name:'Resign'}));const oldResign=handler('Confirm resignation');
   act(()=>participant!.suspendAndSave());act(()=>oldResign());expect(view.getByRole('button',{name:'Reveal Player 1 turn'})).toBeTruthy();
-  fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));fireEvent.press(view.getByRole('radio',{name:'Shattered Reaches'}));const oldStart=handler('Start new match');
+  fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Play locally'}));fireEvent.press(view.getByRole('radio',{name:'Shattered Reaches'}));const oldStart=handler('Start new match');
   act(()=>participant!.suspendAndSave());act(()=>oldStart());expect(view.getByRole('button',{name:'Reveal Player 1 turn'})).toBeTruthy();expect(view.getByTestId('capture-map',{includeHiddenElements:true}).props.accessibilityLabel).toContain('Atlas Front');
   fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));expect(view.getByRole('button',{name:'Choose amount'})).toBeDisabled();
 });
@@ -278,7 +281,7 @@ test('Android offline Back ownership is released while LAN is open despite a sav
   const multiplayer=new LanMultiplayerClient(()=>({request:async()=>({status:500,body:{}}),cancelAll:()=>undefined}),createMemoryVault());
   const view=render(<Screen store={createStore({getItem:async()=>null,setItem:async()=>undefined})} data={data} multiplayer={multiplayer} registerSession={value=>{participant=value;return()=>undefined;}}/>);
   expect(participant!.handleBack!()).toBe(true);
-  fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Play on local network'}));
+  fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Join a game'}));
   expect(participant!.handleBack!()).toBe(false);expect(view.getByRole('button',{name:'Back to play options'})).toBeTruthy();
   fireEvent.press(view.getByRole('button',{name:'Back to play options'}));expect(participant!.handleBack!()).toBe(true);expect(view.getByRole('button',{name:'Reveal Player 1 turn'})).toBeTruthy();
 });
@@ -327,7 +330,7 @@ test('Android amount dialogs retain normal deployment controls and blur prevents
   const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={data}/>);
   fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));
   const territory=Object.keys(state.territories).find(id=>state.territories[id]!.owner==='seat_1')!;
-  fireEvent.press(view.getByTestId(`territory-${territory}`));fireEvent.press(view.getByRole('button',{name:'Choose amount'}));
+  fireEvent.press(view.getByTestId(`territory-${territory}`));
   expect(view.getByRole('header',{name:'Deploy troops'})).toBeTruthy();expect(view.getByLabelText('troops amount')).toBeTruthy();expect(view.UNSAFE_queryAllByType(Modal)).toHaveLength(0);
   const confirm=view.UNSAFE_getAllByType(Button).find(button=>/^Confirm \d+ troops$/.test(button.props.label))!.props.onPress;
   const before=JSON.stringify(store.getSnapshot().data.sessions['capture-globe']);
@@ -353,13 +356,13 @@ test('legacy Atlas save stays 48 territories until an explicit new classic Earth
   const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={data}/>);
   expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain('Atlas Front');
   expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(48);
-  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Play locally'}));await act(async()=>{});
   expect(view.getByRole('radio',{name:/Earth \(Classic\)/}).props.accessibilityState.checked).toBe(true);
   expect(view.queryByRole('radio',{name:/Atlas Front/})).toBeNull();
   fireEvent.press(view.getByRole('button',{name:'Cancel'}));
   expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(48);
   expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain('Atlas Front');
-  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});fireEvent.press(view.getByRole('button',{name:'2 players'}));fireEvent.press(view.getByRole('button',{name:'Start new match'}));
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Play locally'}));await act(async()=>{});fireEvent.press(view.getByRole('button',{name:'2 players'}));fireEvent.press(view.getByRole('button',{name:'Start new match'}));
   expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain(getCaptureMap('earth-classic-v1').name);
   expect(view.getAllByTestId(/^territory-(?!label-)/)).toHaveLength(42);
   expect(view.getAllByTestId(/^capture-owner-/).filter(node=>node.props.children==='N')).toHaveLength(14);

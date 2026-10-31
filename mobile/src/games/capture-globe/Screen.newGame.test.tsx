@@ -1,4 +1,5 @@
 import React from 'react';
+import { LocalNetworkScreen } from '../../multiplayer/LocalNetworkScreen';
 import { AppState, BackHandler, Modal, Platform, StyleSheet } from 'react-native';
 import { act, cleanup, fireEvent, render } from '@testing-library/react-native';
 import { LanMultiplayerClient, createMemoryVault } from '@little-game-hub/multiplayer-client';
@@ -19,7 +20,7 @@ test.each([[390,844],[844,390]])('new-match options precede configuration at %iÃ
   if(width>height)fireEvent.press(view.getByRole('button',{name:'Menu'}));
   fireEvent.press(view.getByRole('button',{name:'New'}));
   expect(view.getByRole('header',{name:'New match'})).toBeTruthy();
-  for(const name of ['Single device','Play on local network']){
+  for(const name of ['Play locally','Host a game','Join a game']){
     const button=view.getByRole('button',{name});expect(button).toBeEnabled();
     expect(StyleSheet.flatten(button.props.style).minHeight).toBeGreaterThanOrEqual(48);
   }
@@ -27,36 +28,40 @@ test.each([[390,844],[844,390]])('new-match options precede configuration at %iÃ
   expect(view.queryByRole('radio',{name:'Shattered Reaches'})).toBeNull();
   expect(view.UNSAFE_queryAllByType(Modal)).toHaveLength(0);
   expect(view.getAllByTestId('capture-private-dialog')).toHaveLength(1);
-  fireEvent.press(view.getByRole('button',{name:'Play on local network'}));
+  fireEvent.press(view.getByRole('button',{name:'Join a game'}));
   await act(async()=>{});
   expect(view.getByTestId('lan-setup')).toBeTruthy();
+  expect(view.UNSAFE_getByType(LocalNetworkScreen).props.initialIntent).toBe('join');
   expect(view.queryByTestId('capture-private-dialog')).toBeNull();
   expect(view.queryByRole('button',{name:'Start new match'})).toBeNull();
   fireEvent.press(view.getByRole('button',{name:'Back to play options'}));
   expect(view.getByRole('header',{name:'New match'})).toBeTruthy();
+  fireEvent.press(view.getByRole('button',{name:'Host a game'}));await act(async()=>{});
+  expect(view.UNSAFE_getByType(LocalNetworkScreen).props.initialIntent).toBe('host');
+  expect(view.getByTestId('lan-setup')).toBeTruthy();
 });
 
 test('Back retains the local draft, Cancel discards it, and reopening starts from the current match',async()=>{
   const view=render(<Screen store={store()} data={emptyData()}/>);await act(async()=>{});
   const before=view.UNSAFE_getByType(GlobeMap).props.territories;
   const press=(name:string)=>fireEvent.press(view.getByRole('button',{name}));
-  press('New');press('Single device');await act(async()=>{});
+  press('New');press('Play locally');await act(async()=>{});
   fireEvent.press(view.getByRole('radio',{name:'Shattered Reaches'}));press('8 players');press('Back');
-  expect(view.getByRole('header',{name:'New match'})).toBeTruthy();press('Single device');await act(async()=>{});
+  expect(view.getByRole('header',{name:'New match'})).toBeTruthy();press('Play locally');await act(async()=>{});
   expect(view.getByRole('radio',{name:'Shattered Reaches'})).toBeChecked();expect(view.getByText('Player 8')).toBeTruthy();
   press('Cancel');expect(view.UNSAFE_getByType(GlobeMap).props.territories).toEqual(before);
-  press('New');press('Single device');await act(async()=>{});expect(view.getByRole('radio',{name:'Earth (Classic)'})).toBeChecked();expect(view.queryByText('Player 8')).toBeNull();
+  press('New');press('Play locally');await act(async()=>{});expect(view.getByRole('radio',{name:'Earth (Classic)'})).toBeChecked();expect(view.queryByText('Player 8')).toBeNull();
   fireEvent.press(view.getByRole('radio',{name:'Shattered Reaches'}));press('Start new match');
   expect(view.UNSAFE_getByType(GlobeMap).props.mapId).toBe('shattered-reaches-v2');
-  press('New');press('Single device');await act(async()=>{});expect(view.getByRole('radio',{name:'Shattered Reaches'})).toBeChecked();
+  press('New');press('Play locally');await act(async()=>{});expect(view.getByRole('radio',{name:'Shattered Reaches'})).toBeChecked();
 });
 
 test('no network client explains unavailability without blocking offline play',async()=>{
   const view=render(<Screen store={store()} data={emptyData()}/>);await act(async()=>{});
   fireEvent.press(view.getByRole('button',{name:'New'}));
-  expect(view.getByRole('button',{name:'Play on local network'})).toBeDisabled();
+  expect(view.getByRole('button',{name:'Join a game'})).toBeDisabled();expect(view.getByRole('button',{name:'Host a game'})).toBeDisabled();
   expect(view.getByText(/Local network play is unavailable/)).toBeTruthy();
-  fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});expect(view.getByRole('button',{name:'Start new match'})).toBeEnabled();
+  fireEvent.press(view.getByRole('button',{name:'Play locally'}));await act(async()=>{});expect(view.getByRole('button',{name:'Start new match'})).toBeEnabled();
 });
 
 test('Android hardware Back steps from local setup to options and exits server setup without starting a match',async()=>{
@@ -65,9 +70,9 @@ test('Android hardware Back steps from local setup to options and exits server s
   jest.spyOn(BackHandler,'addEventListener').mockImplementation((_event,listener)=>{listeners.add(listener);return{remove:()=>{listeners.delete(listener);}};});
   const back=()=>act(()=>{for(const listener of [...listeners].reverse())if(listener())break;});
   const view=render(<Screen store={store()} data={emptyData()} multiplayer={client()}/>);await act(async()=>{});
-  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Play locally'}));await act(async()=>{});
   back();expect(view.getByRole('header',{name:'New match'})).toBeTruthy();
-  fireEvent.press(view.getByRole('button',{name:'Play on local network'}));await act(async()=>{});back();
+  fireEvent.press(view.getByRole('button',{name:'Join a game'}));await act(async()=>{});back();
   expect(view.getByRole('header',{name:'New match'})).toBeTruthy();back();
   expect(view.queryByRole('header',{name:'New match'})).toBeNull();expect(view.UNSAFE_getByType(GlobeMap).props.mapId).toBe('earth-classic-v1');
 });
@@ -76,7 +81,7 @@ test('stale choice, back and start callbacks cannot restore or replace a newer m
   const view=render(<Screen store={store()} data={emptyData()}/>);await act(async()=>{});
   const press=(name:string)=>fireEvent.press(view.getByRole('button',{name}));
   const handler=(name:string)=>view.UNSAFE_getAllByType(Button).find(node=>node.props.label===name)!.props.onPress;
-  press('New');const oldChoice=handler('Single device');press('Single device');await act(async()=>{});const oldBack=handler('Back');
+  press('New');const oldChoice=handler('Play locally');press('Play locally');await act(async()=>{});const oldBack=handler('Back');
   fireEvent.press(view.getByRole('radio',{name:'Shattered Reaches'}));const oldStart=handler('Start new match');press('Start new match');
   const after=view.UNSAFE_getByType(GlobeMap).props.territories;
   act(()=>{oldChoice();oldBack();oldStart();});
@@ -86,9 +91,9 @@ test('stale choice, back and start callbacks cannot restore or replace a newer m
 test('modal dismissal uses Back for the setup step while Close cancels the entire new-game flow',async()=>{
   jest.replaceProperty(Platform,'OS','web');
   const view=render(<Screen store={store()} data={emptyData()}/>);await act(async()=>{});
-  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});
+  fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Play locally'}));await act(async()=>{});
   act(()=>view.UNSAFE_getByType(Modal).props.onRequestClose());
   expect(view.getByRole('header',{name:'New match'})).toBeTruthy();
-  fireEvent.press(view.getByRole('button',{name:'Single device'}));await act(async()=>{});fireEvent.press(view.getByRole('button',{name:'Close'}));
+  fireEvent.press(view.getByRole('button',{name:'Play locally'}));await act(async()=>{});fireEvent.press(view.getByRole('button',{name:'Close'}));
   expect(view.queryByRole('header',{name:'New match'})).toBeNull();expect(view.queryByRole('header',{name:'Single device setup'})).toBeNull();
 });

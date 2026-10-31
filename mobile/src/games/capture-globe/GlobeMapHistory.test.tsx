@@ -28,7 +28,7 @@ test('hidden history restores normal territory actions and blocked panels cannot
  fireEvent.press(view.getByTestId('territory-alaska'));expect(details).not.toHaveBeenCalled();
  fireEvent.press(view.getByTestId(`history-route-hit-battle.rolled-${history.attacks[0]!.key}`));expect(details).not.toHaveBeenCalled();
  view.rerender(<GlobeMap {...base} onTerritory={territory} history={null} onHistoryDetails={details} territoryActions={['attack']} actionTerritoryId="alaska" onTerritoryAction={jest.fn()}/>);
- expect(view.queryByText('+5')).toBeNull();fireEvent.press(view.getByTestId('territory-alaska'));expect(territory).toHaveBeenCalledWith('alaska');expect(view.getByTestId('capture-territory-action-attack')).toBeTruthy();
+ expect(view.queryByText('+5')).toBeNull();fireEvent.press(view.getByTestId('territory-alaska'));expect(territory).toHaveBeenCalledWith('alaska');expect(view.queryByTestId('capture-territory-action-attack')).toBeNull();
 });
 test('seam routes retain source-to-destination direction without a line across the world',()=>{
  const segments=historyRouteSegments({x:5,y:10},{x:95,y:30},100);

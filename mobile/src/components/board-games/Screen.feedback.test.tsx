@@ -18,7 +18,7 @@ function setup(id:'chess'|'checkers') {
   const Screen=id==='chess'?ChessScreen:CheckersScreen;
   const view=render(<Screen store={createStore({getItem:async()=>null,setItem:jest.fn()})} data={emptyData()}/>);
   const square=(at:string)=>view.getByTestId(`${id}-square-${at}`);
-  const press=(name:string)=>{fireEvent.press(view.getByRole('button',{name}));if(name==='New game')fireEvent.press(view.getByRole('button',{name:'Single device'}));};
+  const press=(name:string)=>{fireEvent.press(view.getByRole('button',{name}));if(name==='New game')fireEvent.press(view.getByRole('button',{name:'Play locally'}));};
   const move=(from:string,to:string)=>{fireEvent.press(square(from));fireEvent.press(square(to));};
   const marker=(kind:string,at:string)=>view.getByTestId(`${id}-${kind}-${at}`,hidden);
   const start=(human:string)=>{press('New game');fireEvent.press(view.getByRole('radio',{name:'Play computer'}));fireEvent.press(view.getByRole('radio',{name:`Play ${human}`}));press('Start new game');};

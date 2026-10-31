@@ -45,7 +45,7 @@ test('contextual finish attacks advances to fortify and keeps one direct phase b
  fireEvent.press(view.getByRole('button',{name:'Finish attacks'}));expect(view.getAllByRole('button',{name:'End turn'})).toHaveLength(1);
 });
 test('deploy map preview changes with explicit amount and disappears on cancel without committing',()=>{
- const {view,from}=fixture('deploy');fireEvent.press(view.getByTestId(`territory-${from.id}`));fireEvent.press(view.getByRole('button',{name:'Choose amount'}));
+ const {view,from}=fixture('deploy');fireEvent.press(view.getByTestId(`territory-${from.id}`));
  expect(view.getByTestId(`capture-troop-preview-${from.id}`,{includeHiddenElements:true})).toHaveTextContent('→ 9');
  fireEvent.changeText(view.getByLabelText('troops amount'),'1');expect(view.getByTestId(`capture-troop-preview-${from.id}`,{includeHiddenElements:true})).toHaveTextContent('→ 7');
  fireEvent.press(view.getByRole('button',{name:'Close'}));expect(view.queryByTestId(`capture-troop-preview-${from.id}`)).toBeNull();expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('6');

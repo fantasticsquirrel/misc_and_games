@@ -197,3 +197,74 @@ test('Capture bounded public history accepts old servers and rejects oversized, 
     await expect(h.client.reconcile()).rejects.toMatchObject({ code: 'invalid-match-response' });
   }
 });
+
+test('a computer revision race reconciles quietly without presenting a failed player move', async () => {
+  const h = harness(); await openMatch(h);
+  const notices: (string | null)[] = [];
+  h.client.subscribe(() => notices.push(h.client.getSnapshot().notice));
+  h.state.intercept = input => {
+    if (input.path !== `/v1/matches/${MATCH}/computers/advance`) return null;
+    h.state.revision = 2;
+    return Promise.resolve(ok({status:'rejected',commandId:'cmd_test',code:'revision-conflict',currentRevision:2}));
+  };
+  await h.client.advanceComputers();
+  expect(h.client.getSnapshot().match?.revision).toBe(2);
+  expect(h.client.getSnapshot().pending).toBeNull();
+  expect(h.client.getSnapshot().notice).toBeNull();
+  expect(notices.some(notice => notice?.includes('refused'))).toBe(false);
+});
+
+test.each(['game.action','match.lifecycle'])('%s revision rejection still tells the player their action failed', async type => {
+  const h = harness(); await openMatch(h);
+  h.state.intercept = input => {
+    if (input.method !== 'POST') return null;
+    h.state.revision = 1;
+    return Promise.resolve(ok({status:'rejected',commandId:'cmd_test',code:'revision-conflict',currentRevision:1}));
+  };
+  if(type==='game.action') await h.client.sendAction({type:'move'}); else await h.client.sendLifecycle({type:'resign'});
+  expect(h.client.getSnapshot().notice).toMatch(/server refused/);
+  expect(h.client.getSnapshot().pending).toBeNull();
+  expect(h.client.getSnapshot().match?.revision).toBe(1);
+});
+
+test.each(['computer-turn-unavailable','match-not-active','revision-conflict'])('non-racing computer rejection %s is not silently dismissed', async code => {
+  const h = harness(); await openMatch(h);
+  h.state.intercept = input => input.method === 'POST' ? Promise.resolve(ok({status:'rejected',commandId:'cmd_test',code,currentRevision:0})) : null;
+  await h.client.advanceComputers();
+  expect(h.client.getSnapshot().notice).toMatch(/server refused/);
+});
+
+test('a failed reconciliation after a computer race retains the uncertain command for safe retry', async () => {
+  const h = harness(); await openMatch(h);
+  h.state.intercept = input => {
+    if (input.method !== 'POST') return null;
+    h.state.failReads = 1;
+    return Promise.resolve(ok({status:'rejected',commandId:'cmd_test',code:'revision-conflict',currentRevision:2}));
+  };
+  await h.client.advanceComputers();
+  expect(h.client.getSnapshot().pending?.state).toBe('uncertain');
+  expect(h.client.getSnapshot().match?.revision).toBe(0);
+  expect(h.client.getSnapshot().error).toMatch(/uncertain/);
+});
+
+test('a quiet computer race does not clear pending before authoritative revision recovery', async () => {
+  const h = harness(); await openMatch(h);
+  let resolveRead!: (response:TransportResponse) => void;
+  const read = new Promise<TransportResponse>(resolve => { resolveRead = resolve; });
+  let posted = false;
+  h.state.intercept = input => {
+    if (input.method === 'POST') {
+      posted = true;
+      return Promise.resolve(ok({status:'rejected',commandId:'cmd_test',code:'revision-conflict',currentRevision:2}));
+    }
+    return posted && input.path.startsWith(`/v1/matches/${MATCH}?`) ? read : null;
+  };
+  const delivery = h.client.advanceComputers();
+  for(let n=0;n<10;n++) await Promise.resolve();
+  expect(h.client.getSnapshot().pending?.state).toBe('reconciling');
+  expect(h.client.getSnapshot().match?.revision).toBe(0);
+  expect(h.client.getSnapshot().notice).toBeNull();
+  resolveRead(ok(match(2))); await delivery;
+  expect(h.client.getSnapshot().pending).toBeNull();
+  expect(h.client.getSnapshot().match?.revision).toBe(2);
+});

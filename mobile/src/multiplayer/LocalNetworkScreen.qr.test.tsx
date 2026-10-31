@@ -40,20 +40,20 @@ test('QR connects only on explicit confirmation and sends its strong code over t
 });
 test('Cancel keeps manual entry usable without importing or redeeming the pending credential',async()=>{
   const h=harness();await act(async()=>{});fireEvent.press(h.view.getByRole('button',{name:'Scan host QR code'}));fireEvent(h.view.getByTestId('pairing-camera'),'onBarcodeScanned',{data:qr()});
-  fireEvent.press(h.view.getByRole('button',{name:'Cancel scan'}));expect(h.view.getByLabelText('Private IPv4 address').props.value).toBe('');expect(h.view.getByLabelText('One-time pairing code (optional)').props.value).toBe('');expect(h.transport).not.toHaveBeenCalled();
+  fireEvent.press(h.view.getByRole('button',{name:'Cancel scan'}));fireEvent.press(h.view.getByRole('button',{name:'Enter connection details manually'}));expect(h.view.getByLabelText('Private IPv4 address').props.value).toBe('');expect(h.view.getByLabelText('One-time pairing code (optional)').props.value).toBe('');expect(h.transport).not.toHaveBeenCalled();
   fireEvent.changeText(h.view.getByLabelText('Private IPv4 address'),'192.168.1.10');fireEvent.changeText(h.view.getByLabelText('Certificate identity (SHA-256 PIN)'),PIN);
   fireEvent.press(h.view.getByRole('button',{name:'Connect securely'}));await waitFor(()=>expect(h.view.getByTestId('lan-pairing-required')).toBeTruthy());
   expect(h.request.mock.calls.some(([input])=>input.path==='/v1/pairings/redeem')).toBe(false);h.view.unmount();h.client.changeServer();
 });
 test('QR for a known certificate still enforces its previously saved server identity before any redemption',async()=>{
   (loadServerProfiles as jest.Mock).mockResolvedValue([{connection:{host:'192.168.1.20',port:8443,certificatePin:PIN},serverId:`lgh_${'C'.repeat(43)}`,serverName:'Trusted old address',displayName:'Alex'}]);
-  const h=harness();await waitFor(()=>expect(h.view.getByLabelText('Private IPv4 address').props.value).toBe('192.168.1.20'));
+  const h=harness();fireEvent.press(h.view.getByRole('button',{name:'Enter connection details manually'}));await waitFor(()=>expect(h.view.getByLabelText('Private IPv4 address').props.value).toBe('192.168.1.20'));
   fireEvent.press(h.view.getByRole('button',{name:'Scan host QR code'}));fireEvent(h.view.getByTestId('pairing-camera'),'onBarcodeScanned',{data:qr()});fireEvent.press(h.view.getByRole('button',{name:'Link this device'}));
   await waitFor(()=>expect(h.view.getByText(/different server identity/)).toBeTruthy());expect(h.request.mock.calls.some(([input])=>input.path==='/v1/pairings/redeem')).toBe(false);h.view.unmount();h.client.changeServer();
 });
 test('background closes camera and clears even a manually typed pairing code',async()=>{
   const listeners:Array<(state:AppStateStatus)=>void>=[];jest.spyOn(AppState,'addEventListener').mockImplementation((_,listener)=>{listeners.push(listener);return{remove:jest.fn()};});
-  const h=harness();await act(async()=>{});fireEvent.changeText(h.view.getByLabelText('One-time pairing code (optional)'),CODE);fireEvent.press(h.view.getByRole('button',{name:'Scan host QR code'}));
+  const h=harness();await act(async()=>{});fireEvent.press(h.view.getByRole('button',{name:'Enter connection details manually'}));fireEvent.changeText(h.view.getByLabelText('One-time pairing code (optional)'),CODE);fireEvent.press(h.view.getByRole('button',{name:'Scan host QR code'}));
   act(()=>{AppState.currentState='background';listeners.forEach(listener=>listener('background'));});
   expect(h.view.queryByTestId('pairing-camera')).toBeNull();expect(h.view.getByLabelText('One-time pairing code (optional)').props.value).toBe('');expect(h.transport).not.toHaveBeenCalled();h.view.unmount();h.client.changeServer();
 });

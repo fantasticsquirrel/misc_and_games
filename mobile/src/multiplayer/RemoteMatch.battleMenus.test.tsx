@@ -102,7 +102,7 @@ test.each([[390,844],[844,390]])('LAN Turn preferences entry is separate from He
     expect(view.getByRole('header',{name:'Turn preferences'})).toBeTruthy();
     expect(view.getByTestId('capture-turn-alert-settings')).toBeTruthy();
     fireEvent.press(view.getByRole('button',{name:'Close'}));
-    if(width>height)fireEvent.press(view.getByRole('button',{name:'Menu'}));
+    fireEvent.press(view.getByRole('button',{name:'Menu'}));
     fireEvent.press(view.getByRole('button',{name:'Help'}));
     expect(view.queryByTestId('capture-turn-alert-settings')).toBeNull();
   }finally{dimensions.mockRestore();}

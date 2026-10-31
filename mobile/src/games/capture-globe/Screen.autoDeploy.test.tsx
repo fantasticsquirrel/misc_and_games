@@ -29,6 +29,9 @@ test.each(['trade', 'deploy'] as const)('restored %s is deployment-ready without
   expect(map().selected).toBeNull();
   const owned = Object.keys(state.territories).find(id => state.territories[id]!.owner === 'seat_1')!;
   fireEvent.press(view.getByTestId(`territory-${owned}`));
+  expect(view.getByRole('header', { name: 'Deploy troops' })).toBeTruthy();
+  expect(map().territories).toEqual(state.territories);
+  fireEvent.press(view.getByRole('button', { name: 'Close' }));
   expect(view.getByRole('button', { name: 'Choose amount' })).toBeEnabled();
   fireEvent.press(view.getByRole('button', { name: 'Match details' }));
   act(() => jest.advanceTimersByTime(1000));

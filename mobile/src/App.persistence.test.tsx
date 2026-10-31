@@ -34,7 +34,7 @@ test.each([['Chess','chess','d2','d3'],['Checkers','checkers','c3','d4']])('%s s
 test.each([['Chess','chess','d2','d3'],['Checkers','checkers','c3','d4']])('%s restores pending Expert reply paused with side and orientation intact',async(title,id,from,to)=>{
   const db=disk(),store=db.newStore(),view=render(<App store={store}/>);
   await press(await view.findByRole('button',{name: new RegExp(`^(?:Play|Continue) ${title}$`)}));
-  await press(view.getByRole('button',{name:'New game'}));await press(view.getByRole('button',{name:'Single device'}));await press(view.getByRole('radio',{name:'Play computer'}));
+  await press(view.getByRole('button',{name:'New game'}));await press(view.getByRole('button',{name:'Play locally'}));await press(view.getByRole('radio',{name:'Play computer'}));
   await press(view.getByRole('radio',{name:'5 · Expert'}));await press(view.getByRole('button',{name:'Start new game'}));
   await press(view.getByTestId(`${id}-square-${from}`));await press(view.getByTestId(`${id}-square-${to}`));
   await press(view.getByRole('button',{name:'Flip board'}));
