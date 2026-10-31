@@ -71,6 +71,7 @@ The tablet smoke runner starts its own local preview server. If one is already r
 - [Research and mode design](docs/gameplay-research.md)
 - [Chess and Checkers plan and verification tracker](docs/plans/2026-09-22-chess-and-checkers.md)
 - [Capture the Globe plan and verification tracker](docs/plans/capture-the-globe.md)
+- [Board-game design and development guide](docs/board-game-design-guide.md) — UI, rendering, architecture, hosting and the new-game checklist.
 - [Adding a game](docs/adding-a-game.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 - [Android build and verification](docs/android-build.md)
