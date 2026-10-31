@@ -40,6 +40,6 @@ for(const style of ['coastal-atlas','night-command'] as const)test(`${style} coa
  const ids=[`capture-shape-${map.territories[0]!.id}`,`capture-coast-0-${map.territories[0]!.id}`,`region-perimeter-${map.regions[0]!.id}`];
  const original=ids.map(id=>view.getByTestId(id).props.strokeWidth);
  fireEvent.press(view.getByRole('button',{name:'Zoom in'}));
- const scale=StyleSheet.flatten(view.getByTestId('capture-map-canvas').props.style).transform.find((t:{scale?:number})=>t.scale!==undefined).scale;
+ const scale=view.getByTestId('capture-map-camera').props.matrix[0]/Math.min(1000/map.width,620/map.height);
  ids.forEach((id,i)=>expect(view.getByTestId(id).props.strokeWidth*scale).toBeCloseTo(original[i],8));
 });

@@ -2,7 +2,14 @@ import React from 'react';
 import Svg,{Circle,Path,Rect} from 'react-native-svg';
 
 /** Original Civil War-era officer portrait, distinct from the cavalry troop token. */
-export function CaptureCommanderIcon({size=28,color='#3f6f8f'}:{size?:number;color?:string}){
+export function CaptureCommanderIcon({size=28,color='#3f6f8f',compact=false}:{size?:number;color?:string;compact?:boolean}){
+ if(compact)return <Svg width={size} height={size} viewBox="0 0 32 32" accessible={false}>
+   <Circle cx="16" cy="16" r="15" fill="#20312d" stroke="#ffe39a" strokeWidth="1.8"/>
+   <Path d="M6 28Q7 20 13 20H19Q25 20 26 28Z" fill={color} stroke="#ffe39a" strokeWidth="1.4"/>
+   <Path d="M11 11H21V15Q21 21 16 21Q11 21 11 15Z" fill="#efc99b"/>
+   <Path d="M9 11L10 6Q16 3 22 6L23 11Z" fill={color} stroke="#ffe39a" strokeWidth="1.4"/>
+   <Path d="M9 12H24" stroke="#ffe39a" strokeWidth="2"/>
+ </Svg>;
  return <Svg width={size} height={size} viewBox="0 0 32 32" accessible={false}>
    <Circle cx="16" cy="16" r="15" fill="#20312d" stroke="#ffe39a" strokeWidth="1.8"/>
    <Path d="M7 29L8 22Q10 19 13 19H19Q23 20 24 23L25 29Z" fill={color} stroke="#f7df9a" strokeWidth=".8"/>

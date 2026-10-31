@@ -35,8 +35,9 @@ test('combined fortress and commander bonus allows eight and two sevens only wit
  expect(captureBattleFeedback(event,'earth-classic-v1')?.detail).toContain('Fortress bonus');expect(captureActivityBatch([{revision:1,ordinal:0,event}],'a').battle?.latestDefenderDice).toEqual([8]);
  expect(captureBattleFeedback({...event,defenderCommander:false},'earth-classic-v1')).toBeNull();expect(captureBattleFeedback({...event,defenderDice:[7,7]},'earth-classic-v1')).toBeTruthy();
 });
-test('selection combines types but replaces a duplicate type',()=>{
+test('selection combines types and groups duplicates into one toggle',()=>{
  const onChange=jest.fn();const cards=[{id:1,type:'ambush' as const},{id:2,type:'critical-hit' as const},{id:3,type:'ambush' as const}];
  const view=render(<CaptureTacticalChoice cards={cards} allowedIds={[1,2,3]} selected={[1,2]} onChange={onChange}/>);
- fireEvent.press(view.getByRole('button',{name:'Ambush'}));expect(onChange).toHaveBeenCalledWith([2,3]);
+ expect(view.getAllByRole('button')).toHaveLength(2);expect(view.getByText('✓ Ambush ×2')).toBeTruthy();fireEvent.press(view.getByRole('button',{name:'✓ Ambush'}));expect(onChange).toHaveBeenCalledWith([2]);
+ view.rerender(<CaptureTacticalChoice cards={cards} allowedIds={[1,2,3]} selected={[2]} onChange={onChange}/>);fireEvent.press(view.getByRole('button',{name:'Ambush'}));expect(onChange).toHaveBeenLastCalledWith([2,1]);
 });

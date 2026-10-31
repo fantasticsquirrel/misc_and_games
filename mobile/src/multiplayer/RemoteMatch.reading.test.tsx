@@ -39,7 +39,7 @@ test('own cards stay open and selected while another player updates the map, and
   fireEvent.press(view.getByRole('button',{name:'Close'}));expect(view.getByRole('header',{name:'Your turn'})).toBeTruthy();
   const background=view.getByTestId('remote-capture-play-content',{includeHiddenElements:true});expect(background.props.pointerEvents).toBe('none');expect(background.props.importantForAccessibility).toBe('no-hide-descendants');
   expect(view.queryByRole('button',{name:'Cards · 1'})).toBeNull();
-  fireEvent.press(view.getByRole('button',{name:"Let's play"}));view.rerender(renderMatch({...myTurn,revision:3}));
+  fireEvent.press(view.getByRole('button',{name:"Okay"}));view.rerender(renderMatch({...myTurn,revision:3}));
   expect(view.queryByRole('header',{name:'Your turn'})).toBeNull();expect(client.sendAction).not.toHaveBeenCalled();
 });
 

@@ -105,7 +105,7 @@ test('personal history tail, local Clear, reconnect and own-turn manual Show pre
  view.rerender(screen(own));await act(async()=>{});
  expect(view.UNSAFE_getByType(GlobeMap).props.history).toBeNull();
  // Own-turn notice may be presented; dismiss it before opting into history.
- const ready=view.queryByRole('button',{name:"Let's play"});if(ready)fireEvent.press(ready);
+ const ready=view.queryByRole('button',{name:"Okay"});if(ready)fireEvent.press(ready);
  fireEvent.press(view.getByTestId('capture-history-toggle'));
  expect(view.UNSAFE_getByType(GlobeMap).props.history.attacks).toHaveLength(1);
  expect(client.sendAction).not.toHaveBeenCalled();

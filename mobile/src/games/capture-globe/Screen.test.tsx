@@ -57,7 +57,7 @@ test('polygon hit surface selects authoritative geometry while overlapping 48dp 
   const view=render(<GlobeMap mapId="globe" territories={state.territories} players={state.players.map(player=>player.actorId)} selected={null} onTerritory={onTerritory} testID="semantic-map"/>);
   act(()=>view.getByTestId('semantic-map').props.onLayout({nativeEvent:{layout:{width:300,height:220}}}));
   expect(StyleSheet.flatten(view.getByTestId(`territory-${pair[1].id}`).props.style).width).toBe(48);
-  const fit=.3,target=pair[0];fireEvent.press(view.getByTestId('capture-map-hit-surface'),{nativeEvent:{locationX:target.center.x*fit,locationY:target.center.y*fit}});
+  const fit=.3,target=pair[0],camera=view.getByTestId('capture-map-camera').props.matrix as number[];fireEvent.press(view.getByTestId('capture-map-hit-surface'),{nativeEvent:{locationX:target.center.x*camera[0]!+camera[4]!,locationY:target.center.y*camera[3]!+camera[5]!}});
   expect(onTerritory).toHaveBeenLastCalledWith(target.id);
   fireEvent.press(view.getByTestId(`territory-${pair[1].id}`));expect(onTerritory).toHaveBeenLastCalledWith(pair[1].id);
   expect(distance*fit).toBeLessThan(48);expect(view.getByTestId(`territory-${pair[1].id}`).props.accessibilityRole).toBe('button');
@@ -103,7 +103,7 @@ test('large card rewards follow the normal trade, territory selection, and bulk 
   for(const card of cards.slice(0,3))if(card.territoryId)state.territories[card.territoryId].owner='seat_2';
   const data=emptyData();data.sessions['capture-globe']={version:1,state:{state:state as CaptureState,seats:[{kind:'human',level:3},{kind:'computer',level:3},{kind:'computer',level:2}],held:false}};
   const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={data}/>);fireEvent.press(view.getByRole('button',{name:'Trade required'}));
-  expect(view.getByTestId('capture-trade-reward')).toHaveTextContent(/\+115 troops to your reinforcement pool/);
+  expect(view.getByTestId('capture-trade-reward')).toHaveTextContent(/\+115 troops to deploy/);
   expect(view.getByTestId('capture-trade-bonus')).toHaveTextContent(/Select a valid set/);
   expect(view.queryByText(new RegExp(cards[0].territoryId))).toBeNull();
   for(const card of cards.slice(0,3)){const name=getCaptureMap('globe').territories.find(territory=>territory.id===card.territoryId)!.name;fireEvent.press(view.getByRole('radio',{name:`${card.symbol} · ${name}`}));}
@@ -134,10 +134,10 @@ test('offline human players require an explicit private handoff before cards or 
   const state={...created,phase:'fortify' as const,reinforcements:0};
   const data=emptyData();data.sessions['capture-globe']={version:1,state:{state,seats:[{kind:'human',level:3},{kind:'human',level:3}],held:false}};
   const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={data}/>);
-  expect(view.getByRole('header',{name:'Pass to Player 1'})).toBeTruthy();expect(view.getByRole('button',{name:'Cards'})).toBeDisabled();
+  expect(view.getByRole('header',{name:'Pass to Player 1'})).toBeTruthy();expect(view.queryByRole('button',{name:'Cards'})).toBeNull();expect(view.UNSAFE_getAllByType(Button).find(button=>button.props.label==='Cards')?.props.disabled).toBe(true);
   expect(view.queryByText(/No cards yet/)).toBeNull();fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));expect(view.getByRole('button',{name:'Cards'})).toBeEnabled();
   fireEvent.press(view.getByRole('button',{name:'End turn'}));
-  if(view.queryByRole('button',{name:'End without fortifying'}))fireEvent.press(view.getByRole('button',{name:'End without fortifying'}));expect(view.getByRole('header',{name:'Pass to Player 2'})).toBeTruthy();expect(view.getByRole('button',{name:'Cards'})).toBeDisabled();
+  if(view.queryByRole('button',{name:'End without fortifying'}))fireEvent.press(view.getByRole('button',{name:'End without fortifying'}));expect(view.getByRole('header',{name:'Pass to Player 2'})).toBeTruthy();expect(view.queryByRole('button',{name:'Cards'})).toBeNull();expect(view.UNSAFE_getAllByType(Button).find(button=>button.props.label==='Cards')?.props.disabled).toBe(true);
   expect(view.queryByRole('button',{name:'Close'})).toBeNull();fireEvent.press(view.getByRole('button',{name:'Reveal Player 2 turn'}));expect(view.getByRole('button',{name:'Cards'})).toBeEnabled();
 });
 
@@ -152,7 +152,7 @@ test('backgrounding an unrevealed or revealed hotseat turn conceals the private 
   act(()=>participant!.suspendAndSave());
   expect(view.getByRole('button',{name:'Reveal Player 1 turn'})).toBeTruthy();
   expect(view.queryByRole('button',{name:'Deploy troops'})).toBeNull();
-  expect(view.getByRole('button',{name:'Cards'})).toBeDisabled();
+  expect(view.queryByRole('button',{name:'Cards'})).toBeNull();expect(view.UNSAFE_getAllByType(Button).find(button=>button.props.label==='Cards')?.props.disabled).toBe(true);
   reveal();fireEvent.press(view.getByRole('button',{name:'Cards'}));expect(view.getAllByRole('radio')).toHaveLength(1);
   act(()=>background!('background'));
   expect(view.queryAllByRole('radio')).toHaveLength(0);
@@ -227,7 +227,7 @@ test('stale resignation and new-match confirmations cannot mutate a concealed ho
   fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));fireEvent.press(view.getByRole('button',{name:'Match details'}));fireEvent.press(view.getByRole('button',{name:'Resign'}));const oldResign=handler('Confirm resignation');
   act(()=>participant!.suspendAndSave());act(()=>oldResign());expect(view.getByRole('button',{name:'Reveal Player 1 turn'})).toBeTruthy();
   fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));fireEvent.press(view.getByRole('button',{name:'New'}));fireEvent.press(view.getByRole('button',{name:'Single device'}));fireEvent.press(view.getByRole('radio',{name:'Shattered Reaches'}));const oldStart=handler('Start new match');
-  act(()=>participant!.suspendAndSave());act(()=>oldStart());expect(view.getByRole('button',{name:'Reveal Player 1 turn'})).toBeTruthy();expect(view.getByTestId('capture-map').props.accessibilityLabel).toContain('Atlas Front');
+  act(()=>participant!.suspendAndSave());act(()=>oldStart());expect(view.getByRole('button',{name:'Reveal Player 1 turn'})).toBeTruthy();expect(view.getByTestId('capture-map',{includeHiddenElements:true}).props.accessibilityLabel).toContain('Atlas Front');
   fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));expect(view.getByRole('button',{name:'Choose amount'})).toBeDisabled();
 });
 
@@ -257,7 +257,7 @@ test('Android private cards stay in-window and blur conceals them while AppState
   expect(view.UNSAFE_queryAllByType(Modal)).toHaveLength(0);
   const background=view.getByTestId('capture-play-content',{includeHiddenElements:true});
   expect(background.props.pointerEvents).toBe('none');expect(background.props.accessibilityElementsHidden).toBe(true);expect(background.props.importantForAccessibility).toBe('no-hide-descendants');
-  expect(view.queryByRole('button',{name:'New'})).toBeNull();expect(view.getByTestId('capture-private-scroll')).toBeTruthy();
+  expect(view.queryByRole('button',{name:'New'})).toBeNull();expect(view.getByTestId('capture-action-scroll')).toBeTruthy();
   const staleClose=view.UNSAFE_getByType(DialogCloseButton).props.onPress;
   const focus=jest.spyOn(AccessibilityInfo,'setAccessibilityFocus');focus.mockClear();
   act(()=>events.blur!());expect(AppState.currentState).toBe('active');expect(view.queryAllByRole('radio')).toHaveLength(0);
@@ -375,10 +375,10 @@ test('trade screen previews a separate chosen territory bonus and updates when c
   const data=emptyData();data.sessions['capture-globe']={version:1,state:{state,seats:[{kind:'human',level:3},{kind:'computer',level:3},{kind:'computer',level:2}],held:false}};
   const view=render(<Screen store={createStore({getItem:async()=>null,setItem:async()=>undefined})} data={data}/>);
   fireEvent.press(view.getByRole('button',{name:'Review trades'}));
-  expect(view.getByTestId('capture-trade-reward')).toHaveTextContent(/\+4 troops to your reinforcement pool/);
+  expect(view.getByTestId('capture-trade-reward')).toHaveTextContent(/\+4 troops to deploy/);
   const names=cards.map(card=>getCaptureMap('globe').territories.find(t=>t.id===card.territoryId)!.name);
   cards.forEach((card,i)=>fireEvent.press(view.getByRole('radio',{name:`${card.symbol} · ${names[i]}`})));
-  expect(view.getByTestId('capture-trade-bonus')).toHaveTextContent(/Choose which territory below/);
+  expect(view.getByTestId('capture-trade-bonus')).toHaveTextContent(/Choose a matching territory for \+2/);
   expect(view.getByRole('button',{name:'Trade selected cards'})).toBeDisabled();
   fireEvent.press(view.getAllByRole('radio',{name:new RegExp(`^\\s*${names[0]}$`)}).at(-1)!);
   expect(view.getByTestId('capture-trade-bonus')).toHaveTextContent(`Separate territory bonus: +2 troops directly to ${names[0]}, not the reinforcement pool.`);

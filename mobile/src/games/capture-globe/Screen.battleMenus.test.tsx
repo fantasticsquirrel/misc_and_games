@@ -41,15 +41,15 @@ test.each([1,2,3])('offline attack offers only %i legal dice without amount step
 test('restored occupation opens once, preserves troops until confirmation, and remains manually reopenable',()=>{
  const {view,from,to,state}=fixture(6,true),pending=state.pendingOccupation!;
  expect(view.getByRole('header',{name:'Choose occupation troops'})).toBeTruthy();
- expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent(String(state.territories[from.id]!.troops));
- expect(view.getByTestId(`capture-troops-${to.id}`)).toHaveTextContent('0');
+ expect(view.getByTestId(`capture-troops-${from.id}`,{includeHiddenElements:true})).toHaveTextContent(String(state.territories[from.id]!.troops));
+ expect(view.getByTestId(`capture-troops-${to.id}`,{includeHiddenElements:true})).toHaveTextContent('0');
  expect(view.getByRole('button',{name:'Minimum'})).toBeTruthy();
  fireEvent.press(view.getByRole('button',{name:'Close'}));
  act(()=>jest.advanceTimersByTime(500));
  expect(view.queryByRole('header',{name:'Choose occupation troops'})).toBeNull();
  fireEvent.press(view.getByRole('button',{name:`Choose occupation · ${pending.minimum}–${pending.maximum}`}));
  fireEvent.press(view.getByRole('button',{name:`Confirm ${pending.minimum} troops`}));
- expect(view.getByTestId(`capture-troops-${to.id}`)).toHaveTextContent(String(pending.minimum));
+ expect(view.getByTestId(`capture-troops-${to.id}`,{includeHiddenElements:true})).toHaveTextContent(String(pending.minimum));
  expect(view.queryByRole('header',{name:'Choose occupation troops'})).toBeNull();
 });
 
@@ -68,7 +68,22 @@ test('restored hotseat occupation stays concealed until explicit Reveal, then Ba
  expect(view.getByRole('header',{name:'Choose occupation troops'})).toBeTruthy();
  act(()=>{expect(back()).toBe(true);});
  expect(view.queryByRole('header',{name:'Choose occupation troops'})).toBeNull();
- expect(view.getByTestId(`capture-troops-${to.id}`)).toHaveTextContent('0');
+ expect(view.getByTestId(`capture-troops-${to.id}`,{includeHiddenElements:true})).toHaveTextContent('0');
  fireEvent.press(view.getByRole('button',{name:`Choose occupation · ${pending.minimum}–${pending.maximum}`}));
  expect(view.getByRole('button',{name:`Confirm ${pending.minimum} troops`})).toBeTruthy();
+});
+
+test('compact occupation stepper retains named 48dp controls and clamps numeric drafts',()=>{
+ const {view,state}=fixture(6,true),pending=state.pendingOccupation!;
+ for(const name of ['Minimum','Maximum','Fewer troops','More troops']){
+  const control=view.getByRole('button',{name});
+  expect(control).toHaveStyle({minHeight:48,minWidth:48});
+ }
+ fireEvent.press(view.getByRole('button',{name:'Maximum'}));
+ expect(view.getByLabelText('troops amount').props.value).toBe(String(pending.maximum));
+ fireEvent.changeText(view.getByLabelText('troops amount'),'99999');
+ expect(view.getByLabelText('troops amount').props.value).toBe(String(pending.maximum));
+ fireEvent.press(view.getByRole('button',{name:'Minimum'}));
+ expect(view.getByLabelText('troops amount').props.value).toBe(String(pending.minimum));
+ expect(view.queryByText(/Choose troops:/)).toBeNull();
 });

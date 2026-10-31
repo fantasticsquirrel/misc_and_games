@@ -200,7 +200,7 @@ test('selection outlines the exact whole territory in black and white and remain
   expect(view.getByTestId(`territory-label-${selected}`)).toHaveTextContent(map.territories[0]!.name);
   fireEvent.press(view.getByRole('button',{name:'Zoom in'}));
   expect(view.getByTestId('capture-selected-edge').props.strokeWidth*fitScale*1.2).toBeCloseTo(7);
-  expect(Number(StyleSheet.flatten(view.getByTestId('capture-selected-marker-halo').props.style).width)*1.2).toBeCloseTo(40);
+  expect(Number(StyleSheet.flatten(view.getByTestId('capture-selected-marker-halo').props.style).width)).toBeCloseTo(40);
   view.rerender(<GlobeMap {...props} selected={null} legalTargets={[]}/>);
   expect(view.queryByTestId('capture-selected-outline')).toBeNull();
   expect(view.queryByTestId(`capture-target-outline-${target}`)).toBeNull();

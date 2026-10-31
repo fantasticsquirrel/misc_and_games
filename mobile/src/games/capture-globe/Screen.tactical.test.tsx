@@ -23,3 +23,36 @@ test('fortress placement works from deploy and is shown on map',async()=>{
 test('tactical new-game draft resets on cancel and starts with option enabled',async()=>{
  const view=render(<Screen store={store()} data={emptyData()}/>);await act(async()=>{});const press=(name:string)=>fireEvent.press(view.getByRole('button',{name}));press('New');press('Single device');await act(async()=>{});expect(view.getByRole('switch',{name:'Tactical deck'}).props.value).toBe(false);fireEvent(view.getByRole('switch',{name:'Tactical deck'}),'valueChange',true);press('Cancel');press('New');press('Single device');await act(async()=>{});expect(view.getByRole('switch',{name:'Tactical deck'}).props.value).toBe(false);fireEvent(view.getByRole('switch',{name:'Tactical deck'}),'valueChange',true);press('Start new match');press('Active custom rules');expect(view.getByText('Tactical deck · Active')).toBeTruthy();
 });
+
+test('defender can minimize, inspect and restore both selected card types without resolving the battle',async()=>{
+ const state=withCards(['impervious-defense','reinforce']);
+ const attacked=applyCaptureAction(state,'seat_1',{type:'attack',from:'alaska',to:'alberta',dice:3},{commandId:'pending',nowMs:0,random:{integer:()=>0}});expect(attacked.accepted).toBe(true);if(!attacked.accepted)return;
+ const view=render(<Screen store={store()} data={saved(attacked.state)}/>);await act(async()=>{});
+ expect(view.UNSAFE_getByType(GlobeMap).props.cameraRequest?.fitToVisibleArea).not.toBe(true);
+ fireEvent.press(view.getByRole('button',{name:'Reveal Player 2 turn'}));await act(async()=>{});
+ fireEvent(view.getByTestId('capture-globe-screen'),'layout',{nativeEvent:{layout:{width:812,height:375}}});
+ expect(view.UNSAFE_getByType(GlobeMap).props.cameraRequest).toBeUndefined();
+ fireEvent(view.getByTestId('capture-action-overlay'),'layout',{nativeEvent:{layout:{width:812,height:375}}});
+ fireEvent(view.getByTestId('capture-action-sheet'),'layout',{nativeEvent:{layout:{width:360,height:240}}});
+ const camera=view.UNSAFE_getByType(GlobeMap).props.cameraRequest;
+ expect(camera).toEqual(expect.objectContaining({territoryIds:['alaska','alberta'],fitToVisibleArea:true}));
+ expect(view.UNSAFE_getByType(GlobeMap).props.cameraRightInset).toBe(376);
+ fireEvent.press(view.getByRole('button',{name:'Impervious Defense'}));fireEvent.press(view.getByRole('button',{name:'Reinforce'}));
+ expect(view.getByRole('button',{name:'✓ Impervious Defense'}).props.accessibilityState.selected).toBe(true);
+ const before=view.UNSAFE_getByType(GlobeMap).props.territories;
+ fireEvent.press(view.getByRole('button',{name:'Minimize battle response'}));
+ expect(view.queryByRole('button',{name:'Play cards and roll'})).toBeNull();expect(view.getByRole('button',{name:'Resume battle response'})).toBeTruthy();
+ expect(view.UNSAFE_getByType(GlobeMap).props.disabled).toBe(false);
+ expect(view.UNSAFE_getByType(GlobeMap).props.territoryActions).toEqual([]);
+ act(()=>view.UNSAFE_getByType(GlobeMap).props.onTerritory('alaska'));
+ expect(view.UNSAFE_getByType(GlobeMap).props.selected).toBe('alaska');
+ expect(view.UNSAFE_getByType(GlobeMap).props.territories).toBe(before);
+ expect(view.UNSAFE_getByType(GlobeMap).props.cameraRequest).toBe(camera);
+ fireEvent.press(view.getByRole('button',{name:'Resume battle response'}));
+ expect(view.getByRole('button',{name:'✓ Impervious Defense'}).props.accessibilityState.selected).toBe(true);
+ expect(view.getByRole('button',{name:'✓ Reinforce'}).props.accessibilityState.selected).toBe(true);
+ expect(view.UNSAFE_getByType(GlobeMap).props.cameraRequest).toBe(camera);
+ fireEvent.press(view.getByRole('button',{name:'Play cards and roll'}));
+ expect(view.queryByRole('button',{name:'Resume battle response'})).toBeNull();
+ expect(view.getByRole('header',{name:'Pass to Player 1'})).toBeTruthy();
+});

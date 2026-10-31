@@ -52,7 +52,7 @@ test('commander badge has an accessible description and zoomed officer icon dist
  for(let i=0;i<8;i++)fireEvent.press(view.getByRole('button',{name:'Zoom in'}));
  expect(view.getByTestId(`capture-commander-officer-${id}`)).toBeTruthy();
  const badge=StyleSheet.flatten(view.getByTestId(`capture-commander-${id}`).props.style),hit=StyleSheet.flatten(view.getByTestId(`territory-${id}`).props.style),marker=StyleSheet.flatten(view.getByTestId(`capture-marker-${id}`).props.style);
- expect(badge.left+badge.width).toBeLessThan(hit.width/2-marker.minWidth/2);
+ expect(badge.left+badge.width).toBeLessThan(hit.width/2-marker.width/2);
  expect(view.getByTestId(`capture-troops-${id}`).props.children).toBe(5);
 });
 

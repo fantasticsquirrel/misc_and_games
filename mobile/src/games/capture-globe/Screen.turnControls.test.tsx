@@ -46,8 +46,8 @@ test('contextual finish attacks advances to fortify and keeps one direct phase b
 });
 test('deploy map preview changes with explicit amount and disappears on cancel without committing',()=>{
  const {view,from}=fixture('deploy');fireEvent.press(view.getByTestId(`territory-${from.id}`));fireEvent.press(view.getByRole('button',{name:'Choose amount'}));
- expect(view.getByTestId(`capture-troop-preview-${from.id}`)).toHaveTextContent('→ 9');
- fireEvent.changeText(view.getByLabelText('troops amount'),'1');expect(view.getByTestId(`capture-troop-preview-${from.id}`)).toHaveTextContent('→ 7');
+ expect(view.getByTestId(`capture-troop-preview-${from.id}`,{includeHiddenElements:true})).toHaveTextContent('→ 9');
+ fireEvent.changeText(view.getByLabelText('troops amount'),'1');expect(view.getByTestId(`capture-troop-preview-${from.id}`,{includeHiddenElements:true})).toHaveTextContent('→ 7');
  fireEvent.press(view.getByRole('button',{name:'Close'}));expect(view.queryByTestId(`capture-troop-preview-${from.id}`)).toBeNull();expect(view.getByTestId(`capture-troops-${from.id}`)).toHaveTextContent('6');
 });
 test.each(['trade','occupy'] as const)('strip accurately represents mandatory %s without replacing it with attack',phase=>{

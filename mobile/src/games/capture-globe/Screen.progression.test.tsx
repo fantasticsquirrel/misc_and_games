@@ -101,7 +101,7 @@ test('a single human gets a turn notice only after the automatic computer chain 
   if(view.queryByRole('button',{name:'End without fortifying'}))fireEvent.press(view.getByRole('button',{name:'End without fortifying'})); progress();
   expect(saved().state).toMatchObject({ turnIndex: 0, turnNumber: 4 });
   expect(view.getByRole('header', { name: 'Your turn' })).toBeTruthy();
-  expect(view.getByRole('button', { name: "Let's play" })).toBeTruthy();
+  expect(view.getByRole('button', { name: "Okay" })).toBeTruthy();
   expect(choose).toHaveBeenCalledTimes(8);
 });
 

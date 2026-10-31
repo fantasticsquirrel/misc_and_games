@@ -12,3 +12,13 @@ test('renders distinct original geometric art for every card symbol without chan
   }
   fireEvent.press(view.getByRole('radio',{name:'circle · circle territory'}));expect(onPress).toHaveBeenCalledTimes(1);
 });
+
+test('compact choice preserves geometric art, full name and selection while removing decorative metadata',()=>{
+ const onPress=jest.fn();const view=render(<CaptureCardChoice symbol="diamond" name="Northwest Territory" selected compact onPress={onPress}/>);
+ expect(view.getByTestId('capture-card-art-diamond')).toBeTruthy();
+ const choice=view.getByRole('radio',{name:'diamond · Northwest Territory'});
+ expect(choice.props.accessibilityState).toEqual({checked:true});
+ expect(view.queryByText(/ATLAS COMMAND/)).toBeNull();
+ expect(view.getByText('Northwest Territory')).toBeTruthy();
+ fireEvent.press(choice);expect(onPress).toHaveBeenCalledTimes(1);
+});
