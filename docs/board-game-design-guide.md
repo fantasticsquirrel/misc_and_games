@@ -80,7 +80,11 @@ Follow [`adding-a-game.md`](adding-a-game.md), [`mobile/src/games/session.ts`](.
 
 Use a compact action surface for short decisions. Keep long browsing/configuration surfaces such as Menu, Rules and settings separate. The Capture implementation provides reusable examples, not an excuse to bind every new game to Capture-specific components.
 
+Choose map-first layout by available space, not orientation alone. The shared [`landscape.ts`](../mobile/src/games/capture-globe/landscape.ts) predicate uses overlays below 600dp width and in landscape; portrait tablets at least 600dp wide retain inline panels. The app shell, local screen and LAN screen must agree. Narrow layouts bound the left HUD/map controls and right menu/actions into separate columns, wrap long labels without shrinking 48dp targets, and keep the safe-area container intact. Inline controls must never consume the board's usable height.
+
 [`CaptureActionSheet.tsx`](../mobile/src/games/capture-globe/CaptureActionSheet.tsx) uses a nonmodal right-side panel on suitable landscape layouts and a bottom panel in portrait. It measures its actual safe-area container and panel before reporting geometry. Its header/footer do not shrink away; the body has a safe scrolling fallback. Normal controls retain at least **48dp** targets. Compact means less copy, padding and redundant structure, not tiny buttons or unreadable type.
+
+Platform-specific focus and dismissal belong behind a small adapter such as [`panelPlatform.ts`](../mobile/src/games/capture-globe/panelPlatform.ts): web uses DOM focus and Escape; Android uses native accessibility focus and hardware Back. Never call native-only APIs on web or swallow their errors. Give the topmost surface ownership of dismissal, preserve mandatory-response minimization, remove listeners on unmount, and restore focus without stealing it from deliberate map inspection. Android-only AppState blur/focus subscriptions must also be platform-gated.
 
 The turn notice shows the player/turn information and a large **Okay** button (56dp minimum in this implementation). Okay dismisses the notice only; it is not End turn. Remove explanatory/meta copy from recurring notices. Important game facts, errors and privacy handoffs are not disposable “meta text.”
 
@@ -301,6 +305,8 @@ npm run test:tablet
 Server integration needs PostgreSQL 16/OpenSSL and a permitted **disposable** private test cluster; `PG16_BIN` can select the appropriate binaries. Never point tests at an existing/shared database. `npm run test:ubuntu-host-admin` and `npm run test:lan-installer` are separate privileged/disposable-host gates, not commands to run indiscriminately on a user's machine. Android-host tests compile and exercise server/SQLite/controller behavior; they do not build an APK.
 
 Native packaging, Gradle lint/tests, signing, permissions, ABI and 16-KiB page-alignment checks are described in [`android-build.md`](android-build.md) and [`android-local-test-release.md`](android-local-test-release.md). JS export success is not a signed native package. Test selection and result reports must distinguish passed, failed, skipped, interrupted and never run.
+
+Browser journeys that freeze timers for deterministic arcade tests must not pass that paused clock into responsive map or AI checks. Use an isolated real-clock context with copied saved data, await actual measured layout, and retain minimum map-space and hit-target assertions. Save failure screenshots and browser errors before closing the failing context; a timeout alone is not a diagnosis. [`capture-globe-smoke.cjs`](../qa/capture-globe-smoke.cjs) demonstrates this separation.
 
 ### Regression matrix for board games
 

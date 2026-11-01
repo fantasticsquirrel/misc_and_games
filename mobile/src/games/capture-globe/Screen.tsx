@@ -6,7 +6,7 @@ import {CaptureRulePresets} from './CaptureRulePresets';
 import {CaptureActionSheet,captureActionSheetLayout} from './CaptureActionSheet';
 import {CaptureForcedMarch} from './CaptureForcedMarch';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Platform, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, Switch, TextInput, useWindowDimensions, View } from 'react-native';
 import {
   CAPTURE_AI_BUDGETS,
   CAPTURE_NEW_GAME_MAPS,
@@ -109,7 +109,7 @@ function connectedTargets(state:CaptureState,actorId:string,from:string):string[
 
 export default function CaptureGlobeScreen({store,data,registerSession,multiplayer,onExit}:GameProps){
   const mapStylePreference=useCaptureMapStyle();
-  const immersive=useCaptureLandscape();
+  const immersive=useCaptureLandscape(),narrowOverlays=useWindowDimensions().width<600;
   const fortifyWarning=useCaptureFortifyWarning();
   const saved=readSavedGame(data.sessions,captureGlobeSessionCodec),[remote,setRemote]=useState(false);
   const [networkIntent,setNetworkIntent]=useState<'host'|'join'>('join');
@@ -325,13 +325,13 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
       </View>}
     </View>
     {immersive&&!mapControlsShown&&<>
-      <Pressable ref={detailsControl} testID="capture-landscape-hud" accessibilityRole="button" accessibilityLabel="Match details" disabled={!!session.dialog||session.running} onPress={()=>update({...session,dialog:'details'})} style={[landscapeStyles.hud,eligibleFollow&&{maxWidth:'60%'},playerColor&&{backgroundColor:capturePlayerDarkColor(playerColor)+'d9',borderColor:playerColor}]}>
+      <Pressable ref={detailsControl} testID="capture-landscape-hud" accessibilityRole="button" accessibilityLabel="Match details" disabled={!!session.dialog||session.running} onPress={()=>update({...session,dialog:'details'})} style={[landscapeStyles.hud,eligibleFollow&&{maxWidth:'60%'},narrowOverlays&&landscapeStyles.narrowHud,playerColor&&{backgroundColor:capturePlayerDarkColor(playerColor)+'d9',borderColor:playerColor}]}>
         {!concealed&&<CaptureTurnStrip tradeRequired={cards.length>=5} phase={state.phase} reinforcements={state.reinforcements} compact/>}
         <Copy accessibilityLiveRegion="polite" numberOfLines={1} style={landscapeStyles.status}>{status}</Copy>
         {selectedDefinition&&<Copy testID="selection-summary" numberOfLines={1} style={landscapeStyles.status}>{selectionSummary} ›</Copy>}
       </Pressable>
-      <View pointerEvents="box-none" style={[landscapeStyles.menu,{gap:6}]}>{historyControls}<CaptureOverlayButton label="Menu" disabled={session.running||!!session.dialog} onPress={()=>update({...session,dialog:'menu'})}/>{eligibleFollow&&<CaptureFollowButton enabled={activity.followEnabled} status={activity.followStatus} onPress={activity.toggleFollow}/>}</View>
-      {!concealed&&<View pointerEvents="box-none" style={[landscapeStyles.actions,{gap:6}]}>{!session.dialog&&capitalControl}{!session.dialog&&initialSetupControl}{!session.dialog&&commanderPlacementControl}{!session.dialog&&commanderFortifyControl}{!session.dialog&&phaseLabel&&canControl&&<CaptureOverlayButton label={phaseLabel} disabled={!canEndPhase||!!session.dialog} onPress={endPhase}/>}<CaptureOverlayButton label="Turn actions" disabled={!!session.dialog} onPress={()=>update({...session,dialog:'actions'})}/></View>}
+      <View pointerEvents="box-none" style={[landscapeStyles.menu,{gap:6},narrowOverlays&&landscapeStyles.narrowMenu]}>{historyControls}<CaptureOverlayButton label="Menu" disabled={session.running||!!session.dialog} onPress={()=>update({...session,dialog:'menu'})}/>{eligibleFollow&&<CaptureFollowButton enabled={activity.followEnabled} status={activity.followStatus} onPress={activity.toggleFollow}/>}</View>
+      {!concealed&&<View pointerEvents="box-none" style={[landscapeStyles.actions,{gap:6},narrowOverlays&&landscapeStyles.narrowActions]}>{!session.dialog&&capitalControl}{!session.dialog&&initialSetupControl}{!session.dialog&&commanderPlacementControl}{!session.dialog&&commanderFortifyControl}{!session.dialog&&phaseLabel&&canControl&&<CaptureOverlayButton label={phaseLabel} disabled={!canEndPhase||!!session.dialog} onPress={endPhase}/>}<CaptureOverlayButton label="Turn actions" disabled={!!session.dialog} onPress={()=>update({...session,dialog:'actions'})}/></View>}
       {session.error&&<Copy accessibilityRole="alert" accessibilityLiveRegion="assertive" numberOfLines={2} style={landscapeStyles.notice}>{session.error}</Copy>}
     </>}
     </View>

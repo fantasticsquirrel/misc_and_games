@@ -109,7 +109,7 @@ export function GlobeMap({mapStyle='classic',mapId,territories,players,capitals,
   const [showTroopFigures,setShowTroopFigures]=useState(false);
   useEffect(()=>{setShowTroopFigures(current=>captureTroopFiguresVisible(transform.scale,current));},[transform.scale]);
   const [viewMode,setViewMode]=useState<'owners'|'regions'>('regions'),[selectedRegionId,setSelectedRegionId]=useState<string|null>(null),[largeLabels,setLargeLabels]=useState(false),[localControlsOpen,setControlsOpen]=useState(false);
-  const {fontScale}=useWindowDimensions(),readableLabels=largeLabels||fontScale>1.2;
+  const {fontScale,width:windowWidth}=useWindowDimensions(),readableLabels=largeLabels||fontScale>1.2;
   const [mapDialog,setMapDialog]=useState<'controls'|'regions'>('controls');
   const collapsed=compact||immersive,controlsOpen=controlledControlsOpen??localControlsOpen,inlineOpen=inWindowControls&&controlsOpen;
   const mapBlocked=disabled||controlsOpen;popupLive.current.controlsOpen=controlsOpen;
@@ -310,7 +310,7 @@ export function GlobeMap({mapStyle='classic',mapId,territories,players,capitals,
       {popupPositions&&popupDefinition&&<View testID="capture-territory-actions" pointerEvents="box-none" accessibilityRole="toolbar" accessibilityLabel={`Actions for ${popupDefinition.name}`} style={StyleSheet.absoluteFill}>{territoryActions.map((action,index)=><Pressable key={action} testID={`capture-territory-action-${action}`} accessibilityRole="button" accessibilityLabel={`${actionLabels[action]} from ${popupDefinition.name}`} accessibilityHint={action==='deploy'?'Choose troops before confirming.':action==='attack'?'Choose a highlighted destination, then confirm dice.':'Choose a highlighted destination, then confirm troops.'} onPress={()=>{const live={...popupLive.current};dismissPopup();if(live.popupTerritory===popupTerritory&&!live.disabled&&!live.controlsDisabled&&!live.controlsOpen&&live.actionTerritoryId===popupTerritory&&live.territoryActions.includes(action))live.onTerritoryAction?.(action);}} style={{position:'absolute',...popupPositions[index],...TERRITORY_ACTION_SIZE,borderRadius:22,borderWidth:2,borderColor:playerColor,backgroundColor:`${capturePlayerDarkColor(playerColor)}ee`,alignItems:'center',justifyContent:'center',shadowColor:'#000',shadowOpacity:.25,shadowRadius:4,elevation:4}}><Copy accessible={false} allowFontScaling={false} style={{color:'#fff',fontSize:25,lineHeight:28,fontWeight:'900'}}>{actionIcons[action]}</Copy><Copy accessible={false} maxFontSizeMultiplier={1.15} style={{color:'#fff',fontSize:13,lineHeight:18,fontWeight:'800'}}>{actionLabels[action]}</Copy></Pressable>)}</View>}
       {statusOverlay!=null&&!controlsOpen&&<View testID="capture-map-status-overlay" pointerEvents="box-none" style={StyleSheet.absoluteFill}>{statusOverlay}</View>}
     </View>
-    {immersive?<View testID="capture-map-overlay-controls" pointerEvents="box-none" style={styles.overlayControls}>
+    {immersive?<View testID="capture-map-overlay-controls" pointerEvents="box-none" style={[styles.overlayControls,windowWidth<600&&{flexDirection:'column',maxWidth:'44%'}]}>
       <CaptureOverlayButton color={playerColor} ref={controlsRef} disabled={controlsDisabled} testID="capture-map-controls-trigger" label="Map controls" onPress={openControls}/>
       <CaptureOverlayButton color={playerColor} ref={regionsNode} disabled={controlsDisabled} label="Regions" onPress={openRegions}/>
     </View>:compact?<View style={styles.collapsedControls}>

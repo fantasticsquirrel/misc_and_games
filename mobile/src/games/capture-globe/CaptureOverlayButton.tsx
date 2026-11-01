@@ -11,12 +11,12 @@ export const CaptureOverlayButton=forwardRef<View,{
   return <Pressable ref={ref} testID={testID} accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint}
     accessibilityState={{disabled,selected}} disabled={disabled} onPress={onPress}
     style={({pressed})=>[styles.button,{backgroundColor:`${playerColor}${pressed&&!disabled?'f2':'d9'}`},selected&&{borderColor:'#fff8e7',borderWidth:2},disabled&&styles.disabled]}>
-    <Copy numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.label}>{label}</Copy>
+    <Copy maxFontSizeMultiplier={1.3} style={styles.label}>{label}</Copy>
   </Pressable>;
 });
 
 const styles=StyleSheet.create({
   button:{minWidth:48,minHeight:48,paddingHorizontal:13,paddingVertical:10,borderRadius:14,borderWidth:1,borderColor:'#dfd9bb66',backgroundColor:'#112b2bd9',alignItems:'center',justifyContent:'center'},
-  label:{fontSize:14,lineHeight:20,fontWeight:'800',color:'#fff8e7'},
+  label:{maxWidth:'100%',flexShrink:1,textAlign:'center',fontSize:14,lineHeight:20,fontWeight:'800',color:'#fff8e7'},
   disabled:{opacity:.5},
 });

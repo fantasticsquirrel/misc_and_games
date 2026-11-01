@@ -110,3 +110,16 @@ test('personal history tail, local Clear, reconnect and own-turn manual Show pre
  expect(view.UNSAFE_getByType(GlobeMap).props.history.attacks).toHaveLength(1);
  expect(client.sendAction).not.toHaveBeenCalled();
 });
+
+test('portrait phone LAN uses the same bounded map-first controls as local play',()=>{
+ const dimensions=jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:320,height:640,scale:1,fontScale:1.6});
+ try{
+  const view=render(screen(fixture()));
+  expect(view.UNSAFE_getByType(GlobeMap).props.immersive).toBe(true);
+  expect(require('react-native').StyleSheet.flatten(view.getByTestId('capture-landscape-hud').props.style).maxWidth).toBe('44%');
+  expect(require('react-native').StyleSheet.flatten(view.getByTestId('capture-map-overlay-controls').props.style)).toMatchObject({flexDirection:'column',maxWidth:'44%'});
+  expect(view.getByRole('button',{name:'Turn actions'})).toBeTruthy();
+  fireEvent.press(view.getByRole('button',{name:'Menu'}));
+  expect(view.getByRole('button',{name:'Custom rules'})).toBeTruthy();
+ }finally{dimensions.mockRestore();}
+});
