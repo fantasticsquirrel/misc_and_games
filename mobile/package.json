@@ -5,7 +5,7 @@
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../scripts/typecheck-mobile.cjs",
     "test": "jest --runInBand",
     "check:expo": "expo install --check",
     "prebuild:android": "expo prebuild --platform android --no-install --template expo-template-bare-minimum@56.0.37",
