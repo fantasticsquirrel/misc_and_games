@@ -47,10 +47,11 @@ decision changes them. Provisional does not mean optional during a match.
 | 2026-10-31 | Ships move with their planet; travel uses printed paths and cross-ring paths must line up. | Removes the workbook's unaligned middle/outer travel option. |
 | 2026-11-01 | One Move action crosses one path to an adjacent planet. Space Folder gives two consecutive legal moves for one action, energy only on the first leg. | Engines' minimum-cost and stacking details remain open. |
 | 2026-11-01 | Match setup offers identical or asymmetric ships; five roles are all-purpose, science, trader, mercenary and fighter. | Loadouts and stats remain proposals. |
-| 2026-11-01 | Outside-in exposure is through empty space connected to the ship exterior; enclosed holes do not expose equipment. | Refines workbook branch-based protection into hex-layout protection. Damage targeting is still open. |
+| 2026-11-01 | Outside-in exposure is through empty space connected to the ship exterior; enclosed holes do not expose equipment. | Refines workbook branch-based protection into hex-layout protection. |
 | 2026-11-01 | Destroyed equipment returns to its owner's damaged pile, inactive until repaired and installed in any valid space. | It is not removed from the game. Free rearrangement of other equipment was not granted. |
 | 2026-11-01 | Opening maintenance is separate from the three normal actions; repairs and replenishment share eight resource units per turn; repair progress may span turns. | Replaces the workbook limit of five. Eight is a provisional balance value. |
 | 2026-11-01 | Static repair recipes total half the original build-resource count, rounded down overall. Light Laser costs one plasma. All 36 listed recipes approved as the current baseline. | Supersedes independently rounding every ingredient down during play. Per-ingredient halving is only a recipe-design guideline. |
+| 2026-11-01 | Attacker chooses exposed equipment. If armor touches it, roll after declaration: 1–3 hits armor, 4–6 hits the target. Destroying equipment loses leftover damage; future attacks that turn may target newly exposed equipment. | Supersedes the random d6 damage-location roll. Multiple touching armor selection, definition of touching and later-weapon versus later-action timing remain open in G-04/G-05. |
 
 ## Source and precedence
 

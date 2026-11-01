@@ -2,7 +2,7 @@
 
 **Working rules, 2026-11-01.** This consolidates the original partial workbook and
 the designer's accepted decisions. It is not yet a complete playable ruleset:
-starting stats, damage targeting, economy conversions and victory still have
+starting stats, combat timing, economy conversions and victory still have
 blocking gaps. See [remaining gaps](gaps.md) before implementing or playtesting.
 See the [record and update guide](README.md) for status labels and precedence.
 
@@ -170,9 +170,10 @@ module completely.
 - If that surrounding module is removed, the new exterior-connected opening can
   expose the inner module.
 
-Exposure establishes vulnerability; it does not itself deal damage, choose the
-target, or grant damage spillover. Exact edge connectivity around hull boundaries,
-damage direction, d6 mapping and excess-damage resolution remain in G-04/G-05.
+Exposure establishes vulnerability; it does not itself deal damage. The attacker
+chooses an exposed target under section 6; excess damage does not spill over.
+Exact edge connectivity around hull boundaries, what counts as an armor module
+“touching” another module, and timing details remain in G-04/G-05.
 
 ### Destroyed equipment and cargo
 
@@ -271,7 +272,28 @@ defined; do not multiply those dice into income without a decision (G-08).
 
 Source: `Actions!A2:C3`; `Sheet1!A3:J10`; equipment effects.
 
-### Attack (workbook baseline with new exposure rule)
+### Attack: target choice, armor interception and excess damage
+
+**Confirmed target-resolution rules (2026-11-01):**
+
+1. The attacker chooses which **exposed equipment** to hit. This replaces the
+   workbook's random d6 damage-location rule.
+2. If any armor module touches the chosen equipment, roll a die after declaring
+   the attack and target: **1, 2 or 3 hits the armor instead; 4, 5 or 6 hits the
+   chosen equipment**.
+3. If the weapon destroys equipment, any leftover damage is lost for that attack.
+   It does not spill over into another module.
+4. Future attacks on the same turn can target equipment newly exposed by the
+   destroyed module's removal.
+
+The designer has not yet specified which armor intercepts when several touch the
+target, whether “touching” includes a corner, or how an armor module's own exposure
+affects interception. Do not add extra rolls or stacking chances. It also remains
+unclear whether “future attacks” includes later weapons in the same Attack action
+or requires another Attack action; preserve that distinction until clarified
+(G-04/G-05).
+
+**Retained workbook baseline:**
 
 One Attack action uses all weapons in the attacker's chosen order. The opponent
 may return fire after damage is dealt. Shields take damage before other equipment
@@ -281,9 +303,9 @@ a shield is discarded, but remaining weapons may still fire.
 The original damage conversion table gives laser 1 armor / 2 `f`, missile 2 armor /
 1 `f`, and plasma 2 armor / 2 `f` for a unit of each attack symbol. The meaning of
 `f` and whether these values are per shot or per damage unit need confirmation.
-The workbook rolls a d6 for damage location; its mapping to the new hex protection
-rule is unresolved. Range, target selection, retaliation details, player defeat
-and faction combat are not supplied (G-05).
+The old `Rules!A41` d6 location roll is superseded by the confirmed target-choice
+and armor-interception rule above. Range, weapon/action timing, retaliation
+details, player defeat and faction combat are not fully supplied (G-05).
 
 Sources: `Rules!A32, A41, A92:A98`.
 
