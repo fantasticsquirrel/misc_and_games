@@ -27,9 +27,6 @@ jobs:
           openssl version
       - run: npm ci
       - run: npm run typecheck
-        env:
-          # Keep the full mobile typecheck within a 4 GiB heap; leave RAM for the runner.
-          NODE_OPTIONS: --max-old-space-size=4096
       - run: npm test
       - name: Test graphical host privileged boundaries (disposable fixtures)
         env:

@@ -21,7 +21,13 @@ const actions: MatchLifecycleAction[] = [{ type: 'resign' }, { type: 'draw.offer
   { type: 'draw.decline' }, { type: 'rematch.offer', swapSeats: false }, { type: 'rematch.accept' }, { type: 'rematch.decline' }];
 async function create(gameId = gameIds[0]!) {
   const host = await pair(services, 'Host'), guest = await pair(services, 'Guest'), viewer = await pair(services, 'Viewer');
-  const created = await services.lobby.createRoom(host.sessionToken, gameId, gameId === gameIds[2] ? { mapId: 'ringlands' } : {});
+  const capture = gameId === gameIds[2];
+  const created = await services.lobby.createRoom(host.sessionToken, gameId,
+    capture ? { mapId: 'earth-classic-v1' } : {}, capture ? ['earth-classic-v1'] : []);
+  // These membership/privacy regressions also protect existing prototype-map saves.
+  // Fresh creation must negotiate an allowed map before seeding the persisted legacy fixture.
+  if (capture) await services.pool.query(
+    "UPDATE rooms SET settings=jsonb_set(settings,'{mapId}','\"ringlands\"'::jsonb) WHERE id=$1", [created.room.id]);
   await services.lobby.joinRoom(viewer.sessionToken, created.roomCode, 'viewer');
   await services.lobby.joinRoom(guest.sessionToken, created.roomCode);
   await services.lobby.claimSeat(host.sessionToken, created.room.id, 0);

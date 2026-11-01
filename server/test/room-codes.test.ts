@@ -210,16 +210,16 @@ test('late short-code viewers receive viewer-only membership and no seat even af
 });
 
 test('unique database constraint, private-LAN boundary, bearer gate and source rate limit remain in place', () => {
-  const migration = readFileSync(new URL('../migrations/001_phase_b.sql', import.meta.url), 'utf8');
+  const migration = readFileSync(new URL('../../migrations/001_phase_b.sql', import.meta.url), 'utf8');
   assert.match(migration.slice(migration.indexOf('CREATE TABLE IF NOT EXISTS rooms')), /code_hash char\(64\) NOT NULL UNIQUE/);
-  const transport = readFileSync(new URL('../src/transport.ts', import.meta.url), 'utf8');
+  const transport = readFileSync(new URL('../../src/transport.ts', import.meta.url), 'utf8');
   assert.match(transport, /rateLimitPerMinute: 120/);
   const handler = transport.slice(transport.indexOf('async #handleHttp'));
   const join = handler.indexOf("url.pathname === '/v1/rooms/join'");
   for (const guard of ['this.boundary.allowsSource(source)', 'this.#limiter.take(source)', 'const token = bearerToken(request)']) {
     assert(handler.indexOf(guard) >= 0 && handler.indexOf(guard) < join);
   }
-  const coordinator = readFileSync(new URL('../src/coordinator.ts', import.meta.url), 'utf8');
+  const coordinator = readFileSync(new URL('../../src/coordinator.ts', import.meta.url), 'utf8');
   assert.match(coordinator, /this\.hasher\.hash\('room', `rematch:\$\{roomId\}`\)/);
   assert.doesNotMatch(coordinator, /createRoomCode/);
 });

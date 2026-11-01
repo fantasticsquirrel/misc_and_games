@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Pool } from 'pg';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   IdentityService,
   LobbyService,
@@ -144,11 +145,36 @@ test('real custom-format backup restores sessions, match/events/receipts, and ex
     const finalView = await coordinator.getMatchView(match.host.sessionToken, match.matchId, 0);
     assert.equal(finalView.revision, 2);
   } finally {
-    await restoredTransport?.close().catch(() => undefined);
-    await restoredPool?.end().catch(() => undefined);
-    await dirtyTargetPool?.end().catch(() => undefined);
-    await services.pool.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`).catch(() => undefined);
-    await services.pool.end();
-    await rm(archiveDirectory, { recursive: true, force: true });
+    try {
+      try {
+        await restoredTransport?.close();
+      } finally {
+        const closed = await Promise.allSettled([restoredPool?.end(), dirtyTargetPool?.end()]);
+        for (const result of closed) {
+          if (result.status === 'rejected') throw result.reason;
+        }
+      }
+      // pg-pool may resolve end() before its sockets finish closing. A forced
+      // DROP races that shutdown and can emit an unhandled idle-client error.
+      // Prove every target connection drained instead of killing or ignoring it.
+      const deadline = Date.now() + 5_000;
+      while (true) {
+        const sessions = await services.pool.query<{ pid: number; state: string | null; application_name: string }>(
+          'SELECT pid, state, application_name FROM pg_stat_activity WHERE datname = $1 ORDER BY pid',
+          [database],
+        );
+        if (sessions.rows.length === 0) break;
+        assert.ok(Date.now() < deadline,
+          `Restore test leaked database connections after pool shutdown: ${JSON.stringify(sessions.rows)}`);
+        await delay(25);
+      }
+      await services.pool.query(`DROP DATABASE IF EXISTS ${database}`);
+    } finally {
+      try {
+        await services.pool.end();
+      } finally {
+        await rm(archiveDirectory, { recursive: true, force: true });
+      }
+    }
   }
 });

@@ -580,6 +580,11 @@ export class LobbyService {
   async getRoom(sessionToken: string, roomId: string, supportedMaps: SupportedCaptureMaps = []): Promise<RoomView> {
     return transaction(this.pool, async client => {
       const session = await this.identities.lockSession(client, sessionToken);
+      // Room mutations lock this row before membership/seats. Hold the matching
+      // SHARE lock across every projection query so READ COMMITTED cannot mix
+      // members from before a concurrent seat claim with seats from afterward.
+      // Take it before membership to preserve the writer lock order.
+      await client.query('SELECT id FROM rooms WHERE id = $1 FOR SHARE', [roomId]);
       const membership = await client.query(
         'SELECT 1 FROM room_members WHERE room_id = $1 AND player_id = $2 AND active FOR SHARE',
         [roomId, session.playerId],

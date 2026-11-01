@@ -1,0 +1,389 @@
+# Unstable Space rules
+
+**Working rules, 2026-11-01.** This consolidates the original partial workbook and
+the designer's accepted decisions. It is not yet a complete playable ruleset:
+starting stats, combat timing, economy conversions and victory still have
+blocking gaps. See [remaining gaps](gaps.md) before implementing or playtesting.
+See the [record and update guide](README.md) for status labels and precedence.
+
+## 1. Setup and ships
+
+### Confirmed ship options
+
+Match setup offers **identical starting ships** or **asymmetric starting ships**.
+The initial five ship roles are:
+
+| Role | Intended focus |
+| --- | --- |
+| Normal / all-purpose | Balanced |
+| Science | Exploration and discovery |
+| Trader | Commerce |
+| Mercenary | Combat and deception |
+| Fighter | Combat |
+
+The five roles do not yet have approved stats, equipment loadouts or assignments
+to physical hull templates. Suggested loadouts are not starting rules (G-01).
+
+### Workbook setup baseline
+
+Choose or randomly deal a ship card; set its energy to maximum. Each player rolls
+a d20 three times, receiving the resource shown on each result:
+
+| d20 | Resource |
+| --- | --- |
+| 1–6 | Hydrogen |
+| 7–9 | Plasma |
+| 10–14 | Iron |
+| 15–17 | Titanium |
+| 18–20 | Thorium |
+
+Expose `player count + 1` equipment cards **of each category** in the shared
+market. The workbook names Industrial, Combat, Scientific and Special, but the
+populated catalog contains no Scientific equipment, so market/deck preparation
+cannot yet be completed literally for all categories (G-11).
+
+For discovery setup, the workbook removes an unspecified number of cards based
+on player count, then deals exploration cards face down evenly across six
+planet-type slots. That removal count and research-deck preparation are unresolved
+(G-12). Player count, first player, starting locations, energy/cargo limits and
+other ship stats are also unresolved (G-01).
+
+Sources: `Rules!X2:AC10, X11:Y12, A128:A129`; `Equipment!J1:J4`.
+
+## 2. Orbital board and movement
+
+### Confirmed board behaviour
+
+- The inner ring's four planets begin at 12, 3, 6 and 9 o'clock.
+- The middle and outer rings each have eight planets, beginning at 12 o'clock
+  and spaced every 45 degrees (12, 1:30, 3, 4:30, etc.).
+- An orbital advance turns the **outer ring 18 degrees clockwise**. Coupled
+  gearing determines the other rings' motion.
+- Ships stay with the planet they occupy when the rings turn.
+- Ships travel along the board's paths. Cross-ring paths must line up; a planet
+  can therefore be unable to reach the next ring during some turns.
+- **One Move action crosses one path to the next adjacent planet.**
+- **Space Folder:** two consecutive legal moves for one action. Only the first
+  leg consumes movement energy; the second is free. It does not create a route
+  where paths fail to align. Its workbook restriction against actions/events at
+  the intermediate stop is retained (`Equipment!F27`).
+
+**Timing still needs precise wording:** the designer said the board advances at
+the end of every “round/turn (after each player goes).” The working interpretation
+is once after every player has taken a turn, not after each individual player.
+This interpretation must be confirmed before it becomes an engine rule (G-02).
+
+### Movement energy (workbook baseline, updated legality)
+
+Costs apply in both directions when a legal path exists:
+
+| Connection | Energy per ordinary move |
+| --- | ---: |
+| Inner to inner | 1 |
+| Inner to middle | 2 |
+| Middle to middle | 3 |
+| Middle to outer, aligned | 4 |
+| Outer to outer | 6 |
+
+The workbook's five-energy **unaligned** middle/outer move is superseded: it is
+not legal merely by paying more. Nuclear and Plasma Engines each reduce movement
+cost by one in their equipment descriptions; stacking and the minimum cost still
+need definition (G-03). They do not grant extra moves.
+
+Sources: `Rules!A103:A110`; `Equipment!F22:F23, F27`.
+
+### Physical model evidence, not extra rules
+
+The uploaded gears yield **inner : middle : outer = 12 : −3 : 2**, assuming the
+ordinary spur gears rotate on fixed base-mounted axes. Under that assumption,
+an 18-degree clockwise outer advance gives 27 degrees counterclockwise middle
+motion and 108 degrees clockwise inner motion. Tooth counts are inner 10,
+middle 40 internal/40 external, outer 60 internal, with 15-tooth inner idlers and
+10-tooth outer idlers. This is model-derived, conditional on the intended assembly;
+the fixed-axis mounting and phase-compatible idler population need confirmation
+(G-02). Illustration/tool settings are not independent rule authority.
+
+The meshes provide Fighter A, Fighter B and Freighter A templates and three-/four-
+hex module shapes. Template recess counts are not approved gameplay capacities
+or role assignments. Sun access, route tolerances and placement restrictions
+still need definition (G-01, G-02, G-04).
+
+## 3. Turn sequence
+
+1. **Opening maintenance.** Confirmed: maintenance is separate from the three
+   normal actions. Spend at most **eight resource units total this turn**, shared
+   between replenishment and equipment repair. See section 5.
+2. **Trading-post interaction.** Workbook: buy/sell with a trading post once per
+   turn. Whether this spends one of the three actions is unresolved (G-08).
+3. **Missions.** Workbook: draw two, keep up to one; maximum four active missions.
+   The mission catalog itself is missing (G-10).
+4. **Up to three normal actions.** Repeat actions unless a specific limit applies:
+   Mine, Harvest, Attack, Research, Explore, Move, or Buy/Build equipment.
+   Buying/building is limited to once per turn.
+5. **Final phase.** Each drone/automated facility may take one action. Equipment
+   relocation follows the paid-swap rule below. Players at the same location may
+   trade resources without a stated numerical limit. Reveal completed missions
+   and receive their rewards. Equipment salvage is a question, not an action with
+   defined effects (G-10).
+
+Cargo may be jettisoned at any point during the owner's turn. Apply orbital
+advance at the eventual confirmed timing, not a timing invented by this document.
+
+Sources: `Rules!A46:A78`. The alternative “activate every piece on a branch” idea
+in `Random Ideas!A1` has **not** replaced this three-action structure.
+
+## 4. Equipment, cargo and exposure
+
+### Installation and normal operation
+
+Workbook baseline:
+
+- A player may have only one equipment of each name. Alternative build recipes
+  for a cargo hold do not create a second equipment name.
+- Buying/building requires the listed resources and an available permitted slot;
+  spend the resources into the pool, place the equipment, and start it at full
+  armor. Refill the vacated market position from the same category.
+- Equipment needs at least one armor to function. Branch capacities/category
+  restrictions depended on ship cards in the workbook; their translation into
+  the hex templates has not been chosen. Armor may be built anywhere under the
+  original category rule, but still needs a legal physical fit.
+- Basic drill, harvester, starting cargo capacity and engine cannot be lost. The
+  basic ship list also includes an energy bar and basic plasma gun; exact outputs
+  and whether the gun shares the same protection need definition (G-01).
+- Installed equipment is fixed unless moved by a defined rule. The final-phase
+  relocation rule costs **one iron OR one titanium to swap two pieces**. No new
+  free relocation of intact equipment was granted.
+
+Sources: `Rules!A2:A16, A25:B39, A70:A72`.
+
+### Confirmed outside-in protection
+
+A module is **exposed** when at least one of its external hex edges borders empty
+space connected to the ship's exterior. A completely enclosed internal hole does
+not expose it. Edges shared between cells of the same module are internal edges,
+not exposed boundaries. Surrounding equipment can therefore shield an inner
+module completely.
+
+- Completely surrounded green 4-2 module: protected from outside-in damage.
+- An outside module is hit but still occupies the surrounding space: the inner
+  module remains protected while fully covered.
+- If that surrounding module is removed, the new exterior-connected opening can
+  expose the inner module.
+
+Exposure establishes vulnerability; it does not itself deal damage. The attacker
+chooses an exposed target under section 6; excess damage does not spill over.
+Exact edge connectivity around hull boundaries, what counts as an armor module
+“touching” another module, and timing details remain in G-04/G-05.
+
+### Destroyed equipment and cargo
+
+**Confirmed:** destroyed equipment is removed from the ship and returned to its
+owner's **damaged-equipment pile**, not removed from the game. It provides no
+functionality until repaired and installed back on the ship. Its vacated space
+can expose other equipment. After repair, it may be installed in **any valid
+empty space that fits it**, not only its former position.
+
+Workbook cargo baseline: each resource occupies one cargo space; each research
+discovery also occupies one. When a cargo hold loses all armor, cargo that cannot
+fit into other available cargo spaces is lost. Selection/transfer ordering and
+the treatment of exploration discoveries are not yet explicit (G-09).
+
+Sources: accepted 2026-11-01 equipment decisions; `Rules!A19:A22, A28:A29, A41`.
+
+### Disabled is different from destroyed
+
+Workbook baseline: place a disabled token on disabled equipment. Disabled cargo
+holds keep their cargo, but it cannot be used until service is restored. The
+workbook lists **three energy** to reactivate disabled equipment and explicitly
+leaves its phase undefined. Do not substitute the damaged-pile repair recipe for
+this rule or assume it has been assigned to maintenance (G-06).
+
+Source: `Rules!A42:A45`.
+
+## 5. Maintenance and static repairs
+
+**Confirmed current baseline:** opening maintenance does not spend any of the
+three normal actions. Its allowance is **eight resource units per turn total**,
+not eight actions or eight armor/energy points. Replenishment and damaged-pile
+equipment repairs share that allowance. Eight is provisional for balancing.
+
+### Repairing equipment from the damaged pile
+
+1. Look up the fixed ingredients in [equipment-repair-costs.csv](equipment-repair-costs.csv).
+2. Spend those ingredients during maintenance, counting each unit against the
+   shared allowance. Payments may be spread over multiple turns; retain the
+   per-equipment payment progress.
+3. Equipment remains inactive until the full recipe is paid **and** it is
+   reinstalled in any valid fitting space. Reinstallation occurs in maintenance.
+
+The exact armor restored by a completed rebuild is not yet specified (G-06).
+Do not silently infer that rebuilding has the same full-armor grant as buying
+new equipment. Refunds/cancellation of partial repairs also need definition.
+
+### Designing new repair recipes
+
+The recipe's **total units** must be `floor(total original build units / 2)`.
+Halving individual ingredient counts is a starting guideline for selecting
+ingredients, not a runtime calculation. Fill out the target total with a fixed
+recipe and obtain designer approval. Players do not choose replacement ingredients
+when repairing. Alternative builds of the same equipment use the same repair row.
+
+Examples: Light Laser costs one hydrogen + one plasma + one iron to build, so its
+repair total is one resource, fixed as **one plasma**. A five-resource build has a
+two-resource repair. The rejected independent-round-down method would have made
+Light Laser free; it is no longer the rule.
+
+The current 37-equipment table has 13 one-resource repairs and 24 two-resource
+repairs. Budget Cargo Hold always repairs for one iron, even when constructed
+using its hydrogen/titanium alternative. That fixed exception was part of the
+approved table. The current recipes contain no exotic matter; that is not a ban
+on exotic matter in future repair recipes.
+
+The original 36 recipes were approved as a provisional baseline. The subsequently
+requested **Armor Reinforcement** adds a five-resource build and two-resource
+repair; see [new equipment](equipment-additions.md). Its costs are a delegated
+initial balance choice, recorded separately from the workbook's catalog.
+
+### Replenishment rates: unresolved source conflict
+
+These are two **conflicting workbook tables**, not selectable rule variants:
+
+| Resource spent | Armor restored: Rules / Resources | Energy restored: Rules / Resources |
+| --- | --- | --- |
+| Hydrogen | — / 0 | 2 / 1 |
+| Plasma | — / 0 | 4 / 2 |
+| Iron | 3 / 1 | — / 0 |
+| Titanium | 6 / 2 | — / 0 |
+| Thorium | 4 / 3 | 7 / 4 |
+| Exotic matter | 10 / 6 | 10 / 8 |
+
+`Rules!B53:F55` additionally restores the undefined defensive glyph `f` at
+hydrogen 1, plasma 2 and exotic matter 5. Its meaning and the authoritative rates
+must be selected (G-07). These point-restoration conversions do not replace the
+new static recipes for recovering destroyed modules.
+
+Sources: `Rules!A47:F59`; `Resources!C2:D8`; accepted maintenance/repair decisions.
+
+## 6. Actions and energy
+
+### Mine and harvest (workbook baseline)
+
+Mining rolls a number of d20s determined by equipment to obtain resource types
+from the planet's table. The Actions tab requires shipboard mining equipment and
+a rocky planet or asteroid. Harvesting says to roll a d20 but has incomplete
+requirements. Equipment adds rolls/modifiers and drones can act in the final
+phase. Resource quantity per roll and the role of the planet's stock dice are not
+defined; do not multiply those dice into income without a decision (G-08).
+
+Source: `Actions!A2:C3`; `Sheet1!A3:J10`; equipment effects.
+
+### Attack: target choice, armor interception and excess damage
+
+**Confirmed target-resolution rules (2026-11-01):**
+
+1. The attacker chooses which **exposed equipment** to hit. This replaces the
+   workbook's random d6 damage-location rule.
+2. If any armor module touches the chosen equipment, roll a die after declaring
+   the attack and target: **1, 2 or 3 hits the armor instead; 4, 5 or 6 hits the
+   chosen equipment**. If several armor modules touch it, the **defender chooses
+   which armor module takes an intercepted hit**.
+3. If the weapon destroys equipment, any leftover damage is lost for that attack.
+   It does not spill over into another module.
+4. Future attacks on the same turn can target equipment newly exposed by the
+   destroyed module's removal. This includes later weapon attacks within the
+   **same Attack action** and attacks in **later Attack actions** that turn.
+
+Equipment can modify armor-interception chances. The new **Armor Reinforcement**
+is a passive support system while installed and functional: it adds one successful
+armor-interception face, changing the result to **1–4 armor / 5–6 chosen equipment**
+(four chances out of six). It does not add +1 to the rolled number, which would
+make armor less likely to intercept under this low-number success convention.
+It applies ship-wide where an armor module already touches the target, costs no
+additional activation energy, and does not itself count as an armor module.
+The existing one-equipment-per-name rule prevents duplicate copies.
+
+Whether “touching” includes a corner, whether an intercepting armor module must
+itself be exposed or functional, and how future different modifiers combine remain
+unresolved. Do not add interception rolls or stacking rules (G-04/G-05).
+
+**Retained workbook baseline:**
+
+One Attack action uses all weapons in the attacker's chosen order. The opponent
+may return fire after damage is dealt. Shields take damage before other equipment
+regardless of installation position. Extra damage from the weapon that depletes
+a shield is discarded, but remaining weapons may still fire.
+
+The original damage conversion table gives laser 1 armor / 2 `f`, missile 2 armor /
+1 `f`, and plasma 2 armor / 2 `f` for a unit of each attack symbol. The meaning of
+`f` and whether these values are per shot or per damage unit need confirmation.
+The old `Rules!A41` d6 location roll is superseded by the confirmed target-choice
+and armor-interception rule above. Range, remaining weapon timing, retaliation
+details, player defeat and faction combat are not fully supplied (G-05).
+
+Sources: `Rules!A32, A41, A92:A98`.
+
+### Research and explore (workbook baseline)
+
+A normal Research action draws one research discovery and keeps one; Explore
+draws one exploration discovery and keeps one. Research uses decks corresponding
+to planet types. Sets can span research/exploration and multiple planet types.
+Cards may have immediate or lasting effects. Set bonuses below are added to card
+VP, not replacements for the printed values:
+
+| Cards in set | 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bonus VP | 0 | 1 | 2 | 4 | 7 | 11 |
+
+Two source sets have duplicate sixth cards and seven rows, but the bonus table
+ends at six. Deck counts, identities and removed-card handling remain G-12.
+
+Source: `Rules!A116:A132`; `Discovery Decks!A2:F27`.
+
+### Other explicit energy costs
+
+These workbook effects are separate from movement and resource construction costs:
+
+| Equipment / effect | Energy | Timing or limitation stated in source |
+| --- | ---: | --- |
+| Reactivate disabled equipment | 3 | Phase unresolved |
+| Plasma Modification Array | 5 | Attack's weapons deal plasma damage |
+| Energetic Ordnance | 3 | +1 per kinetic weapon for that attack |
+| High Intensity Lasers | 3 | +1 per energy weapon for that attack |
+| Combat Reclamation Drone | 1 | After an attack, resource-roll effect |
+| Scanner Disruption Array | 7 | After moving; avoids events/immunity for rest of own turn; attacking cancels it |
+| Resource Replicator | 3 | Once per turn, duplicate a non-exotic resource in cargo |
+
+Weapon boosts are paid for the attack, not separately for every weapon. Ordinary
+firing, mining, harvesting, research, exploration and building have no universal
+energy surcharge specified; that absence is not a confirmed rule that all such
+actions must remain free. Scrap Cannon consumes resources under its own effect.
+
+Sources: `Rules!A44`; `Equipment!F18:F21, F29, F31, F44`.
+
+## 7. Economy, reputation and ending the game
+
+Resources are hydrogen, plasma, iron, titanium, thorium and exotic matter, plus
+an unresolved gold/money relationship. `Resources!B2:B8` lists base values
+1, 3, 2, 4, 6, 10 (gold), 15 respectively; these are not a complete buy/sell price
+schedule. Co-located player resource trading is unrestricted in count during the
+final phase. Starting funds, trade-post locations/spreads and resource supply
+remain G-08.
+
+Workbook reputation baseline:
+
+- Pirate and Syndicate reputation cannot fall below zero. Increasing one reduces
+  the other by the corresponding amount, to that floor.
+- Pirate reputation comes from attacking players/Syndicate and pirate missions.
+- Syndicate reputation comes from attacking pirates, research, exploration and
+  Syndicate missions.
+- Defending does not change either reputation.
+- Reputation is intended to unlock equipment, perks and VP, but amounts,
+  thresholds and exact perks are not yet defined.
+
+The workbook names equipment VP, reputation, faction kills and discoveries as
+scoring sources. **There is no confirmed victory condition, end trigger, final
+scoring timing or tie-breaker.** Resolve G-01/G-13 before calling this a complete
+game. “Consortium” in a model filename is not confirmation of a third faction or
+a rename of Syndicate.
+
+Sources: `Rules!A74, A85:A89, A146:A162`; `Resources!A2:B8`.
