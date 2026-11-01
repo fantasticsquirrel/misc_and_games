@@ -27,7 +27,7 @@ async function exposedTerritoryHit(page,selector){return page.locator(selector).
 function cropPng(source,target,box){const image=PNG.sync.read(fs.readFileSync(source)),left=Math.max(0,Math.floor(box.x)),top=Math.max(0,Math.floor(box.y)),right=Math.min(image.width,Math.ceil(box.x+box.width)),bottom=Math.min(image.height,Math.ceil(box.y+box.height)),result=new PNG({width:right-left,height:bottom-top});
   PNG.bitblt(image,result,left,top,result.width,result.height,0,0);fs.writeFileSync(target,PNG.sync.write(result));}
 
-module.exports=async function captureGlobeSmoke(page,viewport,output){
+async function captureGlobeJourney(page,viewport,output){
   const cdp=await page.context().newCDPSession(page);
   try{
     const button=name=>page.getByRole('button',{name,exact:true});
@@ -37,6 +37,7 @@ module.exports=async function captureGlobeSmoke(page,viewport,output){
     await page.screenshot({path:path.join(beforeDir,`before-full-${viewport.name}.png`)});
     await page.getByTestId('game-card-capture-globe').screenshot({path:path.join(beforeDir,`before-component-${viewport.name}.png`)});
     await button('Play Capture the Globe').click();await page.getByTestId('capture-map').waitFor();
+    await page.waitForFunction(()=>{const svg=document.querySelector('[data-testid="capture-map-vectors"]');return svg?.viewBox.baseVal.width>200&&svg.viewBox.baseVal.height>100;});
     assert.equal(await page.locator(territorySelector).count(),42,'all classic Earth territory controls render');
     const mapBox=await page.getByTestId('capture-map').boundingBox();assert(mapBox&&mapBox.width>200&&mapBox.height>100,'map receives bounded play space');
     await captureControl(page,'Zoom in');
@@ -105,4 +106,31 @@ module.exports=async function captureGlobeSmoke(page,viewport,output){
     await clickCaptureControl(page,'All games');await button('Continue Capture the Globe').waitFor();
     return{viewport:viewport.name,territories:42,touch:true,pinch:true,pan:true,wheel:true,fit:true,continentalSelection:true,continentalTouchPinchPanFit:true,setupSeats:[2,8],renderer:'chromium-headless-software',screenshots:{before:true,after:true,component:true,fictionalZoomDetail:true,maps:['earth-classic-v1','shattered-reaches-v2']}};
   }finally{await cdp.detach();}
+};
+
+
+module.exports=async function captureGlobeSmoke(parent,viewport,output){
+  // Mode journeys pause their context-wide clock. RN web's onLayout measurement
+  // uses setTimeout(0), so inheriting that clock strands the map at its 1px seed.
+  // Copy durable saves only; do not resume or alter the parent journey's clock.
+  const url=parent.url();
+  const context=await parent.context().browser().newContext({viewport:parent.viewportSize(),storageState:await parent.context().storageState()});
+  let page;
+  const errors=[];
+  try{
+    page=await context.newPage();
+    page.on('pageerror',error=>errors.push(error.message));
+    page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
+    page.on('response',response=>{if(response.status()>=400)errors.push(`HTTP ${response.status()} ${response.url()}`);});
+    await page.goto(url);
+    const result=await captureGlobeJourney(page,viewport,output);
+    assert.deepEqual(errors,[],'no browser errors in the independent Capture context');
+    return {...result,clock:'isolated-real-time',errors};
+  }catch(error){
+    if(page){
+      try{await page.screenshot({path:path.join(output,`failure-capture-${viewport.name}.png`),timeout:30000});}catch{}
+      try{fs.writeFileSync(path.join(output,`failure-capture-${viewport.name}.json`),JSON.stringify({error:String(error),errors},null,2));}catch{}
+    }
+    throw error;
+  }finally{await context.close();}
 };

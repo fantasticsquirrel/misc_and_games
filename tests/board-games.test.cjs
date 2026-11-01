@@ -130,3 +130,17 @@ test('SVG browser camera normalization preserves zoom and pan for letterboxed ma
    assert(Math.abs(actual.a-zoom)<1e-9);assert(Math.abs(actual.d-zoom)<1e-9);assert(Math.abs(actual.e-x)<1e-9);assert(Math.abs(actual.f-y)<1e-9);
  }
 });
+
+test('Capture browser checks isolate the clock and close their context on startup failure',async()=>{
+  const smoke=require('../qa/capture-globe-smoke.cjs');
+  const saved={cookies:[],origins:[{origin:'http://localhost',localStorage:[{name:'save',value:'preserved'}]}]};
+  const startupFailure=new Error('isolated Capture startup failed');let options;let closed=0;
+  const isolated={newPage:async()=>{throw startupFailure},close:async()=>{closed++;}};
+  const owner={storageState:async()=>saved,browser:()=>({newContext:async value=>{options=value;return isolated;}})};
+  const page={url:()=> 'http://localhost/',viewportSize:()=>({width:1280,height:800}),context:()=>owner,evaluate:async()=>{throw new Error('parent clock was reused');}};
+  await assert.rejects(()=>smoke(page,{name:'landscape'},'/tmp'),error=>error===startupFailure);
+  assert.deepEqual(options,{viewport:{width:1280,height:800},storageState:saved});assert.equal(closed,1);
+  const source=text('qa/capture-globe-smoke.cjs');
+  assert.match(source,/svg\?\.viewBox\.baseVal\.width>200/,'map readiness waits for measured SVG viewport, not just DOM mounting');
+  assert.match(source,/box\.x>=-1&&box\.y>=-1/,'full-size hit-target viewport bounds remain enforced');
+});
