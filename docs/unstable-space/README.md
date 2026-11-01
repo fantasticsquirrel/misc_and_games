@@ -46,6 +46,8 @@ decision changes them. Provisional does not mean optional during a match.
    energy, not those materials.
 5. Keep source cell references when copying workbook material. If two source
    entries disagree, preserve the disagreement in the gap list until resolved.
+   Once resolved, keep only the chosen current values; record the decision without
+   repeating rejected numeric alternatives in maintained tables.
 6. Use **disabled** consistently in current text; **deactivated** is a synonym.
    Distinguish physical occupied-hex protection from active armor interception.
 7. Review a documentation-only diff before committing. Do not change game code,
@@ -78,6 +80,7 @@ decision changes them. Provisional does not mean optional during a match.
 | 2026-11-01 | Expand events to 73 unique cards, one copy each: 11 type-specific random Ion Storms; resource variants; 1/2/3 energy and same-device repair variants; ten caches; six type-based energy cards; five caravan offers; retain System cards 13–16. Approve the complete delivered lineup as the provisional deck. | Supersedes the 16-card candidate lineup, two-copy suggestion and player-choice generic Ion Storm. Random fallback selects any functioning device if the named type is absent. Card outcomes are adopted; unconfirmed no-target, scope-interaction and resolution-order conventions remain separate. |
 | 2026-11-01 | Reactivation costs energy equal to the number of resource units in the device's fixed broken-device repair recipe, and occurs during opening maintenance. | Supersedes flat three energy and unspecified timing. It restores function, not device health; no repair materials are consumed. The eight-resource allowance remains a material-unit cap. |
 | 2026-11-01 | Disabled/deactivated installed devices can still be damaged and physically protect equipment they surround. | They retain occupied hexes until removal; normal exposure/targeting still applies. This does not reactivate abilities: disabled armor cannot intercept. At zero device health, use the existing destroyed-device removal rule. |
+| 2026-11-01 | Use only the Rules-tab energy replenishment rates: hydrogen 2, plasma 4, thorium 7 and XM 10 per resource unit. | Energy-rate conflict resolved; remove the competing table from maintained rules rather than retaining selectable alternatives. Device-health repair rates and defensive glyph decisions are separate. |
 
 ## Source and precedence
 
@@ -85,7 +88,9 @@ Primary source: the designer's `Game Mechanics.xlsx` (10 worksheets; uploaded
 2026-10-31). Physical evidence: `Unstable Space.zip` (ship/module meshes, ring gears,
 board components and gear notes), plus the designer's printed-board and ship-layout
 images. Discussion decisions from 2026-10-31 and 2026-11-01 override conflicting
-workbook text as logged above. Original uploads are preserved unchanged.
+workbook text as logged above. Original imports provide historical provenance. The maintained rules govern
+subsequent decisions; the source workbook energy entries must match the selected rates without
+changing its separate device-health values.
 
 Workbook references in these documents are provenance, not repository file links.
 The workbook's custom `0-Space` font uses letters/digits as symbols: resource codes
@@ -97,8 +102,8 @@ and `Random Ideas!A1` are not adopted rules.
 Current terminology maps workbook `Equipment!G` / historical “Armor” and glyph `a`
 to **device health**. `Rules!B15` explicitly places its tracking slots on the
 equipment card. This rename does not change any numeric health value, repair
-recipe, armor-interception rule, or unrelated game. The original uploaded workbook
-is archival and unchanged; current rules and future card text use device health.
+recipe, armor-interception rule, or unrelated game. Historical workbook terminology is mapped here rather than globally renamed in
+the source file; current rules and future card text use device health.
 
 ## Superseded device-health rates
 
@@ -110,5 +115,7 @@ iron, 6 per titanium, 4 per thorium and 10 per exotic matter. The designer selec
 The briefly selected fixed-price-for-all approach was paused for reconsideration
 and replaced by the hybrid rule before that repair change was integrated: fixed recipes rebuild broken
 equipment at full health, while partial damage uses the selected point rates.
-This choice does not resolve energy recharge or the separate defensive glyph
-`f`; those remain G-07. Original workbook files remain archival and unchanged.
+The separate energy-rate decision is recorded above and in the current rules.
+Defensive glyph `f` remains G-07. Imported workbook material is historical
+provenance, not an alternative current rules source. Any maintained source
+workbook energy entries must use the selected current energy rates.
