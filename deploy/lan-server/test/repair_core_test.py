@@ -203,8 +203,30 @@ class RepairCoreGuards(unittest.TestCase):
         control.write_text('#!/bin/sh\nprintf "Database cluster state:               shut down\\n"\n')
         ctl.chmod(0o755)
         control.chmod(0o755)
+        # Execute the extracted production script against controlled process evidence,
+        # not unrelated (and sometimes unreadable) GitHub runner processes.
+        proc_root = self.root/'proc'
+        proc_root.mkdir()
+        wrapper = self.root/'process_fixture.py'
+        wrapper.write_text("""import os, sys
+from pathlib import Path
+from unittest.mock import patch
+root = Path(sys.argv[1])
+sys.argv = sys.argv[2:]
+source = sys.stdin.read()
+real_iterdir, real_readlink = Path.iterdir, os.readlink
+def iterdir(path):
+    return real_iterdir(root if path == Path('/proc') else path)
+def readlink(path, *args, **kwargs):
+    if Path(path).parent.joinpath('deny-readlink').exists():
+        raise PermissionError('fixture process executable is unreadable')
+    return real_readlink(path, *args, **kwargs)
+with patch.object(Path, 'iterdir', iterdir), patch.object(os, 'readlink', readlink):
+    exec(compile(source, '<production offline proof>', 'exec'))
+""")
         values = {'PGDATA': pg, 'PG_BIN': tools, 'DB_UID': os.getuid()}
-        script = 'run_as_db() { "$@"; }; repair_prove_offline'
+        script = ('python3() { command python3 '+shlex.quote(str(wrapper))+' '+shlex.quote(str(proc_root))+' "$@"; }; '
+                  'run_as_db() { "$@"; }; repair_prove_offline')
         result = self.shell(['repair_prove_offline'], script, values)
         self.assertEqual(result.returncode, 0, result.stderr)
         for status in [0, 1, 4, 124]:
@@ -213,6 +235,28 @@ class RepairCoreGuards(unittest.TestCase):
         ctl.write_text('#!/bin/sh\nexit 3\n')
         control.write_text('#!/bin/sh\nprintf "Database cluster state:               in production\\n"\n')
         self.assertNotEqual(self.shell(['repair_prove_offline'], script, values).returncode, 0)
+
+        control.write_text('#!/bin/sh\nprintf "Database cluster state:               shut down\\n"\n')
+        process = proc_root/'123'
+        process.mkdir()
+        executable = process/'exe'
+        executable.symlink_to('/usr/bin/sleep')
+        result = self.shell(['repair_prove_offline'], script, values)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ['postgres', 'postmaster']:
+            executable.unlink()
+            executable.symlink_to('/usr/bin/'+name)
+            result = self.shell(['repair_prove_offline'], script, values)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('postmaster process remains', result.stderr)
+        (process/'deny-readlink').touch()
+        result = self.shell(['repair_prove_offline'], script, values)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('cannot inspect dedicated DB account process', result.stderr)
+        (process/'deny-readlink').unlink()
+        executable.unlink()  # A process/executable disappearing during inspection is benign.
+        result = self.shell(['repair_prove_offline'], script, values)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_offline_postmaster_is_required_even_with_inactive_units(self):
         pg = self.pg_fixture()
