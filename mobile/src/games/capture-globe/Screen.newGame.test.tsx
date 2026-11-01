@@ -1,4 +1,5 @@
 import React from 'react';
+import {captureUsesOverlayLayout} from './landscape';
 import { LocalNetworkScreen } from '../../multiplayer/LocalNetworkScreen';
 import { AppState, BackHandler, Modal, Platform, StyleSheet } from 'react-native';
 import { act, cleanup, fireEvent, render } from '@testing-library/react-native';
@@ -17,7 +18,7 @@ test.each([[390,844],[844,390]])('new-match options precede configuration at %i√
   jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width,height,scale:1,fontScale:1});
   const view=render(<Screen store={store()} data={emptyData()} multiplayer={client()}/>);
   await act(async()=>{});
-  if(width>height)fireEvent.press(view.getByRole('button',{name:'Menu'}));
+  if(captureUsesOverlayLayout(width,height))fireEvent.press(view.getByRole('button',{name:'Menu'}));
   fireEvent.press(view.getByRole('button',{name:'New'}));
   expect(view.getByRole('header',{name:'New match'})).toBeTruthy();
   for(const name of ['Play locally','Host a game','Join a game']){

@@ -22,6 +22,7 @@ test('Capture hub uses the globe icon and accurate metadata, and still launches 
   await act(async () => { fireEvent.press(card.getByRole('button', { name: /^(?:Play|Continue) Capture\ the\ Globe$/ })); });
   expect(view.getByTestId('capture-globe-screen')).toBeTruthy();
   expect(view.queryByTestId('capture-globe-icon', { includeHiddenElements: true })).toBeNull();
+  await act(async () => { fireEvent.press(view.getByRole('button', { name: 'Menu' })); });
   await act(async () => { fireEvent.press(view.getByRole('button', { name: 'All games' })); });
   expect(view.getByTestId('capture-globe-icon', { includeHiddenElements: true })).toBeTruthy();
   expect(view.getByRole('button', { name: /^(?:Play|Continue) Capture\ the\ Globe$/ })).toBeEnabled();
