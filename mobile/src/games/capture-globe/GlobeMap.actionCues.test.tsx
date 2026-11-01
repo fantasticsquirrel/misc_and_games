@@ -4,23 +4,29 @@ import { createCaptureGame, getCaptureMap } from '@little-game-hub/game-capture-
 import { GlobeMap } from './GlobeMap';
 const players=['seat_1','seat_2','seat_3'],base=createCaptureGame({mapId:'archipelago',seed:23},players,{random:{integer:()=>23}}),map=getCaptureMap(base.mapId),[from,to,other]=map.territories;
 const territories={...base.territories,[from!.id]:{owner:'seat_1',troops:8}},props={mapId:base.mapId,territories,players,viewerActorId:'seat_1',selected:from!.id,onTerritory:jest.fn()};
-test('source cues brighten legal geography, dim invalid geography, and show directional arrows',()=>{
- const view=render(<GlobeMap {...props} actionSourceTerritoryId={from!.id} legalTargets={[to!.id]}/>);
+test.each(['classic','coastal-atlas','night-command'] as const)('%s source cues retain highlights/outlines without action routes or arrows',mapStyle=>{
+ const view=render(<GlobeMap {...props} mapStyle={mapStyle} actionSourceTerritoryId={from!.id} legalTargets={[to!.id]}/>);
  act(()=>view.getByTestId('capture-map').props.onLayout({nativeEvent:{layout:{width:640,height:400}}}));
  expect(view.getByTestId(`capture-shape-${from!.id}`).props.opacity).toBe(1);
  expect(view.getByTestId(`capture-shape-${to!.id}`).props.opacity).toBe(1);
  expect(view.getByTestId(`capture-shape-${other!.id}`).props.opacity).toBe(.3);
- expect(view.getByTestId(`capture-action-arrow-${to!.id}`).props.d).toContain('L');
+ expect(view.getByTestId('capture-selected-outline')).toBeTruthy();
+ expect(view.getByTestId(`capture-target-outline-${to!.id}`)).toBeTruthy();
+ expect(view.getByTestId(`capture-target-edge-${to!.id}`)).toBeTruthy();
+ expect(view.queryAllByTestId(/^capture-action-(route|arrow)-/)).toHaveLength(0);
+ for(const [left,right] of map.routes)expect(view.getByTestId(`capture-route-${[left,right].sort().join(':')}`)).toBeTruthy();
  expect(view.queryByTestId(`capture-action-arrow-${other!.id}`)).toBeNull();
  view.rerender(<GlobeMap {...props} actionSourceTerritoryId={null} legalTargets={[]}/>);
- expect(view.getByTestId(`capture-shape-${other!.id}`).props.opacity).toBe(1);
+ expect(view.getByTestId(`capture-shape-${other!.id}`,{includeHiddenElements:true}).props.opacity).toBe(1);
  expect(view.queryByTestId(`capture-action-arrow-${to!.id}`)).toBeNull();
 });
 test('map rejects a foreign source and conceals cues when map controls are open',()=>{
  const view=render(<GlobeMap {...props} viewerActorId="other" actionSourceTerritoryId={from!.id} legalTargets={[to!.id]}/>);
+ expect(view.getByTestId(`capture-shape-${other!.id}`,{includeHiddenElements:true}).props.opacity).toBe(1);
  expect(view.queryByTestId(`capture-action-arrow-${to!.id}`)).toBeNull();
  view.rerender(<GlobeMap {...props} controlsOpen actionSourceTerritoryId={from!.id} legalTargets={[to!.id]} troopPreviews={{[from!.id]:5}}/>);
  expect(view.queryByTestId(`capture-action-arrow-${to!.id}`)).toBeNull();
+ expect(view.getByTestId(`capture-shape-${other!.id}`,{includeHiddenElements:true}).props.opacity).toBe(1);
  expect(view.queryByTestId(`capture-troop-preview-${from!.id}`)).toBeNull();
 });
 test('preview badges show resulting troops during confirmation without replacing actual counts',()=>{

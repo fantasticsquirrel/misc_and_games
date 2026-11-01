@@ -95,7 +95,14 @@ export function GlobeMap({mapStyle='classic',mapId,territories,players,capitals,
   const freshActionTap=useRef(false);
   const popupLive=useRef({territoryActions,actionTerritoryId,onTerritoryAction,disabled,controlsDisabled,popupTerritory,controlsOpen:false});popupLive.current={territoryActions,actionTerritoryId,onTerritoryAction,disabled,controlsDisabled,popupTerritory,controlsOpen:false};
   const dismissPopup=()=>{freshActionTap.current=false;popupLive.current.popupTerritory=null;setPopupTerritory(null);};
-  const tapTerritory=(id:string)=>{if(history&&controlsDisabled)return;if(history&&onHistoryDetails&&historyTerritoryIds.has(id)){dismissPopup();onHistoryDetails({territoryId:id});return;}freshActionTap.current=true;setPopupTerritory(id);onTerritory(id);};
+  const tapTerritory=(id:string)=>{
+    if(history&&controlsDisabled)return;
+    // Re-tapping the active territory is a deselection, never a fresh action shortcut.
+    // Give this precedence over history inspection so a highlighted source cannot trap selection.
+    if(id===selected){dismissPopup();onTerritory(id);return;}
+    if(history&&onHistoryDetails&&historyTerritoryIds.has(id)){dismissPopup();onHistoryDetails({territoryId:id});return;}
+    freshActionTap.current=true;setPopupTerritory(id);onTerritory(id);
+  };
   const map=getCaptureMap(mapId);
   const visual=CAPTURE_MAP_STYLE_THEMES[mapStyle];
   // Authored geometry is immutable; camera translation must not rebuild these indexes/paths.
@@ -268,11 +275,7 @@ export function GlobeMap({mapStyle='classic',mapId,territories,players,capitals,
             <Path testID={`capture-target-edge-${territory.id}`} d={territoryPath(territory)} fill="none" stroke="#102322" strokeWidth={5*outlineUnit} strokeLinecap="round" strokeLinejoin="round"/>
             <Path testID={`capture-target-outline-${territory.id}`} d={territoryPath(territory)} fill="none" stroke="#ffd666" strokeWidth={2.5*outlineUnit} strokeDasharray={`${6*outlineUnit} ${4*outlineUnit}`} strokeLinecap="round" strokeLinejoin="round"/>
           </React.Fragment>)}
-          {cueSource&&map.territories.filter(territory=>cueTargets.includes(territory.id)).map(target=>{const source=territoryById.get(cueSource);if(!source)return null;const segments=captureMovementRouteSegments(map,source,target);return <React.Fragment key={`action-route:${target.id}`}>
-            <Path testID={`capture-action-route-${target.id}`} d={historyRoutePath(segments)} fill="none" stroke="#071b1b" strokeWidth={4*outlineUnit}/>
-            <Path d={historyRoutePath(segments)} fill="none" stroke="#fff1a8" strokeWidth={1.8*outlineUnit}/>
-            <Path testID={`capture-action-arrow-${target.id}`} d={historyArrowPath(segments,8*outlineUnit)} fill="none" stroke="#fff1a8" strokeWidth={2.5*outlineUnit} strokeLinecap="round" strokeLinejoin="round"/>
-          </React.Fragment>;})}
+          {/* Action targets are shown by geography highlights/outlines, not route arrows. */}
           {history?.captures.map(capture=>{const territory=territoryById.get(capture.to??capture.territoryId??'');return territory?<React.Fragment key={`history-capture:${capture.key}`}><Path testID={`history-capture-edge-${territory.id}`} d={territoryPath(territory)} fill="none" stroke="#102322" strokeWidth={5*outlineUnit}/><Path testID={`history-capture-${territory.id}`} d={territoryPath(territory)} fill="none" stroke={historyColor(capture.actorId)} strokeWidth={2.5*outlineUnit} strokeDasharray={`${2*outlineUnit} ${2*outlineUnit}`}/></React.Fragment>:null;})}
           {historyRoutes.map(route=><React.Fragment key={`history-route:${route.type}:${route.key}`}>
             <Path d={route.path} fill="none" stroke="#102322" strokeOpacity={.7} strokeWidth={4*outlineUnit}/>
@@ -285,8 +288,16 @@ export function GlobeMap({mapStyle='classic',mapId,territories,players,capitals,
           </>}
           </G>
         </Svg>
-        <Pressable accessible={false} testID="capture-map-hit-surface" disabled={mapBlocked} onPress={event=>{if(moved.current||mapBlocked)return;const {x,y}=projection.toMap({x:event.nativeEvent.locationX,y:event.nativeEvent.locationY}),route=historyRoutes.map(route=>({route,distance:historyRouteDistance({x,y},route.segments)})).sort((a,b)=>a.distance-b.distance)[0],target=captureTerritoryAtPoint(map,{x,y});if(route&&route.distance<=12*outlineUnit&&onHistoryDetails&&!controlsDisabled)openHistoryRoute(route.route);else {const resolved=resolveMapTap({x:event.nativeEvent.locationX,y:event.nativeEvent.locationY});if(resolved)tapTerritory(resolved);else dismissPopup();}}} style={[styles.hitSurface,{left:0,top:0,width:canvasWidth,height:canvasHeight}]}/>
-        {historyRoutes.map(route=><Pressable key={`history-hit:${route.type}:${route.key}`} testID={`history-route-hit-${route.type}-${route.key}`} accessibilityRole="button" accessibilityLabel={`Player ${players.indexOf(route.actorId)+1} ${route.type==='fortified'?'fortification':'attack'} history: ${territoryById.get(route.from??'')?.name} to ${territoryById.get(route.to??'')?.name}`} accessibilityHint="Open individual events in chronological order." disabled={mapBlocked||controlsDisabled||!onHistoryDetails} onPress={()=>openHistoryRoute(route)} style={{position:'absolute',left:projection.toScreen(route.midpoint).x-22,top:projection.toScreen(route.midpoint).y-22,width:44,height:44}}/>)}
+        <Pressable accessible={false} testID="capture-map-hit-surface" disabled={mapBlocked} onPress={event=>{if(moved.current||mapBlocked)return;const point={x:event.nativeEvent.locationX,y:event.nativeEvent.locationY},resolved=resolveMapTap(point);if(resolved&&resolved===selected){tapTerritory(resolved);return;}const {x,y}=projection.toMap(point),route=historyRoutes.map(route=>({route,distance:historyRouteDistance({x,y},route.segments)})).sort((a,b)=>a.distance-b.distance)[0];if(route&&route.distance<=12*outlineUnit&&onHistoryDetails&&!controlsDisabled)openHistoryRoute(route.route);else if(resolved)tapTerritory(resolved);else dismissPopup();}} style={[styles.hitSurface,{left:0,top:0,width:canvasWidth,height:canvasHeight}]}/>
+        {historyRoutes.map(route=><Pressable key={`history-hit:${route.type}:${route.key}`} testID={`history-route-hit-${route.type}-${route.key}`} accessibilityRole="button" accessibilityLabel={`Player ${players.indexOf(route.actorId)+1} ${route.type==='fortified'?'fortification':'attack'} history: ${territoryById.get(route.from??'')?.name} to ${territoryById.get(route.to??'')?.name}`} accessibilityHint="Open individual events in chronological order." disabled={mapBlocked||controlsDisabled||!onHistoryDetails} onPress={event=>{
+          if(mapBlocked||controlsDisabled||moved.current)return;
+          const native=event?.nativeEvent,center=projection.toScreen(route.midpoint);
+          const point=native&&Number.isFinite(native.pageX)&&Number.isFinite(native.pageY)?{x:native.pageX-origin.current.x,y:native.pageY-origin.current.y}:native&&Number.isFinite(native.locationX)&&Number.isFinite(native.locationY)?{x:center.x-22+native.locationX,y:center.y-22+native.locationY}:null;
+          // Physical taps belong to the selected territory even under a history hit target.
+          // Coordinate-free accessibility activation still opens this history button.
+          if(point&&selected&&resolveMapTap(point)===selected){tapTerritory(selected);return;}
+          openHistoryRoute(route);
+        }} style={{position:'absolute',left:projection.toScreen(route.midpoint).x-22,top:projection.toScreen(route.midpoint).y-22,width:44,height:44}}/>)}
         {definitions.map(definition=>{const territory=territories[definition.id];if(!territory)return null;const seat=ownerIndex(territory.owner,players),neutral=seat<0,unclaimed=territory.owner===CAPTURE_UNCLAIMED_ACTOR,isSelected=selected===definition.id,legal=legalTargets.includes(definition.id),badgeMetrics=badgeMetricsById.get(definition.id)!,displayMarkerSize=badgeMetrics.height,centerX=projection.toScreen(captureLabelAnchor(definition)).x,centerY=projection.toScreen(captureLabelAnchor(definition)).y,targetLayout=captureBadgeTargetLayout({x:centerX,y:centerY},viewport,hitSize),{left,top}=targetLayout,markerOffset={transform:[{translateX:targetLayout.offsetX},{translateY:targetLayout.offsetY}]};
           const capitalStatus=captureCapitalStatus(capitals,players,definition.id,territory.owner);
           const figuresVisible=showTroopFigures&&territory.troops>0&&captureAnchorOnScreen(captureLabelAnchor(definition),{x:mapLeft,y:mapTop},fitScale,transform,viewport);

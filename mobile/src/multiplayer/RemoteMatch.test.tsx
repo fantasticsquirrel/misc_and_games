@@ -418,6 +418,9 @@ test('Capture LAN keeps selection-specific deployment instructions visible and e
   fireEvent.press(screen.getByRole('button',{name:'Close'}));
   const fullState={...state,territories:{...state.territories,[from.id]:{owner:'seat_1',troops:1_000_000}}};
   screen.rerender(<RemoteMatch match={{...view,revision:1,state:fullState}} pending={null} connectivity="connected" client={client} onLeave={jest.fn()}/>);
+  // The now-full territory remains inspected; tapping it again dismisses it.
+  fireEvent.press(screen.getByTestId(`territory-${from.id}`));
+  expect(screen.queryByTestId('remote-action-guidance')).toBeNull();
   fireEvent.press(screen.getByTestId(`territory-${from.id}`));
   expect(screen.getByTestId('remote-action-guidance')).toHaveTextContent(/is full/);
   expect(screen.getByRole('button',{name:'Choose amount'})).toBeDisabled();

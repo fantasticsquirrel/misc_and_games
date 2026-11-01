@@ -5,7 +5,7 @@ import { createCaptureGame, getCaptureMap } from '@little-game-hub/game-capture-
 import { GlobeMap } from './GlobeMap';
 import { territoryPopupLayout, TERRITORY_ACTION_SIZE } from './territoryPopupLayout';
 const players=['seat_1','seat_2','seat_3'],state=createCaptureGame({mapId:'archipelago',seed:23},players,{random:{integer:()=>23}}),map=getCaptureMap('archipelago'),id=map.territories[0]!.id;
-const common={mapId:'archipelago' as const,territories:state.territories,players,onTerritory:jest.fn(),selected:id,actionTerritoryId:id,onTerritoryAction:jest.fn()};
+const common={mapId:'archipelago' as const,territories:state.territories,players,onTerritory:jest.fn(),selected:null,actionTerritoryId:id,onTerritoryAction:jest.fn()};
 const layout=(view:ReturnType<typeof render>)=>act(()=>view.getByTestId('capture-map').props.onLayout({nativeEvent:{layout:{width:600,height:360}}}));
 test('a fresh single deploy tap opens selection directly without a redundant menu',()=>{
  const action=jest.fn(),view=render(<GlobeMap {...common} onTerritoryAction={action} territoryActions={['deploy']}/>);layout(view);
@@ -60,4 +60,31 @@ test('single-action shortcut cannot run during disabled controls or without curr
 test('changing a displayed multiple-choice menu to one action does not simulate another tap',()=>{
  const action=jest.fn(),view=render(<GlobeMap {...common} onTerritoryAction={action} territoryActions={['deploy','fortify']}/>);layout(view);fireEvent.press(view.getByTestId(`territory-${id}`));
  view.rerender(<GlobeMap {...common} onTerritoryAction={action} territoryActions={['deploy']}/>);expect(action).not.toHaveBeenCalled();
+});
+
+
+test.each(['deploy','attack','fortify'] as const)('tapping a selected %s source deselects without reopening its action',actionType=>{
+ const action=jest.fn();
+ function Harness(){
+  const [source,setSource]=useState<string|null>(null);
+  return <GlobeMap {...common} selected={source} actionTerritoryId={source} territoryActions={source?[actionType]:[]} onTerritory={id=>setSource(current=>current===id?null:id)} onTerritoryAction={action}/>;
+ }
+ const view=render(<Harness/>);layout(view);
+ fireEvent.press(view.getByTestId(`territory-${id}`));
+ expect(view.getByTestId(`territory-${id}`).props.accessibilityState.selected).toBe(true);
+ const calls=action.mock.calls.length;
+ fireEvent.press(view.getByTestId(`territory-${id}`));
+ expect(view.getByTestId(`territory-${id}`).props.accessibilityState.selected).toBe(false);
+ expect(view.queryByTestId('capture-selected-outline')).toBeNull();
+ expect(view.queryByTestId('capture-territory-actions')).toBeNull();
+ expect(action).toHaveBeenCalledTimes(calls);
+ fireEvent.press(view.getByTestId(`territory-${id}`));
+ expect(view.getByTestId(`territory-${id}`).props.accessibilityState.selected).toBe(true);
+ expect(action).toHaveBeenCalledTimes(calls+(actionType==='fortify'?0:1));
+});
+
+test('disabled selected territory cannot dispatch deselection or a fresh shortcut',()=>{
+ const action=jest.fn(),territory=jest.fn(),view=render(<GlobeMap {...common} selected={id} disabled territoryActions={['deploy']} onTerritory={territory} onTerritoryAction={action}/>);layout(view);
+ fireEvent.press(view.getByTestId(`territory-${id}`));
+ expect(territory).not.toHaveBeenCalled();expect(action).not.toHaveBeenCalled();
 });
