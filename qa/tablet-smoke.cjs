@@ -27,6 +27,30 @@ const sizes = [
 const seed = {version:1,best:{'2048':0,snake:0},progress2048:{board:[2,2,...Array(14).fill(0)],score:0,continued:false}};
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// Best-effort evidence must never replace the original smoke-test failure.
+async function recordFailureEvidence({page, viewport, errors, requestFailures, error}) {
+  const evidence = {viewport, failure: String(error?.stack || error), errors, requestFailures, diagnostics: []};
+  const attempt = async (name, read) => {
+    try { return await read(); }
+    catch (diagnosticError) { evidence.diagnostics.push(`${name}: ${String(diagnosticError)}`); return null; }
+  };
+  if (page) {
+    evidence.url = await attempt('url', () => page.url());
+    evidence.body = await attempt('body', () => page.locator('body').innerText({timeout:5000}).then(text => text.slice(0,100000)));
+    evidence.screenshot = await attempt('screenshot', async () => {
+      const filename = `failure-${viewport?.name || 'startup'}.png`;
+      await page.screenshot({path:path.join(output,filename),timeout:5000});
+      return filename;
+    });
+  }
+  await attempt('write failure.json', () => fs.writeFileSync(path.join(output,'failure.json'),JSON.stringify(evidence,null,2)));
+  console.error(`Tablet smoke failed at ${viewport?.name || 'startup'} (${evidence.url || url}); ` +
+    `${errors.length} browser errors, ${requestFailures.length} failed requests. Evidence: ${output}`);
+  if (errors.length || requestFailures.length || evidence.diagnostics.length) {
+    console.error(JSON.stringify({errors,requestFailures,diagnostics:evidence.diagnostics}));
+  }
+}
+
 async function move2048(page, direction) {
   await page.getByRole('button',{name:`Move ${direction}`,exact:true}).click();
   await page.waitForFunction(() => document.querySelector('[data-testid="board-2048"]').getAttribute('aria-busy') === 'false');
@@ -118,7 +142,8 @@ async function assertLibraryFits(page, viewport) {
 
 (async () => {
   fs.mkdirSync(output,{recursive:true});
-  let server, browser;
+  let server, browser, activePage, activeViewport, failure;
+  let activeErrors=[], activeRequestFailures=[];
   const results=[];
   try {
     if (!process.env.GAME_HUB_URL) {
@@ -133,9 +158,14 @@ async function assertLibraryFits(page, viewport) {
     }
     browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH}:{}),args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
     for (const viewport of sizes) {
+      activeViewport=viewport; activePage=undefined; activeErrors=[]; activeRequestFailures=[];
       const context=await browser.newContext({viewport:{width:viewport.width,height:viewport.height}});
       const page=await context.newPage();
-      const errors=[];
+      activePage=page;
+      const errors=activeErrors;
+      page.on('requestfailed',request=>{
+        if(activeRequestFailures.length<256) activeRequestFailures.push({url:request.url(),method:request.method(),failure:request.failure()?.errorText});
+      });
       page.on('pageerror',e=>errors.push(e.message));
       page.on('console',m=>{if(m.type()==='error') errors.push(m.text());});
       page.on('response',r=>{if(r.status()>=400) errors.push(`HTTP ${r.status()} ${r.url()}`);});
@@ -143,11 +173,11 @@ async function assertLibraryFits(page, viewport) {
       await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
       await page.evaluate(data=>localStorage.setItem('little-game-hub:v1',JSON.stringify(data)),seed);
       await page.reload();
-      await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
+      await page.getByRole('button',{name:'Continue 2048',exact:true}).waitFor();
       await assertLibraryFits(page, viewport);
       assert.doesNotMatch(await page.locator('body').innerText(),/pocket of play|let.s play|pick a classic|no ads|little numbers|longer little friend|progress stays/i);
       await page.screenshot({path:path.join(output,`hub-${viewport.name}.png`),fullPage:viewport.width<500});
-      await page.getByRole('button',{name:'Play 2048',exact:true}).click();
+      await page.getByRole('button',{name:'Continue 2048',exact:true}).click();
       const slideFrames=await recordSlide(page);
       assert.equal(await page.getByTestId('score').innerText(),'4');
       assert.equal(await page.getByTestId('tile-0').innerText(),'4');
@@ -166,15 +196,15 @@ async function assertLibraryFits(page, viewport) {
       await page.screenshot({path:path.join(output,`2048-${viewport.name}.png`)});
       await page.waitForFunction(expected=>JSON.parse(localStorage.getItem('little-game-hub:v1')).progress2048.score===expected,score);
       await page.reload();
-      await page.getByRole('button',{name:'Play 2048',exact:true}).click();
+      await page.getByRole('button',{name:'Continue 2048',exact:true}).click();
       assert.equal(Number(await page.getByTestId('score').innerText()),score,'2048 survives reload');
       // Leave and flush before seeding; pagehide must not overwrite the fixture.
       await page.getByRole('button',{name:'All games',exact:true}).click();
-      await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
+      await page.getByRole('button',{name:'Continue 2048',exact:true}).waitFor();
       // Actual pointer gesture through the production PanResponder, not a direct engine call.
       await page.evaluate(data=>localStorage.setItem('little-game-hub:v1',JSON.stringify(data)),seed);
       await page.reload();
-      await page.getByRole('button',{name:'Play 2048',exact:true}).click();
+      await page.getByRole('button',{name:'Continue 2048',exact:true}).click();
       const dragBox=await board.boundingBox();
       await page.mouse.move(dragBox.x+dragBox.width*0.2,dragBox.y+dragBox.height*0.5);
       await page.mouse.down();
@@ -233,11 +263,11 @@ async function assertLibraryFits(page, viewport) {
       await page.getByRole('button',{name:'Play again',exact:true}).click();
       await page.getByRole('button',{name:'Pause',exact:true}).click();
       await page.getByRole('button',{name:'All games',exact:true}).click();
-      await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
+      await page.getByRole('button',{name:'Continue 2048',exact:true}).waitFor();
       for (const cells of [[2048,2,...Array(14).fill(0)], [2,4,2,4,4,2,4,2,2,4,2,4,4,2,4,2]]) {
         await page.evaluate(data=>localStorage.setItem('little-game-hub:v1',JSON.stringify(data)),{...seed,progress2048:{...seed.progress2048,board:cells}});
         await page.reload();
-        await page.getByRole('button',{name:'Play 2048',exact:true}).click();
+        await page.getByRole('button',{name:'Continue 2048',exact:true}).click();
         await gameFits(page,'board-2048',viewport);
         await page.getByRole('button',{name:'All games',exact:true}).click();
       }
@@ -255,11 +285,20 @@ async function assertLibraryFits(page, viewport) {
       results.push({viewport,passed:true,slideFrames,score2048:score,board:box,snakeBoard:snakeBox,breakout,modes,polygonPanic,armory,boardGames,boardAi,captureGlobe,sessions,errors});
       fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(results,null,2));
       await context.close();
+      activePage=undefined;
     }
     assert.equal(results.length,sizes.length);
     console.log(JSON.stringify({passed:results.length,results,evidence:output},null,2));
+  } catch (error) {
+    failure=error;
+    try { await recordFailureEvidence({page:activePage,viewport:activeViewport,errors:activeErrors,requestFailures:activeRequestFailures,error}); }
+    catch (diagnosticError) { console.error('Unable to collect failure evidence:',diagnosticError); }
+    throw error;
   } finally {
-    if(browser) await browser.close();
+    if(browser) {
+      try { await browser.close(); }
+      catch (closeError) { if(failure) console.error('Browser cleanup after failure:',closeError); else throw closeError; }
+    }
     if(server) server.kill('SIGTERM');
   }
 })().catch(error=>{console.error(error);process.exitCode=1;});

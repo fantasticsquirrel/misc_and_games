@@ -13,7 +13,7 @@ module.exports=async function modesSmoke(page,viewport,output,gameFits){
   await page.getByRole('button',{name:'Exit to library',exact:true}).click();
   await page.getByRole('button',{name:'Exit to library',exact:true}).click();
  }
- await page.getByRole('button',{name:'Play 2048',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Continue 2048',exact:true}).waitFor();
  await page.evaluate(()=>{const data=JSON.parse(localStorage.getItem('little-game-hub:v1'));Object.assign(data.best,{snake:11,'snake:classic:easy':11,'snake:classic:normal':12,'snake:classic:quick':13,'snake:power':21,'snake:survival':31,'snake:rival':7,breakout:17,'breakout:arcade':123});localStorage.setItem('little-game-hub:v1',JSON.stringify(data));});
  await page.reload();
  if(viewport.name!=='short-with-insets')await page.clock.install();
@@ -21,6 +21,7 @@ module.exports=async function modesSmoke(page,viewport,output,gameFits){
  // Test-only deterministic RNG, not a production game-state backdoor.
  await page.evaluate(()=>{Math.random=()=>0;});
  const seen=[];
+ // The preceding legacy 2048 fixtures intentionally retired other sessions.
  await page.getByRole('button',{name:'Play Snake',exact:true}).click();
  for(const [mode,best] of [['Classic',11],['Power Run',21],['Survival',31],['Rival',7]]){
   await choose(page,mode,'Easy');
@@ -61,7 +62,7 @@ module.exports=async function modesSmoke(page,viewport,output,gameFits){
  await page.getByRole('button',{name:'Cancel',exact:true}).click();
  assert.equal(await page.getByTestId('snake-mode').innerText(),'Classic · Quick','cancel preserves run');
  await page.getByRole('button',{name:'All games',exact:true}).click();
- await page.getByRole('button',{name:'Play Breakout',exact:true}).click();
+ await page.getByRole('button',{name:'Continue Breakout',exact:true}).click();
  for(const [mode,best] of [['Classic',17],['Arcade',123]]){
   await choose(page,mode);
   assert.equal(Number(await page.getByTestId('best').innerText()),best,`${mode} independent best`);
