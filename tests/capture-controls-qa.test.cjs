@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 const test=require('node:test');
-const {clickCaptureControl,closeCaptureReadingControls,captureControl}=require('../qa/capture-control-helpers.cjs');
+const {clickCaptureControl,closeCaptureReadingControls,captureControl,dismissCaptureTurnNotice}=require('../qa/capture-control-helpers.cjs');
 
 function pageFixture(panels,initial=null){
   let current=initial;const clicks=[];
@@ -32,4 +32,9 @@ test('missing or renamed unknown actions fail rather than accepting a different 
 });
 test('portrait/direct controls do not open unnecessary menus',async()=>{
   const h=pageFixture({});await clickCaptureControl(h.page,'Play Capture the Globe');assert.deepEqual(h.clicks,['Play Capture the Globe']);
+});
+
+test('only the recurring Your turn notice is dismissed with Okay',async()=>{
+  const notice=pageFixture({'Your turn':['Okay']},'Your turn');await dismissCaptureTurnNotice(notice.page);assert.deepEqual(notice.clicks,['Okay']);
+  const other=pageFixture({'Confirm move':['Okay']},'Confirm move');await dismissCaptureTurnNotice(other.page);assert.deepEqual(other.clicks,[]);
 });

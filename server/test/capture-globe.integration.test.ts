@@ -213,16 +213,18 @@ test('authored server seed and current actor survive coordinator reconstruction 
 
 test('LAN room creation strips a client-selected deterministic seed before storage and authoritative setup',async()=>{
   const {lobby}=captureServices(),host=await pair(services,'Seed boundary');
-  const created=await lobby.createRoom(host.sessionToken,'capture-globe.conquest.v1',{mapId:'globe',seed:123456});
+  const created=await lobby.createRoom(host.sessionToken,'capture-globe.conquest.v1',{mapId:'earth-classic-v1',seed:123456},['earth-classic-v1']);
   const row=await services.pool.query<{settings:Record<string,unknown>}>('SELECT settings FROM rooms WHERE id=$1',[created.room.id]);
-  assert.deepEqual(row.rows[0]!.settings,{mapId:'globe'});
+  assert.deepEqual(row.rows[0]!.settings,{mapId:'earth-classic-v1'});
 });
 
 async function startHumans(count: number, computers: readonly (1 | 2 | 3 | 4 | 5)[] = []) {
   const { lobby, coordinator } = captureServices();
   const humans = await Promise.all(Array.from({ length: count }, (_, index) => pair(services, `Human ${index + 1}`)));
   const host = humans[0]!;
-  const created = await lobby.createRoom(host.sessionToken, 'capture-globe.conquest.v1', { mapId: 'archipelago' });
+  const created = await lobby.createRoom(host.sessionToken, 'capture-globe.conquest.v1', { mapId: 'earth-classic-v1' }, ['earth-classic-v1']);
+  // Exercise lifecycle/rematch preservation of a persisted legacy lobby, not a fresh prototype-map request.
+  await services.pool.query("UPDATE rooms SET settings=jsonb_set(settings,'{mapId}','\"archipelago\"'::jsonb) WHERE id=$1", [created.room.id]);
   for (const [index, human] of humans.entries()) {
     if (index) await lobby.joinRoom(human.sessionToken, created.roomCode);
     await lobby.claimSeat(human.sessionToken, created.room.id, index);

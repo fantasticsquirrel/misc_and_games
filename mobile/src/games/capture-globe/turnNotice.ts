@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 export type CaptureTurnObservation={
   matchKey:string;viewerActorId:string|null;turnActorId:string|null;turnNumber:number;playing:boolean;phase?:string;
@@ -36,9 +36,10 @@ export function useCaptureTurnNotice(observation:CaptureTurnObservation,blocked=
     if(observation.viewerActorId===null)return;
     setForeground(AppState.currentState==null||AppState.currentState==='active');
     const change=AppState.addEventListener('change',state=>setForeground(state==='active'));
-    const blur=AppState.addEventListener('blur',()=>setForeground(false));
-    const focus=AppState.addEventListener('focus',()=>setForeground(AppState.currentState==null||AppState.currentState==='active'));
-    return()=>{change.remove();blur.remove();focus.remove();};
+    // Blur/focus are Android-only AppState events; web rejects these subscriptions.
+    const blur=Platform.OS==='android'?AppState.addEventListener('blur',()=>setForeground(false)):undefined;
+    const focus=Platform.OS==='android'?AppState.addEventListener('focus',()=>setForeground(AppState.currentState==null||AppState.currentState==='active')):undefined;
+    return()=>{change.remove();blur?.remove();focus?.remove();};
   },[observation.viewerActorId]);
   return {
     visible:foreground&&!blocked&&pending===turnKey(observation)&&observation.playing

@@ -1,3 +1,4 @@
+import { focusCaptureElement } from './panelPlatform';
 import {captureCapitalStatus} from './capitalStatus';
 import {useCaptureMapStyle} from './mapStylePreference';
 import {CaptureMapStylePicker} from './CaptureMapStylePicker';
@@ -5,7 +6,7 @@ import {CaptureRulePresets} from './CaptureRulePresets';
 import {CaptureActionSheet,captureActionSheetLayout} from './CaptureActionSheet';
 import {CaptureForcedMarch} from './CaptureForcedMarch';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, findNodeHandle, Platform, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, Switch, TextInput, useWindowDimensions, View } from 'react-native';
 import {
   CAPTURE_AI_BUDGETS,
   CAPTURE_NEW_GAME_MAPS,
@@ -108,7 +109,7 @@ function connectedTargets(state:CaptureState,actorId:string,from:string):string[
 
 export default function CaptureGlobeScreen({store,data,registerSession,multiplayer,onExit}:GameProps){
   const mapStylePreference=useCaptureMapStyle();
-  const immersive=useCaptureLandscape();
+  const immersive=useCaptureLandscape(),narrowOverlays=useWindowDimensions().width<600;
   const fortifyWarning=useCaptureFortifyWarning();
   const saved=readSavedGame(data.sessions,captureGlobeSessionCodec),[remote,setRemote]=useState(false);
   const [networkIntent,setNetworkIntent]=useState<'host'|'join'>('join');
@@ -153,13 +154,13 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
     if(!restoreCardsFocus.current&&!restoreDialogFocus.current)return;
     const target=restoreCardsFocus.current&&!immersive?cardsControl:detailsControl;restoreCardsFocus.current=false;restoreDialogFocus.current=false;
     if(AppState.currentState!=='active')return;
-    const node=findNodeHandle(target.current);if(node!=null)AccessibilityInfo.setAccessibilityFocus(node);
+    focusCaptureElement(target.current);
   },[session.dialog]);
   useEffect(()=>{
     if(mapControlsShown||!restoreMapFocus.current)return;
     restoreMapFocus.current=false;
     if(AppState.currentState!=='active'||current.current.dialog)return;
-    const node=findNodeHandle(mapControlsControl.current);if(node!=null)AccessibilityInfo.setAccessibilityFocus(node);
+    focusCaptureElement(mapControlsControl.current);
   },[mapControlsShown]);
   useEffect(()=>()=>clearWork(),[]);
   const apply=(action:CaptureAction,message='Action accepted')=>{const value=current.current,actor=currentCaptureActor(value.state);if(value!==session||!actor||value.dialog==='handoff')return false;const result=applyCaptureAction(value.state,actor,action,commandContext(`offline_${value.state.turnNumber}_${value.state.rngDraws}`));
@@ -324,13 +325,13 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
       </View>}
     </View>
     {immersive&&!mapControlsShown&&<>
-      <Pressable ref={detailsControl} testID="capture-landscape-hud" accessibilityRole="button" accessibilityLabel="Match details" disabled={!!session.dialog||session.running} onPress={()=>update({...session,dialog:'details'})} style={[landscapeStyles.hud,eligibleFollow&&{maxWidth:'60%'},playerColor&&{backgroundColor:capturePlayerDarkColor(playerColor)+'d9',borderColor:playerColor}]}>
+      <Pressable ref={detailsControl} testID="capture-landscape-hud" accessibilityRole="button" accessibilityLabel="Match details" disabled={!!session.dialog||session.running} onPress={()=>update({...session,dialog:'details'})} style={[landscapeStyles.hud,eligibleFollow&&{maxWidth:'60%'},narrowOverlays&&landscapeStyles.narrowHud,playerColor&&{backgroundColor:capturePlayerDarkColor(playerColor)+'d9',borderColor:playerColor}]}>
         {!concealed&&<CaptureTurnStrip tradeRequired={cards.length>=5} phase={state.phase} reinforcements={state.reinforcements} compact/>}
         <Copy accessibilityLiveRegion="polite" numberOfLines={1} style={landscapeStyles.status}>{status}</Copy>
         {selectedDefinition&&<Copy testID="selection-summary" numberOfLines={1} style={landscapeStyles.status}>{selectionSummary} ›</Copy>}
       </Pressable>
-      <View pointerEvents="box-none" style={[landscapeStyles.menu,{gap:6}]}>{historyControls}<CaptureOverlayButton label="Menu" disabled={session.running||!!session.dialog} onPress={()=>update({...session,dialog:'menu'})}/>{eligibleFollow&&<CaptureFollowButton enabled={activity.followEnabled} status={activity.followStatus} onPress={activity.toggleFollow}/>}</View>
-      {!concealed&&<View pointerEvents="box-none" style={[landscapeStyles.actions,{gap:6}]}>{!session.dialog&&capitalControl}{!session.dialog&&initialSetupControl}{!session.dialog&&commanderPlacementControl}{!session.dialog&&commanderFortifyControl}{!session.dialog&&phaseLabel&&canControl&&<CaptureOverlayButton label={phaseLabel} disabled={!canEndPhase||!!session.dialog} onPress={endPhase}/>}<CaptureOverlayButton label="Turn actions" disabled={!!session.dialog} onPress={()=>update({...session,dialog:'actions'})}/></View>}
+      <View pointerEvents="box-none" style={[landscapeStyles.menu,{gap:6},narrowOverlays&&landscapeStyles.narrowMenu]}>{historyControls}<CaptureOverlayButton label="Menu" disabled={session.running||!!session.dialog} onPress={()=>update({...session,dialog:'menu'})}/>{eligibleFollow&&<CaptureFollowButton enabled={activity.followEnabled} status={activity.followStatus} onPress={activity.toggleFollow}/>}</View>
+      {!concealed&&<View pointerEvents="box-none" style={[landscapeStyles.actions,{gap:6},narrowOverlays&&landscapeStyles.narrowActions]}>{!session.dialog&&capitalControl}{!session.dialog&&initialSetupControl}{!session.dialog&&commanderPlacementControl}{!session.dialog&&commanderFortifyControl}{!session.dialog&&phaseLabel&&canControl&&<CaptureOverlayButton label={phaseLabel} disabled={!canEndPhase||!!session.dialog} onPress={endPhase}/>}<CaptureOverlayButton label="Turn actions" disabled={!!session.dialog} onPress={()=>update({...session,dialog:'actions'})}/></View>}
       {session.error&&<Copy accessibilityRole="alert" accessibilityLiveRegion="assertive" numberOfLines={2} style={landscapeStyles.notice}>{session.error}</Copy>}
     </>}
     </View>

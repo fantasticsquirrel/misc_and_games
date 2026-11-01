@@ -9,7 +9,8 @@ async function closeCaptureReadingControls(page){
   }
 }
 async function dismissCaptureTurnNotice(page){
-  const notice=button(page,"Let's play");if(await visible(notice))await notice.click();
+  if(!await visible(page.getByRole('heading',{name:'Your turn',exact:true})))return;
+  const notice=button(page,'Okay');if(await visible(notice))await notice.click();
 }
 async function showCaptureActions(page){
   await dismissCaptureTurnNotice(page);

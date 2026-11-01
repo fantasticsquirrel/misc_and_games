@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppState, Text } from 'react-native';
+import { AppState, Platform, Text } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { captureTurnBecameYours, preserveCaptureReadingPanel, useCaptureTurnNotice, type CaptureTurnObservation } from './turnNotice';
 import { CaptureTurnNotice } from './CaptureTurnNotice';
@@ -29,6 +29,12 @@ function Harness({value=observation,blocked=false}:{value?:CaptureTurnObservatio
   return notice.visible?<CaptureTurnNotice playerNumber={1} color="#9c4639" detail="Your turn · Cards" onClose={notice.dismiss}/>:<Text>Reading map</Text>;
 }
 
+// Isolate hook lifecycle subscriptions from the dialog's own accessibility listeners.
+function LifecycleHarness({value=observation}:{value?:CaptureTurnObservation}) {
+  const notice=useCaptureTurnNotice(value);
+  return notice.visible?<Text accessibilityRole="header">Your turn</Text>:<Text>Reading map</Text>;
+}
+
 test('queues a turn notice behind cards, dismisses explicitly, and never repeats same turn',()=>{
   AppState.currentState='active';const view=render(<Harness value={mine}/>);
   expect(view.queryByText('Your turn')).toBeNull();
@@ -39,14 +45,34 @@ test('queues a turn notice behind cards, dismisses explicitly, and never repeats
   expect(view.queryByText('Your turn')).toBeNull();
 });
 
-test('no foreground stealing: background/blur hide notices, expired turns discard them',()=>{
-  AppState.currentState='active';const events:Record<string,(state?:any)=>void>={};
-  jest.spyOn(AppState,'addEventListener').mockImplementation((event,listener)=>{events[event]=listener;return{remove:()=>{}};});
-  const view=render(<Harness/>);act(()=>events.blur!());view.rerender(<Harness value={mine}/>);
+test('Android background/blur hide notices, expired turns discard them, and all listeners are removed',()=>{
+  jest.replaceProperty(Platform,'OS','android');
+  AppState.currentState='active';const events:Record<string,(state?:any)=>void>={},removals:jest.Mock[]=[];
+  jest.spyOn(AppState,'addEventListener').mockImplementation((event,listener)=>{events[event]=listener;const remove=jest.fn();removals.push(remove);return{remove};});
+  const view=render(<LifecycleHarness/>);act(()=>events.blur!());view.rerender(<LifecycleHarness value={mine}/>);
   expect(view.queryByText('Your turn')).toBeNull();act(()=>events.focus!());expect(view.getByRole('header',{name:'Your turn'})).toBeTruthy();
   act(()=>events.change!('background'));expect(view.queryByText('Your turn')).toBeNull();
-  view.rerender(<Harness value={{...observation,turnNumber:4}}/>);act(()=>events.change!('active'));
+  view.rerender(<LifecycleHarness value={{...observation,turnNumber:4}}/>);act(()=>events.change!('active'));
   expect(view.queryByText('Your turn')).toBeNull();
+  expect(Object.keys(events).sort()).toEqual(['blur','change','focus']);
+  view.unmount();expect(removals).toHaveLength(3);for(const remove of removals)expect(remove).toHaveBeenCalledTimes(1);
+});
+
+test.each(['web','ios'] as const)('%s uses change only, keeps pending turns behind background, and cleans up on viewer removal',platform=>{
+  jest.replaceProperty(Platform,'OS',platform);AppState.currentState='active';
+  let change:((state:any)=>void)|undefined;const remove=jest.fn();
+  const subscribe=jest.spyOn(AppState,'addEventListener').mockImplementation((event,listener)=>{
+    if(event!=='change')throw new Error(`Unsupported AppState event: ${event}`);
+    change=listener;return{remove};
+  });
+  const view=render(<LifecycleHarness/>);
+  act(()=>change!('background'));view.rerender(<LifecycleHarness value={mine}/>);
+  expect(view.queryByText('Your turn')).toBeNull();
+  act(()=>change!('active'));expect(view.getByRole('header',{name:'Your turn'})).toBeTruthy();
+  expect(subscribe).toHaveBeenCalledTimes(1);expect(subscribe.mock.calls[0]![0]).toBe('change');
+  view.rerender(<LifecycleHarness value={{...mine,viewerActorId:null}}/>);
+  expect(remove).toHaveBeenCalledTimes(1);expect(view.queryByText('Your turn')).toBeNull();
+  view.unmount();expect(remove).toHaveBeenCalledTimes(1);
 });
 
 test('changing viewer or match discards queued notice instead of revealing the previous player',()=>{

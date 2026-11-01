@@ -1,4 +1,5 @@
 import React from 'react';
+import {captureUsesOverlayLayout} from '../games/capture-globe/landscape';
 import {act,cleanup,fireEvent,render} from '@testing-library/react-native';
 import {captureGlobeGameModule,createCaptureGame,getCaptureMap,type CaptureState} from '@little-game-hub/game-capture-globe';
 import type {Json,LanMultiplayerClient,MatchView} from '@little-game-hub/multiplayer-client';
@@ -97,7 +98,7 @@ test.each([[390,844],[844,390]])('LAN Turn preferences entry is separate from He
   const dimensions=jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width,height,scale:1,fontScale:1});
   try{
     const {match}=fixture(),view=render(screen(match));
-    if(width>height)fireEvent.press(view.getByRole('button',{name:'Menu'}));
+    if(captureUsesOverlayLayout(width,height))fireEvent.press(view.getByRole('button',{name:'Menu'}));
     fireEvent.press(view.getByRole('button',{name:'Turn preferences'}));
     expect(view.getByRole('header',{name:'Turn preferences'})).toBeTruthy();
     expect(view.getByTestId('capture-turn-alert-settings')).toBeTruthy();

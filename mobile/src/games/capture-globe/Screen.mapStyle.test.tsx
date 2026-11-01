@@ -1,4 +1,5 @@
 import React from 'react';
+import {captureUsesOverlayLayout} from './landscape';
 import {AppState,Platform} from 'react-native';
 import {act,cleanup,fireEvent,render} from '@testing-library/react-native';
 import {createStore,emptyData} from '../../storage/store';
@@ -20,7 +21,7 @@ test.each([[390,844],[844,390]])('offline map style switches only presentation a
   const before=view.UNSAFE_getByType(GlobeMap).props;
   const initialTerritories=JSON.stringify(before.territories);
   expect(before.mapStyle).toBe('classic');
-  if(width>height)fireEvent.press(view.getByRole('button',{name:'Menu'}));
+  if(captureUsesOverlayLayout(width,height))fireEvent.press(view.getByRole('button',{name:'Menu'}));
   fireEvent.press(view.getByRole('button',{name:'Map style'}));
   expect(view.getByRole('header',{name:'Map style'})).toBeTruthy();
   expect(view.getAllByRole('radio')).toHaveLength(3);
@@ -33,7 +34,7 @@ test.each([[390,844],[844,390]])('offline map style switches only presentation a
   }
   fireEvent.press(view.getByRole('button',{name:'Close'}));
   expect(view.queryByRole('header',{name:'Map style'})).toBeNull();
-  if(width>height)fireEvent.press(view.getByRole('button',{name:'Menu'}));
+  if(captureUsesOverlayLayout(width,height))fireEvent.press(view.getByRole('button',{name:'Menu'}));
   fireEvent.press(view.getByRole('button',{name:'Map style'}));
   expect(view.getByRole('radio',{name:'Classic map style'}).props.accessibilityState.checked).toBe(true);
 });

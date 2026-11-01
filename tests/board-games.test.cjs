@@ -35,8 +35,11 @@ test('Capture browser journey measures distinct contacts, bounded transforms, an
   assert.equal(source.match(/newCDPSession/g)?.length,1,'one CDP session owns every touch event in the smoke');
   assert.match(source,/finally\{await cdp\.detach\(\);\}/,'the smoke always detaches its retained CDP session');
   assert.match(source,/elementFromPoint/,'coordinate selection rejects territory targets hidden by overlapping peers');
-  assert.match(source,/territory&&\[\.\.\.territory\.children\]\.some\(child=>\{const style=getComputedStyle\(child\);return parseFloat\(style\.borderTopWidth\)>0&&style\.borderTopColor==='rgb\(255, 243, 196\)'/,'the touch must visibly select its exact territory');
-  assert.match(source,/deploy instanceof HTMLButtonElement&&!deploy\.disabled&&deploy\.getAttribute\('aria-disabled'\)!==\s*'true'/,'the touch must enable the real native bulk-deployment action without requiring aria-disabled="false"');
+  assert.match(source,/capture-selected-marker-halo/,'selection proof uses the actual visible halo independent of map palette');
+  assert.match(source,/assert\.deepEqual\(await visiblySelectedTerritories\(page\),\[ownedHit\.testId\]/,'the touch must visibly select its exact territory');
+  assert.match(source,/beforeTap,'selection does not deploy before confirmation'/,'selection never commits troops');
+  assert.match(source,/deploying>0&&await deployControl\.isEnabled\(\)/,'the amount picker enables an explicit valid confirmation');
+  assert.match(source,/expected:beforeTap\+deploying/,'confirmed deployment adds exactly the chosen troop count');
   assert.doesNotMatch(source,/getAttribute\('aria-selected'\)/,'the web smoke does not wait on native-only accessibilityState forwarding');
   assert.match(source,/Math\.hypot\(panned\.e-pinched\.e,panned\.f-pinched\.f\)>5/,'pan proof requires a real translation change');
   assert.match(source,/pinch release leaves every territory unselected/);assert.match(source,/pan release leaves every territory unselected/);
@@ -57,9 +60,9 @@ test('Capture persistence journey selects without saving, then explicitly confir
   assert.match(journey,/await owned\.press\('Enter'\)/,'selection uses explicit keyboard activation instead of an obscured coordinate');
   assert.doesNotMatch(journey,/force:true/,'selection never forces a click through an overlapping peer');
   assert.match(journey,/assert\.deepEqual\(await session\(\),beforeSelection,'Capture territory selection is UI-only'\)/);
-  assert.match(journey,/await deployAll\.click\(\)/,'the journey confirms Deploy all here');
+  assert.match(journey,/await confirm\.click\(\)/,'the journey explicitly confirms the amount picker');
   assert.match(journey,/state\?\.state\?\.reinforcements===0/,'the journey waits for the confirmed deployment to persist');
-  assert(journey.indexOf("owned.press('Enter')")<journey.indexOf('deployAll.click()'),'selection precedes confirmation');
+  assert(journey.indexOf("owned.press('Enter')")<journey.indexOf('confirm.click()'),'selection precedes confirmation');
 });
 test('both board cards advertise the five-level computer and two-player modes',()=>{
   const registry=text('mobile/src/games/registry.ts');
@@ -126,4 +129,18 @@ test('SVG browser camera normalization preserves zoom and pan for letterboxed ma
    const actual=normalizeCaptureCamera({a,d:a,e:viewportWidth/2+x-mapWidth*a/2,f:viewportHeight/2+y-mapHeight*a/2,viewportWidth,viewportHeight,projectedWidth:mapWidth*a,projectedHeight:mapHeight*a});
    assert(Math.abs(actual.a-zoom)<1e-9);assert(Math.abs(actual.d-zoom)<1e-9);assert(Math.abs(actual.e-x)<1e-9);assert(Math.abs(actual.f-y)<1e-9);
  }
+});
+
+test('Capture browser checks isolate the clock and close their context on startup failure',async()=>{
+  const smoke=require('../qa/capture-globe-smoke.cjs');
+  const saved={cookies:[],origins:[{origin:'http://localhost',localStorage:[{name:'save',value:'preserved'}]}]};
+  const startupFailure=new Error('isolated Capture startup failed');let options;let closed=0;
+  const isolated={newPage:async()=>{throw startupFailure},close:async()=>{closed++;}};
+  const owner={storageState:async()=>saved,browser:()=>({newContext:async value=>{options=value;return isolated;}})};
+  const page={url:()=> 'http://localhost/',viewportSize:()=>({width:1280,height:800}),context:()=>owner,evaluate:async()=>{throw new Error('parent clock was reused');}};
+  await assert.rejects(()=>smoke(page,{name:'landscape'},'/tmp'),error=>error===startupFailure);
+  assert.deepEqual(options,{viewport:{width:1280,height:800},storageState:saved});assert.equal(closed,1);
+  const source=text('qa/capture-globe-smoke.cjs');
+  assert.match(source,/svg\?\.viewBox\.baseVal\.width>200/,'map readiness waits for measured SVG viewport, not just DOM mounting');
+  assert.match(source,/box\.x>=-1&&box\.y>=-1/,'full-size hit-target viewport bounds remain enforced');
 });

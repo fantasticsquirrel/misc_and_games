@@ -1,5 +1,5 @@
 import React from 'react';
-import {BackHandler,Text,StyleSheet} from 'react-native';
+import {BackHandler,Platform,Text,StyleSheet} from 'react-native';
 import {cleanup,fireEvent,render} from '@testing-library/react-native';
 import {CaptureActionSheet,captureActionSheetLayout} from './CaptureActionSheet';
 import {CaptureTurnNotice} from './CaptureTurnNotice';
@@ -18,6 +18,7 @@ test('minimized response keeps a restore control without a backdrop or card cont
  fireEvent.press(view.getByRole('button',{name:'Resume battle response'}));expect(restore).toHaveBeenCalledTimes(1);expect(close).not.toHaveBeenCalled();
 });
 test('hardware back minimizes a mandatory choice instead of continuing or dismissing it',()=>{
+ jest.replaceProperty(Platform,'OS','android');
  let back:undefined|(()=>boolean|null|undefined);jest.spyOn(BackHandler,'addEventListener').mockImplementation((_name,handler)=>{back=handler;return {remove:jest.fn()};});
  const minimize=jest.fn(),close=jest.fn();render(<CaptureActionSheet title="Defend" onClose={close} dismissible={false} onMinimize={minimize}><Text>Pending</Text></CaptureActionSheet>);
  expect(back?.()).toBe(true);expect(minimize).toHaveBeenCalledTimes(1);expect(close).not.toHaveBeenCalled();

@@ -14,7 +14,7 @@ import { CaptureTurnStrip } from '../games/capture-globe/CaptureTurnStrip';
 import { captureTroopPreviews } from '../games/capture-globe/captureActionCues';
 import { CaptureDiceSelector } from '../games/capture-globe/CaptureDice';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import type { Json, LanMultiplayerClient, LifecycleActionType, MatchView, PendingCommand } from '@little-game-hub/multiplayer-client';
 import { CAPTURE_MAX_TROOPS, captureTradeReward, captureTradeSets, getCaptureMap, isCaptureTradeSet, type CaptureActionHint, type CaptureCard, type CaptureTacticalCard, type CaptureMapId, type CaptureTerritoryState } from '@little-game-hub/game-capture-globe';
 import { Board, type BoardCell } from '../components/board-games/Board';
@@ -215,7 +215,7 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave,onExit,on
   const cancelAutomaticDeployment=useAutomaticCaptureDeployment({match,pending,connectivity,client});
   const fortifyWarning=useCaptureFortifyWarning();
   const watching=actor===null&&viewerMembership;
-  const immersive=useCaptureLandscape();
+  const immersive=useCaptureLandscape(),narrowOverlays=useWindowDimensions().width<600;
   const [mapOverlay,setMapOverlay]=useState(false);
   const [moveCommander,setMoveCommander]=useState(false);
   const [historyDetails,setHistoryDetails]=useState<CaptureHistorySelector|null>(null);
@@ -472,13 +472,13 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave,onExit,on
       {compact?<Button label={actor?"Turn actions":"View options"} onPress={()=>setDialog('actions')}/>:actionControls}
     </View>}</View>
     {immersive&&!mapOverlay&&!responseActive&&<>
-      <Pressable onLayout={({nativeEvent:{layout}})=>setNoticeTop(layout.y+layout.height+8)} testID="capture-landscape-hud" accessibilityRole="button" accessibilityLabel="Match details" accessibilityHint="Open territory information, turn guidance and player totals" onPress={()=>setDialog('details')} style={[landscapeStyles.hud,eligibleFollow&&{maxWidth:'60%'},playerColor&&{backgroundColor:capturePlayerDarkColor(playerColor)+'d9',borderColor:playerColor}]}>
+      <Pressable onLayout={({nativeEvent:{layout}})=>setNoticeTop(layout.y+layout.height+8)} testID="capture-landscape-hud" accessibilityRole="button" accessibilityLabel="Match details" accessibilityHint="Open territory information, turn guidance and player totals" onPress={()=>setDialog('details')} style={[landscapeStyles.hud,eligibleFollow&&{maxWidth:'60%'},narrowOverlays&&landscapeStyles.narrowHud,playerColor&&{backgroundColor:capturePlayerDarkColor(playerColor)+'d9',borderColor:playerColor}]}>
         <CaptureTurnStrip tradeRequired={(state.players.find(player=>player.actorId===state.turnActorId)?.cardCount??0)>=5||advertisedActions.some(hint=>hint.type==='trade'&&hint.required)} phase={state.phase} reinforcements={state.reinforcements} compact/>
         <Copy testID="remote-match-status" accessibilityLiveRegion="polite" numberOfLines={1} style={landscapeStyles.status}>{connected?status:'Reconnecting…'}{!actor?' · Read-only':''}</Copy>
         {selectedDefinition&&<Copy testID="remote-selection-summary" numberOfLines={1} style={landscapeStyles.status}>{selectionSummary} ›</Copy>}
       </Pressable>
-      <View pointerEvents="box-none" style={[landscapeStyles.menu,{gap:6}]}>{historyControls}<CaptureOverlayButton label="Menu" onPress={()=>setDialog('menu')}/>{eligibleFollow&&<CaptureFollowButton enabled={activity.followEnabled} status={activity.followStatus} onPress={activity.toggleFollow}/>}</View>
-      <View pointerEvents="box-none" style={[landscapeStyles.actions,{gap:6}]}>{!dialog&&canAct&&state.phase==='fortify'&&selected&&state.territories[selected]?.commander&&<CaptureOverlayButton label={moveCommander?'Commander selected · Move with troops':'Commander not selected · Leave behind'} onPress={()=>setMoveCommander(value=>!value)}/>}{!dialog&&canAct&&(state.phase==='attack'||state.phase==='fortify')&&advertised(state.phase==='attack'?'end-attack':'end-turn')&&<CaptureOverlayButton label={state.phase==='attack'?'Finish attacks':'End turn'} onPress={()=>state.phase==='attack'?send({type:'end-attack'}):requestEndTurn()}/>}<CaptureOverlayButton label={actor?'Turn actions':'View options'} onPress={()=>setDialog('actions')}/></View>
+      <View pointerEvents="box-none" style={[landscapeStyles.menu,{gap:6},narrowOverlays&&landscapeStyles.narrowMenu]}>{historyControls}<CaptureOverlayButton label="Menu" onPress={()=>setDialog('menu')}/>{eligibleFollow&&<CaptureFollowButton enabled={activity.followEnabled} status={activity.followStatus} onPress={activity.toggleFollow}/>}</View>
+      <View pointerEvents="box-none" style={[landscapeStyles.actions,{gap:6},narrowOverlays&&landscapeStyles.narrowActions]}>{!dialog&&canAct&&state.phase==='fortify'&&selected&&state.territories[selected]?.commander&&<CaptureOverlayButton label={moveCommander?'Commander selected · Move with troops':'Commander not selected · Leave behind'} onPress={()=>setMoveCommander(value=>!value)}/>}{!dialog&&canAct&&(state.phase==='attack'||state.phase==='fortify')&&advertised(state.phase==='attack'?'end-attack':'end-turn')&&<CaptureOverlayButton label={state.phase==='attack'?'Finish attacks':'End turn'} onPress={()=>state.phase==='attack'?send({type:'end-attack'}):requestEndTurn()}/>}<CaptureOverlayButton label={actor?'Turn actions':'View options'} onPress={()=>setDialog('actions')}/></View>
 
     </>}
     </View>

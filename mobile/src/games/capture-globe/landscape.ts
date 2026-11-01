@@ -1,9 +1,15 @@
 import { StyleSheet, useWindowDimensions } from 'react-native';
 
-/** Keep the same breakpoint in the app shell and both local/LAN game screens. */
+/** Portrait phones cannot fit the inline header/actions and retain usable map
+ * height. Share the map-first choice across the app shell and local/LAN screens;
+ * portrait tablets retain their inline panels. The historical hook name remains
+ * for callers, but overlay layout is not orientation-only. */
+export function captureUsesOverlayLayout(width:number,height:number) {
+  return width < 600 || width >= 480 && width > height;
+}
 export function useCaptureLandscape() {
   const { width, height } = useWindowDimensions();
-  return width >= 480 && width > height;
+  return captureUsesOverlayLayout(width,height);
 }
 
 export const captureLandscapeStyles = StyleSheet.create({
@@ -12,6 +18,9 @@ export const captureLandscapeStyles = StyleSheet.create({
   hud: { position: 'absolute', top: 8, left: 8, zIndex: 2, maxWidth: '68%', minHeight: 48,
     paddingVertical: 7, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1,
     borderColor: '#ded9bb66', backgroundColor: '#112b2bD9', justifyContent: 'center' },
+  narrowHud: { maxWidth: '44%' },
+  narrowMenu: { maxWidth: '48%' },
+  narrowActions: { maxWidth: '48%' },
   title: { fontSize: 14, lineHeight: 18, fontWeight: '900', color: '#fff9e8' },
   status: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: '#e0e8dd' },
   menu: { position: 'absolute', top: 8, right: 8, zIndex: 2 },

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { AccessibilityInfo, AppState, BackHandler, findNodeHandle, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {captureWebFocusRestorer,focusCaptureElement,subscribeCapturePanelBack} from './panelPlatform';
 import {DialogCloseButton} from '../../components/board-games/DialogCloseButton';
 import { Button, colors, styles as uiStyles } from '../../components/ui';
 
@@ -8,15 +9,15 @@ export function CaptureInWindowDialog({title,onClose,onBack,children,closeLabel=
   title:string;onClose:()=>void;onBack?:()=>void;children:React.ReactNode;closeLabel?:string;hideCloseButton?:boolean;dismissible?:boolean;compact?:boolean;closeIcon?:boolean;
 }) {
   const current=useRef({onClose,onBack,dismissible});current.current={onClose,onBack,dismissible};
-  const heading=useRef<Text|null>(null),focused=useRef(false);
+  const heading=useRef<Text|null>(null),focused=useRef(false),panelRoot=useRef<View|null>(null);
   const focusHeading=()=>{
     if(focused.current||AppState.currentState!=='active')return;
-    const node=findNodeHandle(heading.current);
-    if(node!=null){focused.current=true;AccessibilityInfo.setAccessibilityFocus(node);}
+    if(focusCaptureElement(heading.current))focused.current=true;
   };
   useEffect(()=>{
     let live=true;
-    const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{
+    const restoreFocus=captureWebFocusRestorer(panelRoot.current);
+    const unsubscribe=subscribeCapturePanelBack(()=>{
       if(!live)return false;
       if(current.current.dismissible)(current.current.onBack??current.current.onClose)();
       return true;
@@ -24,9 +25,9 @@ export function CaptureInWindowDialog({title,onClose,onBack,children,closeLabel=
     // A concealed panel may lay out while inactive. Foreground may focus its
     // heading, but never closes the panel, reveals a hand, or resumes work.
     const foreground=AppState.addEventListener('change',state=>{if(live&&state==='active')focusHeading();});
-    return()=>{live=false;subscription.remove();foreground.remove();};
+    return()=>{live=false;unsubscribe();foreground.remove();restoreFocus();};
   },[]);
-  return <View testID="capture-private-overlay" style={[styles.overlay,compact&&{padding:6}]}>
+  return <View ref={panelRoot} testID="capture-private-overlay" style={[styles.overlay,compact&&{padding:6}]}>
     <View testID="capture-private-dialog" accessibilityViewIsModal onAccessibilityEscape={()=>{if(dismissible)onClose();}} style={styles.dialog}>
       <View testID="capture-dialog-header" style={[styles.header,compact&&{paddingLeft:8}]}>
         <Text ref={heading} testID="capture-private-heading" accessibilityRole="header" onLayout={focusHeading} style={[uiStyles.copy,styles.heading,compact&&{fontSize:18,lineHeight:24}]}>{title}</Text>

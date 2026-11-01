@@ -14,7 +14,7 @@ module.exports=async function boardAiSmoke(page,viewport,output,gameFits){
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
   page.on('response',r=>{if(r.status()>=400)errors.push(`HTTP ${r.status()} ${r.url()}`);});
-  await page.goto(url);await page.getByRole('button',{name:'Play Chess',exact:true}).waitFor();
+  await page.goto(url);await page.getByRole('button',{name:'Continue Chess',exact:true}).waitFor();
   const button=name=>page.getByRole('button',{name,exact:true});
   const radio=name=>page.getByRole('radio',{name,exact:true});
   const status=()=>page.getByTestId('board-game-status').innerText();
@@ -31,12 +31,12 @@ module.exports=async function boardAiSmoke(page,viewport,output,gameFits){
       ['chess','Chess','White','Black','d2','d3','e7','e5'],
       ['checkers','Checkers','Black','Red','c3','d4','b6','a5'],
     ]){
-      await button(`Play ${title}`).click();
-      await button('New game').click();await radio('Two players').click();await button('Start new game').click();
+      await button(`Continue ${title}`).click();
+      await button('New game').click();await button('Play locally').click();await radio('Two players').click();await button('Start new game').click();
       await page.getByTestId('board-game-dialog').waitFor({state:'hidden'});
       const opening=await labels(game);
       for(const [index,level] of levels.entries())for(const human of [first,second]){
-        await button('New game').click();await radio('Play computer').click();await radio(level).click();await radio(`Play ${human}`).click();
+        await button('New game').click();await button('Play locally').click();await radio('Play computer').click();await radio(level).click();await radio(`Play ${human}`).click();
         assert.equal(await radio(level).getAttribute('aria-checked'),'true');
         assert.equal(await radio(`Play ${human}`).getAttribute('aria-checked'),'true');
         for(const control of [radio(level),radio(`Play ${human}`),button('Start new game'),button('Cancel')]){
@@ -75,13 +75,13 @@ module.exports=async function boardAiSmoke(page,viewport,output,gameFits){
         fs.writeFileSync(path.join(output,`board-ai-${viewport.name}.json`),JSON.stringify(results,null,2));
       }
       const savedAi=await labels(game);
-      await button('All games').click();await button(`Play ${title}`).click();
+      await button('All games').click();await button(`Continue ${title}`).click();
       assert.deepEqual(await labels(game),savedAi,'leaving an AI board saves the position');
       assert.match(await status(),/Computer.*Expert/,'AI opponent and level survive exit');
       // Start an Expert reply, then cancel via confirmed New game while it owns input.
-      await button('New game').click();await radio('Play computer').click();await radio(levels[4]).click();await radio(`Play ${first}`).click();await button('Start new game').click();
+      await button('New game').click();await button('Play locally').click();await radio('Play computer').click();await radio(levels[4]).click();await radio(`Play ${first}`).click();await button('Start new game').click();
       await page.getByTestId('board-game-dialog').waitFor({state:'hidden'});
-      await button('New game').click();await radio('Two players').click();await button('Cancel').click();
+      await button('New game').click();await button('Play locally').click();await radio('Two players').click();await button('Cancel').click();
       await page.getByTestId('board-game-dialog').waitFor({state:'hidden'});
       assert.deepEqual(await labels(game),opening,'cancelled setup keeps the human-turn position');
       assert.match(await status(),new RegExp(`${first} to move.*Computer.*Expert`));
@@ -93,13 +93,13 @@ module.exports=async function boardAiSmoke(page,viewport,output,gameFits){
       assert.equal(await square(game,otherFrom).isDisabled(),true);
       assert.equal(await button('Undo').count(),0,'no undo during computer thinking');
       await page.screenshot({path:path.join(output,`${game}-ai-thinking-${viewport.name}.png`)});
-      await button('New game').click();await radio('Two players').click();await button('Start new game').click();
+      await button('New game').click();await button('Play locally').click();await radio('Two players').click();await button('Start new game').click();
       await page.getByTestId('board-game-dialog').waitFor({state:'hidden'});
       await page.waitForTimeout(250);assert.deepEqual(await labels(game),opening,'cancelled search cannot change the new match');
       await move(game,from,to);
       assert.match(await status(),new RegExp(`${second} to move`));assert.doesNotMatch(await status(),/Computer/);
       const savedHuman=await labels(game);
-      await button('All games').click();await button(`Play ${title}`).click();
+      await button('All games').click();await button(`Continue ${title}`).click();
       assert.deepEqual(await labels(game),savedHuman,'leaving a progressed board preserves the session');
       assert.doesNotMatch(await status(),/Computer/,'pass-and-play setup survives exit');await button('All games').click();
     }

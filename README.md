@@ -70,6 +70,7 @@ The tablet smoke runner starts its own local preview server. If one is already r
 - [Chess and Checkers plan and verification tracker](docs/plans/2026-09-22-chess-and-checkers.md)
 - [Capture the Globe plan and verification tracker](docs/plans/capture-the-globe.md)
 - [Board-game design and development guide](docs/board-game-design-guide.md) — UI, rendering, architecture, hosting and the new-game checklist.
+- [Unstable Space rules and design record](docs/unstable-space/README.md) — current rules, approved repair costs, update guidance and remaining gaps; design-stage, not an implemented game.
 - [Adding a game](docs/adding-a-game.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 - [Android build and verification](docs/android-build.md)
@@ -151,3 +152,4 @@ Android uses a short locally synthesized tone respecting silent mode and the sta
 `VIBRATE` permission; no microphone, storage, notification or audio-download permission
 is added. Browser sound requires a user gesture; unsupported sound is visibly disabled
 (including iOS without a native sound implementation). These are not background alerts.
+

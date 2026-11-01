@@ -156,7 +156,7 @@ module.exports = async function polygonPanicSmoke(page, viewport, output) {
     assert.equal(Number(await page.getByTestId('best').innerText()),90,'Campaign uses its own best');
     await page.screenshot({ path: path.join(output, 'polygon-panic-campaign-best-landscape.png') });
     await page.reload();
-    await page.getByRole('button', { name: 'Play Polygon Panic', exact: true }).click();
+    await page.getByRole('button', { name: 'Continue Polygon Panic', exact: true }).click();
     screen = page.getByTestId('polygon-panic-screen');
     await page.getByRole('button',{name:'Restart run',exact:true}).click();
     await page.getByRole('button',{name:'Start fresh run',exact:true}).click();
@@ -228,10 +228,10 @@ module.exports = async function polygonPanicSmoke(page, viewport, output) {
   await page.getByRole('heading', { name: 'Paused', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Exit to library', exact: true }).click();
   await page.getByRole('button', { name: 'Exit to library', exact: true }).click();
-  await page.getByRole('button', { name: 'Play Polygon Panic', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Continue Polygon Panic', exact: true }).waitFor();
 
   await page.reload();
-  await page.getByRole('button', { name: 'Play Polygon Panic', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue Polygon Panic', exact: true }).click();
   assert((await page.getByTestId('polygon-panic-move-stick').boundingBox()).x > (await page.getByTestId('polygon-panic-aim-stick').boundingBox()).x,
     'stick layout persists across reload');
   const savedBeforeReset = await page.evaluate(() => JSON.parse(localStorage.getItem('little-game-hub:v1')));
@@ -256,6 +256,6 @@ module.exports = async function polygonPanicSmoke(page, viewport, output) {
   const savedAfterReset = await page.evaluate(() => JSON.parse(localStorage.getItem('little-game-hub:v1')));
   assert.deepEqual(savedAfterReset.kaleidriftCampaign,{credits:0,highestUnlocked:1,unlockedAttacks:['pulse'],equippedAttack:'pulse',techRanks:{}});
   for(const field of ['best','progress2048','kaleidrift']) assert.deepEqual(savedAfterReset[field],savedBeforeReset[field],`${field} survives Campaign reset`);
-  await page.getByRole('button', {name:'Play Polygon Panic',exact:true}).click();
+  await page.getByRole('button', {name:'Continue Polygon Panic',exact:true}).click();
   return { immersive: true, dualTouch: true, pauseJourney: true, settingsPersist: true, additiveUpgrades:true, campaignResetPersists:true, modeBests:true };
 };

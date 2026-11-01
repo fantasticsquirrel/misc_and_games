@@ -65,7 +65,7 @@ module.exports = async function breakoutSmoke(page, viewport, output, gameFits) 
   await page.waitForFunction(expected=>JSON.parse(localStorage.getItem('little-game-hub:v1')).best.breakout===expected,score);
   await page.getByRole('button',{name:'All games',exact:true}).click();
   await page.reload();
-  await page.getByRole('button',{name:'Play Breakout',exact:true}).click();
+  await page.getByRole('button',{name:'Continue Breakout',exact:true}).click();
   assert.equal(Number(await page.getByTestId('best').innerText()),score,'best survives reload');
   assert.equal(Number(await page.getByTestId('score').innerText()),score,'current run survives reload');
   await page.getByRole('button',{name:'Resume',exact:true}).waitFor();

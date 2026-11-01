@@ -1,5 +1,7 @@
 """Explicit privileged DISPOSABLE production-function harness (not host proof).
-Requires --legacy-bundle from the independently pinned .deb, never executes its JS.
+Requires --legacy-bundle from the independently pinned .deb and --repair-install
+from the independently pinned six-migration repair commit; never executes legacy JS.
+Historical successful repairs and current seven-migration refusals are separate.
 External seams: distro, network, NSS, systemctl, PostgreSQL, incoming Node checker.
 Actual production guards, pinned tree, filesystem, snapshot/journal, and transaction
 run with TEST_MODE=0. No real systemctl, account, data or listener actions occur.
@@ -17,6 +19,9 @@ import unittest
 SOURCE = Path(__file__).resolve().parents[1] / 'Install'
 ACK = 'I_ACKNOWLEDGE_REPAIR_ON_ORIGINAL_HOST_PRESERVING_EXISTING_DATA_AND_IDENTITIES'
 LEGACY = Path(os.environ.get('LGH_TEST_LEGACY_BUNDLE', '/must-supply-explicit-legacy-bundle'))
+REPAIR_SOURCE = Path(os.environ.get('LGH_TEST_REPAIR_INSTALL', '/must-supply-reviewed-repair-Install'))
+REPAIR_SOURCE_SHA256 = '95b5e5c8f5f2016d93fbe28e4e71349cc61d093d3a1283ca71915f54505d3ee1'
+# Reviewed six-migration repair: commit 42ed14c2e89e509706c8ba4313538c65ddc8b42f.
 PRIVILEGED_TMPDIR = os.environ.get('LGH_TEST_PRIVILEGED_TMPDIR', tempfile.gettempdir())
 
 
@@ -24,7 +29,15 @@ def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-class RepairProductionTransaction(unittest.TestCase):
+class RepairTransactionFixture:
+    def install_source(self):
+        self.assertEqual(sha(REPAIR_SOURCE), REPAIR_SOURCE_SHA256,
+                         'historical repair Install must match the reviewed commit')
+        return REPAIR_SOURCE
+
+    def configure_incoming(self, release):
+        pass
+
     def setUp(self):
         self.assertEqual(os.geteuid(), 0, 'explicit privileged fixture runner only')
         self.temp = tempfile.TemporaryDirectory(prefix='lgh-repair-core-', dir=PRIVILEGED_TMPDIR)
@@ -41,12 +54,14 @@ class RepairProductionTransaction(unittest.TestCase):
         (self.old.parent.parent / 'current').symlink_to('releases/' + self.old.name)
         self.incoming = self.root / 'incoming'
         shutil.copytree(LEGACY, self.incoming)
-        shutil.copy2(SOURCE, self.incoming / 'Install')
+        install_source = self.install_source()
+        shutil.copy2(install_source, self.incoming / 'Install')
         (self.incoming / 'payload/runtime/desktop').mkdir(exist_ok=True)
         shutil.copy2(SOURCE.parent / 'repair-recovery.py', self.incoming / 'payload/runtime/desktop/repair-recovery.py')
         release = json.loads((self.incoming / 'payload/release.json').read_text())
         release['releaseId'] = '0.1.14-0123456789abcdef'
-        release['sourceRevision'] = 'e325978622d6aa2910d389b3186b4dfbc85b6891'
+        release['sourceRevision'] = '42ed14c2e89e509706c8ba4313538c65ddc8b42f'
+        self.configure_incoming(release)
         (self.incoming / 'payload/release.json').write_text(json.dumps(release))
         # Deliberate incoming-validator subprocess seam, not a schema/TLS/DB proof.
         cli = self.incoming / 'payload/runtime/server/dist/src/repair-check-cli.js'
@@ -84,7 +99,7 @@ class RepairProductionTransaction(unittest.TestCase):
         self.state = self.data / 'installer-state.json'
         # Strip ONLY top-level dispatch and root prefix initialization; all
         # implementation functions, constants and production TEST_MODE remain.
-        source = SOURCE.read_text().split('\ntrap installer_exit EXIT')[0]
+        source = install_source.read_text().split('\ntrap installer_exit EXIT')[0]
         source = source.replace("ROOT_PREFIX=''", 'ROOT_PREFIX=$FIXTURE_ROOT', 1)
         self.harness = self.root / 'harness'
         self.harness.write_text(source + '\n' + self.seams())
@@ -174,6 +189,10 @@ certificate_pin() { echo 'sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='; 
         self.assertEqual(self.identities(), self.baseline)
         self.assertEqual((self.backups/'prior-backup').read_text(), 'must retain\n')
         self.assertEqual((self.pg/'rows-sessions-receipts').read_text(), 'populated predecessor sentinel, not a real DB\n')
+
+
+class RepairProductionTransaction(RepairTransactionFixture, unittest.TestCase):
+    """Positive/fault transactions of the reviewed six-migration repair package."""
 
     def test_bundle_requires_incoming_repair_validator(self):
         checker = self.incoming/'payload/runtime/server/dist/src/repair-check-cli.js'
@@ -341,6 +360,67 @@ repair_snapshot() { fixture_repair_snapshot "$@"; kill -TERM $$; }''',
         self.assert_preserved()
 
 
+class CurrentRepairRefusal(RepairTransactionFixture, unittest.TestCase):
+    """The current package must reject the pinned historical layout, without writes."""
+    def install_source(self):
+        return SOURCE
+
+    def configure_incoming(self, release):
+        runtime = self.incoming/'payload/runtime'
+        migrations = ['001_phase_b.sql', '002_match_lifecycle.sql',
+                      '003_operations_readiness.sql', '004_capture_globe.sql',
+                      '005_multiplayer_consent.sql', '006_viewer_membership.sql',
+                      '007_pairing_requests.sql']
+        release['schemaMigrations'] = migrations
+        (runtime/'schema-migrations.json').write_text(json.dumps(migrations))
+        shutil.copy2(SOURCE.parents[2]/'server/migrations/007_pairing_requests.sql',
+                     runtime/'server/migrations/007_pairing_requests.sql')
+        # The harness never executes these incoming administrative entry points.
+        for name in ['pairing-requests-cli.js', 'device-status-cli.js', 'device-status.js']:
+            (runtime/'server/dist/src'/name).write_text('// disposable current-package fixture\n')
+
+    def fingerprint(self):
+        return {str(p.relative_to(self.root)): (p.lstat().st_mode, p.lstat().st_uid,
+                p.lstat().st_gid, p.lstat().st_mtime_ns,
+                os.readlink(p) if p.is_symlink() else sha(p) if p.is_file() else None)
+                for p in self.root.rglob('*')}
+
+    def test_current_bundle_refuses_six_migration_repair_without_mutation(self):
+        result = self.run_script('validate_bundle')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        before = self.fingerprint()
+        result = self.run_script('preview_command')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('repair requires exactly the original six migrations', result.stderr)
+        self.assertEqual(self.fingerprint(), before)
+        self.assertFalse(self.state.exists())
+        self.assertFalse((self.root/'actions').exists())
+        self.assert_preserved()
+
+    def test_current_repair_command_refuses_before_context_check_or_mutation(self):
+        result = self.run_script('validate_bundle')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        before = self.fingerprint()
+        result = self.repair({})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('repair requires exactly the original six migrations', result.stderr)
+        self.assertNotIn('reviewed deployment context changed', result.stderr)
+        self.assertEqual(self.fingerprint(), before)
+        self.assertFalse(self.state.exists())
+        self.assertFalse((self.root/'actions').exists())
+        self.assert_preserved()
+
+    def test_rehashed_six_migration_incoming_is_not_a_current_bundle(self):
+        ledger = self.incoming/'payload/runtime/schema-migrations.json'
+        ledger.write_text(json.dumps(json.loads(ledger.read_text())[:-1]))
+        self.rehash_bundle()
+        before = self.fingerprint()
+        result = self.run_script('validate_bundle')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('bundle migration ledger is not the reviewed production ledger', result.stderr)
+        self.assertEqual(self.fingerprint(), before)
+
+
 class RepairPublicationAndRecovery(unittest.TestCase):
     """Real filesystem/journal/state algorithms, isolated from real services."""
     def setUp(self):
@@ -476,6 +556,8 @@ repair_prove_offline() { [[ ${UNCERTAIN_OFFLINE:-0} != 1 ]]; }
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--legacy-bundle', required=True, type=Path)
+    parser.add_argument('--repair-install', type=Path, default=REPAIR_SOURCE)
     args, rest = parser.parse_known_args()
     LEGACY = args.legacy_bundle
+    REPAIR_SOURCE = args.repair_install
     unittest.main(argv=[__file__, *rest])

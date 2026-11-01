@@ -12,7 +12,7 @@ import {
   type MatchView, type ServerConnection, type StoredCredentials, type TransportResponse,
 } from '@little-game-hub/multiplayer-client';
 import { createProductionRegistry, LobbyService, LoopbackTlsTransport, MatchCoordinator } from '../src/index.js';
-import { createServices, httpsJson, resetDatabase, tlsMaterial, type Services } from './helpers.js';
+import { createServices, httpsJson, pair, resetDatabase, tlsMaterial, type Services } from './helpers.js';
 
 const PIN = `sha256/${'A'.repeat(43)}=`;
 const SERVER_ID = `lgh_${'B'.repeat(43)}`;
@@ -101,7 +101,7 @@ test('client generation guards delayed vault work and stale server callbacks', a
   release();await old;
   assert.equal(client.getSnapshot().server?.serverName,'Server 8444');
   assert.equal(client.getSnapshot().identity?.playerId,'44444444-4444-4444-8444-444444444444');
-  assert.equal(saves.length,1);assert.match(saves[0]!,/127\.0\.0\.1:8444/);
+  assert.deepEqual(saves,[`server-v2|lgh_${'E'.repeat(43)}|${PIN}`], 'only the new verified server identity may receive credentials');
   assert.equal(transports[0]!.cancelled,1);
 });
 
@@ -266,6 +266,56 @@ class HttpsClientTransport implements RequestTransport {
   }
   cancelAll(){}
 }
+
+test('room projection locks its snapshot before reading members and seats', {timeout:10_000}, async()=>{
+  const registry=createProductionRegistry();
+  const lobby=new LobbyService(services.pool,services.identities,registry,services.identities.hasher);
+  const host=await pair(services,'Snapshot host'), guest=await pair(services,'Snapshot guest');
+  const created=await lobby.createRoom(host.sessionToken,'chess.casual.v1',{});
+  await lobby.joinRoom(guest.sessionToken,created.roomCode);
+  let membersRead!:()=>void, continueRead!:()=>void;
+  const reachedMembers=new Promise<void>(resolve=>{membersRead=resolve;});
+  const resume=new Promise<void>(resolve=>{continueRead=resolve;});
+  const pausedPool=new Proxy(services.pool, {get(target,key){
+    if(key==='connect')return async()=>{
+      const client=await target.connect();
+      return new Proxy(client,{get(connection,property){
+        if(property==='query')return async(sql:string,values?:unknown[])=>{
+          const result=await connection.query(sql,values);
+          if(sql.includes('SELECT m.player_id, p.display_name, m.role, m.ready')){membersRead();await resume;}
+          return result;
+        };
+        const value=Reflect.get(connection,property,connection);
+        return typeof value==='function'?value.bind(connection):value;
+      }});
+    };
+    const value=Reflect.get(target,key,target);
+    return typeof value==='function'?value.bind(target):value;
+  }});
+  const reader=new LobbyService(pausedPool,services.identities,registry,services.identities.hasher);
+  const reading=reader.getRoom(host.sessionToken,created.room.id);
+  const competing=await services.pool.connect();
+  try{
+    await Promise.race([reachedMembers,reading.then(()=>{throw new Error('projection completed before the members-read barrier');})]);
+    // A deterministic NOWAIT probe, not a scheduler/timing assertion: all real
+    // seat/readiness mutations acquire this same conflicting room-row lock.
+    await competing.query('BEGIN');
+    await assert.rejects(competing.query('SELECT id FROM rooms WHERE id=$1 FOR UPDATE NOWAIT',[created.room.id]),{code:'55P03'});
+    await competing.query('ROLLBACK');
+    const claiming=lobby.claimSeat(guest.sessionToken,created.room.id,1);
+    continueRead();
+    const [before,after]=await Promise.all([reading,claiming]);
+    assert.equal(before.members.find(member=>member.playerId===guest.playerId)?.seatIndex,null);
+    assert.deepEqual(before.seats,[]);
+    assert.equal(after.members.find(member=>member.playerId===guest.playerId)?.seatIndex,1);
+    assert.equal(after.seats[0]?.playerId,guest.playerId);
+  } finally {
+    continueRead();
+    await reading.catch(()=>{});
+    await competing.query('ROLLBACK');
+    competing.release();
+  }
+});
 
 test('two app clients use real loopback TLS and disposable PostgreSQL for rooms, moves, lost ACK, polling, and session resume', {timeout:30_000}, async()=>{
   const tls=await tlsMaterial(),registry=createProductionRegistry();

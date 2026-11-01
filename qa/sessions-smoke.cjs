@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
+const {clickCaptureControl,dismissCaptureTurnNotice}=require('./capture-control-helpers.cjs');
 const KEY='little-game-hub:v1';
 const territorySelector='[role="button"][data-testid^="territory-"]';
 const variants=[['2048','2048','default'],...['Classic','Power Run','Survival','Rival'].map(mode=>['snake','Snake',mode]),...['Classic','Arcade'].map(mode=>['breakout','Breakout',mode]),['kaleidrift','Polygon Panic','Arcade'],['kaleidrift','Polygon Panic','Campaign'],['chess','Chess','Two players'],['checkers','Checkers','Two players'],['capture-globe','Capture the Globe','Same device']];
@@ -19,7 +20,8 @@ module.exports=async function sessionsSmoke(parent,viewport,output){
    await context.addInitScript(({key,data,origin})=>{if(location.origin!==origin)return;if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(data));},{key:KEY,data:initial,origin:new URL(parent.url()).origin});
    let page=await context.newPage();await page.goto(parent.url());
    const button=name=>page.getByRole('button',{name,exact:true});
-   const open=async()=>{await button(`Play ${title}`).click();};
+   let resume=id==='2048'; // The 2048 fixture seeds a valid legacy save; other sessions were removed.
+   const open=async()=>{await button(`${resume?'Continue':'Play'} ${title}`).click();};
    const read=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY);
    const session=async()=>(await read()).sessions[id];
    const ui=async()=>{
@@ -32,8 +34,10 @@ module.exports=async function sessionsSmoke(parent,viewport,output){
     if(id==='kaleidrift'){
      if(!await button('Exit to library').isVisible())await button('Pause Polygon Panic').click();
      await button('Exit to library').click();await button('Exit to library').click();
-    }else await button('All games').click();
-    await button(`Play ${title}`).waitFor();
+    }else if(id==='capture-globe')await clickCaptureControl(page,'All games');
+    else await button('All games').click();
+    resume=true;
+    await button(`Continue ${title}`).waitFor();
    };
    await open();
    if(id==='snake'||id==='breakout'){
@@ -48,11 +52,16 @@ module.exports=async function sessionsSmoke(parent,viewport,output){
    }else if(id==='2048'){
     await button('Move left').click();await page.waitForFunction(()=>document.querySelector('[data-testid="tile-0"]')?.getAttribute('aria-label')?.endsWith(': 4'));
    }else if(id==='capture-globe'){
-    await button('Deploy troops').click();await page.waitForFunction(({key,id})=>JSON.parse(localStorage.getItem(key))?.sessions?.[id]?.state?.state?.phase==='deploy',{key:KEY,id});
-    const beforeSelection=await session(),owned=page.locator(`${territorySelector}[aria-label*="seat 1"]`).first(),deployAll=button('Deploy all here');
-    await owned.press('Enter');await deployAll.waitFor();assert(await deployAll.isEnabled(),'Capture selection enables bulk deployment');
+    // Empty-hand trade advances automatically. A sole legal Deploy opens the
+    // amount picker; selection must not mutate the durable game until Confirm.
+    await page.waitForFunction(({key,id})=>JSON.parse(localStorage.getItem(key))?.sessions?.[id]?.state?.state?.phase==='deploy',{key:KEY,id});
+    await dismissCaptureTurnNotice(page);
+    const beforeSelection=await session(),owned=page.locator(`${territorySelector}[aria-label*="player 1"]`).first();
+    await owned.press('Enter');await page.getByRole('heading',{name:'Deploy troops',exact:true}).waitFor();
+    const confirm=page.getByRole('button',{name:/^Confirm \d+ troops$/});
+    assert(await confirm.isEnabled(),'Capture selection opens a confirmable deployment');
     assert.deepEqual(await session(),beforeSelection,'Capture territory selection is UI-only');
-    await deployAll.click();await page.waitForFunction(({key,id})=>JSON.parse(localStorage.getItem(key))?.sessions?.[id]?.state?.state?.reinforcements===0,{key:KEY,id});
+    await confirm.click();await page.waitForFunction(({key,id})=>JSON.parse(localStorage.getItem(key))?.sessions?.[id]?.state?.state?.reinforcements===0,{key:KEY,id});
    }else{
     const [from,to]=id==='chess'?['d2','d3']:['c3','d4'];
     await page.getByTestId(`${id}-square-${from}`).click();await page.getByTestId(`${id}-square-${to}`).click();await button('Flip board').click();

@@ -295,7 +295,7 @@ test('landscape library wraps cards into a vertical two-column grid without unre
   }
 });
 
-test('Capture landscape removes hub chrome, keeps safe area, and restores portrait / library navigation',async()=>{
+test('Capture overlay layout removes hub chrome, keeps safe area, and restores tablet portrait / library navigation',async()=>{
   const dimensions=jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:1024,height:459,scale:1,fontScale:1});
   const {store}=setup();const view=render(<App store={store}/>);
   await press(await view.findByRole('button',{name: /^(?:Play|Continue) Capture\ the\ Globe$/}));
@@ -305,10 +305,27 @@ test('Capture landscape removes hub chrome, keeps safe area, and restores portra
   expect(view.queryByTestId('capture-action-panel')).toBeNull();expect(view.queryByTestId('capture-header')).toBeNull();
   await press(view.getByRole('button',{name:'Menu'}));expect(view.getByRole('button',{name:'All games'})).toBeTruthy();
   await press(view.getByRole('button',{name:'Close'}));
-  dimensions.mockReturnValue({width:459,height:1024,scale:1,fontScale:1});view.rerender(<App store={store}/>);
+  dimensions.mockReturnValue({width:800,height:1280,scale:1,fontScale:1});view.rerender(<App store={store}/>);
   expect(view.getByTestId('game-header')).toBeTruthy();expect(view.getByTestId('capture-header')).toBeTruthy();
   expect(view.queryByTestId('capture-landscape-hud')).toBeNull();
   dimensions.mockReturnValue({width:1024,height:459,scale:1,fontScale:1});view.rerender(<App store={store}/>);
   await press(view.getByRole('button',{name:'Menu'}));await press(view.getByRole('button',{name:'All games'}));
   expect(view.getByTestId('game-header')).toBeTruthy();expect(view.getByRole('button',{name: /^(?:Play|Continue) Capture\ the\ Globe$/})).toBeTruthy();
+});
+
+
+test.each([[320,640,1],[390,844,1.6],[459,1024,1]])('Capture portrait phone %ix%i uses bounded overlays at font scale %s',async(width,height,fontScale)=>{
+  jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width,height,scale:1,fontScale});
+  const {store}=setup();const view=render(<App store={store}/>);
+  await press(await view.findByRole('button',{name:/^(?:Play|Continue) Capture the Globe$/}));
+  expect(view.getByTestId('app-safe')).toBeTruthy();
+  expect(StyleSheet.flatten(view.getByTestId('app-page').props.style)).toMatchObject({padding:0,maxWidth:'100%'});
+  expect(view.queryByTestId('game-header')).toBeNull();
+  expect(view.queryByTestId('capture-header')).toBeNull();
+  expect(view.queryByTestId('capture-action-panel')).toBeNull();
+  expect(StyleSheet.flatten(view.getByTestId('capture-landscape-hud').props.style).maxWidth).toBe('44%');
+  expect(StyleSheet.flatten(view.getByTestId('capture-map-overlay-controls').props.style)).toMatchObject({flexDirection:'column',maxWidth:'44%'});
+  expect(view.getByRole('button',{name:'Turn actions'})).toBeTruthy();
+  await press(view.getByRole('button',{name:'Menu'}));
+  expect(view.getByRole('button',{name:'All games'})).toBeTruthy();
 });

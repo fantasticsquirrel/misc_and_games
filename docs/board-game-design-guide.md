@@ -2,7 +2,7 @@
 
 This is the reusable design reference for adding board games to Little Game Hub. It records **implemented patterns and the reasons behind them**, rather than prescribing Capture the Globe's rules for every future game.
 
-**Verified baseline:** source commit `8f13c4f5698974180502dd0fd487110c24f8ce31` (Android test.9; Ubuntu host test.11), October 31, 2026. Update this guide when a shared contract or deliberate design decision changes. Source and tests are authoritative; older plans and release examples may describe earlier behavior. This document is not a claim that every device, frame-rate target, or network topology has been certified.
+**Released reference baseline:** source commit `8b6e9496eb6721f7d94ee36ea94c75747d79d444` (Android test.10; Ubuntu host test.11), reviewed November 1, 2026. Current source also includes the platform-safe popup, narrow-phone map-space and edge-target corrections described below; those source changes do not constitute a new APK release. Update this guide when a shared contract or deliberate design decision changes. Source and tests are authoritative; older plans and release examples may describe earlier behavior. This document is not a claim that every device, frame-rate target, or network topology has been certified.
 
 ## Contents
 
@@ -80,7 +80,11 @@ Follow [`adding-a-game.md`](adding-a-game.md), [`mobile/src/games/session.ts`](.
 
 Use a compact action surface for short decisions. Keep long browsing/configuration surfaces such as Menu, Rules and settings separate. The Capture implementation provides reusable examples, not an excuse to bind every new game to Capture-specific components.
 
+Choose map-first layout by available space, not orientation alone. The shared [`landscape.ts`](../mobile/src/games/capture-globe/landscape.ts) predicate uses overlays below 600dp width and in landscape; portrait tablets at least 600dp wide retain inline panels. The app shell, local screen and LAN screen must agree. Narrow layouts bound the left HUD/map controls and right menu/actions into separate columns, wrap long labels without shrinking 48dp targets, and keep the safe-area container intact. Inline controls must never consume the board's usable height.
+
 [`CaptureActionSheet.tsx`](../mobile/src/games/capture-globe/CaptureActionSheet.tsx) uses a nonmodal right-side panel on suitable landscape layouts and a bottom panel in portrait. It measures its actual safe-area container and panel before reporting geometry. Its header/footer do not shrink away; the body has a safe scrolling fallback. Normal controls retain at least **48dp** targets. Compact means less copy, padding and redundant structure, not tiny buttons or unreadable type.
+
+Platform-specific focus and dismissal belong behind a small adapter such as [`panelPlatform.ts`](../mobile/src/games/capture-globe/panelPlatform.ts): web uses DOM focus and Escape; Android uses native accessibility focus and hardware Back. Never call native-only APIs on web or swallow their errors. Give the topmost surface ownership of dismissal, preserve mandatory-response minimization, remove listeners on unmount, and restore focus without stealing it from deliberate map inspection. Android-only AppState blur/focus subscriptions must also be platform-gated.
 
 The turn notice shows the player/turn information and a large **Okay** button (56dp minimum in this implementation). Okay dismisses the notice only; it is not End turn. Remove explanatory/meta copy from recurring notices. Important game facts, errors and privacy handoffs are not disposable “meta text.”
 
@@ -105,6 +109,19 @@ Once connected, keep a compact server/player summary and separate **Create room*
 
 Host controls use short, distinct Invite devices, device approval, Play on this host, and Server controls sections. Show the host QR or technical server identity only on request; approval requests remain visible and require exact comparison. Starting the Android server and connecting the hosting player are separate actions. Its native ongoing notification is independent of these UI controls.
 
+The navigation separates **intent, connection, membership and authority**. Use these terms consistently in future games:
+
+| Concept | What it means / what it does not imply |
+| --- | --- |
+| Play locally | One-device play; no server, pairing or room required. |
+| Android device host | Runs the LAN service. Starting it does not connect a player or create/start a room. |
+| Trusted server connection | Selects an endpoint and authenticates this device; it does not reserve a player seat. |
+| Pairing QR / approval | QR discovers the server; completed approval establishes device trust. Scanning alone is not authorization, a room invitation or permission to play a move. |
+| Room / lobby | Organizes participants, rules and readiness. Creating it is not starting the match. |
+| Join / watch / resume | Distinct membership/recovery intentions, not three names for creating a match. A spectator does not consume a player slot. |
+
+**Why this structure:** asking the player's goal first removes irrelevant server fields from offline setup. Showing technical detail only at the step where it is needed reduces confusion without hiding a pending approval, error or security decision. Preserve drafts as navigation state, not as accepted game state. An unmounted or hidden panel must not silently reset a choice or retain focus/accessibility exposure. Sources: [`BoardMatchSetup.tsx`](../mobile/src/components/board-games/BoardMatchSetup.tsx), [`LocalNetworkScreen.tsx`](../mobile/src/multiplayer/LocalNetworkScreen.tsx), [`HostPanel.tsx`](../mobile/src/hosting/HostPanel.tsx).
+
 ### Text input and Android composition
 
 Keep room-code text exactly as reported by `onChangeText` while editing. Replacing lowercase characters in the controlled `value` on every keystroke can fight the Android keyboard's composing buffer; do not normalize, strip or truncate in that callback. Normalize ASCII case and trim outer whitespace **only when Join/Watch is submitted**, validate the existing four-character / legacy ten-character alphabet, and reject invalid characters or overlong paste rather than silently changing meaning. Disable correction, spelling and autofill for codes. Use the latest raw edit ref for button actions and final native text for keyboard submission; blur/end-editing must not submit or normalize. Pairing comparison input likewise preserves raw characters and approves only an exact match.
@@ -115,7 +132,9 @@ React Native component/event tests cover edits, selection-like replacements, rep
 
 During hosted matches, Android host management belongs in the game menu rather than a permanent full-width banner. Keep stop/status controls discoverable and preserve the independent native foreground-service notification. Routine confirmations and synchronization progress do not need toasts. Expected computer-advance revision races may be quiet only after normal authoritative reconciliation; this is not permission to treat a rejected player move as accepted.
 
-Necessary server errors use a small, dismissible, five-second corner notice with tap-for-details and bounded recent history in the menu. Coalesce repeated errors and clean up timers on unmount/scope changes. Connection, pending-command retry and mandatory defense-response controls remain available; a fading toast must never hide the only way to recover. Do not display credentials or weaken transport security to avoid warnings.
+Necessary server errors use a small, dismissible, five-second corner notice with tap-for-details and bounded recent history in the menu. Coalesce repeated errors and clean up timers on unmount/scope changes. Connection, pending-command retry and mandatory defense-response controls remain available; a fading toast must never hide the only way to recover. Do not display credentials or weaken transport security to avoid warnings. The notice uses a polite live-region announcement and labelled 48dp open/dismiss controls; its full message remains in history after the transient surface fades. Keep a persistent recovery path for uncertainty rather than increasing toast duration or bringing back a blocking alert.
+
+[`ServerNotice.tsx`](../mobile/src/multiplayer/ServerNotice.tsx) owns presentation; [`packages/multiplayer-client/src/index.ts`](../packages/multiplayer-client/src/index.ts) owns command reconciliation. The quiet race is specifically a rejected `match.computers.advance` with `revision-conflict` and a newer authoritative revision. Pending work remains reconciling until the read confirms it; a failed read remains uncertain/retryable. Do not generalize that exception to player actions, authentication failures or arbitrary rejected requests.
 
 ### Camera and controls
 
@@ -138,7 +157,7 @@ The implemented solution in [`GlobeMap.tsx`](../mobile/src/games/capture-globe/G
 1. Keep the root SVG/canvas **viewport sized**, with a matching screen-coordinate `viewBox`.
 2. Put the camera's scale/translation matrix on an inner SVG `G`. Project map geometry into this viewport; do not CSS/native-scale the rasterized root.
 3. Project anchors to screen coordinates and render badges, labels, troop figures, officers, flags and fortress icons at their final screen dimensions, outside a zoom-scaled ancestor.
-4. Keep hit targets and displayed positions in the same coordinate model. Clamp/cull offscreen targets; a decorative marker must not leave a large invisible tap box covering a neighbor.
+4. Keep hit targets and displayed positions in the same coordinate model. Keep onscreen edge targets within the viewport without moving their visible markers. Do not pin offscreen anchors to the edge when panning; a decorative marker must not leave a large invisible tap box covering a neighbor.
 5. Convert desired screen-width strokes into map units using inverse total projection scale. Region/territory borders, sea dashes, action routes, history arrows and highlights stay legible rather than growing enormous with zoom.
 
 Do not “fix” this by allocating a canvas whose area grows with zoom squared. The viewport-sized surface bounds memory; vector redraw still has a CPU cost and must be profiled on actual devices. Native SVG antialiasing and physical pixel density still matter. Do not promise arbitrary-zoom FPS based on unit tests.
@@ -161,7 +180,7 @@ Overview badges have an actual **18dp visible height** and a single exact troop-
 
 [`badgeDensity.ts`](../mobile/src/games/capture-globe/badgeDensity.ts) promotes a badge only when all three checks pass: zoom at least 1.8, projected territory-interior clearance exceeding the full badge half-diagonal by 12dp, and at least 16dp separation from neighboring potential-full badge/attached-icon boxes. Once expanded, the lower thresholds are zoom 1.6, interior margin 6dp and neighbor gap 10dp. This hysteresis prevents threshold chatter; tight islands can remain compact at maximum zoom. Neighbor reservations include wide counts, commanders, fortresses and capital markers; full-sized reservations make decisions independent of drawing order. A uniform spatial grid limits neighboring comparisons, cached geometry clearance avoids repeated polygon scans, and memoization excludes camera translation. Nonselected territory names also wait for full badges; selected and ordinary names are suppressed if their two-line box would cover a neighboring count or icon. The selected summary remains available. Leaving the larger-label mode resets the normal-mode promotion gate. Do not move markers or enlarge the map canvas to obtain clearance.
 
-Visible size and input size are separate. Territory hit targets remain at least 48dp; [`badgeHitTarget.ts`](../mobile/src/games/capture-globe/badgeHitTarget.ts) resolves overlapping targets using visible badges, actual land and then nearest enlarged target, rather than sibling paint order. Full ownership/details remain in the selected territory summary and accessibility labels. The **Larger map labels** preference, or system font scale greater than 1.2, intentionally bypasses compact mode and retains the readable 38dp two-line badge; accessibility takes precedence over density. Screen text itself remains screen-sized, not camera-scaled.
+Visible size and input size are separate. Territory hit targets remain at least 48dp; [`badgeHitTarget.ts`](../mobile/src/games/capture-globe/badgeHitTarget.ts) resolves overlapping targets using visible badges, actual land and then nearest enlarged target, rather than sibling paint order. [`badgeTargetLayout.ts`](../mobile/src/games/capture-globe/badgeTargetLayout.ts) clamps the hit rectangle for onscreen anchors while translating badges, halos and icons back to their exact geographic position; the hit resolver uses that same rectangle. Offscreen panned anchors remain unpinned, avoiding phantom edge targets. Full ownership/details remain in the selected territory summary and accessibility labels. The **Larger map labels** preference, or system font scale greater than 1.2, intentionally bypasses compact mode and retains the readable 38dp two-line badge; accessibility takes precedence over density. Screen text itself remains screen-sized, not camera-scaled.
 
 Use explicit line heights and shape-safe padding for the owner and troop-count lines. Wide counts expand into a capsule/wide hexagon rather than shrink or truncate. Do not divide text metrics by camera zoom. Verify selected, neutral/unclaimed and long-count cases in every style.
 
@@ -287,6 +306,8 @@ Server integration needs PostgreSQL 16/OpenSSL and a permitted **disposable** pr
 
 Native packaging, Gradle lint/tests, signing, permissions, ABI and 16-KiB page-alignment checks are described in [`android-build.md`](android-build.md) and [`android-local-test-release.md`](android-local-test-release.md). JS export success is not a signed native package. Test selection and result reports must distinguish passed, failed, skipped, interrupted and never run.
 
+Browser journeys that freeze timers for deterministic arcade tests must not pass that paused clock into responsive map or AI checks. Use an isolated real-clock context with copied saved data, await actual measured layout, and retain minimum map-space and hit-target assertions. Save failure screenshots and browser errors before closing the failing context; a timeout alone is not a diagnosis. [`capture-globe-smoke.cjs`](../qa/capture-globe-smoke.cjs) demonstrates this separation.
+
 ### Regression matrix for board games
 
 - **Rules:** illegal actor/phase/action shape; exact bounds; no mutation on rejection; terminal states; history/repetition; deterministic fixtures; random trust boundaries; every optional-rule combination.
@@ -297,11 +318,28 @@ Native packaging, Gradle lint/tests, signing, permissions, ABI and 16-KiB page-a
 - **Performance:** measure on representative physical Android devices. Track frame time, input latency, allocation/memory and repeated zoom/pan, not just a single screenshot or desktop render duration. Preserve geometry caching and figure bounds. Check battery/background/Wi-Fi hosting separately.
 - **Cross-host:** PostgreSQL and Android SQLite, host restart with pending response, client reconnect, duplicate response, old-client capability rejection, public spectator snapshots.
 
+### Focused interaction regression map
+
+Keep these focused checks alongside the broader matrix; their names are entry points, not a substitute for reading assertions or running the aggregate gates.
+
+| Decision to protect | Source/test starting points |
+| --- | --- |
+| Intent-first creation, explicit start, saved-game preservation | [`BoardNewGameFlow.test.tsx`](../mobile/src/components/board-games/BoardNewGameFlow.test.tsx), [`Screen.newGame.test.tsx`](../mobile/src/games/capture-globe/Screen.newGame.test.tsx) |
+| Host choice, connected panels, draft preservation, Back and reconnect | [`LocalNetworkScreen.flow.test.tsx`](../mobile/src/multiplayer/LocalNetworkScreen.flow.test.tsx), [`LocalNetworkScreen.menus.test.tsx`](../mobile/src/multiplayer/LocalNetworkScreen.menus.test.tsx), [`HostPanel.test.tsx`](../mobile/src/hosting/HostPanel.test.tsx) |
+| Raw room-code editing and all submission paths | [`RoomCodeEntry.tsx`](../mobile/src/multiplayer/RoomCodeEntry.tsx), [`RoomCodeEntry.test.tsx`](../mobile/src/multiplayer/RoomCodeEntry.test.tsx) |
+| Notice expiry/history, genuine failures and reconciled computer races | [`ServerNotice.test.tsx`](../mobile/src/multiplayer/ServerNotice.test.tsx), [`clientRecovery.test.ts`](../mobile/src/multiplayer/clientRecovery.test.ts) |
+| Direct legal actions and compact local/remote results | [`Screen.actions.test.tsx`](../mobile/src/games/capture-globe/Screen.actions.test.tsx), [`Screen.battleMenus.test.tsx`](../mobile/src/games/capture-globe/Screen.battleMenus.test.tsx), [`RemoteMatch.battleMenus.test.tsx`](../mobile/src/multiplayer/RemoteMatch.battleMenus.test.tsx) |
+| Actual badge dimensions, density hysteresis, nearby icons and hit overlap | [`CaptureArmyBadge.test.tsx`](../mobile/src/games/capture-globe/CaptureArmyBadge.test.tsx), [`badgeDensity.test.ts`](../mobile/src/games/capture-globe/badgeDensity.test.ts), [`badgeHitTarget.test.ts`](../mobile/src/games/capture-globe/badgeHitTarget.test.ts), [`GlobeMap.compactBadges.test.tsx`](../mobile/src/games/capture-globe/GlobeMap.compactBadges.test.tsx) |
+
+Include same-tick edits followed by submit, native keyboard submit, pasted whitespace/invalid characters, tab changes, background/resume, slow or failed reconciliation, and repeated notices. For density, test zooming both directions, switching larger labels on/off, selected/neutral territories, wide counts and overlapping icon footprints. Test informational scrolling separately from normal short decisions.
+
+**Evidence boundary for the test.10 UI:** code-rendered menu previews and component/event tests are not screenshots or acceptance tests from a physical Android device. Real IME composition, touch feel, small-screen/font-scale layout and rendering performance still require device validation. Do not turn an approximate preview into a claim that a native layout or keyboard is certified.
+
 ### Rebuild decision table
 
 | Change | Required delivery |
 | --- | --- |
-| Documentation only | Commit/merge docs; no APK or host rebuild. |
+| Documentation only | Review and publish docs under the applicable source/merge authorization; no APK or host rebuild. |
 | Client UI/artwork/rendering only | New APK; host can remain unchanged when protocol/rules/authority are unchanged. |
 | Shared rules, game module, capability or server behavior | Rebuild affected client and host runtimes; embedded Android host also needs the new bundle. Verify compatibility, do not assume server-only deployment. |
 | Wire protocol | Matched reviewed app/server upgrade with deliberate compatibility handling. |
@@ -325,6 +363,18 @@ Before publishing, verify the tested tree, preserve unrelated repository files, 
 10. **Integrate LAN end to end.** Authoritative registration, actor derivation, commands/receipts/revision guards, projections, spectator policy, compatibility, PostgreSQL/SQLite and reconnect/resume. Never add a client-only rule that the host cannot validate.
 11. **Register and document.** Add registry preview/title/accent/session, help, supported modes, relevant build/package dependencies and tests. No new game-specific shell branches. Add an entry to this guide's source map only when it is a reusable pattern.
 12. **Verify and release deliberately.** Run affected checks plus aggregate gates, inspect actual layouts, perform native/device tests where available and disclose gaps. Build matching artifacts, preserve signing/data, verify remote publication, and state clearly what users need to update.
+
+### Reusable UI decision review
+
+Before carrying these patterns into another game, ask:
+
+- **Intent and context:** can a player distinguish offline play, hosting a service, connecting, joining and starting? Does every action identify the selected server, room and role where relevant?
+- **Consequence:** is this inspection/navigation, a reversible draft, or an authoritative command? Removing a redundant menu must never remove confirmation for an actual move.
+- **Attention:** does this message change a decision or require recovery? Put routine status in a menu; make necessary transient notices inspectable without obscuring the board.
+- **Space:** can essential facts and the next action fit without routine scrolling? Reduce redundant copy before shrinking targets. Keep long rules/settings and accessible large-text fallbacks scrollable.
+- **Density:** is detail earned by measured free space rather than zoom alone? Preserve exact counts and selected details while hiding decorative or redundant labels; reserve neighbors' space before expanding.
+- **Ownership:** is this preference local, a room-creation draft, or an immutable started-match rule snapshot? Changing the view or a saved default must not change another player's rules or screen.
+- **Recovery and evidence:** what happens on Back, repeated tap, keyboard composition, reconnect, denial, or interrupted hydration? Which checks are automated, preview-only or physically verified?
 
 ## 12. Source map and maintenance
 

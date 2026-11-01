@@ -33,9 +33,9 @@ test('root forwarding, pinned stack and legitimate Android profiles', () => {
   assert.equal(p.scripts.typecheck,'npm run typecheck --workspaces --if-present');
   for(const script of ['test','check:expo','export:android','export:web']) assert.ok(p.scripts[script].includes('mobile'));
   assert.equal(e.cli.version,'21.4.0');
-  assert.equal(m.dependencies.expo,'~56.0.23');
-  assert.equal(lock.packages.mobile.dependencies.expo,'~56.0.23');
-  assert.equal(lock.packages['node_modules/expo'].version,'56.0.23');
+  assert.equal(m.dependencies.expo,'~56.0.24');
+  assert.equal(lock.packages.mobile.dependencies.expo,'~56.0.24');
+  assert.equal(lock.packages['node_modules/expo'].version,'56.0.24');
   assert.equal(m.dependencies['react-native'],'0.85.3');
   assert.equal(m.dependencies.react,'19.2.3'); assert.equal(m.devDependencies.typescript,'6.0.3');
   assert.equal(e.build.preview.distribution,'internal'); assert.equal(e.build.preview.android.buildType,'apk');
@@ -45,7 +45,7 @@ test('root forwarding, pinned stack and legitimate Android profiles', () => {
 test('CI, one lockfile, no-network test setup and generated output hygiene', () => {
   assert.ok(fs.existsSync(path.join(root,'.github/workflows/ci.yml')), 'CI is required');
   const ci=fs.readFileSync(path.join(root,'.github/workflows/ci.yml'),'utf8');
-  assert.match(ci,/timeout-minutes: 40\b/,'full eight-viewport AI matrix has enough CI time');
+  assert.match(ci,/timeout-minutes: 60\b/,'full eight-viewport AI matrix has enough CI time');
   for(const step of ['runs-on: ubuntu-24.04',"node-version: 22.22.0","java-version: '17'",'postgresql-16','openssl','/usr/lib/postgresql/16/bin/initdb','npm ci','npm run typecheck','npm test','npm run check:expo','npm run export:android','npm run export:web']) assert.ok(ci.includes(step),step);
   const ignore=fs.readFileSync(path.join(root,'.gitignore'),'utf8');
   for(const value of ['node_modules/','android/','ios/','builds/','evidence/','artifacts/','.expo/']) assert.ok(ignore.includes(value),value);

@@ -13,7 +13,7 @@ module.exports = async function boardGamesSmoke(page, viewport, output, gameFits
 
   for (const [game,title] of [['chess','Chess'],['checkers','Checkers']]) {
     await button(`Play ${title}`).click();
-    await button('New game').click();await page.getByRole('radio',{name:'Two players',exact:true}).click();await button('Start new game').click();
+    await button('New game').click();await button('Play locally').click();await page.getByRole('radio',{name:'Two players',exact:true}).click();await button('Start new game').click();
     await page.getByTestId('board-game-dialog').waitFor({state:'hidden'});
     if(await page.locator(`[data-testid^="${game}-square-"]`).first().getAttribute('data-testid')!==`${game}-square-a8`)await button('Flip board').click();
     assert.match(await status(), game==='chess'?/White.*move/i:/Black.*move/i);
@@ -55,7 +55,7 @@ module.exports = async function boardGamesSmoke(page, viewport, output, gameFits
     assert.match(await page.getByTestId('board-game-dialog').innerText(),/library/i);
     if(game==='checkers') assert.match(await page.getByTestId('board-game-dialog').innerText(),/American/i);
     await button('Close').click();
-    await button('New game').click(); await button('Start new game').click();
+    await button('New game').click(); await button('Play locally').click(); await button('Start new game').click();
     assert.deepEqual(await labels(game),initial);
 
     if(game==='chess') {
@@ -87,7 +87,7 @@ module.exports = async function boardGamesSmoke(page, viewport, output, gameFits
       assert.equal(await button('Undo').count(),0,'captures cannot be undone');
       assert.notDeepEqual(await labels(game),beforeCapture,'accepted capture remains committed');
     }
-    await button('New game').click(); await button('Start new game').click();
+    await button('New game').click(); await button('Play locally').click(); await button('Start new game').click();
     await gameFits(page,`${game}-board`,viewport);
     await page.screenshot({path:path.join(output,`${game}-${viewport.name}.png`)});
     await move(game,from,to);
@@ -95,9 +95,9 @@ module.exports = async function boardGamesSmoke(page, viewport, output, gameFits
     await button('All games').click();
     const card=page.getByTestId(`game-card-${game}`);
     assert.doesNotMatch(await card.innerText(),/Best/,'local board games do not invent high scores');
-    await button(`Play ${title}`).click();
+    await button(`Continue ${title}`).click();
     assert.deepEqual(await labels(game),savedBoard,'All games preserves the complete board and last-move highlights');
-    await button('All games').click();await page.reload();await button(`Play ${title}`).click();
+    await button('All games').click();await page.reload();await button(`Continue ${title}`).click();
     assert.deepEqual(await labels(game),savedBoard,'cold reload restores the board and last-move highlights');
     await button('All games').click();
     results.push({game,viewport:viewport.name,passed:true,touch:true,keyboard:true,noUndo:true,flip:true,restart:true,saveResume:true,coldRestore:true,lastMove:true});

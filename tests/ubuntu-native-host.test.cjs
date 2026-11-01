@@ -28,6 +28,9 @@ test('privileged repair gate obtains the independently pinned predecessor and ex
   assert.match(workflow, /sha256sum --check --strict/);
   assert.match(workflow, /dpkg-deb --extract/);
   assert.match(workflow, /LGH_TEST_LEGACY_BUNDLE=/);
+  assert.match(workflow, /LGH_TEST_REPAIR_INSTALL=/);
+  assert.ok(workflow.includes("42ed14c2e89e509706c8ba4313538c65ddc8b42f"));
+  assert.ok(workflow.includes("95b5e5c8f5f2016d93fbe28e4e71349cc61d093d3a1283ca71915f54505d3ee1"));
   assert.match(workflow, /LGH_TEST_PRIVILEGED_TMPDIR=/);
   assert.match(workflow, /\/var\/lib\/lgh-installer-fixtures/);
   assert.match(workflow, /contents: read/);
