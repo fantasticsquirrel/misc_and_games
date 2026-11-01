@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {AccessibilityInfo,AppState,BackHandler,findNodeHandle,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
+import {AppState,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
 import {DialogCloseButton} from '../../components/board-games/DialogCloseButton';
+import {captureWebFocusRestorer,focusCaptureElement,subscribeCapturePanelBack} from './panelPlatform';
 import {Copy,colors} from '../../components/ui';
 
 /** Compact, nonmodal action surface. Never blocks map inspection or submits a move on dismissal. */
@@ -21,25 +22,26 @@ export function CaptureActionSheet({title,onClose,onBack,children,closeLabel='Cl
     if(space&&panelSize&&Math.abs(panelSize.width-layout.width)<1&&panelSize.height<=layout.maxHeight+1)
       reportPanel.current?.(panelSize);
   },[space,panelSize,layout.width,layout.maxHeight,minimized]);
-  const heading=useRef<Text|null>(null),restore=useRef<View|null>(null);
+  const heading=useRef<Text|null>(null),restore=useRef<View|null>(null),panelRoot=useRef<View|null>(null);
   const current=useRef({onClose,onBack,dismissible,onMinimize,minimized});current.current={onClose,onBack,dismissible,onMinimize,minimized};
-  const focus=()=>{if(AppState.currentState!=='active')return;const node=findNodeHandle(minimized?restore.current:heading.current);if(node!=null)AccessibilityInfo.setAccessibilityFocus(node);};
+  const focus=()=>{if(AppState.currentState!=='active')return;focusCaptureElement(minimized?restore.current:heading.current);};
   useEffect(()=>{
-    const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{
+    const restoreFocus=captureWebFocusRestorer(panelRoot.current);
+    const unsubscribe=subscribeCapturePanelBack(()=>{
       const value=current.current;
       // A mandatory response stays pending when minimized; Back must not dismiss it.
       if(value.minimized)return !value.dismissible;
       if(value.onMinimize)value.onMinimize();else if(value.dismissible)(value.onBack??value.onClose)();
       return true;
-    });return()=>subscription.remove();
+    });return()=>{unsubscribe();restoreFocus();};
   },[]);
   useEffect(()=>{focus();},[minimized]);
-  if(minimized)return <View testID="capture-action-minimized" onLayout={measure} pointerEvents="box-none" style={styles.overlay}>
+  if(minimized)return <View ref={panelRoot} testID="capture-action-minimized" onLayout={measure} pointerEvents="box-none" style={styles.overlay}>
     <Pressable ref={restore} testID="capture-action-restore" accessibilityRole="button" accessibilityLabel="Resume battle response" onLayout={focus} onPress={onRestore} style={styles.restore}>
       <Copy style={styles.restoreText}>Battle awaiting response</Copy><Copy style={styles.restoreAction}>Resume ↑</Copy>
     </Pressable>
   </View>;
-  return <View testID="capture-action-overlay" onLayout={measure} pointerEvents="box-none" style={[styles.overlay,layout.landscape?styles.landscape:styles.portrait]}>
+  return <View ref={panelRoot} testID="capture-action-overlay" onLayout={measure} pointerEvents="box-none" style={[styles.overlay,layout.landscape?styles.landscape:styles.portrait]}>
     <View testID="capture-action-sheet" onLayout={({nativeEvent:{layout}})=>setPanelSize(current=>current?.width===layout.width&&current.height===layout.height?current:{width:layout.width,height:layout.height})} accessibilityViewIsModal={false} onAccessibilityEscape={()=>{if(onMinimize)onMinimize();else if(dismissible)onClose();}} style={[styles.sheet,{width:layout.width,maxHeight:layout.maxHeight}]}>
       <View style={styles.header}>
         <Text ref={heading} testID="capture-action-heading" accessibilityRole="header" onLayout={focus} style={styles.heading}>{title}</Text>

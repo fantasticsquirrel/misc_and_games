@@ -1,3 +1,4 @@
+import { focusCaptureElement } from './panelPlatform';
 import {captureCapitalStatus} from './capitalStatus';
 import {useCaptureMapStyle} from './mapStylePreference';
 import {CaptureMapStylePicker} from './CaptureMapStylePicker';
@@ -5,7 +6,7 @@ import {CaptureRulePresets} from './CaptureRulePresets';
 import {CaptureActionSheet,captureActionSheetLayout} from './CaptureActionSheet';
 import {CaptureForcedMarch} from './CaptureForcedMarch';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, findNodeHandle, Platform, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
 import {
   CAPTURE_AI_BUDGETS,
   CAPTURE_NEW_GAME_MAPS,
@@ -153,13 +154,13 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
     if(!restoreCardsFocus.current&&!restoreDialogFocus.current)return;
     const target=restoreCardsFocus.current&&!immersive?cardsControl:detailsControl;restoreCardsFocus.current=false;restoreDialogFocus.current=false;
     if(AppState.currentState!=='active')return;
-    const node=findNodeHandle(target.current);if(node!=null)AccessibilityInfo.setAccessibilityFocus(node);
+    focusCaptureElement(target.current);
   },[session.dialog]);
   useEffect(()=>{
     if(mapControlsShown||!restoreMapFocus.current)return;
     restoreMapFocus.current=false;
     if(AppState.currentState!=='active'||current.current.dialog)return;
-    const node=findNodeHandle(mapControlsControl.current);if(node!=null)AccessibilityInfo.setAccessibilityFocus(node);
+    focusCaptureElement(mapControlsControl.current);
   },[mapControlsShown]);
   useEffect(()=>()=>clearWork(),[]);
   const apply=(action:CaptureAction,message='Action accepted')=>{const value=current.current,actor=currentCaptureActor(value.state);if(value!==session||!actor||value.dialog==='handoff')return false;const result=applyCaptureAction(value.state,actor,action,commandContext(`offline_${value.state.turnNumber}_${value.state.rngDraws}`));

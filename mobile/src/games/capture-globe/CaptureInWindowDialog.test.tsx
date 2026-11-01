@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render } from '@testing-library/react-native';
-import { AccessibilityInfo, AppState, BackHandler, Modal, StyleSheet, type AppStateStatus } from 'react-native';
+import { AccessibilityInfo, AppState, BackHandler, Platform, Modal, StyleSheet, type AppStateStatus } from 'react-native';
 import { CaptureInWindowDialog } from './CaptureInWindowDialog';
 import { Copy } from '../../components/ui';
 
@@ -21,6 +21,7 @@ test('map-only compact spacing leaves a shrinkable scroll body below a fixed hea
 });
 
 test('private Android panel scrolls in-window, focuses its heading and consumes Back without revealing handoff',()=>{
+  jest.replaceProperty(Platform,'OS','android');
   AppState.currentState='active';
   let back!:()=>boolean;const remove=jest.fn(),close=jest.fn();
   jest.spyOn(BackHandler,'addEventListener').mockImplementation((_event,callback)=>{back=callback as ()=>boolean;return {remove};});
