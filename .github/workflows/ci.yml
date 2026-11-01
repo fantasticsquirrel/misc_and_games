@@ -44,6 +44,13 @@ jobs:
           printf '%s  %s\n' '2b69f086d4554ad41b7acf42a4551d1b42e90657eb2dfa5e395c137e4f0040cb' "$legacy_deb" | sha256sum --check --strict
           dpkg-deb --extract "$legacy_deb" "$legacy_download/extracted"
           legacy_bundle="$legacy_download/extracted/usr/lib/little-game-hub-host/bundle"
+          # Historical six-migration repair coverage uses the actual reviewed source,
+          # never a patched current validator or an altered predecessor fixture.
+          repair_install="$legacy_download/reviewed-six-migration-Install"
+          gh api --header 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/deploy/lan-server/Install?ref=42ed14c2e89e509706c8ba4313538c65ddc8b42f" \
+            > "$repair_install"
+          printf '%s  %s\n' '95b5e5c8f5f2016d93fbe28e4e71349cc61d093d3a1283ca71915f54505d3ee1' "$repair_install" | sha256sum --check --strict
           [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
           root_fixture="/var/lib/lgh-installer-fixtures.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
           test ! -e "$root_fixture"
@@ -51,6 +58,7 @@ jobs:
           trap 'sudo rm -rf --one-file-system -- "$root_fixture"' EXIT
           sudo env PATH="$PATH" \
             LGH_TEST_LEGACY_BUNDLE="$legacy_bundle" \
+            LGH_TEST_REPAIR_INSTALL="$repair_install" \
             LGH_TEST_PRIVILEGED_TMPDIR="$root_fixture" \
             npm run test:ubuntu-host-admin
       - name: Test LAN installer
