@@ -7,7 +7,7 @@ Current baseline: **2026-11-01**.
 - [Rules](rules.md): confirmed decisions incorporated into the original workbook
   rules, with inherited or unresolved material labelled.
 - [Equipment repair costs](equipment-repair-costs.csv): 42 current fixed recipes,
-  including build costs and original-versus-new-design provenance.
+  including build costs, reactivation energy and original-versus-new-design provenance.
 - [New equipment](equipment-additions.md): requested additions beyond the workbook.
 - [Assigned equipment types](equipment-types.md) and [type catalog](equipment-types.csv):
   the 42 current devices, with functional types separate from market categories.
@@ -42,9 +42,13 @@ decision changes them. Provisional does not mean optional during a match.
 4. For repair changes, keep one row per equipment name. Check that the repair
    quantities sum to `floor(build_resource_total / 2)`, including every alternative
    build recipe. Resource identity is fixed by the table, not chosen during play.
+   Keep `reactivation_energy` equal to `repair_resource_total`; reactivation spends
+   energy, not those materials.
 5. Keep source cell references when copying workbook material. If two source
    entries disagree, preserve the disagreement in the gap list until resolved.
-6. Review a documentation-only diff before committing. Do not change game code,
+6. Use **disabled** consistently in current text; **deactivated** is a synonym.
+   Distinguish physical occupied-hex protection from active armor interception.
+7. Review a documentation-only diff before committing. Do not change game code,
    original uploads, unrelated game rules, or release artifacts as a side effect.
 
 ## Decision log
@@ -72,6 +76,8 @@ decision changes them. Provisional does not mean optional during a match.
 | 2026-11-01 | Adopt the d6 arrival event check (1 draws a card), final Space Folder stop only, no orbital-rotation check, and Scanner Disruption Array activation before checking. Ion Storm disables one functioning device chosen by the arriving owner. | Historical initial Ion Storm selection was later superseded by random type-specific variants below; deck administration and interactions remain tracked separately. |
 | 2026-11-01 | Events may be player-specific, drawing player's planet-specific, ring-wide or system-wide. | Each card must state its scope; this does not adopt every subsequently suggested card or duration. |
 | 2026-11-01 | Expand events to 73 unique cards, one copy each: 11 type-specific random Ion Storms; resource variants; 1/2/3 energy and same-device repair variants; ten caches; six type-based energy cards; five caravan offers; retain System cards 13–16. Approve the complete delivered lineup as the provisional deck. | Supersedes the 16-card candidate lineup, two-copy suggestion and player-choice generic Ion Storm. Random fallback selects any functioning device if the named type is absent. Card outcomes are adopted; unconfirmed no-target, scope-interaction and resolution-order conventions remain separate. |
+| 2026-11-01 | Reactivation costs energy equal to the number of resource units in the device's fixed broken-device repair recipe, and occurs during opening maintenance. | Supersedes flat three energy and unspecified timing. It restores function, not device health; no repair materials are consumed. The eight-resource allowance remains a material-unit cap. |
+| 2026-11-01 | Disabled/deactivated installed devices can still be damaged and physically protect equipment they surround. | They retain occupied hexes until removal; normal exposure/targeting still applies. This does not reactivate abilities: disabled armor cannot intercept. At zero device health, use the existing destroyed-device removal rule. |
 
 ## Source and precedence
 

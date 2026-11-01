@@ -229,13 +229,35 @@ Sources: accepted 2026-11-01 equipment decisions; `Rules!A19:A22, A28:A29, A41`.
 
 ### Disabled is different from destroyed
 
-Workbook baseline: place a disabled token on disabled equipment. Disabled cargo
-holds keep their cargo, but it cannot be used until service is restored. The
-workbook lists **three energy** to reactivate disabled equipment and explicitly
-leaves its phase undefined. Do not substitute the damaged-pile repair recipe for
-this rule or assume it has been assigned to maintenance (G-06).
+**Disabled** (also called **deactivated**) equipment remains installed until
+destroyed or otherwise legally removed. It can still take device-health damage
+under normal targeting/exposure rules, and its occupied hexes still physically
+protect equipment it surrounds. Disabling does not open a hole or make the device
+invulnerable. At zero device health, remove it to the owner's damaged pile as usual.
+Its abilities remain off: in particular, disabled armor still provides physical
+cover but **cannot intercept** until reactivated. Physical enclosure is distinct
+from an active armor-interception ability.
 
-Source: `Rules!A42:A45`.
+Place a disabled token on disabled equipment. Disabled cargo holds keep their
+cargo, but it cannot be used until service is restored.
+
+**Confirmed:** reactivate during **opening maintenance**. Pay energy equal to
+the total number of resource units in that device's fixed broken-device repair
+recipe. For example, a recipe of one iron plus one hydrogen means **two energy**
+to reactivate. Resource identities and trade values do not matter, and the repair
+materials themselves are **not** spent. The [repair table](equipment-repair-costs.csv)
+records `reactivation_energy` for all 42 devices; current costs are one or two.
+
+Reactivation removes the disabled state and restores functionality, **not device
+health**. It does not rebuild a destroyed device. There is no automatic expiry
+and no additional normal action: opening maintenance remains separate from the
+three actions. The existing eight-resource allowance counts materials spent on
+maintenance, not stored energy consumed by reactivation; this is an application
+of the material-unit definition, not a newly approved numeric limit. No separate
+reactivation-count cap has been adopted.
+
+Source: `Rules!A42:A45` for disabled tokens/cargo; accepted 2026-11-01 decisions
+supersede the workbook's flat three-energy cost and unspecified phase.
 
 ## 5. Maintenance and static repairs
 
@@ -431,7 +453,7 @@ These workbook effects are separate from movement and resource construction cost
 
 | Equipment / effect | Energy | Timing or limitation stated in source |
 | --- | ---: | --- |
-| Reactivate disabled equipment | 3 | Phase unresolved |
+| Reactivate disabled equipment | Fixed repair recipe resource-unit total (currently 1 or 2) | Opening maintenance; restores function, not health |
 | Plasma Modification Array | 5 | Attack's weapons deal plasma damage |
 | Energetic Ordnance | 3 | +1 per kinetic weapon for that attack |
 | High Intensity Lasers | 3 | +1 per energy weapon for that attack |

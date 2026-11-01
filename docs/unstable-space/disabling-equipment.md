@@ -19,9 +19,10 @@ Approved common boundaries:
   its activation energy cost. This does not silently restrict existing EMP Missiles.
 - A disable-only effect cannot select an already disabled device. A destroyed
   recipient goes to the damaged pile, not a disabled state as well.
-- There is no automatic timed reset: reactivation follows whatever disabled-device
-  recovery rule is ultimately adopted. The opening-maintenance timing proposal
-  remains unapproved.
+- There is no automatic timed reset. Reactivate during opening maintenance by
+  paying energy equal to the fixed repair recipe's resource-unit total, as recorded
+  in the [repair table](equipment-repair-costs.csv). This restores function, not
+  device health; it does not consume the recipe materials.
 - These rules do not bypass shields by implication; shield interactions,
   non-player status effects and exact firing order remain to be settled.
 - Their device-health capacity, footprint, VP, prerequisite and deck quantities
