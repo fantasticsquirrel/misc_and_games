@@ -335,28 +335,34 @@ subsequently approved [disabling devices](disabling-equipment.md) add five more
 fixed recipes. Their initial effects, costs and limits are the current provisional
 baseline; unfinished card fields remain tracked separately.
 
-### Energy and defense replenishment: unresolved source conflict
+### Energy replenishment
 
-Energy rates still differ between two workbook tables; these are not selectable
-rule variants:
+**Confirmed:** use the Rules-tab energy rates below. This is the single current
+energy-replenishment table, not a selectable rules variant. Each resource unit
+spent during opening maintenance restores:
 
-| Resource spent | Energy restored: Rules / Resources |
-| --- | --- |
-| Hydrogen | 2 / 1 |
-| Plasma | 4 / 2 |
-| Thorium | 7 / 4 |
-| Exotic matter | 10 / 8 |
+| Resource spent | Energy restored per resource unit |
+| --- | ---: |
+| Hydrogen | 2 |
+| Plasma | 4 |
+| Thorium | 7 |
+| Exotic matter | 10 |
 
-`Rules!B53:F55` additionally restores the undefined defensive glyph `f` at
-hydrogen 1, plasma 2 and exotic matter 5. Its meaning and the authoritative rates
-must be selected (G-07). Choosing the device-health rates did **not** decide these
-energy/defense rates.
+Materials spent on energy replenishment count toward the shared eight-resource
+maintenance allowance. This decision changes neither the separately approved
+partial device-health repair rates (iron/titanium/thorium/XM: **1/2/3/6**) nor
+reactivation's energy cost.
 
-The workbook's `Resources` health rates of 1/2/3/6 are now authoritative for
-partial damage. The old `Rules` health rates of 3/6/4/10 are superseded and retained
-only in the [historical source record](README.md#superseded-device-health-rates).
+### Defense replenishment: unresolved symbol
 
-Sources: `Rules!A47:F59`; `Resources!C2:D8`; accepted maintenance/repair decisions.
+`Rules!B53:F55` restores the undefined defensive glyph `f` at hydrogen 1, plasma 2
+and exotic matter 5. Its meaning and restoration still need confirmation (G-07).
+Selecting energy rates does not resolve this separate defensive mechanism.
+
+Sources: `Rules!B56:F59` for the selected energy rates; `Resources!D4:D8` for
+partial device-health restoration; accepted maintenance and energy decisions.
+Original workbook imports are historical evidence; these maintained rules are
+authoritative where later decisions supersede them.
 
 ## 6. Actions and energy
 
