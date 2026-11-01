@@ -12,7 +12,7 @@ close resolved items with a short decision/date and link to the current rule.
 | G-02 | Exact orbital trigger and geometry | Is the 18-degree clockwise outer advance once after all players act? That is the current interpretation, not a separate confirmation. Confirm fixed-axis gear assembly/idler population, exact connection tolerance, cross-ring path tests, sun access and route blockers. Mesh-derived ratio is conditional. |
 | G-03 | Movement modifiers and minimum cost | Each of two differently named engines reduces energy by one. Decide stacking/minimum without allowing accidental negative-cost moves. Space Folder's second leg is free, but edge cases at intermediate locations and forced events need precise timing. |
 | G-04 | Hex installation/exposure details | Confirm hull-boundary handling and connectivity of empty-space paths, whether empty module pockets may be filled, allowed initial placement/category restrictions, fit after swaps and whether disabled installed equipment still blocks exposure. Armor contact is now explicitly a shared hex edge, not a corner. Complete enclosure and exterior-connected exposure are already decided. |
-| G-05 | Remaining combat timing and defeat | Exposed target choice, defender selection among functional edge-adjacent armor, one interception roll per hit, and protected armor interception are decided; disabled armor cannot intercept. Define future different interception modifiers' combination/bounds and interactions with EMP or other disabling effects. Armor Reinforcement alone uses 1–4 armor / 5–6 target. Loss of excess damage and new targets within the same/later Attack actions are decided. Define range, directional effects, retaliation, shield timing, faction ships and player elimination/recovery. |
+| G-05 | Remaining combat timing and defeat | Exposed target choice, defender selection among functional edge-adjacent armor, one interception roll per hit, and protected armor interception are decided; disabled armor cannot intercept. EMP's disabling effect bypasses interception, but enclosed-target eligibility, its separate kinetic-damage routing and shield interactions still need decisions. Define other disabling effects' interception rules and future different modifiers' combination/bounds. Armor Reinforcement alone uses 1–4 armor / 5–6 target. Loss of excess damage and new targets within the same/later Attack actions are decided. Define range, directional effects, retaliation, shield timing, faction ships and player elimination/recovery. |
 | G-06 | Remaining repair and disabled-equipment timing | Partial installed-device repairs now restore 1/2/3/6 health per iron/titanium/thorium/XM, with unused points lost after repairs. Broken-device fixed recipes restore full health; reinstallation is still required. Decide cancellation/refunds of partial rebuild payments and handling fully rebuilt equipment without a fitting space. Card-slot tracking and operation with at least one device health are source rules; exact markers are unspecified and damage persistence is implied, not explicitly written. Assign the existing three-energy disabled reactivation to a phase; destroyed and disabled are distinct. Decide how ownership/one-per-name applies to damaged inventory and replacement purchases. |
 | G-07 | Energy/defense replenishment rates and symbol | Energy rates in `Rules!B56:F59` and `Resources!C2:C8` still conflict; choose authoritative energy rates and define defensive glyph `f` / its restoration. The partial device-health rate conflict is resolved in favor of `Resources` 1/2/3/6. Repairs and energy/defense replenishment share the accepted eight-resource allowance. |
 | G-08 | Resource acquisition and trading economy | Define resources per d20 result, planet dice/stock/depletion, legal mining/harvesting sites, roll modifier bounds and timing. Define gold versus money, starting funds, trade prices/spreads/locations and whether the trading-post action consumes one of the three actions. |
@@ -43,6 +43,17 @@ They are not balanced or assigned to hulls, and they do not replace the missing
 baseline ship-card stats. The workbook's branch-wide activation brainstorm is
 also unadopted; the current baseline remains up to three normal actions.
 
+Additional disabling-mechanic ideas were requested, but **not adopted**:
+
+- Sabotage Drone: an exposed-target disabling attack that armor could intercept.
+- Overcharge: voluntarily disable a weapon in exchange for a boost.
+- Disruption Scanner: science-focused targeted system disabling.
+- Ion Storm: a hazard with owner-selected equipment to disable.
+- Unstable Technology: a reward/risk effect that may disable equipment.
+
+These are concepts only, not approved cards, costs, repair recipes or final
+abilities. EMP's accepted bypass rule does not automatically apply to them.
+
 ## Playtest observations to revisit after the gaps are resolved
 
 - Eight maintenance resources can pay for several current repairs (each costs
@@ -72,6 +83,8 @@ These are design risks to test, not evidence that an implemented exploit exists.
 - Armor Reinforcement adds one successful armor-interception face while functional:
   1–4 hits touching armor, 5–6 hits the selected equipment. Its initial build/repair
   recipes are recorded; unfinished card fields remain G-14 (2026-11-01).
+- EMP's disabling effect bypasses armor interception. Enclosed targeting,
+  kinetic-damage routing and shields remain separate open questions (2026-11-01).
 - One Move is one adjacent path; Space Folder is two legal moves for one action,
   energy charged only for the first leg (2026-11-01).
 - Destroyed equipment goes to its owner's damaged pile, not out of the game;

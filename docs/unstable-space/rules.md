@@ -362,10 +362,15 @@ It applies ship-wide where eligible armor already shares an edge with the target
 additional activation energy, and does not itself count as an armor module.
 The existing one-equipment-per-name rule prevents duplicate copies.
 
-How future different modifiers combine and their bounds remain unresolved.
-Interception interactions with EMP or other disabling effects are also unresolved;
-do not infer whether those effects are intercepted from the ordinary damage rule.
-Do not add interception rolls or stacking rules (G-05).
+**EMP's disabling effect bypasses armor interception.** Resolve that effect
+separately from EMP Missiles' kinetic damage; bypassing interception for the
+disabling effect does not automatically bypass armor for the damage component.
+Whether EMP may select completely enclosed equipment, how its kinetic damage is
+routed, and how shields interact with its effects remain unresolved.
+
+How future different modifiers combine, their bounds, and interception rules for
+other disabling effects also remain unresolved. Do not extend EMP's exception to
+unapproved effects or add interception rolls/stacking rules (G-05).
 
 **Retained workbook baseline:**
 

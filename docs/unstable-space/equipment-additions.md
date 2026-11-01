@@ -34,8 +34,11 @@ die result: adding to the die would reduce protection under the existing low-rol
 armor rule. Without this module, armor intercepts on three faces; with it, four.
 It does not create an armor-interception chance when no eligible armor shares an
 edge with the target. Interception by protected armor is an explicit exception to
-the ordinary exposed-target rule. Future modifiers' stacking/order/bounds and
-interception interactions with EMP or other disabling effects remain unresolved.
+the ordinary exposed-target rule. EMP's disabling effect bypasses armor
+interception, including this improved chance; its separate kinetic damage,
+enclosed-target eligibility and shield interactions are not resolved by that
+exception. Future modifiers' stacking/order/bounds and other disabling effects'
+interception rules remain unresolved.
 
 Use the [static repair table](equipment-repair-costs.csv) during play; do not
 recalculate or choose ingredients on each repair. Update the [rules](rules.md),

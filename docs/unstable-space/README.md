@@ -58,6 +58,7 @@ decision changes them. Provisional does not mean optional during a match.
 | 2026-11-01 | Armor contact requires a shared hex edge, not a corner. Protected armor may intercept; disabled armor cannot until reactivated. Defender chooses among eligible armor, with one interception roll per hit regardless of the number touching. | Protected armor interception is an explicit exception to normal exposed-target selection. Does not decide EMP/disable interactions or future modifier stacking. |
 | 2026-11-01 | Rename equipment durability and its card slots to **device health** everywhere in the current rules. | Protective Armor Plating, Heavy Armor Plating and Armor Reinforcement names/effects are unchanged. Original source quotations retain historical terminology only with this mapping. |
 | 2026-11-01 | Use hybrid repairs: installed partial damage restores 1/2/3/6 device health per iron/titanium/thorium/XM; broken equipment uses its fixed recipe and returns at full health. Unused health points after all repairs are lost. | Selects the Resources-tab health rates; supersedes the Rules-tab health rates and the reconsidered fixed-price-for-all proposal. Rebuild payment progress still carries over; health points do not. Shared eight-resource allowance remains. |
+| 2026-11-01 | EMP's disabling effect bypasses armor interception. | Does not decide targeting completely enclosed equipment, EMP Missiles' separate kinetic-damage routing, shields or other disabling effects. New disabling-mechanic ideas remain proposals in the gap tracker. |
 
 ## Source and precedence
 
