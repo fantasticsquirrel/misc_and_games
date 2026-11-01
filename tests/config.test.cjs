@@ -33,9 +33,9 @@ test('root forwarding, pinned stack and legitimate Android profiles', () => {
   assert.equal(p.scripts.typecheck,'npm run typecheck --workspaces --if-present');
   for(const script of ['test','check:expo','export:android','export:web']) assert.ok(p.scripts[script].includes('mobile'));
   assert.equal(e.cli.version,'21.4.0');
-  assert.equal(m.dependencies.expo,'~56.0.23');
-  assert.equal(lock.packages.mobile.dependencies.expo,'~56.0.23');
-  assert.equal(lock.packages['node_modules/expo'].version,'56.0.23');
+  assert.equal(m.dependencies.expo,'~56.0.24');
+  assert.equal(lock.packages.mobile.dependencies.expo,'~56.0.24');
+  assert.equal(lock.packages['node_modules/expo'].version,'56.0.24');
   assert.equal(m.dependencies['react-native'],'0.85.3');
   assert.equal(m.dependencies.react,'19.2.3'); assert.equal(m.devDependencies.typescript,'6.0.3');
   assert.equal(e.build.preview.distribution,'internal'); assert.equal(e.build.preview.android.buildType,'apk');

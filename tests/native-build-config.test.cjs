@@ -13,7 +13,7 @@ test('local and EAS prebuilds select the same exact SDK-56 template', () => {
     `expo prebuild --platform android --no-install --template ${template}`);
   assert.equal(eas.build.preview.prebuildCommand, prebuildCommand);
   assert.equal(eas.build.production.prebuildCommand, prebuildCommand);
-  assert.equal(mobile.dependencies.expo, '~56.0.23');
+  assert.equal(mobile.dependencies.expo, '~56.0.24');
   assert.equal(mobile.dependencies['react-native'], '0.85.3');
   assert.equal(mobile.dependencies.react, '19.2.3');
 });
