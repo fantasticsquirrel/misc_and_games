@@ -227,24 +227,50 @@ Source: `Rules!A42:A45`.
 
 **Confirmed current baseline:** opening maintenance does not spend any of the
 three normal actions. Its allowance is **eight resource units per turn total**,
-not eight actions or eight device-health/energy points. Replenishment and damaged-pile
-equipment repairs share that allowance. Eight is provisional for balancing.
+not eight actions or eight device-health/energy points. Energy/defense replenishment,
+installed-device repairs and broken-device rebuilds share that allowance. Eight
+is provisional for balancing.
 
-### Repairing equipment from the damaged pile
+### Partial damage: restore installed device health
+
+For an installed device that still has at least one device health, spend any of
+these resources during maintenance to restore health:
+
+| One resource spent | Device-health points restored |
+| --- | ---: |
+| Iron | 1 |
+| Titanium | 2 |
+| Thorium | 3 |
+| Exotic matter (XM) | 6 |
+
+These are the confirmed current rates. You may allocate the resulting points
+across partially damaged installed devices, up to each device's maximum health.
+After all repairs, **unused device-health points are lost**; they cannot be saved
+for another turn. A resource unit spent counts once against the shared eight-unit
+allowance, regardless of how many health points it restores.
+
+Example: one titanium can restore one health to each of two damaged installed
+devices. If only one health is missing across all devices being repaired, the
+other point is lost. Repairing device health does not remove a disabled token or
+replace the separate reactivation rule.
+
+### Broken equipment: fixed-recipe rebuild to full health
+
+Equipment removed to the damaged pile cannot be restored with the partial-health
+points above. Rebuilding it requires its fixed repair recipe:
 
 1. Look up the fixed ingredients in [equipment-repair-costs.csv](equipment-repair-costs.csv).
 2. Spend those ingredients during maintenance, counting each unit against the
    shared allowance. Payments may be spread over multiple turns; retain the
    per-equipment payment progress.
-3. Equipment remains inactive until the full recipe is paid **and** it is
-   reinstalled in any valid fitting space. Reinstallation occurs in maintenance.
+3. Once the full recipe is paid, the rebuilt equipment returns to **full device
+   health**. It remains inactive until fully repaired **and** reinstalled in any
+   valid fitting space during maintenance.
 
-The exact device health restored by a completed rebuild is not yet specified
-(G-06). Do not silently infer that rebuilding has the same full-health grant as
-buying new equipment. Applying the fixed damaged-pile recipe to partially damaged
-equipment still installed on the ship has **not** been approved. The workbook's
-maintenance point-restoration tables remain separate and conflicting. Refunds
-or cancellation of partial repairs also need definition.
+Rebuild payment progress may carry between turns; **unused health points may
+not**. These are different forms of bookkeeping. Cancellation/refunds of partial
+rebuild payments and handling fully repaired equipment without a fitting space
+remain unresolved (G-06).
 
 ### Designing new repair recipes
 
@@ -270,23 +296,26 @@ requested **Armor Reinforcement** adds a five-resource build and two-resource
 repair; see [new equipment](equipment-additions.md). Its costs are a delegated
 initial balance choice, recorded separately from the workbook's catalog.
 
-### Replenishment rates: unresolved source conflict
+### Energy and defense replenishment: unresolved source conflict
 
-These are two **conflicting workbook tables**, not selectable rule variants:
+Energy rates still differ between two workbook tables; these are not selectable
+rule variants:
 
-| Resource spent | Device health restored: Rules / Resources | Energy restored: Rules / Resources |
-| --- | --- | --- |
-| Hydrogen | — / 0 | 2 / 1 |
-| Plasma | — / 0 | 4 / 2 |
-| Iron | 3 / 1 | — / 0 |
-| Titanium | 6 / 2 | — / 0 |
-| Thorium | 4 / 3 | 7 / 4 |
-| Exotic matter | 10 / 6 | 10 / 8 |
+| Resource spent | Energy restored: Rules / Resources |
+| --- | --- |
+| Hydrogen | 2 / 1 |
+| Plasma | 4 / 2 |
+| Thorium | 7 / 4 |
+| Exotic matter | 10 / 8 |
 
 `Rules!B53:F55` additionally restores the undefined defensive glyph `f` at
 hydrogen 1, plasma 2 and exotic matter 5. Its meaning and the authoritative rates
-must be selected (G-07). These point-restoration conversions do not replace the
-new static recipes for recovering destroyed modules.
+must be selected (G-07). Choosing the device-health rates did **not** decide these
+energy/defense rates.
+
+The workbook's `Resources` health rates of 1/2/3/6 are now authoritative for
+partial damage. The old `Rules` health rates of 3/6/4/10 are superseded and retained
+only in the [historical source record](README.md#superseded-device-health-rates).
 
 Sources: `Rules!A47:F59`; `Resources!C2:D8`; accepted maintenance/repair decisions.
 

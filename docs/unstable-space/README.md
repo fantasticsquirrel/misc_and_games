@@ -57,6 +57,7 @@ decision changes them. Provisional does not mean optional during a match.
 | 2026-11-01 | Add Armor Reinforcement and permit equipment to modify interception. Initial passive effect is +1 successful armor face: 1–4 armor / 5–6 target. Build: two iron, two titanium, one plasma; repair: one iron, one titanium. | Designer requested the module and delegated cost selection. Costs and ship-wide passive interpretation are initial balance choices; footprint, own device health, VP and prerequisites remain G-14. |
 | 2026-11-01 | Armor contact requires a shared hex edge, not a corner. Protected armor may intercept; disabled armor cannot until reactivated. Defender chooses among eligible armor, with one interception roll per hit regardless of the number touching. | Protected armor interception is an explicit exception to normal exposed-target selection. Does not decide EMP/disable interactions or future modifier stacking. |
 | 2026-11-01 | Rename equipment durability and its card slots to **device health** everywhere in the current rules. | Protective Armor Plating, Heavy Armor Plating and Armor Reinforcement names/effects are unchanged. Original source quotations retain historical terminology only with this mapping. |
+| 2026-11-01 | Use hybrid repairs: installed partial damage restores 1/2/3/6 device health per iron/titanium/thorium/XM; broken equipment uses its fixed recipe and returns at full health. Unused health points after all repairs are lost. | Selects the Resources-tab health rates; supersedes the Rules-tab health rates and the reconsidered fixed-price-for-all proposal. Rebuild payment progress still carries over; health points do not. Shared eight-resource allowance remains. |
 
 ## Source and precedence
 
@@ -78,3 +79,16 @@ to **device health**. `Rules!B15` explicitly places its tracking slots on the
 equipment card. This rename does not change any numeric health value, repair
 recipe, armor-interception rule, or unrelated game. The original uploaded workbook
 is archival and unchanged; current rules and future card text use device health.
+
+## Superseded device-health rates
+
+**Historical provenance only:** `Rules!B49:F52` formerly restored 3 health per
+iron, 6 per titanium, 4 per thorium and 10 per exotic matter. The designer selected
+`Resources!D4:D8` rates of **1/2/3/6** for partial installed-device repairs on
+2026-11-01. Do not treat the old values as selectable alternatives.
+
+The briefly selected fixed-price-for-all approach was paused for reconsideration
+and replaced by the hybrid rule before integration: fixed recipes rebuild broken
+equipment at full health, while partial damage uses the selected point rates.
+This choice does not resolve energy recharge or the separate defensive glyph
+`f`; those remain G-07. Original workbook files remain archival and unchanged.
