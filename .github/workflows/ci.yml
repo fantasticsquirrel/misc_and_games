@@ -8,7 +8,9 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # Full installer gates plus eight browser profiles exceed 40 minutes on CI.
+    # Keep a bounded job budget without dropping checks or relaxing action timeouts.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

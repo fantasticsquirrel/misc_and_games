@@ -45,7 +45,7 @@ test('root forwarding, pinned stack and legitimate Android profiles', () => {
 test('CI, one lockfile, no-network test setup and generated output hygiene', () => {
   assert.ok(fs.existsSync(path.join(root,'.github/workflows/ci.yml')), 'CI is required');
   const ci=fs.readFileSync(path.join(root,'.github/workflows/ci.yml'),'utf8');
-  assert.match(ci,/timeout-minutes: 40\b/,'full eight-viewport AI matrix has enough CI time');
+  assert.match(ci,/timeout-minutes: 60\b/,'full eight-viewport AI matrix has enough CI time');
   for(const step of ['runs-on: ubuntu-24.04',"node-version: 22.22.0","java-version: '17'",'postgresql-16','openssl','/usr/lib/postgresql/16/bin/initdb','npm ci','npm run typecheck','npm test','npm run check:expo','npm run export:android','npm run export:web']) assert.ok(ci.includes(step),step);
   const ignore=fs.readFileSync(path.join(root,'.gitignore'),'utf8');
   for(const value of ['node_modules/','android/','ios/','builds/','evidence/','artifacts/','.expo/']) assert.ok(ignore.includes(value),value);
