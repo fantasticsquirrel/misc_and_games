@@ -52,9 +52,11 @@ decision changes them. Provisional does not mean optional during a match.
 | 2026-11-01 | Destroyed equipment returns to its owner's damaged pile, inactive until repaired and installed in any valid space. | It is not removed from the game. Free rearrangement of other equipment was not granted. |
 | 2026-11-01 | Opening maintenance is separate from the three normal actions; repairs and replenishment share eight resource units per turn; repair progress may span turns. | Replaces the workbook limit of five. Eight is a provisional balance value. |
 | 2026-11-01 | Static repair recipes total half the original build-resource count, rounded down overall. Light Laser costs one plasma. All 36 listed recipes approved as the current baseline. | Supersedes independently rounding every ingredient down during play. Per-ingredient halving is only a recipe-design guideline. |
-| 2026-11-01 | Attacker chooses exposed equipment. If armor touches it, roll after declaration: 1–3 hits armor, 4–6 hits the target. Destroying equipment loses leftover damage; future attacks that turn may target newly exposed equipment. | Supersedes the random d6 damage-location roll. Multiple-armor selection and weapon/action granularity were subsequently resolved in the next entry; touching geometry remains open in G-04/G-05. |
-| 2026-11-01 | Defender chooses which touching armor takes an intercepted hit. Later weapons within the same Attack action and attacks in later Attack actions can target newly exposed equipment. | Resolves armor selection and weapon/action granularity from the preceding entry; touching geometry and armor eligibility remain open. |
-| 2026-11-01 | Add Armor Reinforcement and permit equipment to modify interception. Initial passive effect is +1 successful armor face: 1–4 armor / 5–6 target. Build: two iron, two titanium, one plasma; repair: one iron, one titanium. | Designer requested the module and delegated cost selection. Costs and ship-wide passive interpretation are initial balance choices; footprint, own armor, VP and prerequisites remain G-14. |
+| 2026-11-01 | Attacker chooses exposed equipment. If armor touches it, roll after declaration: 1–3 hits armor, 4–6 hits the target. Destroying equipment loses leftover damage; future attacks that turn may target newly exposed equipment. | Supersedes the random d6 damage-location roll. Multiple-armor selection, weapon/action granularity, touching geometry and armor eligibility were subsequently resolved below. |
+| 2026-11-01 | Defender chooses which touching armor takes an intercepted hit. Later weapons within the same Attack action and attacks in later Attack actions can target newly exposed equipment. | Resolves armor selection and weapon/action granularity from the preceding entry; contact and eligibility were subsequently clarified below. |
+| 2026-11-01 | Add Armor Reinforcement and permit equipment to modify interception. Initial passive effect is +1 successful armor face: 1–4 armor / 5–6 target. Build: two iron, two titanium, one plasma; repair: one iron, one titanium. | Designer requested the module and delegated cost selection. Costs and ship-wide passive interpretation are initial balance choices; footprint, own device health, VP and prerequisites remain G-14. |
+| 2026-11-01 | Armor contact requires a shared hex edge, not a corner. Protected armor may intercept; disabled armor cannot until reactivated. Defender chooses among eligible armor, with one interception roll per hit regardless of the number touching. | Protected armor interception is an explicit exception to normal exposed-target selection. Does not decide EMP/disable interactions or future modifier stacking. |
+| 2026-11-01 | Rename equipment durability and its card slots to **device health** everywhere in the current rules. | Protective Armor Plating, Heavy Armor Plating and Armor Reinforcement names/effects are unchanged. Original source quotations retain historical terminology only with this mapping. |
 
 ## Source and precedence
 
@@ -70,3 +72,9 @@ The workbook's custom `0-Space` font uses letters/digits as symbols: resource co
 denotes energy/recharge, not the number six in an equipment cost. The defensive
 glyph `f` still needs confirmation. Card-layout sketches outside the main tables
 and `Random Ideas!A1` are not adopted rules.
+
+Current terminology maps workbook `Equipment!G` / historical “Armor” and glyph `a`
+to **device health**. `Rules!B15` explicitly places its tracking slots on the
+equipment card. This rename does not change any numeric health value, repair
+recipe, armor-interception rule, or unrelated game. The original uploaded workbook
+is archival and unchanged; current rules and future card text use device health.

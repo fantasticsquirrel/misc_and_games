@@ -19,8 +19,8 @@ balance choice.
 | Total repair units | 2 = floor(5 / 2) |
 | Effect | Adds one successful face to armor interception: 1–4 hits touching armor; 5–6 hits the selected equipment. |
 | Operation | Passive, ship-wide while installed and functional; no additional activation energy. |
-| Limits | Armor must still touch the chosen target. This support module is not itself armor. Only one per equipment name, as for other equipment. |
-| Remaining fields | Physical footprint, own armor capacity, VP, prerequisites and deck quantity: not yet assigned (G-14). |
+| Limits | Functional armor must share a hex edge with the target; corners do not count. Protected armor may intercept; disabled armor cannot. The defender chooses among eligible armor, with one roll per hit regardless of quantity. This support module is not itself armor. Only one per equipment name, as for other equipment. |
+| Remaining fields | Physical footprint, own device-health capacity, VP, prerequisites and deck quantity: not yet assigned (G-14). |
 
 **Why these initial costs:** five resources puts a reusable ship-wide defensive
 benefit at the upper end of the existing two-to-five-resource build range. Iron
@@ -32,9 +32,10 @@ claim of demonstrated balance or exact costs dictated by the designer.
 “+1” improves the armor's success range, rather than literally adding one to the
 die result: adding to the die would reduce protection under the existing low-roll
 armor rule. Without this module, armor intercepts on three faces; with it, four.
-It does not create an armor-interception chance when no armor touches the target.
-Other future modifiers' stacking/order/bounds remain unresolved, as do touching
-geometry and whether nonfunctional or unexposed armor may intercept.
+It does not create an armor-interception chance when no eligible armor shares an
+edge with the target. Interception by protected armor is an explicit exception to
+the ordinary exposed-target rule. Future modifiers' stacking/order/bounds and
+interception interactions with EMP or other disabling effects remain unresolved.
 
 Use the [static repair table](equipment-repair-costs.csv) during play; do not
 recalculate or choose ingredients on each repair. Update the [rules](rules.md),

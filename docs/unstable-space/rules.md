@@ -142,11 +142,12 @@ Workbook baseline:
   for a cargo hold do not create a second equipment name.
 - Buying/building requires the listed resources and an available permitted slot;
   spend the resources into the pool, place the equipment, and start it at full
-  armor. Refill the vacated market position from the same category.
-- Equipment needs at least one armor to function. Branch capacities/category
+  **device health**. Refill the vacated market position from the same category.
+- Equipment needs at least **one device health** to function, unless disabled or
+  another explicit effect prevents its operation. Branch capacities/category
   restrictions depended on ship cards in the workbook; their translation into
-  the hex templates has not been chosen. Armor may be built anywhere under the
-  original category rule, but still needs a legal physical fit.
+  the hex templates has not been chosen. Armor modules may be built anywhere under the
+  original category rule, but still need a legal physical fit.
 - Basic drill, harvester, starting cargo capacity and engine cannot be lost. The
   basic ship list also includes an energy bar and basic plasma gun; exact outputs
   and whether the gun shares the same protection need definition (G-01).
@@ -155,6 +156,26 @@ Workbook baseline:
   free relocation of intact equipment was granted.
 
 Sources: `Rules!A2:A16, A25:B39, A70:A72`.
+
+### Device health: equipment durability, not protective armor
+
+**Confirmed terminology:** the equipment-card stat and slots formerly called
+“armor” are now **device health**. Protective equipment names such as Armor
+Plating, Heavy Armor Plating and Armor Reinforcement remain unchanged. Those
+modules also have their own device health, separate from their protective effect.
+
+The workbook explicitly tracks equipment health in the associated **card's
+slots**: `Rules!B15` says to fill the card's “armor slots” completely when built;
+`A5` starts equipment at full health and `A6` requires at least one remaining
+health to operate. The precise physical marker (cube, token or another method)
+is not specified. No individual-hex health system is defined by the source.
+
+Examples from `Equipment!G`: Light Laser has **2 device health** (G15), Armor
+Plating **5** (G25), and Heavy Armor Plating **7** (G26). Damage affects the hit
+equipment's device health, including the armor module when it intercepts a hit.
+The card slots and maintenance rules strongly imply damage persists until
+restored; the workbook does not explicitly spell out that persistence, and no
+automatic health reset has been defined (G-06).
 
 ### Confirmed outside-in protection
 
@@ -172,8 +193,10 @@ module completely.
 
 Exposure establishes vulnerability; it does not itself deal damage. The attacker
 chooses an exposed target under section 6; excess damage does not spill over.
-Exact edge connectivity around hull boundaries, what counts as an armor module
-“touching” another module, and timing details remain in G-04/G-05.
+Armor contact means sharing at least one hex edge, not merely a corner. Protected
+armor may still intercept a hit under section 6; that is an explicit exception to
+the ordinary exposed-target restriction. Remaining hull-boundary and timing
+details are tracked in G-04/G-05.
 
 ### Destroyed equipment and cargo
 
@@ -184,7 +207,7 @@ can expose other equipment. After repair, it may be installed in **any valid
 empty space that fits it**, not only its former position.
 
 Workbook cargo baseline: each resource occupies one cargo space; each research
-discovery also occupies one. When a cargo hold loses all armor, cargo that cannot
+discovery also occupies one. When a cargo hold loses all device health, cargo that cannot
 fit into other available cargo spaces is lost. Selection/transfer ordering and
 the treatment of exploration discoveries are not yet explicit (G-09).
 
@@ -204,7 +227,7 @@ Source: `Rules!A42:A45`.
 
 **Confirmed current baseline:** opening maintenance does not spend any of the
 three normal actions. Its allowance is **eight resource units per turn total**,
-not eight actions or eight armor/energy points. Replenishment and damaged-pile
+not eight actions or eight device-health/energy points. Replenishment and damaged-pile
 equipment repairs share that allowance. Eight is provisional for balancing.
 
 ### Repairing equipment from the damaged pile
@@ -216,9 +239,12 @@ equipment repairs share that allowance. Eight is provisional for balancing.
 3. Equipment remains inactive until the full recipe is paid **and** it is
    reinstalled in any valid fitting space. Reinstallation occurs in maintenance.
 
-The exact armor restored by a completed rebuild is not yet specified (G-06).
-Do not silently infer that rebuilding has the same full-armor grant as buying
-new equipment. Refunds/cancellation of partial repairs also need definition.
+The exact device health restored by a completed rebuild is not yet specified
+(G-06). Do not silently infer that rebuilding has the same full-health grant as
+buying new equipment. Applying the fixed damaged-pile recipe to partially damaged
+equipment still installed on the ship has **not** been approved. The workbook's
+maintenance point-restoration tables remain separate and conflicting. Refunds
+or cancellation of partial repairs also need definition.
 
 ### Designing new repair recipes
 
@@ -248,7 +274,7 @@ initial balance choice, recorded separately from the workbook's catalog.
 
 These are two **conflicting workbook tables**, not selectable rule variants:
 
-| Resource spent | Armor restored: Rules / Resources | Energy restored: Rules / Resources |
+| Resource spent | Device health restored: Rules / Resources | Energy restored: Rules / Resources |
 | --- | --- | --- |
 | Hydrogen | — / 0 | 2 / 1 |
 | Plasma | — / 0 | 4 / 2 |
@@ -283,10 +309,15 @@ Source: `Actions!A2:C3`; `Sheet1!A3:J10`; equipment effects.
 
 1. The attacker chooses which **exposed equipment** to hit. This replaces the
    workbook's random d6 damage-location rule.
-2. If any armor module touches the chosen equipment, roll a die after declaring
-   the attack and target: **1, 2 or 3 hits the armor instead; 4, 5 or 6 hits the
-   chosen equipment**. If several armor modules touch it, the **defender chooses
-   which armor module takes an intercepted hit**.
+2. If any functional armor module **shares at least one hex edge** with the chosen
+   equipment, roll a die after declaring the attack and target: **1, 2 or 3 hits
+   the armor instead; 4, 5 or 6 hits the chosen equipment**. Corner-only contact
+   does not count. If several eligible armor modules touch it, the **defender
+   chooses which takes an intercepted hit**. There is **one interception roll per
+   hit**, not one roll per armor module and not extra chances for extra armor.
+   Armor may intercept even when protected inside the ship and not itself
+   exposed; this is an explicit exception to normal exposed-target selection.
+   **Disabled armor cannot intercept until reactivated.**
 3. If the weapon destroys equipment, any leftover damage is lost for that attack.
    It does not spill over into another module.
 4. Future attacks on the same turn can target equipment newly exposed by the
@@ -298,13 +329,14 @@ is a passive support system while installed and functional: it adds one successf
 armor-interception face, changing the result to **1–4 armor / 5–6 chosen equipment**
 (four chances out of six). It does not add +1 to the rolled number, which would
 make armor less likely to intercept under this low-number success convention.
-It applies ship-wide where an armor module already touches the target, costs no
+It applies ship-wide where eligible armor already shares an edge with the target, costs no
 additional activation energy, and does not itself count as an armor module.
 The existing one-equipment-per-name rule prevents duplicate copies.
 
-Whether “touching” includes a corner, whether an intercepting armor module must
-itself be exposed or functional, and how future different modifiers combine remain
-unresolved. Do not add interception rolls or stacking rules (G-04/G-05).
+How future different modifiers combine and their bounds remain unresolved.
+Interception interactions with EMP or other disabling effects are also unresolved;
+do not infer whether those effects are intercepted from the ordinary damage rule.
+Do not add interception rolls or stacking rules (G-05).
 
 **Retained workbook baseline:**
 
@@ -313,8 +345,9 @@ may return fire after damage is dealt. Shields take damage before other equipmen
 regardless of installation position. Extra damage from the weapon that depletes
 a shield is discarded, but remaining weapons may still fire.
 
-The original damage conversion table gives laser 1 armor / 2 `f`, missile 2 armor /
-1 `f`, and plasma 2 armor / 2 `f` for a unit of each attack symbol. The meaning of
+Using the new terminology, the workbook damage table gives laser 1 device-health
+damage / 2 `f`, missile 2 device-health damage / 1 `f`, and plasma 2 device-health
+damage / 2 `f` for a unit of each attack symbol. The meaning of
 `f` and whether these values are per shot or per damage unit need confirmation.
 The old `Rules!A41` d6 location roll is superseded by the confirmed target-choice
 and armor-interception rule above. Range, remaining weapon timing, retaliation
