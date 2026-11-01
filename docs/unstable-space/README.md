@@ -6,9 +6,16 @@ Current baseline: **2026-11-01**.
 
 - [Rules](rules.md): confirmed decisions incorporated into the original workbook
   rules, with inherited or unresolved material labelled.
-- [Equipment repair costs](equipment-repair-costs.csv): the 36 approved original
-  recipes plus Armor Reinforcement's initial recipe, with build costs and provenance.
+- [Equipment repair costs](equipment-repair-costs.csv): 42 current fixed recipes,
+  including build costs and original-versus-new-design provenance.
 - [New equipment](equipment-additions.md): requested additions beyond the workbook.
+- [Assigned equipment types](equipment-types.md) and [type catalog](equipment-types.csv):
+  the 42 current devices, with functional types separate from market categories.
+- [Disabling devices](disabling-equipment.md) and [device table](disabling-equipment.csv):
+  five approved provisional additions, included in the current type/repair catalogs.
+- [Events](events.md): approved arrival check, Ion Storm and four effect scopes;
+  [the 16-card candidate lineup](event-candidates.md) remains separate, with 15
+  additional effects and suggested deck counts still awaiting approval.
 - [Remaining gaps](gaps.md): decisions still needed, in roughly playable-first order.
 
 ## Reading the status labels
@@ -58,7 +65,12 @@ decision changes them. Provisional does not mean optional during a match.
 | 2026-11-01 | Armor contact requires a shared hex edge, not a corner. Protected armor may intercept; disabled armor cannot until reactivated. Defender chooses among eligible armor, with one interception roll per hit regardless of the number touching. | Protected armor interception is an explicit exception to normal exposed-target selection. Does not decide EMP/disable interactions or future modifier stacking. |
 | 2026-11-01 | Rename equipment durability and its card slots to **device health** everywhere in the current rules. | Protective Armor Plating, Heavy Armor Plating and Armor Reinforcement names/effects are unchanged. Original source quotations retain historical terminology only with this mapping. |
 | 2026-11-01 | Use hybrid repairs: installed partial damage restores 1/2/3/6 device health per iron/titanium/thorium/XM; broken equipment uses its fixed recipe and returns at full health. Unused health points after all repairs are lost. | Selects the Resources-tab health rates; supersedes the Rules-tab health rates and the reconsidered fixed-price-for-all proposal. Rebuild payment progress still carries over; health points do not. Shared eight-resource allowance remains. |
-| 2026-11-01 | EMP's disabling effect bypasses armor interception. | Does not decide targeting completely enclosed equipment, EMP Missiles' separate kinetic-damage routing, shields or other disabling effects. New disabling-mechanic ideas remain proposals in the gap tracker. |
+| 2026-11-01 | EMP's disabling effect bypasses armor interception. | Does not decide targeting completely enclosed equipment, EMP Missiles' separate kinetic-damage routing, shields or other disabling effects. Later entries record the subsequently approved disabling devices. |
+| 2026-11-01 | Assign 11 functional types across the original 37 current devices under delegated design authority. Only Armor Plating and Heavy Armor Plating are Armor; Armored Cargo is Cargo, Armor Reinforcement is Support, Scanner Disruption Array is Electronic Warfare. | Initial classifications do not change abilities, market category or costs. No current device has Targeting. |
+| 2026-11-01 | Develop Sabotage Drone, Disruption Scanner and Ion Storm concepts. | Concept-stage record; detailed device and event rules were subsequently adopted in the next entries. |
+| 2026-11-01 | Adopt Sabotage Drone, Disruption Scanner, Power Disruptor, Arc Cannon and System Breacher with the shown initial costs, effects and limits. | Provisional balance baseline; current equipment/type/repair catalogs now contain 42 names. Own device health, footprints, VP, prerequisites and market/deck fields remain incomplete. |
+| 2026-11-01 | Adopt the d6 arrival event check (1 draws a card), final Space Folder stop only, no orbital-rotation check, and Scanner Disruption Array activation before checking. Ion Storm disables one functioning device chosen by the arriving owner. | Additional event-card lineup remains under review; eligibility edge cases, deck administration and interactions are tracked separately. |
+| 2026-11-01 | Events may be player-specific, drawing player's planet-specific, ring-wide or system-wide. | Each card must state its scope; this does not adopt every subsequently suggested card or duration. |
 
 ## Source and precedence
 
@@ -89,7 +101,7 @@ iron, 6 per titanium, 4 per thorium and 10 per exotic matter. The designer selec
 2026-11-01. Do not treat the old values as selectable alternatives.
 
 The briefly selected fixed-price-for-all approach was paused for reconsideration
-and replaced by the hybrid rule before integration: fixed recipes rebuild broken
+and replaced by the hybrid rule before that repair change was integrated: fixed recipes rebuild broken
 equipment at full health, while partial damage uses the selected point rates.
 This choice does not resolve energy recharge or the separate defensive glyph
 `f`; those remain G-07. Original workbook files remain archival and unchanged.

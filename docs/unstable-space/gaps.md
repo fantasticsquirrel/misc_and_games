@@ -22,6 +22,7 @@ close resolved items with a short decision/date and link to the current rule.
 | G-12 | Discoveries | Two sets have seven rows including duplicate sixth entries; decide identities/set size and bonuses beyond six. Define removed-card counts by player count, research-deck placement, empty piles and upgrade draw/discard order. Six copied formulas contain `#REF!`; source chart values are not game rules. |
 | G-13 | Scoring, reputation and finish line | Choose end trigger, target duration, final VP/ownership treatment, winner/ties; define reputation amounts, unlocks/perks and faction behaviour. Resolve Syndicate versus Consortium naming. Destroyed equipment's VP treatment is not decided by moving it to a damaged pile. |
 | G-14 | Armor Reinforcement remaining card fields | The requested effect and initial build/repair recipes are recorded in `equipment-additions.md`. Assign its physical footprint, own device-health capacity, VP, any prerequisite and deck copy count before producing a complete card. Its passive ship-wide interpretation and five-resource build are initial design choices to playtest, not source-workbook values. |
+| G-15 | New device card fields and event completion | Five disabling devices and their shown costs/effects/limits are now approved provisionally. Assign own device health, footprint, VP, prerequisites, market category and deck quantity; resolve shield/non-player interactions and firing-order edge cases. Arrival d6 check, final Folder stop, rotation exemption, pre-check Scanner Disruption and Ion Storm are adopted. Define remaining storm eligibility, event-deck contents/copies/exhaustion, persistent effect timing and scope edge cases. New candidate cards remain proposals. |
 
 ## Proposed content, not approved equipment
 
@@ -43,16 +44,15 @@ They are not balanced or assigned to hulls, and they do not replace the missing
 baseline ship-card stats. The workbook's branch-wide activation brainstorm is
 also unadopted; the current baseline remains up to three normal actions.
 
-Additional disabling-mechanic ideas were requested, but **not adopted**:
+The five [disabling devices](disabling-equipment.md) and their
+[table](disabling-equipment.csv) are now **approved provisional equipment**, not
+proposals: Sabotage Drone, Disruption Scanner, Power Disruptor, Arc Cannon and
+System Breacher. They are included in the current 42-device type/repair catalogs.
 
-- Sabotage Drone: an exposed-target disabling attack that armor could intercept.
-- Overcharge: voluntarily disable a weapon in exchange for a boost.
-- Disruption Scanner: science-focused targeted system disabling.
-- Ion Storm: a hazard with owner-selected equipment to disable.
-- Unstable Technology: a reward/risk effect that may disable equipment.
-
-These are concepts only, not approved cards, costs, repair recipes or final
-abilities. EMP's accepted bypass rule does not automatically apply to them.
+[Arrival events and Ion Storm](events.md) are also approved. Four event scopes
+(player, planet, ring, system) are adopted; the additional candidate deck lineup
+still needs review. Overcharge was not accepted. Unstable Technology remains a
+potential discovery idea only. Neither is a current equipment card or event.
 
 ## Playtest observations to revisit after the gaps are resolved
 
@@ -70,6 +70,11 @@ These are design risks to test, not evidence that an implemented exploit exists.
 
 ## Resolved in the current baseline
 
+- All 42 current devices have delegated initial assignments across 11 functional
+  types, separate from their market categories. Only Armor Plating and Heavy
+  Armor Plating are Armor; Armored Cargo Hold remains Cargo and Armor Reinforcement
+  Support. Scanner Disruption Array is Electronic Warfare; no current device has
+  the Targeting tag. Types alone add no abilities (2026-11-01).
 - The attacker chooses exposed equipment instead of rolling a random damage
   location. If armor touches it, a die sends the hit to armor on 1–3 or the target
   on 4–6. Equipment destruction loses leftover damage; future attacks that turn
@@ -96,8 +101,13 @@ These are design risks to test, not evidence that an implemented exploit exists.
   after repairs. Broken devices use their fixed recipes and rebuild at full
   health. Rebuild payments may carry over, health points may not (2026-11-01).
 - Static repair table has all 36 original equipment names approved, plus the
-  requested Armor Reinforcement's delegated initial recipe; total repair units
+  requested Armor Reinforcement and five approved disabling devices; total repair units
   are half the original build total rounded down overall (2026-11-01).
+
+- Five disabling devices with their initial costs/effects/limits and the arrival
+  event procedure plus Ion Storm are approved provisionally. Event scopes may be
+  player, planet, ring or system; additional candidate cards remain unapproved
+  (2026-11-01).
 
 Further changes go in [the rules](rules.md), [repair table](equipment-repair-costs.csv)
 and the short [decision log](README.md#decision-log), not only in this tracker.
