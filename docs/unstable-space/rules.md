@@ -134,6 +134,20 @@ in `Random Ideas!A1` has **not** replaced this three-action structure.
 
 ## 4. Equipment, cargo and exposure
 
+### Assigned functional types
+
+All 42 current devices have one assigned functional type and descriptive tags
+in the [equipment type catalog](equipment-types.csv); see [type definitions](equipment-types.md).
+These are separate from Industrial/Combat/Scientific/Special market categories.
+Types and tags identify equipment; they do not grant new abilities.
+
+Only **Armor Plating** and **Heavy Armor Plating** currently have the Armor type
+and can intercept under the existing rules. Armored Cargo Hold is **Cargo**, not
+Armor; high device health does not grant interception. Armor Reinforcement is
+**Support**, while Scanner Disruption Array is **Electronic Warfare**, not Sensor.
+No current device has the reserved **Targeting** tag. Weaponized Cargo Hold remains
+Cargo while its attack-linked source effect is unresolved.
+
 ### Installation and normal operation
 
 Workbook baseline:
@@ -215,13 +229,35 @@ Sources: accepted 2026-11-01 equipment decisions; `Rules!A19:A22, A28:A29, A41`.
 
 ### Disabled is different from destroyed
 
-Workbook baseline: place a disabled token on disabled equipment. Disabled cargo
-holds keep their cargo, but it cannot be used until service is restored. The
-workbook lists **three energy** to reactivate disabled equipment and explicitly
-leaves its phase undefined. Do not substitute the damaged-pile repair recipe for
-this rule or assume it has been assigned to maintenance (G-06).
+**Disabled** (also called **deactivated**) equipment remains installed until
+destroyed or otherwise legally removed. It can still take device-health damage
+under normal targeting/exposure rules, and its occupied hexes still physically
+protect equipment it surrounds. Disabling does not open a hole or make the device
+invulnerable. At zero device health, remove it to the owner's damaged pile as usual.
+Its abilities remain off: in particular, disabled armor still provides physical
+cover but **cannot intercept** until reactivated. Physical enclosure is distinct
+from an active armor-interception ability.
 
-Source: `Rules!A42:A45`.
+Place a disabled token on disabled equipment. Disabled cargo holds keep their
+cargo, but it cannot be used until service is restored.
+
+**Confirmed:** reactivate during **opening maintenance**. Pay energy equal to
+the total number of resource units in that device's fixed broken-device repair
+recipe. For example, a recipe of one iron plus one hydrogen means **two energy**
+to reactivate. Resource identities and trade values do not matter, and the repair
+materials themselves are **not** spent. The [repair table](equipment-repair-costs.csv)
+records `reactivation_energy` for all 42 devices; current costs are one or two.
+
+Reactivation removes the disabled state and restores functionality, **not device
+health**. It does not rebuild a destroyed device. There is no automatic expiry
+and no additional normal action: opening maintenance remains separate from the
+three actions. The existing eight-resource allowance counts materials spent on
+maintenance, not stored energy consumed by reactivation; this is an application
+of the material-unit definition, not a newly approved numeric limit. No separate
+reactivation-count cap has been adopted.
+
+Source: `Rules!A42:A45` for disabled tokens/cargo; accepted 2026-11-01 decisions
+supersede the workbook's flat three-energy cost and unspecified phase.
 
 ## 5. Maintenance and static repairs
 
@@ -285,7 +321,7 @@ repair total is one resource, fixed as **one plasma**. A five-resource build has
 two-resource repair. The rejected independent-round-down method would have made
 Light Laser free; it is no longer the rule.
 
-The current 37-equipment table has 13 one-resource repairs and 24 two-resource
+The current 42-equipment table has 14 one-resource repairs and 28 two-resource
 repairs. Budget Cargo Hold always repairs for one iron, even when constructed
 using its hydrogen/titanium alternative. That fixed exception was part of the
 approved table. The current recipes contain no exotic matter; that is not a ban
@@ -294,7 +330,10 @@ on exotic matter in future repair recipes.
 The original 36 recipes were approved as a provisional baseline. The subsequently
 requested **Armor Reinforcement** adds a five-resource build and two-resource
 repair; see [new equipment](equipment-additions.md). Its costs are a delegated
-initial balance choice, recorded separately from the workbook's catalog.
+initial balance choice, recorded separately from the workbook's catalog. The five
+subsequently approved [disabling devices](disabling-equipment.md) add five more
+fixed recipes. Their initial effects, costs and limits are the current provisional
+baseline; unfinished card fields remain tracked separately.
 
 ### Energy and defense replenishment: unresolved source conflict
 
@@ -369,8 +408,10 @@ Whether EMP may select completely enclosed equipment, how its kinetic damage is
 routed, and how shields interact with its effects remain unresolved.
 
 How future different modifiers combine, their bounds, and interception rules for
-other disabling effects also remain unresolved. Do not extend EMP's exception to
-unapproved effects or add interception rolls/stacking rules (G-05).
+other unspecified disabling effects remain unresolved. The five approved
+[disabling devices](disabling-equipment.md) have their own explicit interception
+rules. Do not extend EMP's exception to other effects or add interception rolls/
+stacking rules (G-05).
 
 **Retained workbook baseline:**
 
@@ -412,7 +453,7 @@ These workbook effects are separate from movement and resource construction cost
 
 | Equipment / effect | Energy | Timing or limitation stated in source |
 | --- | ---: | --- |
-| Reactivate disabled equipment | 3 | Phase unresolved |
+| Reactivate disabled equipment | Fixed repair recipe resource-unit total (currently 1 or 2) | Opening maintenance; restores function, not health |
 | Plasma Modification Array | 5 | Attack's weapons deal plasma damage |
 | Energetic Ordnance | 3 | +1 per kinetic weapon for that attack |
 | High Intensity Lasers | 3 | +1 per energy weapon for that attack |
@@ -426,6 +467,40 @@ energy surcharge specified; that absence is not a confirmed rule that all such
 actions must remain free. Scrap Cannon consumes resources under its own effect.
 
 Sources: `Rules!A44`; `Equipment!F18:F21, F29, F31, F44`.
+
+The five new disabling devices have separate approved activation costs: Sabotage
+Drone 2 energy, Disruption Scanner 1, Power Disruptor 2, Arc Cannon 2 and System
+Breacher 2. Each is usable at most once during its owner's turn within an otherwise
+legal Attack action, not an extra action. These limits do not silently change EMP
+Missiles; see [the complete effects and limits](disabling-equipment.md).
+
+### Arrival events
+
+**Confirmed procedure:** after arriving at a planet, allow Scanner Disruption
+Array activation before the event check. If not avoiding the event, roll a d6:
+**1 draws and resolves an event card**; 2–6 does not. Space Folder checks only at
+its final stop. Orbital rotation carrying a ship with its planet does not cause
+an arrival check.
+
+**Ion Storm:** one card per primary equipment type. Randomly choose a functioning
+device of that type on the arriving ship and disable it. If none of that type
+is eligible, randomly choose a functioning device of any type instead. There
+is no player choice. This is an event, not device-health damage; no-target and
+basic-system/exposure edge cases remain open.
+
+Events can have **player**, **planet**, **ring** or **system** scope. A planet event
+is tied to the planet occupied by the player who drew it; cards must say what
+within that scope is affected. The scope labels do not give every card the same
+effect or duration. See [events](events.md) for current rules and open edge cases.
+The [73-card event deck](event-deck.md) and [card table](event-deck.csv) are the
+approved provisional baseline, **one copy per unique card**. The original generic
+Ion Storm and suggested two-copy candidate deck are superseded. Shared edge-case
+conventions remain labelled separately from approved card effects.
+
+Original event hooks were discovery effects (`Rules!A132`), Scanner Disruption
+Array (`Equipment!F29`) and Space Folder (`Equipment!F27`), not a complete deck.
+The accepted arrival procedure is a later design decision, not a recovered
+workbook rule.
 
 ## 7. Economy, reputation and ending the game
 
