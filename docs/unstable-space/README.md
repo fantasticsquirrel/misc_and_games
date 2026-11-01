@@ -13,9 +13,9 @@ Current baseline: **2026-11-01**.
   the 42 current devices, with functional types separate from market categories.
 - [Disabling devices](disabling-equipment.md) and [device table](disabling-equipment.csv):
   five approved provisional additions, included in the current type/repair catalogs.
-- [Events](events.md): approved arrival check, Ion Storm and four effect scopes;
-  [the 16-card candidate lineup](event-candidates.md) remains separate, with 15
-  additional effects and suggested deck counts still awaiting approval.
+- [Events](events.md): approved arrival check and four effect scopes;
+  [the 73-card deck](event-deck.md) and [card table](event-deck.csv) are approved
+  provisionally, one copy each. Remaining interaction conventions stay labelled.
 - [Remaining gaps](gaps.md): decisions still needed, in roughly playable-first order.
 
 ## Reading the status labels
@@ -69,8 +69,9 @@ decision changes them. Provisional does not mean optional during a match.
 | 2026-11-01 | Assign 11 functional types across the original 37 current devices under delegated design authority. Only Armor Plating and Heavy Armor Plating are Armor; Armored Cargo is Cargo, Armor Reinforcement is Support, Scanner Disruption Array is Electronic Warfare. | Initial classifications do not change abilities, market category or costs. No current device has Targeting. |
 | 2026-11-01 | Develop Sabotage Drone, Disruption Scanner and Ion Storm concepts. | Concept-stage record; detailed device and event rules were subsequently adopted in the next entries. |
 | 2026-11-01 | Adopt Sabotage Drone, Disruption Scanner, Power Disruptor, Arc Cannon and System Breacher with the shown initial costs, effects and limits. | Provisional balance baseline; current equipment/type/repair catalogs now contain 42 names. Own device health, footprints, VP, prerequisites and market/deck fields remain incomplete. |
-| 2026-11-01 | Adopt the d6 arrival event check (1 draws a card), final Space Folder stop only, no orbital-rotation check, and Scanner Disruption Array activation before checking. Ion Storm disables one functioning device chosen by the arriving owner. | Additional event-card lineup remains under review; eligibility edge cases, deck administration and interactions are tracked separately. |
+| 2026-11-01 | Adopt the d6 arrival event check (1 draws a card), final Space Folder stop only, no orbital-rotation check, and Scanner Disruption Array activation before checking. Ion Storm disables one functioning device chosen by the arriving owner. | Historical initial Ion Storm selection was later superseded by random type-specific variants below; deck administration and interactions remain tracked separately. |
 | 2026-11-01 | Events may be player-specific, drawing player's planet-specific, ring-wide or system-wide. | Each card must state its scope; this does not adopt every subsequently suggested card or duration. |
+| 2026-11-01 | Expand events to 73 unique cards, one copy each: 11 type-specific random Ion Storms; resource variants; 1/2/3 energy and same-device repair variants; ten caches; six type-based energy cards; five caravan offers; retain System cards 13–16. Approve the complete delivered lineup as the provisional deck. | Supersedes the 16-card candidate lineup, two-copy suggestion and player-choice generic Ion Storm. Random fallback selects any functioning device if the named type is absent. Card outcomes are adopted; unconfirmed no-target, scope-interaction and resolution-order conventions remain separate. |
 
 ## Source and precedence
 

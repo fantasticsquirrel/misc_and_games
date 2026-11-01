@@ -22,7 +22,7 @@ close resolved items with a short decision/date and link to the current rule.
 | G-12 | Discoveries | Two sets have seven rows including duplicate sixth entries; decide identities/set size and bonuses beyond six. Define removed-card counts by player count, research-deck placement, empty piles and upgrade draw/discard order. Six copied formulas contain `#REF!`; source chart values are not game rules. |
 | G-13 | Scoring, reputation and finish line | Choose end trigger, target duration, final VP/ownership treatment, winner/ties; define reputation amounts, unlocks/perks and faction behaviour. Resolve Syndicate versus Consortium naming. Destroyed equipment's VP treatment is not decided by moving it to a damaged pile. |
 | G-14 | Armor Reinforcement remaining card fields | The requested effect and initial build/repair recipes are recorded in `equipment-additions.md`. Assign its physical footprint, own device-health capacity, VP, any prerequisite and deck copy count before producing a complete card. Its passive ship-wide interpretation and five-resource build are initial design choices to playtest, not source-workbook values. |
-| G-15 | New device card fields and event completion | Five disabling devices and their shown costs/effects/limits are now approved provisionally. Assign own device health, footprint, VP, prerequisites, market category and deck quantity; resolve shield/non-player interactions and firing-order edge cases. Arrival d6 check, final Folder stop, rotation exemption, pre-check Scanner Disruption and Ion Storm are adopted. Define remaining storm eligibility, event-deck contents/copies/exhaustion, persistent effect timing and scope edge cases. New candidate cards remain proposals. |
+| G-15 | New device card fields and event completion | Five disabling devices and their shown costs/effects/limits are now approved provisionally. Assign own device health, footprint, VP, prerequisites, market category and deck quantity; resolve shield/non-player interactions and firing-order edge cases. Arrival d6 check, final Folder stop, rotation exemption, pre-check Scanner Disruption and Ion Storm are adopted. The expanded 73-card lineup and one-copy composition are approved provisionally. Define remaining storm eligibility/no-target handling, deck exhaustion/discard/reshuffle, future persistent effect timing and scope interactions; distinguish proposed common resolution conventions from adopted card effects. |
 
 ## Proposed content, not approved equipment
 
@@ -49,9 +49,10 @@ The five [disabling devices](disabling-equipment.md) and their
 proposals: Sabotage Drone, Disruption Scanner, Power Disruptor, Arc Cannon and
 System Breacher. They are included in the current 42-device type/repair catalogs.
 
-[Arrival events and Ion Storm](events.md) are also approved. Four event scopes
-(player, planet, ring, system) are adopted; the additional candidate deck lineup
-still needs review. Overcharge was not accepted. Unstable Technology remains a
+[Arrival events](events.md), four event scopes and the complete
+[73-card deck](event-deck.md) are approved provisionally, one copy each. Ion Storm
+now uses random type-specific selection with random any-type fallback, not owner
+choice. Remaining common resolution conventions and interactions still need review. Overcharge was not accepted. Unstable Technology remains a
 potential discovery idea only. Neither is a current equipment card or event.
 
 ## Playtest observations to revisit after the gaps are resolved
@@ -106,7 +107,8 @@ These are design risks to test, not evidence that an implemented exploit exists.
 
 - Five disabling devices with their initial costs/effects/limits and the arrival
   event procedure plus Ion Storm are approved provisionally. Event scopes may be
-  player, planet, ring or system; additional candidate cards remain unapproved
+  player, planet, ring or system. The subsequently expanded 73-card deck was
+  approved provisionally, one copy each; shared edge-case conventions remain open
   (2026-11-01).
 
 Further changes go in [the rules](rules.md), [repair table](equipment-repair-costs.csv)

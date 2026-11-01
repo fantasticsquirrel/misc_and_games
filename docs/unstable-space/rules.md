@@ -460,14 +460,20 @@ Array activation before the event check. If not avoiding the event, roll a d6:
 its final stop. Orbital rotation carrying a ship with its planet does not cause
 an arrival check.
 
-**Ion Storm:** the arriving ship's owner chooses one functioning device on that
-ship to disable. This is an event, not an equipment card or device-health damage.
+**Ion Storm:** one card per primary equipment type. Randomly choose a functioning
+device of that type on the arriving ship and disable it. If none of that type
+is eligible, randomly choose a functioning device of any type instead. There
+is no player choice. This is an event, not device-health damage; no-target and
+basic-system/exposure edge cases remain open.
 
 Events can have **player**, **planet**, **ring** or **system** scope. A planet event
 is tied to the planet occupied by the player who drew it; cards must say what
 within that scope is affected. The scope labels do not give every card the same
 effect or duration. See [events](events.md) for current rules and open edge cases.
-Further card candidates are proposals until approved.
+The [73-card event deck](event-deck.md) and [card table](event-deck.csv) are the
+approved provisional baseline, **one copy per unique card**. The original generic
+Ion Storm and suggested two-copy candidate deck are superseded. Shared edge-case
+conventions remain labelled separately from approved card effects.
 
 Original event hooks were discovery effects (`Rules!A132`), Scanner Disruption
 Array (`Equipment!F29`) and Space Folder (`Equipment!F27`), not a complete deck.
