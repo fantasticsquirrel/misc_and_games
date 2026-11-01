@@ -42,7 +42,8 @@ test('guides a complete cards, split deployment, attack, occupation and fortific
   expect(view.getByTestId('capture-next-action')).toHaveTextContent(/is not yours/);
   territory(to.id);
   expect(view.getByRole('button', { name: 'Choose amount' })).toBeDisabled();
-  expect(view.getByTestId('capture-next-action')).toHaveTextContent(/is not yours/);
+  expect(view.UNSAFE_getByType(GlobeMap).props.selected).toBeNull();
+  expect(view.queryByTestId('capture-next-action')).toBeNull();
   territory(from.id);
   expect(view.getByText(`Deploy to ${from.name} · 10 troops now.`)).toBeTruthy();
   fireEvent.changeText(view.getByLabelText('troops amount'), '2');

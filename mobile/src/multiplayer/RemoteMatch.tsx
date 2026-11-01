@@ -245,6 +245,11 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave,onExit,on
   const matchIdRef=useRef(match.matchId);matchIdRef.current=match.matchId;
   const selectionTurn=`${match.matchId}:${actor}:${state.turnActorId}:${state.turnNumber}:${state.phase}:${match.lifecycle}`;
   const previousSelectionTurn=useRef(selectionTurn);
+  // UI continuation only: legal actions still come exclusively from the server.
+  // A defense response temporarily changes the actor, and occupation temporarily
+  // changes the phase, without ending the attacking player's turn.
+  const attackContinuation=useRef<{matchId:string;actor:string;turnNumber:number;from:string}|null>(null);
+  const clearTerritorySelection=()=>{attackContinuation.current=null;setSelected(null);setInspected(null);};
   const occupationPrompted=useRef<string|null>(null);
   useEffect(()=>{
     // Refresh readers without stealing them, except for the acting player’s compulsory occupation.
@@ -270,13 +275,30 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave,onExit,on
   },[match.revision,actor]);
   useEffect(()=>{
     const sameTurn=previousSelectionTurn.current===selectionTurn;previousSelectionTurn.current=selectionTurn;
-    if(actor)setSelected(value=>{
+    const hints=match.availableActions as unknown as readonly CaptureActionHint[];
+    const continuation=attackContinuation.current;
+    const continuing=!!continuation&&continuation.matchId===match.matchId&&continuation.actor===actor
+      &&continuation.turnNumber===state.turnNumber&&match.lifecycle==='active'
+      &&state.territories[continuation.from]?.owner===actor&&!state.players.find(player=>player.actorId===actor)?.eliminated
+      &&(state.phase==='attack'&&state.turnActorId===actor
+        ||state.phase==='occupy'&&state.turnActorId===actor&&state.pendingOccupation?.from===continuation.from
+        ||state.phase==='defend'&&state.pendingBattle?.attackerId===actor&&state.pendingBattle.from===continuation.from);
+    if(!continuing)attackContinuation.current=null;
+    const canAttackFrom=(id:string|null)=>!!id&&state.territories[id]?.owner===actor&&(state.territories[id]?.troops??0)>1
+      &&hints.some(hint=>hint.type==='attack'&&hint.sources.some(source=>source.id===id&&source.maxDice>0&&source.targets.some(target=>state.territories[target]&&state.territories[target]!.owner!==actor)));
+    if(continuing&&state.phase==='attack'&&!canAttackFrom(continuation.from))attackContinuation.current=null;
+    setSelected(value=>{
+      if(!actor||match.lifecycle!=='active'||match.computerTurn)return null;
+      if(state.phase==='attack'&&state.turnActorId===actor){
+        const candidate=attackContinuation.current?.from??(sameTurn?value:null);
+        return canAttackFrom(candidate)?candidate:null;
+      }
       const territory=value?state.territories[value]:null;
       return sameTurn&&actor===state.turnActorId&&territory?.owner===actor
-        &&(state.phase==='deploy'?(territory.troops<CAPTURE_MAX_TROOPS||(match.availableActions as unknown as readonly CaptureActionHint[]).some(hint=>hint.type==='place-fortress'&&hint.territoryIds.includes(value!))):(state.phase==='attack'||state.phase==='fortify')&&territory.troops>1)?value:null;
+        &&(state.phase==='deploy'?(territory.troops<CAPTURE_MAX_TROOPS||hints.some(hint=>hint.type==='place-fortress'&&hint.territoryIds.includes(value!))):state.phase==='fortify'&&territory.troops>1)?value:null;
     });
   },[match.revision,actor,selectionTurn]);
-  useEffect(()=>{occupationPrompted.current=null;setSelected(null);setInspected(null);setDialog(null);setSelectedCards([]);setBonusTerritory(null);},[match.matchId,actor]);
+  useEffect(()=>{occupationPrompted.current=null;clearTerritorySelection();setDialog(null);setSelectedCards([]);setBonusTerritory(null);},[match.matchId,actor]);
   useEffect(()=>{setOperation(null);setOperationError(null);setHistoryDetails(null);},[match.matchId,actor]);
   useEffect(()=>setMoveCommander(false),[selected,selectionTurn,match.revision]);
   const canAct=actor!==null&&match.lifecycle==='active'&&actor===state.turnActorId&&!pending&&connectivity==='connected'&&!match.computerTurn;
@@ -347,11 +369,29 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave,onExit,on
     if(action.type==='occupy'){const hint=advertisedActions.find(item=>item.type==='occupy');return state.phase==='occupy'&&!!state.pendingOccupation&&!!hint&&typeof action.troops==='number'&&Number.isInteger(action.troops)&&action.troops>=Math.max(hint.minimum,state.pendingOccupation.minimum)&&action.troops<=Math.min(hint.maximum,state.pendingOccupation.maximum);}
     return action.type==='end-attack'?state.phase==='attack':action.type==='end-turn'?state.phase==='fortify':true;
   };
-  const send=(action:{type:string;[key:string]:Json})=>{const latest=actionContext.current,live=typeof client.getSnapshot==='function'?client.getSnapshot():null;if(live&&(live.pending||live.connectivity!=='connected'||live.match?.matchId!==match.matchId||live.match.revision!==match.revision||live.match.viewer.kind!=='actor'||live.match.viewer.actorId!==actor))return;if(actionAttempt.current!==renderedActionAttempt||!canAct||!latest.canAct||latest.matchId!==match.matchId||latest.revision!==match.revision||latest.actor!==actor||latest.dialog!==dialog||submittedRevision.current===submissionKey||!validAction(action))return;submittedRevision.current=submissionKey;actionAttempt.current+=1;const owner=match.matchId;cancelAutomaticDeployment();setSelected(null);setInspected(null);if(action.type!=='defend')setDialog(null);setOperationError(null);void client.sendAction(action).catch(()=>{if(submittedRevision.current===submissionKey)submittedRevision.current=null;if(matchIdRef.current===owner)setOperationError('The move was not confirmed. Check the connection and use Retry same request if shown.');}).finally(()=>{if(submittedRevision.current===submissionKey){submittedRevision.current=null;refreshActionAttempt(actionAttempt.current);}});};
+  const send=(action:{type:string;[key:string]:Json})=>{const latest=actionContext.current,live=typeof client.getSnapshot==='function'?client.getSnapshot():null;if(live&&(live.pending||live.connectivity!=='connected'||live.match?.matchId!==match.matchId||live.match.revision!==match.revision||live.match.viewer.kind!=='actor'||live.match.viewer.actorId!==actor))return;if(actionAttempt.current!==renderedActionAttempt||!canAct||!latest.canAct||latest.matchId!==match.matchId||latest.revision!==match.revision||latest.actor!==actor||latest.dialog!==dialog||submittedRevision.current===submissionKey||!validAction(action))return;submittedRevision.current=submissionKey;actionAttempt.current+=1;const owner=match.matchId;cancelAutomaticDeployment();
+    if(action.type==='attack'&&actor&&typeof action.from==='string'){
+      attackContinuation.current={matchId:match.matchId,actor,turnNumber:state.turnNumber,from:action.from};
+      setSelected(action.from);setInspected(null);
+    }else if(action.type==='occupy'){
+      // Keep the attack continuation through this compulsory move, not the
+      // occupation destination, and revalidate it against the next server hints.
+      setSelected(null);setInspected(null);
+    }else clearTerritorySelection();
+    if(action.type!=='defend')setDialog(null);setOperationError(null);void client.sendAction(action).catch(()=>{if(submittedRevision.current===submissionKey)submittedRevision.current=null;if(matchIdRef.current===owner)setOperationError('The move was not confirmed. Check the connection and use Retry same request if shown.');}).finally(()=>{if(submittedRevision.current===submissionKey){submittedRevision.current=null;refreshActionAttempt(actionAttempt.current);}});};
   const requestEndTurn=()=>{const latest=actionContext.current;if(!canAct||!latest.canAct||latest.matchId!==match.matchId||latest.revision!==match.revision||!advertised('end-turn')||state.phase!=='fortify')return;if(hasUnusedFortification&&fortifyWarning.enabled)setDialog('end-turn');else send({type:'end-turn'});};
   const press=(id:string)=>{const territory=state.territories[id];if(!territory)return;
+    // Re-tapping the highlighted source is always a local deselection, including
+    // while a request is pending. A later response must not resurrect it.
+    if(selected===id){clearTerritorySelection();return;}
     // Inspection is local and remains available while watching, waiting or reconnecting.
-    if(!canAct||responseActive){setSelected(null);setInspected(value=>value===id?null:id);return;}
+    if(!canAct||responseActive){
+      if(inspected===id)clearTerritorySelection();
+      else {setSelected(null);setInspected(id);}
+      return;
+    }
+    // An inspected, non-target territory can be toggled without losing a source.
+    if(inspected===id&&!targets.includes(id)){setInspected(null);return;}
     setInspected(id);
     if(initialSetup){setSelected(null);const type=claiming?'claim-territory':'reinforce-start';if(validAction({type,territoryId:id}))setDialog({type,territoryId:id});return;}
     if(state.phase==='capital-setup'){setSelected(null);if(capitalHint?.territoryIds.includes(id))setDialog({type:'place-capital',territoryId:id});return;}
@@ -360,11 +400,13 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave,onExit,on
       if(state.phase==='attack'){setDialog({type:'attack',from:selected,to:id,amount:Math.min(3,state.territories[selected]!.troops-1,attackHint?.sources.find(source=>source.id===selected)?.maxDice??3)});return;}
       if(state.phase==='fortify'){setDialog({type:'fortify',from:selected,to:id,amount:1,moveCommander});return;}
     }
-    if(selected===id){setSelected(null);setInspected(null);return;}
     if(state.phase==='deploy'){setSelected(territory.owner===actor&&(territory.troops<CAPTURE_MAX_TROOPS||fortressHint?.territoryIds.includes(id))?id:null);return;}
     if(state.phase==='attack'||state.phase==='fortify'){
       // An invalid enemy tap explains the problem without discarding a valid source.
-      if(territory.owner===actor)setSelected(territory.troops>1?id:null);
+      if(territory.owner===actor){
+        attackContinuation.current=null;
+        setSelected(territory.troops>1?id:null);
+      }
       return;
     }
     setSelected(null);
@@ -464,7 +506,7 @@ function RemoteCaptureMatch({match,pending,connectivity,client,onLeave,onExit,on
     <View testID="remote-capture-play-content" pointerEvents={blockPlayContent?'none':'auto'} accessibilityElementsHidden={blockPlayContent} importantForAccessibility={blockPlayContent?'no-hide-descendants':'auto'} style={{flex:1,minHeight:0,gap:immersive?0:8}}>
     {!immersive&&<View pointerEvents={responseActive?'none':'auto'} accessibilityElementsHidden={responseActive} importantForAccessibility={responseActive?'no-hide-descendants':'auto'} onLayout={({nativeEvent:{layout}})=>setNoticeTop(layout.y+layout.height+8)} style={captureStyles.header}><View style={{flex:1,minWidth:0}}><Copy accessibilityRole="header" style={captureStyles.title}>Capture the Globe · LAN</Copy><Copy testID="remote-match-status" accessibilityLiveRegion="polite" style={captureStyles.status}>{responseActive&&inspected?selectionSummary:connected?status:'Reconnecting…'}</Copy></View>
       <Button label="Menu" secondary onPress={()=>setDialog('menu')}/><Button label="Refresh" secondary onPress={()=>void client.reconcile().catch(()=>undefined)}/></View>}
-    <View testID="remote-capture-body" style={[captureStyles.body,compact&&!immersive&&captureStyles.bodyCompact,immersive&&landscapeStyles.fill]}><GlobeMap mapStyle={mapStylePreference.style} capitals={state.capitals} actionSourceTerritoryId={actionSource} troopPreviews={troopPreviews} history={!responseActive&&history.visible?history.aggregates:null} onHistoryDetails={setHistoryDetails} actionTerritoryId={actionTerritoryId} territoryActions={territoryActions} onTerritoryAction={territoryAction} cameraBlocked={!!dialog&&dialog!=='defend'||!!historyDetails||externalDialogOpen||turnNotice.visible} cameraRightInset={responseActive&&!responseMinimized&&responseLayout.landscape?(defensePanel?.width??responseLayout.width)+16:undefined} cameraBottomInset={responseActive&&!responseMinimized&&!responseLayout.landscape?(defensePanel?.height??200)+16:!responseActive&&activity.battle?(immersive?212:164):undefined} cameraRequest={responseActive?defenseCamera:activity.cameraRequest} onManualCameraChange={activity.cancelFollow} statusOverlay={!responseActive&&<CaptureBattleBanner onDismiss={activity.dismissBattle} battle={activity.battle} mapId={state.mapId} immersive={immersive} pendingOccupation={state.pendingOccupation} turnActorId={state.turnActorId}/>} controlsDisabled={!!dialog||!!historyDetails||externalDialogOpen||turnNotice.visible} immersive={immersive} compact={compact} mapId={state.mapId} territories={state.territories} players={state.players.map(player=>player.actorId)} viewerActorId={actor} selected={selected??inspected} legalTargets={targets} disabled={!!dialog&&dialog!=='defend'||!!historyDetails||externalDialogOpen||turnNotice.visible} onControlsOpenChange={setMapOverlay} onTerritory={press} onResetSelection={()=>{setSelected(null);setInspected(null);}} testID="remote-capture-map"/>
+    <View testID="remote-capture-body" style={[captureStyles.body,compact&&!immersive&&captureStyles.bodyCompact,immersive&&landscapeStyles.fill]}><GlobeMap mapStyle={mapStylePreference.style} capitals={state.capitals} actionSourceTerritoryId={actionSource} troopPreviews={troopPreviews} history={!responseActive&&history.visible?history.aggregates:null} onHistoryDetails={setHistoryDetails} actionTerritoryId={actionTerritoryId} territoryActions={territoryActions} onTerritoryAction={territoryAction} cameraBlocked={!!dialog&&dialog!=='defend'||!!historyDetails||externalDialogOpen||turnNotice.visible} cameraRightInset={responseActive&&!responseMinimized&&responseLayout.landscape?(defensePanel?.width??responseLayout.width)+16:undefined} cameraBottomInset={responseActive&&!responseMinimized&&!responseLayout.landscape?(defensePanel?.height??200)+16:!responseActive&&activity.battle?(immersive?212:164):undefined} cameraRequest={responseActive?defenseCamera:activity.cameraRequest} onManualCameraChange={activity.cancelFollow} statusOverlay={!responseActive&&<CaptureBattleBanner onDismiss={activity.dismissBattle} battle={activity.battle} mapId={state.mapId} immersive={immersive} pendingOccupation={state.pendingOccupation} turnActorId={state.turnActorId}/>} controlsDisabled={!!dialog||!!historyDetails||externalDialogOpen||turnNotice.visible} immersive={immersive} compact={compact} mapId={state.mapId} territories={state.territories} players={state.players.map(player=>player.actorId)} viewerActorId={actor} selected={selected??inspected} legalTargets={targets} disabled={!!dialog&&dialog!=='defend'||!!historyDetails||externalDialogOpen||turnNotice.visible} onControlsOpenChange={setMapOverlay} onTerritory={press} onResetSelection={clearTerritorySelection} testID="remote-capture-map"/>
     {!immersive&&!responseActive&&<View pointerEvents={responseActive?'none':'auto'} accessibilityElementsHidden={responseActive} importantForAccessibility={responseActive?'no-hide-descendants':'auto'} style={[captureStyles.panel,compact&&captureStyles.panelCompact]}>
       <CaptureTurnStrip tradeRequired={(state.players.find(player=>player.actorId===state.turnActorId)?.cardCount??0)>=5||advertisedActions.some(hint=>hint.type==='trade'&&hint.required)} phase={state.phase} reinforcements={state.reinforcements} compact={compact} reason={!connected?'Reconnect to act':pending?'Waiting for confirmation':canAct&&state.phase==='attack'&&!attackHint?'No legal attacks available.':canAct&&state.phase==='fortify'&&!hasUnusedFortification?'No legal fortification available.':undefined}/>{!dialog&&phaseControl}
       <Pressable accessibilityRole="button" accessibilityLabel="Match details" accessibilityHint="Read full selected territory information, next action and last battle." onPress={()=>setDialog('details')} style={{width:'100%',minHeight:48,justifyContent:'center'}}><Copy testID="remote-selection-summary" accessibilityLiveRegion="polite" numberOfLines={compact?4:2} style={captureStyles.detail}>{compact&&canAct?guidance:selectionSummary}</Copy>{!compact&&selectedDefinition&&<Copy testID="remote-action-guidance" accessibilityLiveRegion="polite" numberOfLines={4} style={captureStyles.hint}>{guidance}</Copy>}<Copy testID="capture-battle-feedback" accessibilityLabel={battle?.detail} accessibilityLiveRegion="polite" numberOfLines={compact?1:2} style={captureStyles.hint}>{battle?.summary??'Match details ›'}</Copy></Pressable>

@@ -1,3 +1,4 @@
+import { captureRepeatAttackSource } from './selection';
 import { focusCaptureElement } from './panelPlatform';
 import {captureCapitalStatus} from './capitalStatus';
 import {useCaptureMapStyle} from './mapStylePreference';
@@ -167,8 +168,8 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
     if(!result.accepted){update({...value,error:result.rejection.code==='state-limit-reached'?'This move exceeds the game’s safe troop or turn limit. Try a smaller move or start a new game.':'That move is not available now. Check the phase and try again.'});return false;}const handoff=currentCaptureActor(result.state)!==actor&&humanTurnNeedsHandoff(result.state,value.seats);
     recordActivity(result.events);
     const battle=result.events.map(event=>captureBattleFeedback(event,result.state.mapId)).find(Boolean)??value.battle;
-    const repeatSource=action.type==='attack'&&result.state.phase==='attack'&&result.state.territories[action.from]!.troops>1?action.from:null;
-    update({...value,state:result.state,selected:repeatSource,inspected:repeatSource&&action.type==='attack'?action.to:null,dialog:handoff?'handoff':null,message,battle,error:null});return true;};
+    const repeatSource=captureRepeatAttackSource(value.state,result.state,action);
+    update({...value,state:result.state,selected:repeatSource,inspected:null,dialog:handoff?'handoff':null,message,battle,error:null});return true;};
   const runComputers=()=>{clearWork();const owner=++generation.current;let totalActions=0,actionActor:string|null=null,actorActions=0;update({...current.current,held:false,running:true,dialog:preserveCaptureReadingPanel(current.current.dialog),selected:null,inspected:null,message:'Computer is choosing…'});
     const step=()=>{if(owner!==generation.current)return;const value=current.current,actor=currentCaptureActor(value.state);if(!actor){update({...value,held:false,running:false,message:'Match complete'});return;}
       const index=value.state.players.findIndex(player=>player.actorId===actor),seat=value.seats[index];if(seat?.kind!=='computer'){update({...value,held:false,running:false,dialog:humanTurnNeedsHandoff(value.state,value.seats)?'handoff':preserveCaptureReadingPanel(value.dialog),message:`Player ${index+1} · your turn`});return;}
@@ -177,7 +178,7 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
       const decision=chooseCaptureAiAction(value.state,actor,seat.level);if(!decision){update({...value,held:true,running:false,message:'Computer paused. Tap Resume to try again.'});return;}
       const result=applyCaptureAction(value.state,actor,decision.action,commandContext(`offline_ai_${value.state.turnNumber}_${totalActions}`));if(!result.accepted){update({...value,held:true,running:false,message:'Computer paused. Tap Resume to try again.'});return;}
       recordActivity(result.events);
-      totalActions+=1;actorActions+=1;update({...value,state:result.state,selected:null,inspected:null,dialog:preserveCaptureReadingPanel(value.dialog),battle:result.events.map(event=>captureBattleFeedback(event,result.state.mapId)).find(Boolean)??value.battle,message:`${LEVEL_NAMES[seat.level-1]} computer is moving…`});timer.current=setTimeout(step,captureAiVisualDelay(result.events));
+      totalActions+=1;actorActions+=1;update({...value,state:result.state,selected:captureRepeatAttackSource(value.state,result.state,decision.action),inspected:null,dialog:preserveCaptureReadingPanel(value.dialog),battle:result.events.map(event=>captureBattleFeedback(event,result.state.mapId)).find(Boolean)??value.battle,message:`${LEVEL_NAMES[seat.level-1]} computer is moving…`});timer.current=setTimeout(step,captureAiVisualDelay(result.events));
     };timer.current=setTimeout(step,80);
   };
   const state=session.state,actor=currentCaptureActor(state),actorIndex=actor?state.players.findIndex(player=>player.actorId===actor):-1,seat=actorIndex>=0?session.seats[actorIndex]:undefined,computerTurn=seat?.kind==='computer';
@@ -250,7 +251,11 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
     if(action==='deploy')update({...session,dialog:{type:'deploy',territoryId:session.selected,amount:Math.min(state.reinforcements,CAPTURE_MAX_TROOPS-selectedState!.troops)}});
     else update({...session,inspected:session.selected,error:null,message:`Choose a highlighted territory to ${action}.`});
   };
-  const press=(id:string)=>{if(current.current!==session||session.running||!state.territories[id])return;if(session.dialog==='defend'){update({...session,selected:null,inspected:id});return;}if(session.dialog)return;const territory=state.territories[id]!;
+  const press=(id:string)=>{if(current.current!==session||session.running||!state.territories[id])return;if(session.dialog==='defend'){update({...session,selected:null,inspected:session.inspected===id?null:id});return;}if(session.dialog)return;const territory=state.territories[id]!;
+    // A second tap on the selected origin cancels only local selection, never a move.
+    // Inspecting an unrelated territory can also be toggled without losing an origin.
+    if(id===session.selected){update({...session,selected:null,inspected:null,error:null});return;}
+    if(id===session.inspected&&!legalTargets.includes(id)){update({...session,inspected:null,error:null});return;}
     if(session.held||computerTurn||!actor||state.phase==='completed'||state.phase==='trade'||state.phase==='occupy'){update({...session,selected:null,inspected:id,error:null});return;}
     if(state.phase==='setup-claim'||state.phase==='setup-reinforce'){update({...session,selected:setupHint?.territoryIds.includes(id)?id:null,inspected:id,error:null});return;}
     if(state.phase==='capital-setup'){update({...session,selected:capitalHint?.territoryIds.includes(id)?id:null,inspected:id,error:null});return;}
