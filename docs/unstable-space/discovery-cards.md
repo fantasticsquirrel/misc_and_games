@@ -20,6 +20,17 @@ required equipment must be functioning. These conventions were included in the
 accepted batch; they do not establish automatic replacement or collection rules
 for every other discovery in the game.
 
+## Completed collection
+
+After completing a discovery, move its card into a cargo-free completed
+collection. Keep its earned points and set credit even if cargo is later damaged
+or lost. Associated samples **may be discarded** after completion, but the player
+is not required to discard them. Doing so does not remove the completed reward or
+set credit. Cargo treatment and further uses of voluntarily retained physical
+samples remain unresolved; this does not change the delivered card text below.
+
+Accepted 2026-11-04, `Sentinel_b0c8a06d146481918e896b0b148d77a9`.
+
 ## Cards
 
 **Surveys and fieldwork**
@@ -61,8 +72,9 @@ for every other discovery in the game.
 - Clarify objective timing relative to the inherited Research/Explore draw actions,
   including any collection or handover timing not explicit in the card text. Do not
   silently add extra collection actions or infer that every observation is free.
-- Confirm how completed rewards, printed VP and set bonuses interact, and what
-  happens to already-earned points or ongoing effects if a completed card is lost.
+- Completed cards are cargo-free and retain earned points and set credit; sample
+  disposal after completion is optional. Define cargo treatment/further uses of
+  retained samples, ongoing card effects and detailed printed-VP/set-bonus timing.
 - Define discovery/sample priority in cargo loss and overflow, and interactions
   with disabled cargo's resource-spending floor. Sample locations and temporary
   cargo do not override the unresolved interactions by implication.

@@ -564,9 +564,18 @@ Such higher-risk opportunities should offer higher rewards than otherwise
 comparable replaceable ones; numeric balance is not yet established.
 
 A card must distinguish an incomplete objective, any physical sample carried,
-and an earned reward. Do not infer a blanket loss of already-earned points,
-ongoing effects or completed-set credit without a specified rule. No universal
-sample recovery, automatic replacement, or delivery destination is established.
+and an earned reward.
+
+**Completed discoveries (confirmed 2026-11-04):** move a completed discovery card
+into the player's completed collection. It occupies no cargo space and retains
+its earned points and credit toward sets. Later cargo damage or loss does not
+remove that recorded achievement, its points or its set credit. After completion,
+the player **may discard** any associated samples; discarding them is optional,
+not mandatory, and does not forfeit the completed discovery's points or set credit.
+Whether a voluntarily retained physical sample still occupies cargo and has any
+further use remains unresolved; the completed card itself is cargo-free. Ongoing
+card effects require their own rules. No universal sample recovery, automatic
+replacement, or delivery destination is established.
 
 The earlier ten-card starter selection is a proposal for review, not an approved
 deck, except for the approved sensor additions below. The separate
