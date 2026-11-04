@@ -1,6 +1,6 @@
 # Unstable Space rules
 
-**Working rules, 2026-11-01.** This consolidates the original partial workbook and
+**Working rules, 2026-11-04.** This consolidates the original partial workbook and
 the designer's accepted decisions. It is not yet a complete playable ruleset:
 starting stats, combat timing, economy conversions and victory still have
 blocking gaps. See [remaining gaps](gaps.md) before implementing or playtesting.
@@ -220,12 +220,54 @@ functionality until repaired and installed back on the ship. Its vacated space
 can expose other equipment. After repair, it may be installed in **any valid
 empty space that fits it**, not only its former position.
 
-Workbook cargo baseline: each resource occupies one cargo space; each research
-discovery also occupies one. When a cargo hold loses all device health, cargo that cannot
-fit into other available cargo spaces is lost. Selection/transfer ordering and
-the treatment of exploration discoveries are not yet explicit (G-09).
+Each resource occupies one cargo space. **Confirmed discovery direction:** whether
+a research or exploration discovery occupies cargo space depends on the individual
+card and its specifics. Do not apply a blanket cargo requirement by discovery
+type. This supersedes the workbook's blanket one-space rule for research discoveries.
+The accepted second selection assigns cargo card by card; other card assignments
+and cross-system interactions remain G-09/G-12.
+Loss and replacement follow the card-specific framework below. The effect of
+loss on already-earned rewards and ongoing effects still needs explicit card text;
+no universal recovery system is established by this decision.
 
-Sources: accepted 2026-11-01 equipment decisions; `Rules!A19:A22, A28:A29, A41`.
+**Confirmed resource-cargo rule:** resources are kept in one shared ship cargo
+pool, not assigned to individual cargo holds. When a cargo hold is destroyed,
+remove its capacity and recalculate the ship's remaining cargo capacity. If the
+resources no longer fit, the owner chooses which resources to lose until they fit.
+Return those lost resources to the supply. There is no per-hold resource transfer
+step and no recoverable wreckage from this loss under the current rule.
+
+Example, with no discoveries or disabled holds involved: a ship has nine resource
+units and loses a hold, leaving six cargo spaces. Its owner chooses three resource
+units to return to the supply and keeps the other six. The destroyed hold itself
+still goes to the damaged-equipment pile under the equipment rule above.
+
+Still-installed disabled holds retain their physical storage capacity. Count
+that surviving storage when checking overflow after another hold is destroyed;
+disabling alone does not discard resources. A destroyed hold no longer contributes
+storage or disabled cargo spaces. The spending restriction below applies to the
+remaining disabled or locked spaces.
+
+The resource-pool decision does not silently assign discovery-loss priority or
+permit discarding discovery cards as though they were resources. Discovery
+interactions remain unresolved (G-09).
+
+### Incoming resources and cargo overflow
+
+**Confirmed:** accept all incoming resources into the ship's shared resource
+pool first. If that puts the ship over its maximum cargo capacity, the owner
+then chooses resources to discard until the cargo fits at or below that capacity.
+Return the discarded resources to the supply. The choice may include old or
+newly received resources; it is not limited to rejecting the incoming units.
+This does not require a separate unload action.
+
+Example, with resources only: a ship holding ten resources in ten cargo spaces
+receives three more. Add all three, then choose any three resources from the
+combined thirteen to return to the supply. The ship finishes with ten.
+
+Sources: accepted 2026-11-01 equipment, 2026-11-02 cargo and
+2026-11-03 card-specific discovery decisions;
+`Rules!A19:A22, A28:A29, A41`.
 
 ### Disabled is different from destroyed
 
@@ -238,8 +280,46 @@ Its abilities remain off: in particular, disabled armor still provides physical
 cover but **cannot intercept** until reactivated. Physical enclosure is distinct
 from an active armor-interception ability.
 
-Place a disabled token on disabled equipment. Disabled cargo holds keep their
-cargo, but it cannot be used until service is restored.
+Place a disabled token on disabled equipment. A disabled cargo hold retains its
+physical storage, but imposes a **minimum resource balance** instead of locking
+particular resource tokens:
+
+- Add up the ship's disabled or locked cargo spaces. That total is the minimum
+  number of resource units that spending must leave aboard.
+- The maximum number of resource units currently spendable is
+  `max(0, current resource units - disabled or locked cargo spaces)`.
+- The owner may choose any resource types from the shared pool to pay a cost,
+  provided that payment does not take the total below the minimum balance.
+  Resources are never tagged, assigned to a hold or individually marked locked.
+- Gaining resources increases the amount that can be spent; those spendable
+  units can be chosen from any resources aboard, not only the newly gained ones.
+- Reactivating a hold removes its disabled spaces from the minimum balance.
+  If the current resource total is already below that balance, none can be spent;
+  the rule does not create extra resources to fill the shortfall.
+
+**Example:** a ship has ten total cargo spaces, four disabled, and eight resource
+units. It may spend four units of any available types, leaving four. If it then
+gains two units, it has six and may spend any two of those six, not just the new
+arrivals. Reactivating the four-space hold removes that four-resource floor.
+
+**Confirmed use-versus-loss distinction:** voluntary resource use must respect
+the minimum balance, including building, repairs, selling and giving resources
+away. Being disabled prevents use; it does not protect resources from loss.
+Forced losses from events, theft or destroyed cargo capacity can take the resource
+total below the floor. Apply the required loss normally, including the approved
+owner-choice overflow rule when a hold is destroyed. If the total is at or below
+the floor, nothing can be spent until resources rise above it or reactivation
+lowers the floor enough to permit spending.
+
+Example: with four resources and four disabled cargo spaces, an event requiring
+two resources to be lost leaves two resources aboard. Neither can be spent while
+the four-resource floor remains.
+
+Incoming-resource overflow uses the accept-then-discard procedure above, including
+when the cargo pool was already full. Optional jettisoning outside that required
+overflow procedure, transaction timing for resource swaps, and discovery-card
+interactions still need precise rules (G-09). Do not infer those separate rules
+from the approved spending and capacity-enforcement procedures.
 
 **Confirmed:** reactivate during **opening maintenance**. Pay energy equal to
 the total number of resource units in that device's fixed broken-device repair
@@ -257,7 +337,9 @@ of the material-unit definition, not a newly approved numeric limit. No separate
 reactivation-count cap has been adopted.
 
 Source: `Rules!A42:A45` for disabled tokens/cargo; accepted 2026-11-01 decisions
-supersede the workbook's flat three-energy cost and unspecified phase.
+supersede the workbook's flat three-energy cost and unspecified phase. The
+2026-11-02 minimum-balance decision replaces per-hold inaccessible-resource
+tracking; no separate functioning-capacity accessibility calculation is used.
 
 ## 5. Maintenance and static repairs
 
@@ -368,6 +450,20 @@ authoritative where later decisions supersede them.
 
 ### Mine and harvest (workbook baseline)
 
+**Confirmed direction (2026-11-04):** retain d20-based resource gathering; do
+not replace it with planetary gas-resource decks. Use the existing **Gas Analyzer**
+for the atmospheric-sensor role rather than add a duplicate device.
+
+**Approved Gas Analyzer selection ability (working balance):** once per Harvest
+action, with an installed, functioning Gas Analyzer, spend **1 energy** to roll
+three possible d20 resource results and choose one. This three-die selection
+replaces one normal resource-result roll, not the entire set of rolls granted by
+other equipment. Resolve only the chosen result against the relevant planet's
+resource table. It does not grant an extra Harvest action or three resource
+rewards. Existing equipment bonuses are not deleted or silently stacked with this
+ability: the order of modifiers, interactions with extra rolls and stacking still
+need definition in G-08. Gas Analyzer build/repair costs remain unchanged.
+
 Mining rolls a number of d20s determined by equipment to obtain resource types
 from the planet's table. The Actions tab requires shipboard mining equipment and
 a rocky planet or asteroid. Harvesting says to roll a d20 but has incomplete
@@ -453,6 +549,51 @@ ends at six. Deck counts, identities and removed-card handling remain G-12.
 
 Source: `Rules!A116:A132`; `Discovery Decks!A2:F27`.
 
+### Card-specific discovery framework
+
+**Confirmed working framework:** discoveries need not all be delivery tasks.
+Cards can call for surveying, analysis, experiments, field research, recovering
+and keeping a find, or turning it in. These are design options, not newly fixed
+action costs, locations or requirements for every card.
+
+Each card must state its objective, cargo requirement, reward and physical-sample
+replacement rule. Some physical samples can be replaced through a stated method.
+Other finds are one-time opportunities: losing the required irreplaceable sample
+before earning its reward means discarding that discovery card with no points.
+Such higher-risk opportunities should offer higher rewards than otherwise
+comparable replaceable ones; numeric balance is not yet established.
+
+A card must distinguish an incomplete objective, any physical sample carried,
+and an earned reward. Do not infer a blanket loss of already-earned points,
+ongoing effects or completed-set credit without a specified rule. No universal
+sample recovery, automatic replacement, or delivery destination is established.
+
+The earlier ten-card starter selection is a proposal for review, not an approved
+deck, except for the approved sensor additions below. The separate
+[20-card second selection](discovery-cards.md) is now an **accepted working
+baseline** with its listed objectives, cargo, costs, rewards and batch-specific
+sample conventions. Its values remain provisional for playtesting, and it does
+not finalize the earlier ten or establish universal sample-replacement rules.
+How these objectives fit the inherited Research/Explore draw actions, mixed
+sets and printed/set-bonus scoring remains to be resolved (G-12).
+
+**Approved sensor additions to four starter designs (working balance):**
+
+- Magnetic Echo Survey requires functioning **Mining sensors** at each survey;
+  its proposed reward increases from 2 to **3 VP**.
+- Atmospheric Comparison requires a functioning **Gas Analyzer** at each
+  atmosphere analysis; its proposed reward increases from 3 to **4 VP**.
+- Crystal Resonance Test requires functioning **Geologic Scanners** for final
+  analysis; its proposed reward increases from 2 to **3 VP**.
+- Radiation Exposure Trial requires a functioning **Universal Scanner** for
+  final testing; its proposed reward increases from 4 to **5 VP**.
+
+These gates apply when performing the named step, not merely to draw or carry
+its card. A disabled required sensor prevents the step but does not erase prior
+progress. Approval of these additions does not finalize other starter-card costs,
+locations, objective timing or scoring integration, or approve the other six
+starter cards. All remain subject to playtesting.
+
 ### Other explicit energy costs
 
 These workbook effects are separate from movement and resource construction costs:
@@ -535,3 +676,4 @@ game. “Consortium” in a model filename is not confirmation of a third factio
 a rename of Syndicate.
 
 Sources: `Rules!A74, A85:A89, A146:A162`; `Resources!A2:B8`.
+

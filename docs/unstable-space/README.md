@@ -2,7 +2,7 @@
 
 This folder is the maintained rules reference for Unstable Space, an unfinished
 board-game design. It is not an implemented game or a release announcement.
-Current baseline: **2026-11-01**.
+Current baseline: **2026-11-04**.
 
 - [Rules](rules.md): confirmed decisions incorporated into the original workbook
   rules, with inherited or unresolved material labelled.
@@ -16,6 +16,8 @@ Current baseline: **2026-11-01**.
 - [Events](events.md): approved arrival check and four effect scopes;
   [the 73-card deck](event-deck.md) and [card table](event-deck.csv) are approved
   provisionally, one copy each. Remaining interaction conventions stay labelled.
+- [Discovery cards](discovery-cards.md): the accepted second working selection of
+  20 cards, with batch-specific sample conventions and provisional balance values.
 - [Remaining gaps](gaps.md): decisions still needed, in roughly playable-first order.
 
 ## Reading the status labels
@@ -81,13 +83,22 @@ decision changes them. Provisional does not mean optional during a match.
 | 2026-11-01 | Reactivation costs energy equal to the number of resource units in the device's fixed broken-device repair recipe, and occurs during opening maintenance. | Supersedes flat three energy and unspecified timing. It restores function, not device health; no repair materials are consumed. The eight-resource allowance remains a material-unit cap. |
 | 2026-11-01 | Disabled/deactivated installed devices can still be damaged and physically protect equipment they surround. | They retain occupied hexes until removal; normal exposure/targeting still applies. This does not reactivate abilities: disabled armor cannot intercept. At zero device health, use the existing destroyed-device removal rule. |
 | 2026-11-01 | Use only the Rules-tab energy replenishment rates: hydrogen 2, plasma 4, thorium 7 and XM 10 per resource unit. | Energy-rate conflict resolved; remove the competing table from maintained rules rather than retaining selectable alternatives. Device-health repair rates and defensive glyph decisions are separate. |
+| 2026-11-02 | Resources use one shared ship cargo pool rather than individual hold assignments. When a cargo hold is destroyed, recalculate remaining capacity; the owner chooses overflow resources to return to the supply. | Resolves resource loss choice and removes per-hold resource transfer bookkeeping. Lost resources are not recoverable wreckage under the current rule. Disabled cargo access was subsequently resolved by the minimum-balance decision below; discovery interactions remain G-09. |
+| 2026-11-02 | Disabled or locked cargo spaces set an equal minimum resource balance for spending. Spendable units are resource count minus those spaces, floored at zero; any resource types may be spent above that floor. Gains increase spendability and reactivation lowers the floor. Installed disabled holds retain physical storage. | Replaces per-hold inaccessible-resource tracking and the unadopted functioning-capacity/excess-locked suggestion. No resource identities are locked. Voluntary use versus forced loss was subsequently resolved below. Incoming-resource overflow was subsequently resolved below. Optional jettisoning outside required overflow, resource-swap transaction timing and discovery interactions remain G-09. |
+| 2026-11-02 | Voluntary resource use, including building, repairs, selling and giving, must respect the cargo floor. Forced losses from events, theft or destroyed capacity can take resources below it; disabled cargo is not protected from loss. At or below the floor, no resources can be spent until gains or reactivation permit spending. | Resolves the use-versus-loss distinction. Does not settle optional jettisoning, resource-swap transaction timing or discovery interactions. Incoming-resource overflow was subsequently resolved below. |
+| 2026-11-02 | Accept all incoming resources into the shared pool, then let the owner choose old or new resources to discard until cargo is at or below maximum capacity. Discards return to the supply; no separate unload action is needed. | Resolves incoming-resource overflow, including gains while already full. Do not restrict the choice to incoming resources or adopt the take-only-what-fits alternative. Discovery treatment and resource-swap transaction timing remain open. |
+| 2026-11-03 | Whether a research or exploration discovery occupies cargo space depends on the individual card and its specifics. | Supersedes the blanket research-discovery cargo rule. Individual requirements and loss consequences for ongoing effects and victory points remain unresolved; no recovery system is established. |
+| 2026-11-04 | Adopt the working discovery framework and develop starter card proposals: varied objectives, with objective, cargo, reward and sample-replacement specifics printed per card. | Some samples are replaceable; losing an irreplaceable required sample before reward discards the card for no points. Comparable higher-risk opportunities should pay more. Exact costs, rewards, locations, earned-reward loss and existing set-system integration remain unsettled. |
+| 2026-11-04 | Keep d20 resource gathering and use the existing Gas Analyzer for atmospheric sensing. | No gas-resource deck or duplicate atmosphere-sensor device. A later decision below adopts the selection ability and four starter-card sensor additions; this earlier decision only chose the existing sensor and d20 system. |
+| 2026-11-04 | Gas Analyzer may spend 1 energy once per Harvest to roll three possible d20 resource results and choose one instead of one normal result. Four starter discoveries gain named sensor requirements and +1 VP. | No extra Harvest or three rewards. Existing bonus/modifier interactions remain open; other starter-card specifics and the other six cards are not finalized. |
+| 2026-11-04 | Accept the separate 20-card discovery selection as the working baseline, including its listed costs, rewards, cargo and sample conventions. | Values remain subject to playtesting. See [discovery catalog](discovery-cards.md). Research/exploration deck assignment, set scoring and remaining timing/cargo interactions stay open; this does not approve all earlier starter designs. |
 
 ## Source and precedence
 
 Primary source: the designer's `Game Mechanics.xlsx` (10 worksheets; uploaded
 2026-10-31). Physical evidence: `Unstable Space.zip` (ship/module meshes, ring gears,
 board components and gear notes), plus the designer's printed-board and ship-layout
-images. Discussion decisions from 2026-10-31 and 2026-11-01 override conflicting
+images. Discussion decisions from 2026-10-31 through 2026-11-04 override conflicting
 workbook text as logged above. Original imports provide historical provenance. The maintained rules govern
 subsequent decisions; the source workbook energy entries must match the selected rates without
 changing its separate device-health values.
@@ -119,3 +130,4 @@ The separate energy-rate decision is recorded above and in the current rules.
 Defensive glyph `f` remains G-07. Imported workbook material is historical
 provenance, not an alternative current rules source. Any maintained source
 workbook energy entries must use the selected current energy rates.
+
