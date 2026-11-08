@@ -42,7 +42,7 @@ All four images were opened and inspected. The current library grid and chooser 
 - [x] Import authorized implementation plan and 34-item Capture UI checklist.
 - [x] Baseline regressions and shared UI screenshots.
 - [x] Pure rules/private projections/AI.
-- [ ] Local game, saves, privacy and accessible UI.
+- [x] Local game, saves, privacy and accessible UI.
 - [ ] Both server hosts, client dispatch and multi-actor bots.
 - [ ] Durable pending recovery and lifecycle.
 - [ ] Integration, full regressions, OWASP and screenshot matrix.
@@ -79,3 +79,72 @@ The independent read-only rules audit initially found seven boundary defects des
 | `npm run typecheck && npm run build --workspaces --if-present` | passed at initial engine commit | Full declared workspace compatibility before the hardening-only package changes; final aggregate gates will rerun at integration milestones. |
 
 This milestone proves the pure module boundary only. It does not claim UI, server registration, database, network delivery, native host packaging, device input or release qualification. CUI-21 has relevant pure noninterference evidence but remains NOT RUN end-to-end until projected UI/server/receipt paths are exercised.
+
+## Local game, durable saves and accessible mobile UI
+
+Milestone source is the local/mobile implementation commit that contains this section; its pushed SHA is recorded in the following verification commit. LAN controls remain deliberately disabled and labeled unavailable until the network milestone is implemented and tested.
+
+Implemented:
+
+- a registry card and parameterized Classic 10×10 / Quick Fleet 7×7 board with exact coordinate semantics;
+- tap placement plus 48dp row/column placement controls, rotate/remove/randomize, explicit Ready, and immediate private-draft checkpoints;
+- computer and two-human local matches, all five bounded policies, explicit select/re-tap/Confirm targeting, confirmed sanitized shot history, own/target tabs and shape/text state legends;
+- opaque pass-and-play, background and cold-restore barriers that remove private cells from the render tree; restored eligible computer work is held until explicit Resume and generation-owned timers are canceled on navigation or replacement;
+- strict version-one session decoding around the canonical engine state, per-seat drafts and viewer state; invalid/future saves remain untouched behind explicit recovery guidance;
+- a fixed dialog footer so Start/Cancel remain outside long setup content, responsive board/control scrolling on constrained portrait and short landscape, and concise how-to/recovery copy.
+
+### Local commands and results
+
+| Command | Result | Evidence boundary |
+| --- | --- | --- |
+| `npm run typecheck --workspace mobile` | passed | Mobile source after responsive/recovery changes. |
+| focused Jest command for `BoardGameDialog`, six Battleship/App paths | 7 suites / 51 tests passed in 15.231 s | Setup/play, exact session ownership, opaque handoff, background cover, held AI resume, future-save preservation and shared registry/dialog regression. |
+| `npm run export:web --workspace mobile` | passed; 494 modules, 4.3 MB bundle | Fresh browser artifact, not an APK. |
+| `npm run test:battleship-browser` | 9/9 viewports passed; 45 screenshots; zero browser/HTTP/request errors | Real-clock Chromium at 320×640, 360×800, 390×844, 430×932, 640×272, 640×320, 844×390, 600×960 and 1024×768. Exact grid counts, visible bounds, 48px alternatives, selection/confirmation durability, invalid-target recovery, reload cover and two-human privacy were asserted. |
+| focused `sessions-smoke.cjs` invocation at 390×844 | 52/52 boundaries passed across eight games | All-game/refresh/page-close/visibility reconstruction; Battleship owns only its session and remains behind its cover. Artifact: `/tmp/ui-captures/battleship/2026-11-08/sessions-focused/sessions-phone.json`. |
+| `git diff --check` and `node --check qa/battleship-smoke.cjs qa/sessions-smoke.cjs` | passed | Patch and QA-runner syntax hygiene. |
+
+The interactive evidence directory is `/tmp/ui-captures/battleship/2026-11-08/interactive/` with `results.json`. Representative phone, shortest-landscape, tablet, combat, reload-cover and pass-and-play images were opened at original resolution and inspected. The first runner attempt intentionally retained `failure-phone-320x640.png` and `failure.json`: the harness incorrectly expected a game screen immediately after page reload, while the application correctly returned to the library. The corrected journey reopened `Continue Battleship` before checking the cover and then passed all viewports. This is useful CUI-29 failure-evidence proof, not a hidden product failure.
+
+### CUI-01–34 live ledger
+
+Statuses are deliberately scoped. “Partial” never means the entire requirement passed; “not run” and physical blockers remain open.
+
+| ID | Current status | Evidence / remaining boundary |
+| --- | --- | --- |
+| CUI-01 | PASS, browser/local | Nine-view matrix, exact 100/49 cells, board bounds and internal control scroll; native safe-area remains in CUI-28. |
+| CUI-02 | PARTIAL | Fixed setup footer shipped; 200% text across every help/error dialog and Android keyboard/safe-edge proof not run. |
+| CUI-03 | NOT RUN, physical input | Board uses individual semantic cells, not a coordinate transform; native center/boundary/offset touch matrix still requires a device. |
+| CUI-04 | PASS, browser/local | 48px row/column choices and corner-capable exact coordinate semantics asserted; Android dp touch remains a device gate. |
+| CUI-05 | N/A zoom/drag | No zoom or drag interaction ships. Target taps only select and Confirm alone fires; native cancellation probes remain part of device QA. |
+| CUI-06 | PASS, local | Own/target separation, re-tap deselection and invalid confirmed-cell explanation implemented; turn/viewer changes clear target. |
+| CUI-07 | PARTIAL | Local active/pending/completed/recovery copy implemented; LAN notices/disconnection copy not yet implemented. |
+| CUI-08 | PARTIAL | Local chooser/back/cancel/start separation covered by unit/browser paths; host/join lifecycle not yet run. |
+| CUI-09 | NOT RUN | Both host/service/seat distinctions await network milestone. |
+| CUI-10 | NOT RUN; Android IME BLOCKED | Existing RoomCodeEntry will be reused during network integration; physical IME unavailable. |
+| CUI-11 | NOT RUN | Network preference hydration/create gating awaits client integration. |
+| CUI-12 | PARTIAL | Shared dialog/buttons/chooser adapted without Flip/8×8 assumptions; full older-game and 200% regression pending. |
+| CUI-13 | PASS, JS/browser local; device BLOCKED | Unit/browser covers background/cold restore and confirms no private cell tree; app-switcher/TalkBack traversal unavailable. |
+| CUI-14 | PARTIAL | Session Back blocks privacy cover and dialogs own Back; web/native focus and nested-panel device proof not run. |
+| CUI-15 | PARTIAL | Text/shape legend and coordinate/result labels ship; measured contrast/greyscale/TalkBack/D-pad not run. |
+| CUI-16 | PASS, local | Immediate draft/action checkpoints, strict owned decode, future-save preservation and four reconstruction boundaries pass; rejected physical storage UI remains to be exercised. |
+| CUI-17 | PASS, local; network NOT RUN | Held restore and generation cancellation implemented/tested locally; LAN pending/revision race awaits integration. |
+| CUI-18 | NOT RUN | Durable native pending-command recovery awaits network client/journal milestone. |
+| CUI-19 | NOT RUN | LAN notice history/recovery awaits network UI. |
+| CUI-20 | PASS, local | Setup/selection never commits Ready/shot; explicit Ready and Confirm are required and privacy suspension does not auto-commit. |
+| CUI-21 | PARTIAL | Pure projection noninterference passes; remote UI/control/timing equivalence awaits two-client tests. |
+| CUI-22 | PARTIAL | Local tabs are private component state and reset only on explicit transitions; cross-client focus proof awaits network. |
+| CUI-23 | N/A | Optional zoom renderer is not shipped. |
+| CUI-24 | N/A | No ship art, water effects or density decoration ships. |
+| CUI-25 | PARTIAL | Local list derives only from confirmed sanitized shots; replay/dedup/resync/incomplete remote history awaits server delivery. |
+| CUI-26 | PASS, local | Canonical rules snapshot and strict unsupported-version recovery preserve Classic/Quick meaning. |
+| CUI-27 | PARTIAL | Outcomes use text and live status with no sound/animation dependency; replayed network announcement and device accessibility proof not run. |
+| CUI-28 | PARTIAL | Before/after browser pairs and exact viewport artifacts exist; two live clients, installed Android, physical LAN/signing remain blocked/not run. |
+| CUI-29 | PASS, browser | Dedicated real-clock context, console/request capture, failure JSON/screenshot before teardown, then 9/9 clean run. |
+| CUI-30 | PARTIAL | Short-landscape setup/shot/privacy journey and invalid-target recovery pass; every-cell native edge and full sink/finish journey not yet run. |
+| CUI-31 | NOT RUN | >100 record lobby/match discovery awaits server/client integration. |
+| CUI-32 | NOT RUN | HTTP/WSS/polling projection parity and revocation await both database adapters. |
+| CUI-33 | NOT RUN; release device BLOCKED | Source registry and web export only; both host manifests/bundles and installed signed update remain open. |
+| CUI-34 | PASS, local | Library→setup→first confirmed shot is scripted; current readiness/actor/action and local help are available without developer guidance. |
+
+No physical device, APK, TalkBack, Android IME, app-switcher, intended-LAN, signing or deployment claim is made by this milestone.

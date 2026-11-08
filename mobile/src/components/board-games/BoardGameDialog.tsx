@@ -4,8 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {DialogCloseButton} from './DialogCloseButton';
 import { Button, Copy, colors } from '../ui';
 
-export function BoardGameDialog({title,onClose,onBack,children,closeLabel='Close',hideCloseButton=false,dismissible=true,closeIcon=false}: {
-  title:string;onClose:()=>void;onBack?:()=>void;children:React.ReactNode;closeLabel?:string;hideCloseButton?:boolean;dismissible?:boolean;closeIcon?:boolean;
+export function BoardGameDialog({title,onClose,onBack,children,footer,closeLabel='Close',hideCloseButton=false,dismissible=true,closeIcon=false}: {
+  title:string;onClose:()=>void;onBack?:()=>void;children:React.ReactNode;footer?:React.ReactNode;closeLabel?:string;hideCloseButton?:boolean;dismissible?:boolean;closeIcon?:boolean;
 }) {
   return <Modal visible transparent animationType="none" onRequestClose={dismissible?(onBack??onClose):()=>undefined}>
     <SafeAreaView style={{flex:1,backgroundColor:'#18382dcc'}}>
@@ -19,7 +19,8 @@ export function BoardGameDialog({title,onClose,onBack,children,closeLabel='Close
             {!closeIcon&&<Copy accessibilityRole="header" style={{fontSize:24,lineHeight:30,fontWeight:'800'}}>{title}</Copy>}
             {children}
           </ScrollView>
-          {!hideCloseButton&&(!closeIcon||!dismissible)&&<View style={{padding:12,borderTopWidth:1,borderTopColor:colors.line,flexShrink:0}}><Button label={closeLabel} secondary onPress={onClose}/></View>}
+          {footer?<View testID="board-dialog-footer" style={{padding:12,borderTopWidth:1,borderTopColor:colors.line,flexShrink:0}}>{footer}</View>
+            :!hideCloseButton&&(!closeIcon||!dismissible)&&<View style={{padding:12,borderTopWidth:1,borderTopColor:colors.line,flexShrink:0}}><Button label={closeLabel} secondary onPress={onClose}/></View>}
         </View>
       </View>
     </SafeAreaView>
