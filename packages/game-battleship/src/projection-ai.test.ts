@@ -231,6 +231,9 @@ describe('Battleship bounded non-cheating policies', () => {
     expect(heatmap.candidatesEvaluated).toBeLessThanOrEqual(BATTLESHIP_AI_BUDGETS[4].maxCandidates);
     expect(heatmap.fleetSamples).toBe(0);
     const sampled = chooseBattleshipAiAction(view, 5, BATTLESHIP_AI_BUDGETS[5], { integer: () => 0 })!;
+    expect(heatmap.action).toEqual({ type: 'fire', row: 4, col: 4 });
+    expect(sampled.action).toEqual({ type: 'fire', row: 1, col: 1 });
+    expect(sampled.action).not.toEqual(heatmap.action);
     expect(sampled.fleetSamples).toBeGreaterThan(0);
     expect(sampled.fleetSamples).toBeLessThanOrEqual(BATTLESHIP_AI_BUDGETS[5].maxFleetSamples);
     expect(sampled.placementNodes).toBeLessThanOrEqual(BATTLESHIP_AI_BUDGETS[5].maxPlacementNodes);
