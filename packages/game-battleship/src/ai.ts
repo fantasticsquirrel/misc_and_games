@@ -288,11 +288,21 @@ export function chooseBattleshipAiAction(
   budget: BattleshipAiBudget = BATTLESHIP_AI_BUDGETS[level],
   suppliedRandom?: RandomSource,
 ): BattleshipAiDecision | null {
+  const declared = BATTLESHIP_AI_BUDGETS[level];
+  if (!declared) return null;
+  const boundedInteger = (value: number, maximum: number, minimum: number): number => Number.isSafeInteger(value)
+    ? Math.max(minimum, Math.min(value, maximum))
+    : minimum;
+  const effectiveBudget: BattleshipAiBudget = {
+    maxCandidates: boundedInteger(budget.maxCandidates, declared.maxCandidates, 1),
+    maxPlacementNodes: boundedInteger(budget.maxPlacementNodes, declared.maxPlacementNodes, 1),
+    maxFleetSamples: boundedInteger(budget.maxFleetSamples, declared.maxFleetSamples, 0),
+  };
   const random = suppliedRandom ?? deterministicRandom(view, level);
   const strategy = STRATEGIES[level - 1];
   if (!strategy) return null;
   if (view.phase === 'setup' && view.ownFleet === null) {
-    const generated = generateBattleshipFleet(view, random, budget.maxPlacementNodes);
+    const generated = generateBattleshipFleet(view, random, effectiveBudget.maxPlacementNodes);
     return {
       action: { type: 'place_fleet', ships: generated.ships },
       strategy,
@@ -302,7 +312,7 @@ export function chooseBattleshipAiAction(
     };
   }
   if (view.phase !== 'combat' || view.targetable.length === 0) return null;
-  const candidates = view.targetable.slice(0, Math.max(1, budget.maxCandidates));
+  const candidates = view.targetable.slice(0, effectiveBudget.maxCandidates);
   const unresolved = unresolvedHitKeys(view);
   let chosen: number | null = null;
   let evaluated = candidates.length;
@@ -315,18 +325,18 @@ export function chooseBattleshipAiAction(
     chosen = chooseOne(adjacent.length > 0 ? adjacent : candidates, random);
   } else if (level === 3) chosen = bestByScore(candidates, candidate => orientedScore(view, candidate, unresolved), random);
   else if (level === 4) {
-    const result = placementHeat(view, budget.maxCandidates);
+    const result = placementHeat(view, effectiveBudget.maxCandidates);
     evaluated = result.candidates;
     chosen = bestByScore(candidates, candidate => result.heat.get(candidate) ?? 0, random);
   } else {
-    const result = sampleFleetHeat(view, budget, random);
+    const result = sampleFleetHeat(view, effectiveBudget, random);
     nodes = result.nodes;
     samples = result.samples;
     if (samples > 0) {
       chosen = bestByScore(candidates, candidate => (result.heat.get(candidate) ?? 0) * 10
         + informationScore(view, candidate), random);
     } else {
-      const fallback = placementHeat(view, budget.maxCandidates);
+      const fallback = placementHeat(view, effectiveBudget.maxCandidates);
       evaluated = fallback.candidates;
       chosen = bestByScore(candidates, candidate => (fallback.heat.get(candidate) ?? 0) * 10
         + informationScore(view, candidate), random);

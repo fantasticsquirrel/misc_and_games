@@ -182,10 +182,34 @@ function shotHistoriesAreCanonical(players: readonly BattleshipPlayerState[], ru
   return true;
 }
 
+function replayTerminal(
+  players: readonly BattleshipPlayerState[],
+  rules: BattleshipRules,
+  starterIndex: 0 | 1,
+): { readonly actionNumber: number; readonly winnerIndex: 0 | 1 } | null {
+  if (players.some(player => player.fleet === null)) return null;
+  const totalShots = players[0]!.shots.length + players[1]!.shots.length;
+  const consumed = [0, 0];
+  const hits = [new Set<string>(), new Set<string>()];
+  for (let turn = 0; turn < totalShots; turn += 1) {
+    const shooterIndex = (starterIndex + turn) % 2 as 0 | 1;
+    const shotIndex = consumed[shooterIndex]!;
+    consumed[shooterIndex] = shotIndex + 1;
+    const shot = players[shooterIndex]!.shots[shotIndex]!;
+    if (shot.result !== 'miss') hits[shooterIndex]!.add(cellKey(shot));
+    const targetIndex = shooterIndex === 0 ? 1 : 0;
+    const targetCells = occupiedFleetCells(players[targetIndex]!.fleet!, rules);
+    if ([...targetCells].every(key => hits[shooterIndex]!.has(key))) {
+      return { actionNumber: turn + 1, winnerIndex: shooterIndex };
+    }
+  }
+  return null;
+}
+
 export function validateBattleshipState(candidate: unknown): StateValidation<BattleshipState> {
   const invalid = (code: string): StateValidation<BattleshipState> => ({ valid: false, issues: [{ code }] });
   if (!isPlainObject(candidate)
-    || !hasExactKeys(candidate, ['rules', 'players', 'phase', 'starterIndex', 'turnIndex', 'turnNumber', 'outcome'])) {
+    || !hasExactKeys(candidate, ['rules', 'players', 'policySeeds', 'phase', 'starterIndex', 'turnIndex', 'turnNumber', 'outcome'])) {
     return invalid('invalid-battleship-state-shape');
   }
   const rules = validateBattleshipRules(candidate.rules);
@@ -194,6 +218,8 @@ export function validateBattleshipState(candidate: unknown): StateValidation<Bat
   if (players.some(player => player === null)) return invalid('invalid-battleship-player');
   const ownedPlayers = players as BattleshipPlayerState[];
   if (ownedPlayers[0]!.actorId === ownedPlayers[1]!.actorId) return invalid('duplicate-battleship-actor');
+  if (!Array.isArray(candidate.policySeeds) || candidate.policySeeds.length !== 2
+    || !candidate.policySeeds.every(seed => isSafeInteger(seed, 0, 0xffff_ffff))) return invalid('invalid-battleship-policy-seeds');
   if (candidate.phase !== 'setup' && candidate.phase !== 'combat' && candidate.phase !== 'completed') return invalid('invalid-battleship-phase');
   if ((candidate.starterIndex !== 0 && candidate.starterIndex !== 1)
     || (candidate.turnIndex !== 0 && candidate.turnIndex !== 1)) return invalid('invalid-battleship-turn-index');
@@ -205,6 +231,8 @@ export function validateBattleshipState(candidate: unknown): StateValidation<Bat
   if (!shotHistoriesAreCanonical(ownedPlayers, rules)) return invalid('invalid-battleship-shot-history');
   const order = progression(ownedPlayers, candidate.starterIndex);
   if (!order.valid) return invalid('invalid-battleship-turn-order');
+  if (totalShots > 0 && ownedPlayers.some(player => player.fleet === null)) return invalid('shots-before-battleship-combat');
+  const terminal = replayTerminal(ownedPlayers, rules, candidate.starterIndex);
 
   if (candidate.phase === 'setup') {
     if (outcome.status !== 'ongoing' || totalShots !== 0 || ownedPlayers.every(player => player.fleet !== null)
@@ -212,17 +240,18 @@ export function validateBattleshipState(candidate: unknown): StateValidation<Bat
   } else if (candidate.phase === 'combat') {
     if (outcome.status !== 'ongoing' || ownedPlayers.some(player => player.fleet === null)
       || candidate.turnIndex !== order.nextIndex
-      || ownedPlayers.some((player, index) => allFleetCellsHit(player.fleet!, rules, ownedPlayers[index === 0 ? 1 : 0]!.shots))) {
+      || terminal !== null) {
       return invalid('incoherent-battleship-combat');
     }
   } else {
     if (outcome.status !== 'completed') return invalid('incoherent-battleship-completion');
     if (outcome.reason === 'resignation') {
-      if (candidate.turnIndex !== order.nextIndex) return invalid('incoherent-battleship-resignation');
+      if (candidate.turnIndex !== order.nextIndex || terminal !== null) return invalid('incoherent-battleship-resignation');
     } else {
       if (ownedPlayers.some(player => player.fleet === null) || order.lastIndex === null
         || candidate.turnIndex !== order.lastIndex
-        || ownedPlayers[order.lastIndex]!.actorId !== outcome.winnerId) return invalid('incoherent-battleship-victory');
+        || ownedPlayers[order.lastIndex]!.actorId !== outcome.winnerId
+        || terminal?.actionNumber !== totalShots || terminal.winnerIndex !== order.lastIndex) return invalid('incoherent-battleship-victory');
       const loserIndex = order.lastIndex === 0 ? 1 : 0;
       if (ownedPlayers[loserIndex]!.actorId !== outcome.loserId
         || !allFleetCellsHit(ownedPlayers[loserIndex]!.fleet!, rules, ownedPlayers[order.lastIndex]!.shots)
@@ -241,6 +270,7 @@ export function validateBattleshipState(candidate: unknown): StateValidation<Bat
         fleet: player.fleet?.map(clonePlacement) ?? null,
         shots: player.shots.map(cloneShot),
       })),
+      policySeeds: [candidate.policySeeds[0] as number, candidate.policySeeds[1] as number],
       phase: candidate.phase,
       starterIndex: candidate.starterIndex,
       turnIndex: candidate.turnIndex,
@@ -260,9 +290,12 @@ export function createBattleshipGame(
     || seats[0] === seats[1]) throw new Error('Invalid Battleship setup');
   const starter = context.random.integer(2);
   if (starter !== 0 && starter !== 1) throw new Error('Invalid trusted Battleship random result');
+  const policySeeds = [context.random.integer(0x1_0000_0000), context.random.integer(0x1_0000_0000)] as const;
+  if (!policySeeds.every(seed => isSafeInteger(seed, 0, 0xffff_ffff))) throw new Error('Invalid trusted Battleship policy entropy');
   return {
     rules: rulesForPreset(settings.preset),
     players: seats.map(actorId => ({ actorId, fleet: null, shots: [] })),
+    policySeeds,
     phase: 'setup',
     starterIndex: starter,
     turnIndex: starter,
@@ -424,6 +457,7 @@ export function cloneBattleshipState(state: BattleshipState): BattleshipState {
       fleet: player.fleet?.map(clonePlacement) ?? null,
       shots: player.shots.map(cloneShot),
     })),
+    policySeeds: [state.policySeeds[0], state.policySeeds[1]],
     phase: state.phase,
     starterIndex: state.starterIndex,
     turnIndex: state.turnIndex,

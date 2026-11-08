@@ -1,5 +1,6 @@
 import type { GameViewer, JsonValue, StateValidation } from '@little-game-hub/game-core';
-import { cellKey, cellsForPlacement, cloneRules, hasExactKeys, isBattleshipActorId, isPlainObject, isSafeInteger, validateBattleshipRules, validateFleetPlacements } from './rules.js';
+import { expectedBattleshipShot } from './engine.js';
+import { cellKey, cellsForPlacement, cloneRules, hasExactKeys, isBattleshipActorId, isPlainObject, isSafeInteger, rulesForPreset, validateBattleshipRules, validateFleetPlacements } from './rules.js';
 import type {
   BattleshipEvent,
   BattleshipOutcome,
@@ -38,6 +39,7 @@ export function projectBattleshipState(state: BattleshipState, viewer: GameViewe
     ? state.players.findIndex(player => player.actorId === viewer.actorId)
     : -1;
   const viewerActorId = viewerIndex < 0 ? null : state.players[viewerIndex]!.actorId;
+  const setupComplete = state.players.every(player => player.fleet !== null);
   const players: BattleshipProjectedPlayer[] = state.players.map((player, shooterIndex) => {
     const target = state.players[shooterIndex === 0 ? 1 : 0]!;
     return {
@@ -50,7 +52,7 @@ export function projectBattleshipState(state: BattleshipState, viewer: GameViewe
     rules: cloneRules(state.rules),
     phase: state.phase,
     players,
-    starterActorId: state.players[state.starterIndex]!.actorId,
+    starterActorId: setupComplete ? state.players[state.starterIndex]!.actorId : null,
     turnActorId: state.phase === 'combat' ? state.players[state.turnIndex]!.actorId : null,
     turnNumber: state.turnNumber,
     viewerActorId,
@@ -60,14 +62,31 @@ export function projectBattleshipState(state: BattleshipState, viewer: GameViewe
 }
 
 /** Rebuilds a whitelisted public event so appended canonical fields cannot leak. */
-export function projectBattleshipEvent(event: BattleshipEvent, _viewer: GameViewer<string>): JsonValue | null {
-  if (event.type === 'fleet_ready') return { type: 'fleet_ready', actorId: event.actorId };
+export function projectBattleshipEvent(event: unknown, _viewer: GameViewer<string>): JsonValue | null {
+  if (!isPlainObject(event) || typeof event.type !== 'string') return null;
+  if (event.type === 'fleet_ready') {
+    return hasExactKeys(event, ['type', 'actorId']) && isBattleshipActorId(event.actorId)
+      ? { type: 'fleet_ready', actorId: event.actorId }
+      : null;
+  }
   if (event.type === 'game_completed') {
+    if (!hasExactKeys(event, ['type', 'reason', 'winnerId', 'loserId'])
+      || (event.reason !== 'fleet-destroyed' && event.reason !== 'resignation')
+      || !isBattleshipActorId(event.winnerId) || !isBattleshipActorId(event.loserId)
+      || event.winnerId === event.loserId) return null;
     return {
       type: 'game_completed', reason: event.reason, winnerId: event.winnerId, loserId: event.loserId,
     };
   }
   if (event.type === 'shot_resolved') {
+    if (!hasExactKeys(event, ['type', 'actorId', 'targetActorId', 'row', 'col', 'result', 'sunkShip'])
+      || !isBattleshipActorId(event.actorId) || !isBattleshipActorId(event.targetActorId)
+      || event.actorId === event.targetActorId
+      || !isSafeInteger(event.row, 0, 9) || !isSafeInteger(event.col, 0, 9)
+      || (event.result !== 'miss' && event.result !== 'hit' && event.result !== 'sunk')) return null;
+    const sunkShip = event.sunkShip === null ? null : validateSunkShip(event.sunkShip, rulesForPreset('classic'));
+    if ((event.result === 'sunk') !== (sunkShip !== null)
+      || (sunkShip && !sunkShip.cells.some(cell => cell.row === event.row && cell.col === event.col))) return null;
     return {
       type: 'shot_resolved',
       actorId: event.actorId,
@@ -75,9 +94,9 @@ export function projectBattleshipEvent(event: BattleshipEvent, _viewer: GameView
       row: event.row,
       col: event.col,
       result: event.result,
-      sunkShip: event.sunkShip === null ? null : {
-        id: event.sunkShip.id,
-        cells: event.sunkShip.cells.map(cell => ({ row: cell.row, col: cell.col })),
+      sunkShip: sunkShip === null ? null : {
+        id: sunkShip.id,
+        cells: sunkShip.cells.map(cell => ({ row: cell.row, col: cell.col })),
       },
     };
   }
@@ -129,6 +148,7 @@ function validateProjectedPlayer(candidate: unknown, rules: BattleshipRules): Ba
   const shots: BattleshipProjectedShot[] = [];
   const targets = new Set<string>();
   const hitCells = new Set<string>();
+  const revealedCells = new Set<string>();
   for (const value of candidate.shots) {
     if (!isPlainObject(value) || !hasExactKeys(value, ['row', 'col', 'result', 'sunkShip'])
       || !isSafeInteger(value.row, 0, rules.boardSize - 1)
@@ -142,6 +162,8 @@ function validateProjectedPlayer(candidate: unknown, rules: BattleshipRules): Ba
     if ((value.result === 'sunk') !== (sunkShip !== null)) return null;
     if (sunkShip && (!sunkShip.cells.some(cell => cell.row === value.row && cell.col === value.col)
       || sunkShip.cells.some(cell => !hitCells.has(cellKey(cell))))) return null;
+    if (sunkShip && sunkShip.cells.some(cell => revealedCells.has(cellKey(cell)))) return null;
+    sunkShip?.cells.forEach(cell => revealedCells.add(cellKey(cell)));
     shots.push({ row: value.row, col: value.col, result: value.result, sunkShip });
   }
   const sunkIds = shots.flatMap(shot => shot.sunkShip ? [shot.sunkShip.id] : []);
@@ -160,8 +182,9 @@ export function validateBattleshipProjection(candidate: unknown): StateValidatio
   if (players.some(player => player === null)) return invalid('invalid-battleship-projected-player');
   const ownedPlayers = players as BattleshipProjectedPlayer[];
   const actorIds = ownedPlayers.map(player => player.actorId);
-  if (actorIds[0] === actorIds[1] || typeof candidate.starterActorId !== 'string'
-    || !actorIds.includes(candidate.starterActorId)) return invalid('invalid-battleship-projected-seats');
+  if (actorIds[0] === actorIds[1]
+    || (candidate.starterActorId !== null && (typeof candidate.starterActorId !== 'string'
+      || !actorIds.includes(candidate.starterActorId)))) return invalid('invalid-battleship-projected-seats');
   if (candidate.phase !== 'setup' && candidate.phase !== 'combat' && candidate.phase !== 'completed') return invalid('invalid-battleship-projected-phase');
   if (!isSafeInteger(candidate.turnNumber, 0, rules.boardSize ** 2 * 2)
     || candidate.turnNumber !== ownedPlayers.reduce((sum, player) => sum + player.shots.length, 0)) return invalid('invalid-battleship-projected-turn');
@@ -173,17 +196,58 @@ export function validateBattleshipProjection(candidate: unknown): StateValidatio
   if (candidate.viewerActorId !== null) {
     const ownPlayer = ownedPlayers.find(player => player.actorId === candidate.viewerActorId)!;
     if ((ownFleet !== null) !== ownPlayer.ready) return invalid('incoherent-battleship-own-readiness');
+    if (ownFleet) {
+      const viewerIndex = actorIds.indexOf(candidate.viewerActorId);
+      const incoming = ownedPlayers[viewerIndex === 0 ? 1 : 0]!.shots;
+      const prior: BattleshipShotRecord[] = [];
+      for (const shot of incoming) {
+        const expected = expectedBattleshipShot(ownFleet, rules, prior, shot.row, shot.col);
+        if (shot.result !== expected.result || shot.sunkShip?.id !== (expected.sunkShipId ?? undefined)) {
+          return invalid('incoherent-battleship-incoming-shot');
+        }
+        if (expected.sunkShipId) {
+          const placement = ownFleet.find(ship => ship.id === expected.sunkShipId)!;
+          const rule = rules.ships.find(ship => ship.id === expected.sunkShipId)!;
+          const expectedCells = new Set(cellsForPlacement(placement, rule).map(cellKey));
+          if (!shot.sunkShip || shot.sunkShip.cells.some(cell => !expectedCells.has(cellKey(cell)))) {
+            return invalid('incoherent-battleship-incoming-sunk-ship');
+          }
+        }
+        prior.push(expected);
+      }
+    }
   }
   const outcome = validOutcome(candidate.outcome, actorIds);
   if (!outcome || (candidate.phase === 'completed') !== (outcome.status === 'completed')) return invalid('invalid-battleship-projected-outcome');
   if (candidate.phase === 'setup') {
-    if (candidate.turnActorId !== null || ownedPlayers.every(player => player.ready)
+    if (candidate.starterActorId !== null || candidate.turnActorId !== null || ownedPlayers.every(player => player.ready)
       || ownedPlayers.some(player => player.shots.length > 0)) return invalid('incoherent-battleship-projected-setup');
   } else if (candidate.phase === 'combat') {
-    if (!ownedPlayers.every(player => player.ready) || typeof candidate.turnActorId !== 'string'
+    if (candidate.starterActorId === null || !ownedPlayers.every(player => player.ready) || typeof candidate.turnActorId !== 'string'
       || !actorIds.includes(candidate.turnActorId)) return invalid('incoherent-battleship-projected-combat');
-  } else if (candidate.turnActorId !== null) return invalid('incoherent-battleship-projected-completion');
-  const starterIndex = actorIds.indexOf(candidate.starterActorId);
+  } else {
+    if (candidate.turnActorId !== null) return invalid('incoherent-battleship-projected-completion');
+    const allReady = ownedPlayers.every(player => player.ready);
+    if ((candidate.starterActorId !== null) !== allReady) return invalid('incoherent-battleship-projected-terminal-setup');
+  }
+  const starterIndex = candidate.starterActorId === null ? -1 : actorIds.indexOf(candidate.starterActorId);
+  if (starterIndex < 0) {
+    if (candidate.turnNumber !== 0) return invalid('invalid-battleship-projected-hidden-order');
+    return {
+      valid: true,
+      state: {
+        rules,
+        phase: candidate.phase,
+        players: ownedPlayers,
+        starterActorId: null,
+        turnActorId: null,
+        turnNumber: candidate.turnNumber,
+        viewerActorId: candidate.viewerActorId as string | null,
+        ownFleet: ownFleet?.map(ship => ({ ...ship })) ?? null,
+        outcome,
+      },
+    };
+  }
   const otherIndex = starterIndex === 0 ? 1 : 0;
   const starterShots = ownedPlayers[starterIndex]!.shots.length;
   const otherShots = ownedPlayers[otherIndex]!.shots.length;
@@ -193,6 +257,14 @@ export function validateBattleshipProjection(candidate: unknown): StateValidatio
   if (candidate.phase === 'completed' && outcome.status === 'completed' && outcome.reason === 'fleet-destroyed') {
     const lastActorId = starterShots === otherShots ? actorIds[otherIndex]! : actorIds[starterIndex]!;
     if (candidate.turnNumber === 0 || outcome.winnerId !== lastActorId) return invalid('invalid-battleship-projected-winner');
+    if (!ownedPlayers.every(player => player.ready)) return invalid('invalid-battleship-projected-natural-readiness');
+    const winner = ownedPlayers.find(player => player.actorId === outcome.winnerId)!;
+    const loser = ownedPlayers.find(player => player.actorId === outcome.loserId)!;
+    const winnerSunk = new Set(winner.shots.flatMap(shot => shot.sunkShip ? [shot.sunkShip.id] : []));
+    const loserSunk = new Set(loser.shots.flatMap(shot => shot.sunkShip ? [shot.sunkShip.id] : []));
+    if (rules.ships.some(ship => !winnerSunk.has(ship.id)) || rules.ships.every(ship => loserSunk.has(ship.id))) {
+      return invalid('invalid-battleship-projected-natural-inventory');
+    }
   }
   return {
     valid: true,
@@ -200,7 +272,7 @@ export function validateBattleshipProjection(candidate: unknown): StateValidatio
       rules,
       phase: candidate.phase,
       players: ownedPlayers,
-      starterActorId: candidate.starterActorId,
+      starterActorId: candidate.starterActorId as string,
       turnActorId: candidate.turnActorId as string | null,
       turnNumber: candidate.turnNumber,
       viewerActorId: candidate.viewerActorId as string | null,

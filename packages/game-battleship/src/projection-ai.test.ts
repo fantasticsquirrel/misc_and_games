@@ -73,6 +73,20 @@ describe('Battleship private projections', () => {
     }
   });
 
+  test('the trusted starter stays hidden through setup and setup resignation', () => {
+    let setup = createBattleshipGame(
+      { preset: 'classic', rulesVersion: 'naval-1' }, ['alpha', 'bravo'], { random: { integer: maximum => maximum === 2 ? 1 : 77 } },
+    );
+    expect(projectBattleshipState(setup, { kind: 'spectator' }).starterActorId).toBeNull();
+    setup = accept(setup, 'alpha', { type: 'place_fleet', ships: fleet('classic') });
+    expect(projectBattleshipState(setup, { kind: 'actor', actorId: 'alpha' }).starterActorId).toBeNull();
+    const resigned = battleshipGameModule.applyResignation(setup, 'alpha', context);
+    if (!resigned.accepted) throw new Error('resignation failed');
+    const projected = projectBattleshipState(resigned.state, { kind: 'spectator' });
+    expect(projected.starterActorId).toBeNull();
+    expect(validateBattleshipProjection(projected).valid).toBe(true);
+  });
+
   test('equal public state produces equal hints and projections despite different hidden fleets', () => {
     const first = ready();
     const secondCandidate: BattleshipState = {
@@ -117,16 +131,23 @@ describe('Battleship private projections', () => {
     expect(JSON.stringify(terminalSpectator)).not.toContain('orientation');
   });
 
-  test('event projection is a whitelist and strips appended canonical secrets', () => {
+  test('event projection validates values and rejects appended canonical secrets', () => {
     const viewer: GameViewer<string> = { kind: 'spectator' };
+    expect(projectBattleshipEvent({
+      type: 'shot_resolved', actorId: 'alpha', targetActorId: 'bravo', row: 1, col: 2,
+      result: 'hit', sunkShip: null,
+    }, viewer)).toEqual({
+      type: 'shot_resolved', actorId: 'alpha', targetActorId: 'bravo', row: 1, col: 2,
+      result: 'hit', sunkShip: null,
+    });
     const polluted = {
       type: 'shot_resolved', actorId: 'alpha', targetActorId: 'bravo', row: 1, col: 2,
       result: 'hit', sunkShip: null, hiddenFleet: [{ id: 'sentinel-secret' }],
     } as never;
-    expect(projectBattleshipEvent(polluted, viewer)).toEqual({
-      type: 'shot_resolved', actorId: 'alpha', targetActorId: 'bravo', row: 1, col: 2,
-      result: 'hit', sunkShip: null,
-    });
+    expect(projectBattleshipEvent(polluted, viewer)).toBeNull();
+    expect(projectBattleshipEvent({ type: 'fleet_ready', actorId: { privateFleet: 'SENTINEL' } }, viewer)).toBeNull();
+    expect(projectBattleshipEvent(null, viewer)).toBeNull();
+    expect(projectBattleshipEvent([], viewer)).toBeNull();
     expect(projectBattleshipEvent({ type: 'future-event', secret: true } as never, viewer)).toBeNull();
   });
 
@@ -141,6 +162,11 @@ describe('Battleship private projections', () => {
       { row: 4, col: 0 }, { row: 4, col: 1 }, { row: 4, col: 2 }, { row: 4, col: 3 },
     ] };
     expect(validateBattleshipProjection(forged).valid).toBe(false);
+
+    const bravoView = projectBattleshipState(state, { kind: 'actor', actorId: 'bravo' });
+    const forgedIncoming = JSON.parse(JSON.stringify(bravoView));
+    forgedIncoming.players[0].shots[0].result = 'miss';
+    expect(validateBattleshipProjection(forgedIncoming).valid).toBe(false);
   });
 });
 
@@ -208,6 +234,35 @@ describe('Battleship bounded non-cheating policies', () => {
     expect(sampled.fleetSamples).toBeGreaterThan(0);
     expect(sampled.fleetSamples).toBeLessThanOrEqual(BATTLESHIP_AI_BUDGETS[5].maxFleetSamples);
     expect(sampled.placementNodes).toBeLessThanOrEqual(BATTLESHIP_AI_BUDGETS[5].maxPlacementNodes);
+    const oversized = chooseBattleshipAiAction(view, 5, {
+      maxCandidates: 100_000, maxPlacementNodes: 100_000, maxFleetSamples: 100_000,
+    }, { integer: () => 0 })!;
+    expect(oversized.candidatesEvaluated).toBeLessThanOrEqual(BATTLESHIP_AI_BUDGETS[5].maxCandidates);
+    expect(oversized.placementNodes).toBeLessThanOrEqual(BATTLESHIP_AI_BUDGETS[5].maxPlacementNodes);
+    expect(oversized.fleetSamples).toBeLessThanOrEqual(BATTLESHIP_AI_BUDGETS[5].maxFleetSamples);
+    const malformed = chooseBattleshipAiAction(view, 5, {
+      maxCandidates: Number.NaN, maxPlacementNodes: Number.POSITIVE_INFINITY, maxFleetSamples: -5,
+    }, { integer: () => 0 })!;
+    expect(malformed.candidatesEvaluated).toBeLessThanOrEqual(BATTLESHIP_AI_BUDGETS[5].maxCandidates);
+    expect(malformed.placementNodes).toBeLessThanOrEqual(BATTLESHIP_AI_BUDGETS[5].maxPlacementNodes);
+    expect(malformed.fleetSamples).toBe(0);
+  });
+
+  test('private trusted policy entropy varies fresh bot placements without entering projections', () => {
+    const createWith = (seed: number): BattleshipState => {
+      let call = 0;
+      return createBattleshipGame(
+        { preset: 'classic', rulesVersion: 'naval-1' }, ['alpha', 'bravo'],
+        { random: { integer: maximum => call++ === 0 ? 0 : seed % maximum } },
+      );
+    };
+    const first = createWith(12345);
+    const second = createWith(98765);
+    expect(first.policySeeds).not.toEqual(second.policySeeds);
+    expect(battleshipGameModule.chooseComputerAction(first, 'alpha', 3)).not.toEqual(
+      battleshipGameModule.chooseComputerAction(second, 'alpha', 3),
+    );
+    expect(JSON.stringify(projectBattleshipState(first, { kind: 'spectator' }))).not.toContain('policySeed');
   });
 
   test.each(['classic', 'quick-fleet'] as const)('level-five sampled play remains legal and bounded through a full %s game', preset => {

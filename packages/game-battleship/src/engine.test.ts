@@ -2,6 +2,7 @@ import type { ApplyActionContext } from '@little-game-hub/game-core';
 import {
   applyBattleshipAction,
   createBattleshipGame,
+  expectedBattleshipShot,
   resignBattleshipPlayer,
   validateBattleshipState,
 } from './engine.js';
@@ -160,6 +161,47 @@ describe('Battleship canonical engine', () => {
     forged.players[0].shots[0].result = 'hit';
     forged.players[0].shots[0].sunkShipId = 'battleship';
     expect(validateBattleshipState(forged).valid).toBe(false);
+
+    const partialSetup = accept(newGame(), 'bravo', { type: 'place_fleet', ships: fleet('classic', 5) });
+    const setupResignation = resignBattleshipPlayer(partialSetup, 'alpha', context);
+    if (!setupResignation.accepted) throw new Error('resignation failed');
+    const precombatShot = JSON.parse(JSON.stringify(setupResignation.state));
+    precombatShot.players[0].shots = [{ row: 5, col: 0, result: 'hit', sunkShipId: null }];
+    precombatShot.turnNumber = 1;
+    precombatShot.turnIndex = 1;
+    expect(validateBattleshipState(precombatShot).valid).toBe(false);
+  });
+
+  test('global chronology rejects actions after the first fleet destruction and resignation over terminal boards', () => {
+    let completed = readyGame('quick-fleet');
+    const targets = completed.players[1]!.fleet!.flatMap(placement => cellsForPlacement(
+      placement, completed.rules.ships.find(ship => ship.id === placement.id)!,
+    ));
+    const replyTargets = Array.from({ length: 49 }, (_, index) => ({ row: Math.floor(index / 7), col: index % 7 }))
+      .filter(cell => cell.row >= 3);
+    let reply = 0;
+    for (const target of targets) {
+      completed = accept(completed, 'alpha', { type: 'fire', ...target });
+      if (completed.phase === 'completed') break;
+      completed = accept(completed, 'bravo', { type: 'fire', ...replyTargets[reply++]! });
+    }
+    const forged = JSON.parse(JSON.stringify(completed)) as BattleshipState;
+    const bravoExtra = expectedBattleshipShot(forged.players[0]!.fleet!, forged.rules, forged.players[1]!.shots, 6, 6);
+    const alphaExtra = expectedBattleshipShot(forged.players[1]!.fleet!, forged.rules, forged.players[0]!.shots, 0, 6);
+    const postTerminal: BattleshipState = {
+      ...forged,
+      players: [
+        { ...forged.players[0]!, shots: [...forged.players[0]!.shots, alphaExtra] },
+        { ...forged.players[1]!, shots: [...forged.players[1]!.shots, bravoExtra] },
+      ],
+      turnNumber: forged.turnNumber + 2,
+    };
+    expect(validateBattleshipState(postTerminal).valid).toBe(false);
+    expect(validateBattleshipState({
+      ...completed,
+      turnIndex: 1,
+      outcome: { status: 'completed', reason: 'resignation', winnerId: 'alpha', loserId: 'bravo' },
+    }).valid).toBe(false);
   });
 
   test('versioned roundtrip rejects future envelopes and owns deserialized objects', () => {
@@ -172,6 +214,22 @@ describe('Battleship canonical engine', () => {
     expect(decoded.state.players[0]!.actorId).toBe('alpha');
     expect(battleshipGameModule.deserializeState({ ...encoded, rulesVersion: 'naval-2' }).valid).toBe(false);
     expect(battleshipGameModule.deserializeState({ ...encoded, debug: true }).valid).toBe(false);
+  });
+
+  test('accepted actions do not mutate recursively frozen canonical input', () => {
+    const freeze = (value: unknown): void => {
+      if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return;
+      Object.freeze(value);
+      for (const nested of Object.values(value)) freeze(nested);
+    };
+    const setup = newGame('quick-fleet');
+    freeze(setup);
+    const placed = applyBattleshipAction(setup, 'alpha', { type: 'place_fleet', ships: fleet('quick-fleet') }, context);
+    expect(placed.accepted).toBe(true);
+    const combat = readyGame('quick-fleet');
+    freeze(combat);
+    expect(() => applyBattleshipAction(combat, 'alpha', { type: 'fire', row: 4, col: 0 }, context)).not.toThrow();
+    expect(combat.players[0]!.shots).toEqual([]);
   });
 
   test.each(['classic', 'quick-fleet'] as const)('random legal %s replays terminate within the finite target space', preset => {

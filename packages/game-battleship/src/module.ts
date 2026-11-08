@@ -28,6 +28,20 @@ import type {
 
 export const BATTLESHIP_GAME_ID = 'battleship.naval.v1' as const;
 
+function computerPolicyRandom(state: BattleshipState, actorId: string, level: BattleshipAiLevel) {
+  const actorIndex = state.players.findIndex(player => player.actorId === actorId);
+  let value = (state.policySeeds[actorIndex] ?? 0) ^ Math.imul(state.turnNumber + 1, 0x9e3779b1) ^ Math.imul(level, 0x85ebca6b);
+  return {
+    integer(maxExclusive: number): number {
+      value ^= value << 13;
+      value ^= value >>> 17;
+      value ^= value << 5;
+      value >>>= 0;
+      return maxExclusive > 0 ? value % maxExclusive : 0;
+    },
+  };
+}
+
 export const battleshipGameModule: GameModule<
   typeof BATTLESHIP_GAME_ID,
   BattleshipState,
@@ -108,7 +122,9 @@ export const battleshipGameModule: GameModule<
   },
   chooseComputerAction(state, actorId, level) {
     const view = buildBattleshipPolicyView(state, actorId);
-    return view ? chooseBattleshipAiAction(view, level, BATTLESHIP_AI_BUDGETS[level])?.action ?? null : null;
+    return view ? chooseBattleshipAiAction(
+      view, level, BATTLESHIP_AI_BUDGETS[level], computerPolicyRandom(state, actorId, level),
+    )?.action ?? null : null;
   },
   computerActionBudget() {
     return 1;

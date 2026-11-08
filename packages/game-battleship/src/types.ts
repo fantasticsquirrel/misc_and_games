@@ -58,6 +58,8 @@ export type BattleshipOutcome =
 export interface BattleshipState {
   readonly rules: BattleshipRules;
   readonly players: readonly BattleshipPlayerState[];
+  /** Private policy entropy, never projected. One seed belongs to each seat. */
+  readonly policySeeds: readonly [number, number];
   readonly phase: BattleshipPhase;
   readonly starterIndex: 0 | 1;
   readonly turnIndex: 0 | 1;
@@ -117,7 +119,8 @@ export interface BattleshipProjection {
   readonly rules: BattleshipRules;
   readonly phase: BattleshipPhase;
   readonly players: readonly BattleshipProjectedPlayer[];
-  readonly starterActorId: string;
+  /** Hidden until setup has completed, including setup resignations. */
+  readonly starterActorId: string | null;
   readonly turnActorId: string | null;
   readonly turnNumber: number;
   readonly viewerActorId: string | null;
