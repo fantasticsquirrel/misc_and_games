@@ -1,7 +1,9 @@
 import React from 'react';
+import { Platform, StyleSheet } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 import { createBattleshipGame, projectBattleshipState, rulesForPreset, type BattleshipProjection, type BattleshipState } from '@little-game-hub/game-battleship';
 import { BattleshipMatchView } from './BattleshipMatchView';
+import { BattleshipBoard } from './BattleshipBoard';
 
 function projection(): BattleshipProjection {
   const rules = rulesForPreset('quick-fleet');
@@ -78,4 +80,21 @@ test('spectator can inspect both public shot boards and never renders a private 
   expect(view.getByRole('button', { name: 'B2, hit' })).toBeTruthy();
   expect(view.getByText('Player 2 confirmed shots · 1')).toBeTruthy();
   expect(view.queryByText('▰')).toBeNull();
+});
+
+test('board budget follows the measured shared play container instead of the outer window', () => {
+  jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({ width: 1024, height: 768, scale: 1, fontScale: 2 });
+  const view = render(<BattleshipMatchView projection={projection()} onFire={jest.fn()} />);
+  fireEvent(view.getByTestId('battleship-match-root'), 'layout', { nativeEvent: { layout: { width: 640, height: 205, x: 0, y: 0 } } });
+  expect(view.UNSAFE_getByType(BattleshipBoard).props.size).toBeLessThanOrEqual(205);
+  expect(view.getByTestId('battleship-controls')).toBeTruthy();
+});
+
+test('web play retains a bounded board and scroll content when extreme zoom collapses flex height', () => {
+  jest.replaceProperty(Platform, 'OS', 'web');
+  const view = render(<BattleshipMatchView projection={projection()} onFire={jest.fn()} />);
+  fireEvent(view.getByTestId('battleship-match-root'), 'layout', { nativeEvent: { layout: { width: 296, height: 0, x: 0, y: 0 } } });
+  expect(view.UNSAFE_getByType(BattleshipBoard).props.size).toBeLessThanOrEqual(76);
+  expect(StyleSheet.flatten(view.getByTestId('battleship-match-root').props.style).minHeight).toBe(320);
+  expect(view.getByTestId('battleship-controls')).toBeTruthy();
 });

@@ -64,8 +64,8 @@ export function RemoteMatch(props:{match:MatchView;pending:PendingCommand|null;c
     {!fullMap&&props.onHostControls&&props.match.gameId!=='capture-globe.conquest.v1'&&<Button label="Android host controls" secondary onPress={props.onHostControls}/>}
     {!fullMap&&props.roomCode&&!props.viewerMembership&&<Button label="Share room code" secondary onPress={()=>setShowCode(true)}/>}
     {!fullMap&&props.match.viewer.kind==='spectator'&&<Copy testID="remote-view-mode" style={{fontSize:14,lineHeight:19,fontWeight:'800'}}>View mode · Read-only</Copy>}
-    {props.match.gameId!=='capture-globe.conquest.v1'&&props.error&&<Copy testID="remote-match-error" accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{fontSize:14,lineHeight:18,color:'#8a2e22'}}>{props.error}</Copy>}
-    {props.match.gameId!=='capture-globe.conquest.v1'&&props.notice&&<Copy testID="remote-match-notice" accessibilityLiveRegion="polite" style={{fontSize:14,lineHeight:18}}>{props.notice}</Copy>}
+    {!['capture-globe.conquest.v1','battleship.naval.v1'].includes(props.match.gameId)&&props.error&&<Copy testID="remote-match-error" accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{fontSize:14,lineHeight:18,color:'#8a2e22'}}>{props.error}</Copy>}
+    {!['capture-globe.conquest.v1','battleship.naval.v1'].includes(props.match.gameId)&&props.notice&&<Copy testID="remote-match-notice" accessibilityLiveRegion="polite" style={{fontSize:14,lineHeight:18}}>{props.notice}</Copy>}
     {props.match.gameId==='capture-globe.conquest.v1'
       ?<RemoteCaptureMatch {...props} externalDialogOpen={showCode} onShareCode={props.roomCode&&!props.viewerMembership?()=>setShowCode(true):undefined}/>
       :props.match.gameId==='battleship.naval.v1'

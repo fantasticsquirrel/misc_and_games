@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import type { BattleshipCell, BattleshipProjection } from '@little-game-hub/game-battleship';
 import { Button, Copy, colors } from '../../components/ui';
 import { BattleshipBoard, battleshipCoordinate } from './BattleshipBoard';
+import { battleshipBoardLayout, type BattleshipLayoutSize } from './layout';
 
 function PickerChoice({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
   return <Pressable
@@ -24,9 +25,9 @@ export function BattleshipMatchView({
   onFire?: (cell: BattleshipCell) => void;
 }) {
   const window = useWindowDimensions();
-  const wide = window.width >= 600 && window.width > window.height;
-  const fontScale = Math.max(1, window.fontScale ?? 1);
-  const boardSize = Math.max(96, Math.min(520, window.width - (wide ? Math.min(360, 280 * fontScale) : 24), window.height - (wide ? 92 : 330)));
+  const [measured, setMeasured] = useState<BattleshipLayoutSize | null>(null);
+  const [webScrollFallback, setWebScrollFallback] = useState(false);
+  const { wide, size: boardSize } = battleshipBoardLayout(window, measured, webScrollFallback ? 76 : 520, webScrollFallback ? 64 : 96);
   const [tab, setTab] = useState<'targets' | 'fleet' | 'player-1' | 'player-2'>('targets');
   const [target, setTarget] = useState<{ row: number | null; col: number | null }>({ row: null, col: null });
   const viewer = projection.viewerActorId;
@@ -76,7 +77,12 @@ export function BattleshipMatchView({
       </>}
     </View>
   </>;
-  return <View style={styles.root}>
+  const measure = (event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    if (Platform.OS === 'web' && height < 96) setWebScrollFallback(true);
+    setMeasured(previous => previous?.width === width && previous.height === height ? previous : { width, height });
+  };
+  return <View testID="battleship-match-root" style={[styles.root, webScrollFallback && styles.webScrollFallback]} onLayout={measure}>
     {!wide && header}
     <View style={[styles.body, wide && styles.bodyWide]}>
       <View style={{ width: boardSize, height: boardSize, alignSelf: wide ? 'flex-start' : 'center' }}>{board}</View>
@@ -117,6 +123,7 @@ export function BattleshipMatchView({
 
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0, gap: 6 },
+  webScrollFallback: { flexGrow: 0, flexShrink: 0, minHeight: 320 },
   title: { fontSize: 21, lineHeight: 25, fontWeight: '900' },
   status: { fontSize: 15, lineHeight: 20, fontWeight: '800' },
   tabs: { flexDirection: 'row', gap: 6 },

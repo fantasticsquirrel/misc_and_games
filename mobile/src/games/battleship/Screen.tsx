@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import {
   applyBattleshipAction,
   battleshipGameModule,
@@ -228,10 +228,6 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
     };
   }, [session.state, session.held, session.handoff, session.dialog, session.seats, recoveryRequired]);
 
-  const dimensions = useWindowDimensions();
-  const wide = dimensions.width >= 600 && dimensions.width > dimensions.height;
-  const fontScale = Math.max(1, dimensions.fontScale ?? 1);
-  const setupBoardSize = Math.max(96, Math.min(500, dimensions.width - (wide ? Math.min(360, 280 * fontScale) : 24), dimensions.height - (wide ? 92 : 380)));
   const viewerPlayer = session.state.players[session.viewerIndex]!;
   const viewerReady = viewerPlayer.fleet !== null;
   const projection = projectBattleshipState(session.state, { kind: 'actor', actorId: viewerPlayer.actorId });
@@ -365,7 +361,7 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
     }} />
   </View>;
 
-  return <View style={styles.screen}>
+  return <View testID="battleship-screen" style={[styles.screen, Platform.OS === 'web' && styles.webScroll]}>
     <View style={styles.toolbar}>
       <View style={styles.toolbarButton}><Button label="New game" secondary onPress={openNew} /></View>
       <View style={styles.toolbarButton}><Button label="How to play" secondary onPress={() => {
@@ -380,7 +376,7 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
           playerNumber={session.viewerIndex + 1}
           rules={session.state.rules}
           draft={session.drafts[session.viewerIndex]}
-          size={setupBoardSize}
+          size={500}
           onChange={changeDraft}
           onReady={readyFleet}
         />
@@ -393,6 +389,7 @@ export { PreviewBattleship };
 
 const styles = StyleSheet.create({
   screen: { flex: 1, minHeight: 0, gap: 7, backgroundColor: '#e6eff1' },
+  webScroll: { overflow: 'scroll' },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   toolbarButton: { flexGrow: 1, minWidth: 110 },
   cover: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24, backgroundColor: '#dbe8e8' },

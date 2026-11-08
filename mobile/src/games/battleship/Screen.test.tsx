@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState, Platform, StyleSheet } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { createBattleshipGame } from '@little-game-hub/game-battleship';
 import { createStore, emptyData } from '../../storage/store';
@@ -8,6 +8,7 @@ import { battleshipSessionCodec } from './session';
 import { LanMultiplayerClient, createMemoryVault } from '@little-game-hub/multiplayer-client';
 import { FleetSetup } from './FleetSetup';
 import { BattleshipMatchView } from './BattleshipMatchView';
+import { BattleshipBoard } from './BattleshipBoard';
 import { Button } from '../../components/ui';
 
 const driver = () => ({ getItem: jest.fn(async () => null), setItem: jest.fn(async () => undefined) });
@@ -211,9 +212,19 @@ test('own native Modal blur does not replace the dialog, while an unowned Androi
 test('short landscape at 200% font scale keeps a bounded board and scrollable 48dp controls', () => {
   jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({ width: 640, height: 272, scale: 1, fontScale: 2 });
   const view = render(<BattleshipScreen store={createStore(driver())} data={emptyData()} />);
-  const setup = view.UNSAFE_getByType(FleetSetup);
-  expect(setup.props.size).toBeGreaterThanOrEqual(96);
-  expect(setup.props.size).toBeLessThanOrEqual(180);
+  fireEvent(view.getByTestId('battleship-setup-root'), 'layout', { nativeEvent: { layout: { width: 640, height: 212, x: 0, y: 0 } } });
+  const board = view.UNSAFE_getByType(BattleshipBoard);
+  expect(board.props.size).toBeGreaterThanOrEqual(96);
+  expect(board.props.size).toBeLessThanOrEqual(212);
   expect(view.getByTestId('battleship-setup-controls')).toBeTruthy();
   expect(view.getByRole('button', { name: 'Randomize fleet' })).toBeTruthy();
+});
+
+test('web setup retains a scrollable shell when extreme zoom leaves zero flex height', () => {
+  jest.replaceProperty(Platform, 'OS', 'web');
+  const view = render(<BattleshipScreen store={createStore(driver())} data={emptyData()} />);
+  fireEvent(view.getByTestId('battleship-setup-root'), 'layout', { nativeEvent: { layout: { width: 296, height: 0, x: 0, y: 0 } } });
+  expect(view.UNSAFE_getByType(BattleshipBoard).props.size).toBeLessThanOrEqual(76);
+  expect(StyleSheet.flatten(view.getByTestId('battleship-setup-root').props.style).minHeight).toBe(320);
+  expect(StyleSheet.flatten(view.getByTestId('battleship-screen').props.style).overflow).toBe('scroll');
 });

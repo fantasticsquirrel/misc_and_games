@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { generateBattleshipFleet, validateFleetPlacements, type BattleshipCell, type BattleshipOrientation, type BattleshipPlacement, type BattleshipRules } from '@little-game-hub/game-battleship';
 import { Button, Copy, colors } from '../../components/ui';
 import { BattleshipBoard, battleshipCoordinate } from './BattleshipBoard';
 import { validateBattleshipDraft } from './session';
+import { battleshipBoardLayout, type BattleshipLayoutSize } from './layout';
 
 const random = { integer: (maximum: number) => Math.floor(Math.random() * maximum) };
 
@@ -19,7 +20,9 @@ export function FleetSetup({
   onReady: () => void;
 }) {
   const window = useWindowDimensions();
-  const wide = window.width >= 600 && window.width > window.height;
+  const [measured, setMeasured] = useState<BattleshipLayoutSize | null>(null);
+  const [webScrollFallback, setWebScrollFallback] = useState(false);
+  const { wide, size: boardSize } = battleshipBoardLayout(window, measured, webScrollFallback ? Math.min(size, 76) : size, webScrollFallback ? 64 : 96);
   const firstMissing = rules.ships.find(ship => !draft.some(placement => placement.id === ship.id))?.id ?? rules.ships[0]!.id;
   const [selectedId, setSelectedId] = useState(firstMissing);
   const [orientation, setOrientation] = useState<BattleshipOrientation>('horizontal');
@@ -60,11 +63,16 @@ export function FleetSetup({
     }
     setOrientation(nextOrientation);
   };
-  return <View style={styles.root}>
+  const measure = (event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    if (Platform.OS === 'web' && height < 96) setWebScrollFallback(true);
+    setMeasured(previous => previous?.width === width && previous.height === height ? previous : { width, height });
+  };
+  return <View testID="battleship-setup-root" style={[styles.root, webScrollFallback && styles.webScrollFallback]} onLayout={measure}>
     {!wide && <><Copy accessibilityRole="header" style={styles.title}>Place your fleet · Player {playerNumber}</Copy>
     <Copy accessibilityLiveRegion="polite">{message}</Copy></>}
     <View style={[styles.content, !wide && styles.contentNarrow]}>
-      <BattleshipBoard rules={rules} mode="setup" fleet={draft} selected={selectedPlacement ?? null} onPress={place} disabled={disabled} size={size} />
+      <BattleshipBoard rules={rules} mode="setup" fleet={draft} selected={selectedPlacement ?? null} onPress={place} disabled={disabled} size={boardSize} />
       <ScrollView testID="battleship-setup-controls" style={styles.controlScroll} contentContainerStyle={styles.controls} keyboardShouldPersistTaps="handled">
         {wide && <><Copy accessibilityRole="header" style={styles.title}>Place your fleet · Player {playerNumber}</Copy>
         <Copy accessibilityLiveRegion="polite">{message}</Copy></>}
@@ -117,6 +125,7 @@ export function FleetSetup({
 
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0, gap: 8 },
+  webScrollFallback: { flexGrow: 0, flexShrink: 0, minHeight: 320 },
   title: { fontSize: 20, lineHeight: 26, fontWeight: '900' },
   content: { flex: 1, minHeight: 0, flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'flex-start' },
   contentNarrow: { flexDirection: 'column', flexWrap: 'nowrap', alignItems: 'center' },

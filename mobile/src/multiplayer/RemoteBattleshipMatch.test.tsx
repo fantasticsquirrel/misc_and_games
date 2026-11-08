@@ -7,6 +7,7 @@ import { RemoteBattleshipMatch } from './RemoteBattleshipMatch';
 import { FleetSetup } from '../games/battleship/FleetSetup';
 import { BattleshipMatchView } from '../games/battleship/BattleshipMatchView';
 import { Button } from '../components/ui';
+import { BattleshipBoard } from '../games/battleship/BattleshipBoard';
 
 const context = { commandId: 'test', nowMs: 1, random: { integer: () => 0 } };
 const controls: MatchView['controls'] = { drawOffer: null, rematchOffer: null, rematchMatchId: null, available: ['resign', 'draw.offer'] };
@@ -56,6 +57,80 @@ test('remote setup keeps a private draft local until explicit Ready sends one fl
   expect(network.sendAction).toHaveBeenCalledTimes(1);
   expect(network.sendAction).toHaveBeenCalledWith(expect.objectContaining({ type: 'place_fleet', ships: expect.any(Array) }));
   expect((network.sendAction as jest.Mock).mock.calls[0]![0].ships).toHaveLength(3);
+});
+
+test('a successful Ready revision releases only its own action lock so the first shot can send', async () => {
+  let finishReady!: () => void;
+  const network = client();
+  (network.sendAction as jest.Mock).mockImplementationOnce(() => new Promise<void>(resolve => { finishReady = resolve; }))
+    .mockResolvedValueOnce(undefined);
+  const view = render(<RemoteBattleshipMatch match={match()} pending={null} connectivity="connected" client={network} onLeave={jest.fn()} />);
+  reveal(view);
+  fireEvent.press(view.getByRole('button', { name: 'Randomize fleet' }));
+  fireEvent.press(view.getByRole('button', { name: 'Ready Player 1' }));
+  view.rerender(<RemoteBattleshipMatch match={match(true)} pending={null} connectivity="connected" client={network} onLeave={jest.fn()} />);
+  await act(async () => { finishReady(); });
+  fireEvent.press(view.getByTestId('battleship-cell-A1'));
+  fireEvent.press(view.getByRole('button', { name: 'Confirm A1' }));
+  await act(async () => undefined);
+  expect(network.sendAction).toHaveBeenCalledTimes(2);
+  expect(network.sendAction).toHaveBeenLastCalledWith({ type: 'fire', row: 0, col: 0 });
+});
+
+test('a successful lifecycle revision releases only its own lock so the next lifecycle request can send', async () => {
+  let finishOffer!: () => void;
+  const network = client();
+  (network.sendLifecycle as jest.Mock).mockImplementationOnce(() => new Promise<void>(resolve => { finishOffer = resolve; }))
+    .mockResolvedValueOnce(undefined);
+  const current = match(true);
+  const view = render(<RemoteBattleshipMatch match={current} pending={null} connectivity="connected" client={network} onLeave={jest.fn()} />);
+  reveal(view);
+  fireEvent.press(view.getByRole('button', { name: 'Match options' }));
+  fireEvent.press(view.getByRole('button', { name: 'Offer draw' }));
+  const offered: MatchView = {
+    ...current,
+    revision: current.revision + 1,
+    controls: { ...controls, drawOffer: { actorId: 'seat_2' }, available: ['resign', 'draw.accept', 'draw.decline'] },
+  };
+  view.rerender(<RemoteBattleshipMatch match={offered} pending={null} connectivity="connected" client={network} onLeave={jest.fn()} />);
+  expect(view.getByRole('button', { name: 'Accept draw' }).props.accessibilityState?.disabled).toBe(true);
+  await act(async () => { finishOffer(); });
+  fireEvent.press(view.getByRole('button', { name: 'Accept draw' }));
+  await act(async () => undefined);
+  expect(network.sendLifecycle).toHaveBeenCalledTimes(2);
+  expect(network.sendLifecycle).toHaveBeenLastCalledWith({ type: 'draw.accept' });
+});
+
+test('an old operation cannot clear a newer match operation or bypass the new privacy owner', async () => {
+  const finishes: Array<() => void> = [];
+  const network = client();
+  (network.sendLifecycle as jest.Mock).mockImplementation(() => new Promise<void>(resolve => finishes.push(resolve)));
+  const first = match(true);
+  const view = render(<RemoteBattleshipMatch match={first} pending={null} connectivity="connected" client={network} onLeave={jest.fn()} />);
+  reveal(view);
+  fireEvent.press(view.getByRole('button', { name: 'Match options' }));
+  const staleOffer = view.UNSAFE_getAllByType(Button).find(node => node.props.label === 'Offer draw')!.props.onPress;
+  fireEvent.press(view.getByRole('button', { name: 'Offer draw' }));
+  expect(network.sendLifecycle).toHaveBeenCalledTimes(1);
+
+  const next = { ...first, matchId: '55555555-5555-4555-8555-555555555555' };
+  view.rerender(<RemoteBattleshipMatch match={next} pending={null} connectivity="connected" client={network} onLeave={jest.fn()} />);
+  expect(view.getByTestId('remote-battleship-privacy-cover')).toBeTruthy();
+  act(() => staleOffer());
+  expect(network.sendLifecycle).toHaveBeenCalledTimes(1);
+  reveal(view);
+  fireEvent.press(view.getByRole('button', { name: 'Match options' }));
+  fireEvent.press(view.getByRole('button', { name: 'Offer draw' }));
+  expect(network.sendLifecycle).toHaveBeenCalledTimes(2);
+
+  await act(async () => { finishes[0]!(); });
+  expect(view.getByRole('button', { name: 'Offer draw' }).props.accessibilityState?.disabled).toBe(true);
+  fireEvent.press(view.getByRole('button', { name: 'Offer draw' }));
+  expect(network.sendLifecycle).toHaveBeenCalledTimes(2);
+  await act(async () => { finishes[1]!(); });
+  fireEvent.press(view.getByRole('button', { name: 'Offer draw' }));
+  expect(network.sendLifecycle).toHaveBeenCalledTimes(3);
+  await act(async () => { finishes[2]!(); });
 });
 
 test('remote target selection sends nothing until Confirm and spectator view has no fleet access', async () => {
@@ -178,11 +253,23 @@ test('LAN setup at short landscape and 200% font scale keeps the shared board bo
   jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({ width: 640, height: 272, scale: 1, fontScale: 2 });
   const view = render(<RemoteBattleshipMatch match={match()} pending={null} connectivity="connected" client={client()} onLeave={jest.fn()} />);
   reveal(view);
-  const setup = view.UNSAFE_getByType(FleetSetup);
-  expect(setup.props.size).toBeGreaterThanOrEqual(96);
-  expect(setup.props.size).toBeLessThanOrEqual(180);
+  fireEvent(view.getByTestId('battleship-setup-root'), 'layout', { nativeEvent: { layout: { width: 640, height: 204, x: 0, y: 0 } } });
+  const board = view.UNSAFE_getByType(BattleshipBoard);
+  expect(board.props.size).toBeGreaterThanOrEqual(96);
+  expect(board.props.size).toBeLessThanOrEqual(204);
   expect(view.getByTestId('battleship-setup-controls')).toBeTruthy();
   expect(view.getByRole('button', { name: 'Match options' })).toBeTruthy();
+});
+
+test('Battleship retains bounded server notice history after the brief alert is opened', () => {
+  const view = render(<RemoteBattleshipMatch match={match(true)} pending={null} connectivity="connected" client={client()} onLeave={jest.fn()}
+    error="The request was not confirmed." notice="The server restored this match." />);
+  reveal(view);
+  expect(view.getByTestId('server-notice')).toBeTruthy();
+  fireEvent.press(view.getByRole('button', { name: 'Match options' }));
+  fireEvent.press(view.getByRole('button', { name: 'Server notifications' }));
+  expect(view.getByText('The request was not confirmed.')).toBeTruthy();
+  expect(view.getByText('The server restored this match.')).toBeTruthy();
 });
 
 test.each([

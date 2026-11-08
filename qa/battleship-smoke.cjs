@@ -56,7 +56,11 @@ async function assertTarget(locator, viewport, label) {
 }
 
 async function selectLocalSetup(page, { preset = 'quick-fleet', opponent = 'computer' } = {}) {
-  await page.getByRole('button', { name: 'New game', exact: true }).click();
+  // The native-style Modal can mount during Playwright's pointer stability
+  // retry. Force a single activation so the newly mounted opaque overlay
+  // cannot turn a successful activation into a false click timeout.
+  await page.getByRole('button', { name: 'New game', exact: true }).click({ force: true });
+  await page.getByRole('button', { name: 'Play locally', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Play locally', exact: true }).click();
   await page.getByRole('radio', {
     name: preset === 'classic' ? 'Classic · 10×10 · five ships' : 'Quick Fleet · 7×7 · three ships',
@@ -90,7 +94,8 @@ async function runViewport(browser, viewport) {
     await page.screenshot({ path: path.join(output, `setup-classic-${viewport.name}.png`) });
 
     const beforeNetwork = await savedSession(page);
-    await page.getByRole('button', { name: 'New game', exact: true }).click();
+    await page.getByRole('button', { name: 'New game', exact: true }).click({ force: true });
+    await page.getByRole('button', { name: 'Join a game', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Join a game', exact: true }).click();
     const networkSetup = page.getByTestId('lan-setup');
     await networkSetup.waitFor();
@@ -102,8 +107,10 @@ async function runViewport(browser, viewport) {
     await assertTarget(page.getByRole('button', { name: 'Back to play options', exact: true }), viewport, 'Back from network setup');
     await page.screenshot({ path: path.join(output, `network-join-${viewport.name}.png`) });
     await page.getByRole('button', { name: 'Back to play options', exact: true }).click();
-    await page.getByRole('header', { name: 'New game', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByTestId('battleship-privacy-cover').waitFor();
+    assert.equal(await page.locator('[data-testid^="battleship-cell-"]').count(), 0,
+      'returning from network setup conceals the preserved offline match');
+    await page.getByRole('button', { name: /Reveal Player 1|Reveal Player 2/ }).click();
     await classicBoard.waitFor();
     assert.deepEqual(await savedSession(page), beforeNetwork,
       'entering and leaving network setup does not rewrite the offline private save');
@@ -138,7 +145,7 @@ async function runViewport(browser, viewport) {
       'confirmed target advances durable state');
     await page.getByText('Your turn · select a target', { exact: true }).waitFor({ timeout: 5000 });
     await page.getByTestId('battleship-cell-A1').click();
-    await page.getByText('A1 already has a confirmed result. Choose an unknown cell.', { exact: true }).waitFor();
+    await page.getByText('A1 already has a confirmed result. Change either row or column.', { exact: true }).waitFor();
     await page.screenshot({ path: path.join(output, `combat-${viewport.name}.png`) });
 
     const stateBeforeReload = (await savedSession(page)).state;
@@ -177,6 +184,56 @@ async function runViewport(browser, viewport) {
   }
 }
 
+async function runZoomedShortLandscape(browser) {
+  const viewport = { name: 'short-640x272-zoom200', width: 640, height: 272 };
+  const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
+  const page = await context.newPage();
+  const errors = [];
+  const failedRequests = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('response', response => { if (response.status() >= 400) errors.push(`HTTP ${response.status()} ${response.url()}`); });
+  page.on('requestfailed', request => failedRequests.push(`${request.method()} ${request.url()}: ${request.failure()?.errorText}`));
+  try {
+    await page.goto(url);
+    await page.evaluate(() => { document.documentElement.style.zoom = '2'; });
+    await page.getByRole('button', { name: 'Play Battleship', exact: true }).click();
+    const board = page.getByTestId('battleship-board-setup');
+    await board.waitFor();
+    await assertInside(board, viewport, '200% zoom setup board');
+    const geometry = await page.evaluate(() => Object.fromEntries(['battleship-setup-root', 'battleship-setup-controls', 'battleship-board-setup'].map(id => {
+      const element = document.querySelector(`[data-testid="${id}"]`);
+      const rect = element?.getBoundingClientRect();
+      return [id, { rect: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,
+        clientHeight: element?.clientHeight ?? null, scrollHeight: element?.scrollHeight ?? null }];
+    })));
+    console.log(JSON.stringify({ zoomGeometry: geometry }));
+    const randomize = page.getByRole('button', { name: 'Randomize fleet', exact: true });
+    const randomizeBox = await assertInside(randomize, viewport, '200% zoom Randomize fleet');
+    assert(randomizeBox.width >= 95 && randomizeBox.height >= 95,
+      `200% zoom keeps the 48 CSS pixel control visibly doubled: ${JSON.stringify(randomizeBox)}`);
+    await page.screenshot({ path: path.join(output, 'zoom200-local-short-640x272.png') });
+
+    await page.getByRole('button', { name: 'New game', exact: true }).click();
+    await page.getByRole('button', { name: 'Join a game', exact: true }).click();
+    await page.getByTestId('lan-setup').waitFor();
+    const back = page.getByRole('button', { name: 'Back to play options', exact: true });
+    const backBox = await assertInside(back, viewport, '200% zoom network Back');
+    assert(backBox.width >= 95 && backBox.height >= 95,
+      `200% zoom keeps the network Back control visibly doubled: ${JSON.stringify(backBox)}`);
+    await page.screenshot({ path: path.join(output, 'zoom200-network-short-640x272.png') });
+    assert.deepEqual(errors, [], '200% short landscape has no browser console, page, or HTTP errors');
+    assert.deepEqual(failedRequests, [], '200% short landscape has no failed requests');
+    return { viewport, zoom: 2, screenshots: 2, errors, failedRequests, passed: true };
+  } catch (error) {
+    const failurePath = path.join(output, 'failure-short-640x272-zoom200.png');
+    try { await page.screenshot({ path: failurePath }); } catch { /* preserve original failure */ }
+    throw Object.assign(error, { viewport, errors, failedRequests, failurePath });
+  } finally {
+    await context.close();
+  }
+}
+
 (async () => {
   fs.mkdirSync(output, { recursive: true });
   const server = await startServer();
@@ -189,10 +246,14 @@ async function runViewport(browser, viewport) {
         ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {}),
       args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
     });
-    for (const viewport of viewports) {
-      results.push(await runViewport(browser, viewport));
-      fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify(results, null, 2));
+    if (process.env.BATTLESHIP_ONLY_ZOOM !== '1') {
+      for (const viewport of viewports) {
+        results.push(await runViewport(browser, viewport));
+        fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify(results, null, 2));
+      }
     }
+    results.push(await runZoomedShortLandscape(browser));
+    fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify(results, null, 2));
     console.log(JSON.stringify({ passed: results.length, evidence: output, results }, null, 2));
   } catch (error) {
     fs.writeFileSync(path.join(output, 'failure.json'), JSON.stringify({
