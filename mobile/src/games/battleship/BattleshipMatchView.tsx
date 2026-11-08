@@ -50,7 +50,8 @@ export function BattleshipMatchView({
     ? projection.outcome.status === 'completed' ? `${projection.outcome.winnerId === viewer ? 'You win' : viewer ? 'You lose' : `${projection.outcome.winnerId} wins`} · ${projection.outcome.reason === 'resignation' ? 'resignation' : 'fleet destroyed'}` : 'Game complete'
     : projection.phase === 'setup' ? `${projection.players.filter(player => player.ready).length} of 2 players ready`
     : projection.turnActorId === viewer ? 'Your turn · select a target'
-    : computerThinking ? 'Computer thinking · Player 2' : `${projection.turnActorId ?? 'Opponent'} to fire`;
+    : computerThinking ? `Computer thinking · Player ${Math.max(1, projection.players.findIndex(player => player.actorId === projection.turnActorId) + 1)}`
+    : `Player ${Math.max(1, projection.players.findIndex(player => player.actorId === projection.turnActorId) + 1)} to fire`;
   const board = tab === 'targets'
     ? <BattleshipBoard rules={projection.rules} mode="target" shots={viewerPlayer.shots} selected={selected} onPress={select} disabled={!canFire} size={boardSize} />
     : projection.ownFleet

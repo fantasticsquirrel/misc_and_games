@@ -70,6 +70,7 @@ try {
     { mode: 0o600 },
   );
   command('npm', ['run', 'build', '--workspace', '@little-game-hub/multiplayer-client']);
+  command('npm', ['run', 'build', '--workspace', '@little-game-hub/game-battleship']);
   command('npm', ['run', 'build', '--workspace', '@little-game-hub/game-capture-globe']);
   const build = command('npm', ['run', 'build', '--workspace', 'server']);
   await writeFile(join(evidenceDir, 'server-build.log'), build.output, { mode: 0o600 });

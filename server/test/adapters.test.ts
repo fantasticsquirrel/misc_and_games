@@ -1,16 +1,35 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { battleshipGameModule } from '@little-game-hub/game-battleship/module';
 import { checkersGameModule } from '@little-game-hub/game-checkers/module';
 import { chessGameModule } from '@little-game-hub/game-chess/module';
 import { captureGlobeGameModule } from '@little-game-hub/game-capture-globe/module';
+import { firstEligibleComputerSeat } from '../src/coordinator.js';
 import { createProductionRegistry } from '../src/modules.js';
 
 const noRandom = { integer: () => 0 };
 
-test('production registry exposes concrete Chess, Checkers, and Capture modules but no test game', () => {
+test('production registry exposes concrete Battleship, Chess, Checkers, and Capture modules but no test game', () => {
   const gameIds = createProductionRegistry().manifests().map(manifest => manifest.gameId).sort();
-  assert.deepEqual(gameIds, ['capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1']);
+  assert.deepEqual(gameIds, ['battleship.naval.v1', 'capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1']);
   assert.equal(gameIds.some(id => id.startsWith('test.')), false);
+});
+
+test('Battleship adapter and generic computer selection support simultaneous private setup in either seat order', () => {
+  const state = battleshipGameModule.createGame(
+    { preset: 'quick-fleet', rulesVersion: 'naval-1' }, ['seat_1', 'seat_2'], { random: noRandom },
+  );
+  assert.deepEqual(battleshipGameModule.getPhase(state).eligibleActors, ['seat_1', 'seat_2']);
+  for (const seats of [
+    [{ actor_id: 'seat_1', seat_kind: 'human' as const, ai_level: null }, { actor_id: 'seat_2', seat_kind: 'computer' as const, ai_level: 3 as const }],
+    [{ actor_id: 'seat_1', seat_kind: 'computer' as const, ai_level: 4 as const }, { actor_id: 'seat_2', seat_kind: 'human' as const, ai_level: null }],
+  ]) {
+    const computer = firstEligibleComputerSeat(battleshipGameModule.getPhase(state).eligibleActors, seats);
+    assert.equal(computer?.seat_kind, 'computer');
+    assert.equal(computer?.actor_id, seats.find(seat => seat.seat_kind === 'computer')?.actor_id);
+    const action = battleshipGameModule.chooseComputerAction(state, computer!.actor_id, computer!.ai_level!);
+    assert.equal(action?.type, 'place_fleet');
+  }
 });
 
 test('Capture adapter accepts a complete setup transition and privately projects hands', () => {

@@ -10,6 +10,7 @@ import type {
   StateValidation,
   VersionedGameState,
 } from '@little-game-hub/game-core';
+import { battleshipGameModule } from '@little-game-hub/game-battleship/module';
 import { checkersGameModule } from '@little-game-hub/game-checkers/module';
 import { chessGameModule } from '@little-game-hub/game-chess/module';
 import { captureGlobeGameModule } from '@little-game-hub/game-capture-globe/module';
@@ -97,6 +98,7 @@ export class GameRegistry {
 /** Test modules are intentionally absent from this production registry. */
 export function createProductionRegistry(): GameRegistry {
   return new GameRegistry([
+    registerGameModule(battleshipGameModule),
     registerGameModule(chessGameModule),
     registerGameModule(checkersGameModule),
     registerGameModule(captureGlobeGameModule),

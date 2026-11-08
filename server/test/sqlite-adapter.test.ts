@@ -1,10 +1,15 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { X509Certificate, createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
+import {
+  LanMultiplayerClient, createMemoryVault, type RequestTransport, type TransportResponse,
+} from '@little-game-hub/multiplayer-client';
+import { rulesForPreset } from '@little-game-hub/game-battleship';
 import { SqlitePool } from '../src/sqlite/pool.js';
 import { transaction, checkDatabaseReadiness } from '../src/database.js';
 import { createSecretHasher } from '../src/security.js';
@@ -14,6 +19,8 @@ import { MatchCoordinator } from '../src/coordinator.js';
 import { GameRegistry, createProductionRegistry } from '../src/modules.js';
 import { testCounterModule, TEST_GAME_ID } from './test-game.js';
 import { SQLITE_STATEMENTS } from '../src/sqlite/statements.js';
+import { LoopbackTlsTransport } from '../src/transport.js';
+import { httpsJson, tlsMaterial } from './helpers.js';
 
 const hashKey = Buffer.alloc(32, 7); // Test fixture only, never an app credential.
 function services(pool: SqlitePool, registry = new GameRegistry([testCounterModule])) {
@@ -35,6 +42,21 @@ async function pair(s: ReturnType<typeof services>, name: string) {
 }
 const command = (matchId: string, commandId = 'first-command', revision = 0) => ({ protocolVersion: 3 as const,
   type: 'game.action' as const, matchId, commandId, expectedRevision: revision, action: { type: 'advance', amount: 1 } });
+
+class SqliteHttpsClientTransport implements RequestTransport {
+  dropNextBotAck = false;
+  readonly botBodies: unknown[] = [];
+  constructor(public origin: string, readonly ca: Buffer) {}
+  async request(request: Parameters<RequestTransport['request']>[0]): Promise<TransportResponse> {
+    const response = await httpsJson({ origin: this.origin, ca: this.ca, method: request.method, path: request.path, token: request.token, body: request.body });
+    if (new URL(request.path, 'https://localhost').pathname.endsWith('/computers/advance')) {
+      this.botBodies.push(request.body);
+      if (this.dropNextBotAck) { this.dropNextBotAck = false; throw new Error('simulated lost SQLite bot ACK'); }
+    }
+    return { status: response.status, body: response.body };
+  }
+  cancelAll() {}
+}
 
 test('SQLite initializes every reviewed statement and exact readiness; unknown SQL fails closed', async t => {
   const f = await fixture(t);
@@ -144,6 +166,57 @@ for (const mapId of ['earth-classic-v1', 'shattered-reaches-v2']) test(`SQLite s
   assert.equal(result.status, 'accepted');
   s = services(await f.restart(), registry);
   assert.equal((await s.coordinator.advanceComputers(host.sessionToken, advance, maps)).duplicate, true);
+});
+
+test('real TLS client retries exact private Battleship work across SQLite host restart', {
+  timeout: 30_000,
+  skip: (!process.env.TEST_TLS_KEY || !process.env.TEST_TLS_CERT) ? 'isolated TLS material is supplied by the full server harness' : false,
+}, async t => {
+  const f = await fixture(t), tls = await tlsMaterial(), registry = createProductionRegistry();
+  let s = services(f.pool, registry);
+  let server = new LoopbackTlsTransport({
+    tls, allowedOrigin: 'http://127.0.0.1:18081', serverName: 'SQLite Battleship host',
+    identities: s.identities, lobby: s.lobby, coordinator: s.coordinator, limits: { rateLimitPerMinute: 10_000 },
+  });
+  let listener = await server.listen();
+  const transport = new SqliteHttpsClientTransport(listener.origin, tls.cert);
+  let commandId = 0;
+  const client = new LanMultiplayerClient(() => transport, createMemoryVault(), () => `sqlite_battleship_${++commandId}`, 60_000);
+  t.after(() => client.changeServer());
+  try {
+    const leaf = new X509Certificate(tls.cert);
+    const pin = `sha256/${createHash('sha256').update(leaf.publicKey.export({ type: 'spki', format: 'der' })).digest('base64')}`;
+    const pairing = await s.identities.issuePairingCode('SQLite Battleship client');
+    await client.connect({ host: '127.0.0.1', port: listener.port, certificatePin: pin },
+      'battleship.naval.v1', pairing.pairingCode, 'SQLite Battleship client');
+    await client.createRoom({ preset: 'quick-fleet', rulesVersion: 'naval-1' });
+    await client.setComputerSeat(0, 4);await client.claimSeat(1);await client.setReady(true);await client.startMatch();
+    assert.equal(client.getSnapshot().match?.computerTurn?.actorId, 'seat_1', 'computer is found even though both setup actors are eligible');
+    transport.dropNextBotAck = true;await client.advanceComputers();
+    assert.equal(client.getSnapshot().pending?.state, 'uncertain');
+    const pendingBody = transport.botBodies.at(-1);
+
+    await server.close();
+    s = services(await f.restart(), registry);
+    server = new LoopbackTlsTransport({
+      tls, allowedOrigin: 'http://127.0.0.1:18081', serverName: 'SQLite Battleship host',
+      identities: s.identities, lobby: s.lobby, coordinator: s.coordinator, limits: { rateLimitPerMinute: 10_000 },
+    });
+    listener = await server.listen();transport.origin = listener.origin;
+    await client.retryPending();
+    assert.equal(client.getSnapshot().pending, null);assert.deepEqual(transport.botBodies.at(-1), pendingBody);
+    assert.equal(client.getSnapshot().match?.revision, 1);
+    const fleet = rulesForPreset('quick-fleet').ships.map((ship, index) => ({
+      id: ship.id, row: index + 4, col: 0, orientation: 'horizontal' as const,
+    }));
+    await client.sendAction({ type: 'place_fleet', ships: fleet as unknown as import('@little-game-hub/game-core').JsonValue });
+    const state = client.getSnapshot().match!.state as { ownFleet: unknown[]; players: Array<Record<string, unknown>>; phase: string };
+    assert.equal(state.phase, 'combat');assert.equal(state.ownFleet.length, 3);
+    assert.equal(state.players.some(player => 'fleet' in player || 'ownFleet' in player), false);
+    assert.equal(transport.botBodies.length, 2, 'lost ACK retry reaches the same durable SQLite receipt exactly once');
+  } finally {
+    await server.close();
+  }
 });
 
 test('SQLite committed WAL survives abrupt process death, without graceful shutdown', { timeout: 20_000 }, async t => {

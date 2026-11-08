@@ -10,7 +10,7 @@ if(args.length!==2||!['--test-output','--output'].includes(args[0])||!isAbsolute
 const purpose=args[0]==='--test-output'?'isolated-automated-test':'host-runtime';
 const output=join(args[1],'gamehub-host');
 const alias={};
-for(const name of ['game-core','game-chess','game-checkers','game-capture-globe','protocol']){
+for(const name of ['game-core','game-chess','game-checkers','game-capture-globe','game-battleship','protocol']){
  alias[`@little-game-hub/${name}`]=join(root,'packages',name,'src/index.ts');
  if(name.startsWith('game-')&&name!=='game-core')alias[`@little-game-hub/${name}/module`]=join(root,'packages',name,'src/module.ts');
 }

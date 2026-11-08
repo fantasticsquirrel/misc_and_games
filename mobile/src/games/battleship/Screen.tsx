@@ -23,6 +23,7 @@ import { BattleshipMatchView } from './BattleshipMatchView';
 import { FleetSetup } from './FleetSetup';
 import { PreviewBattleship } from './PreviewBattleship';
 import { battleshipSessionCodec, type BattleshipSavedGame, type BattleshipSeatOption } from './session';
+import { LocalNetworkScreen } from '../../multiplayer/LocalNetworkScreen';
 
 type Dialog = 'new' | 'new-local' | 'help' | null;
 interface LocalSession extends BattleshipSavedGame { readonly dialog: Dialog }
@@ -90,7 +91,9 @@ function BattleshipLocalSetup({ draft, onChange, onBack }: {
   </>;
 }
 
-export default function BattleshipScreen({ store, data, registerSession }: GameProps) {
+export default function BattleshipScreen({ store, data, registerSession, multiplayer }: GameProps) {
+  const [remote, setRemote] = useState(false);
+  const [networkIntent, setNetworkIntent] = useState<'host' | 'join'>('join');
   const saved = readSavedGame(data.sessions, battleshipSessionCodec);
   const [recoveryRequired, setRecoveryRequired] = useState(
     Object.prototype.hasOwnProperty.call(data.sessions, battleshipSessionCodec.id) && saved === null,
@@ -116,6 +119,7 @@ export default function BattleshipScreen({ store, data, registerSession }: GameP
     level: session.seats[1].level,
   }));
   const current = useRef(session);
+  const transientNetworkCover = useRef(false);
   current.current = session;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const generation = useRef(0);
@@ -291,12 +295,26 @@ export default function BattleshipScreen({ store, data, registerSession }: GameP
     {session.dialog === 'help' ? <BattleshipHelp /> : session.dialog === 'new' ? <BoardPlayOptions
       onCancel={closeDialog}
       onSingleDevice={() => update({ ...current.current, dialog: 'new-local' }, false)}
+      onLocalNetwork={multiplayer ? intent => {
+        clearWork();
+        const value = current.current;
+        transientNetworkCover.current = true;
+        update({ ...value, handoff: true, held: value.held || eligibleComputer(value.state, value.seats) >= 0, dialog: 'new' }, false);
+        setNetworkIntent(intent); setRemote(true);
+      } : undefined}
     /> : <BattleshipLocalSetup
       draft={setupDraft}
       onChange={setSetupDraft}
       onBack={() => update({ ...current.current, dialog: 'new' }, false)}
     />}
   </BoardGameDialog> : null;
+
+  if (remote && multiplayer) return <LocalNetworkScreen initialIntent={networkIntent} client={multiplayer}
+    gameId="battleship.naval.v1" closeLabel="Back to play options" onClose={fromMatch => {
+      setRemote(false);
+      const value = current.current;
+      update({ ...value, handoff: true, held: value.held || eligibleComputer(value.state, value.seats) >= 0, dialog: fromMatch ? null : 'new' }, false);
+    }} />;
 
   if (recoveryRequired) return <View testID="battleship-save-recovery" style={styles.cover}>
     <Copy accessibilityRole="header" style={styles.coverTitle}>Saved match unavailable</Copy>
@@ -309,7 +327,11 @@ export default function BattleshipScreen({ store, data, registerSession }: GameP
   if (session.handoff) return <View testID="battleship-privacy-cover" style={styles.cover}>
     <Copy accessibilityRole="header" style={styles.coverTitle}>Pass to Player {session.viewerIndex + 1}</Copy>
     <Copy>Private fleet and targeting are hidden.</Copy>
-    <Button label={`Reveal Player ${session.viewerIndex + 1}`} onPress={() => update({ ...current.current, handoff: false })} />
+    <Button label={`Reveal Player ${session.viewerIndex + 1}`} onPress={() => {
+      const durable = !transientNetworkCover.current;
+      transientNetworkCover.current = false;
+      update({ ...current.current, handoff: false }, durable);
+    }} />
   </View>;
 
   return <View style={styles.screen}>

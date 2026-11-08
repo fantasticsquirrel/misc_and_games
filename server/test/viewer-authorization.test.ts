@@ -113,7 +113,8 @@ test('viewer leave changes only its own membership and receipt despite historica
 for (const manifest of createProductionRegistry().manifests()) {
   test(`${manifest.gameId} viewer snapshots and event replay are always public, even with a historical seat`, async () => {
     const module = createProductionRegistry().get(manifest.gameId);
-    let state = module.createGame(manifest.gameId === gameId ? { mapId: 'ringlands', seed: 19 } : {},
+    let state = module.createGame(manifest.gameId === gameId ? { mapId: 'ringlands', seed: 19 }
+      : manifest.gameId === 'battleship.naval.v1' ? { preset: 'classic', rulesVersion: 'naval-1' } : {},
       ['seat_1', 'seat_2'], { random: { integer: () => 0 } });
     let events: unknown[] = [];
     if (manifest.gameId === gameId) {
@@ -142,6 +143,7 @@ for (const manifest of createProductionRegistry().manifests()) {
       assert.equal('deck' in (view.state as object), false); assert.equal('rngState' in (view.state as object), false);
       assert.deepEqual(view.events[0]!.event, { type: 'card.drawn', actorId: 'seat_1' });
     }
+    if (manifest.gameId === 'battleship.naval.v1') assert.equal((view.state as { ownFleet: unknown }).ownFleet, null);
   });
 }
 

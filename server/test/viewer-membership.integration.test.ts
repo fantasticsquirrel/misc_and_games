@@ -16,14 +16,16 @@ before(async () => {
 beforeEach(async () => { await resetDatabase(services.pool); });
 after(async () => { await services.pool.end(); });
 const hasCode = (code: string) => (error: unknown) => (error as { code?: string }).code === code;
-const gameIds = ['chess.casual.v1', 'checkers.american.v1', 'capture-globe.conquest.v1'];
+const gameIds = ['chess.casual.v1', 'checkers.american.v1', 'capture-globe.conquest.v1', 'battleship.naval.v1'];
 const actions: MatchLifecycleAction[] = [{ type: 'resign' }, { type: 'draw.offer' }, { type: 'draw.accept' },
   { type: 'draw.decline' }, { type: 'rematch.offer', swapSeats: false }, { type: 'rematch.accept' }, { type: 'rematch.decline' }];
 async function create(gameId = gameIds[0]!) {
   const host = await pair(services, 'Host'), guest = await pair(services, 'Guest'), viewer = await pair(services, 'Viewer');
   const capture = gameId === gameIds[2];
+  const battleship = gameId === 'battleship.naval.v1';
   const created = await services.lobby.createRoom(host.sessionToken, gameId,
-    capture ? { mapId: 'earth-classic-v1' } : {}, capture ? ['earth-classic-v1'] : []);
+    capture ? { mapId: 'earth-classic-v1' } : battleship ? { preset: 'classic', rulesVersion: 'naval-1' } : {},
+    capture ? ['earth-classic-v1'] : []);
   // These membership/privacy regressions also protect existing prototype-map saves.
   // Fresh creation must negotiate an allowed map before seeding the persisted legacy fixture.
   if (capture) await services.pool.query(
@@ -83,6 +85,7 @@ for (const gameId of gameIds) test(`${gameId}: full-seat lobby and late viewers 
   const view = await reconstructed.getMatchView(late.sessionToken, matchId);
   assert.deepEqual(view.viewer, { kind: 'spectator' }); assert.deepEqual(view.availableActions, []); assert.deepEqual(view.controls.available, []);
   if (gameId === gameIds[2]) assert.deepEqual((view.state as { hand: unknown[] }).hand, []);
+  if (gameId === 'battleship.naval.v1') assert.equal((view.state as { ownFleet: unknown }).ownFleet, null);
   const before = await fingerprint(matchId);
   for (const action of actions) await assert.rejects(services.coordinator.executeAction(late.sessionToken,
     lifecycle(matchId, `viewer_${action.type}`, 0, action)), hasCode('viewer-read-only'));

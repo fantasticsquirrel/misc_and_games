@@ -122,6 +122,26 @@ interface RematchSeat {
   seat_kind: 'human' | 'computer'; ai_level: 1 | 2 | 3 | 4 | 5 | null; joined_at: Date | null;
 }
 
+interface ComputerSeat {
+  readonly actor_id: string;
+  readonly seat_kind: 'human' | 'computer';
+  readonly ai_level: 1 | 2 | 3 | 4 | 5 | null;
+}
+interface EligibleComputerSeat extends ComputerSeat {
+  readonly seat_kind: 'computer';
+  readonly ai_level: 1 | 2 | 3 | 4 | 5;
+}
+
+/** Preserve module eligibility order while allowing simultaneous human/computer setup. */
+export function firstEligibleComputerSeat(
+  eligibleActors: readonly string[],
+  seats: readonly ComputerSeat[],
+): EligibleComputerSeat | undefined {
+  const byActor = new Map(seats.map(seat => [seat.actor_id, seat]));
+  return eligibleActors.map(actorId => byActor.get(actorId))
+    .find((seat): seat is EligibleComputerSeat => seat?.seat_kind === 'computer' && seat.ai_level !== null);
+}
+
 type CaptureHistory = NonNullable<MatchView['captureHistory']>;
 interface CachedCaptureHistory {
   readonly revision: number;
@@ -284,12 +304,11 @@ export class MatchCoordinator {
       if (!module.chooseComputerAction) return reject('computer-turn-unavailable');
       const decoded = module.deserializeState(match.canonical_state);
       if (!decoded.valid) throw new Error('Persisted match state failed module validation');
-      const seats = await client.query<{ actor_id: string; seat_kind: 'human' | 'computer'; ai_level: 1 | 2 | 3 | 4 | 5 | null }>(
+      const seats = await client.query<ComputerSeat>(
         `SELECT actor_id, seat_kind, ai_level FROM match_seats
           WHERE match_id = $1 AND revoked_at IS NULL ORDER BY seat_index FOR SHARE`,
         [match.id],
       );
-      const byActor = new Map(seats.rows.map(seat => [seat.actor_id, seat]));
       let state = decoded.state;
       const canonicalEvents: unknown[] = [];
       const maxActorActions = 64;
@@ -311,10 +330,9 @@ export class MatchCoordinator {
       const advancedActors = new Set<string>();
       while (actions < maxActions) {
         const phase = module.getPhase(state);
-        const actorId = phase.eligibleActors[0];
-        if (!actorId) break;
-        const seat = byActor.get(actorId);
-        if (!seat || seat.seat_kind !== 'computer' || seat.ai_level === null) break;
+        const seat = firstEligibleComputerSeat(phase.eligibleActors, seats.rows);
+        if (!seat) break;
+        const actorId = seat.actor_id;
         if (actionActor !== actorId) {
           if (advancedActors.has(actorId)) break;
           advancedActors.add(actorId);
@@ -365,8 +383,8 @@ export class MatchCoordinator {
         const projected = module.projectEvent(event, viewer);
         if (projected !== null) projectedEvents.push({ revision, ordinal, event: projected });
       }
-      const nextActor = module.getPhase(state).eligibleActors[0];
-      const complete = outcome.status === 'completed' || !nextActor || byActor.get(nextActor)?.seat_kind !== 'computer';
+      const nextComputer = firstEligibleComputerSeat(module.getPhase(state).eligibleActors, seats.rows);
+      const complete = outcome.status === 'completed' || nextComputer === undefined;
       const response: BotAdvanceResponse = {
         status: 'accepted', commandId: command.commandId, revision, actions, complete, events: projectedEvents,
       };
@@ -396,7 +414,7 @@ export class MatchCoordinator {
       const captureHistory = match.game_id === 'capture-globe.conquest.v1'
         ? this.#cachedCaptureHistory(match.id, match.revision, module)
           ?? await this.#captureHistory(client, module, match.id) : undefined;
-      const computerTurn = await this.#computerTurn(client, match.id, phase.eligibleActors[0]);
+      const computerTurn = await this.#computerTurn(client, match.id, phase.eligibleActors);
       const controls = await this.#controlsFor(client, match, viewer, session.playerId);
       await this.identities.assertSessionCurrent(client, session.sessionId);
       const result: MatchView = {
@@ -873,15 +891,19 @@ export class MatchCoordinator {
     };
   }
 
-  async #computerTurn(client: PoolClient, matchId: string, actorId: string | undefined): Promise<MatchView['computerTurn']> {
-    if (!actorId) return null;
-    const result = await client.query<{ ai_level: 1 | 2 | 3 | 4 | 5 }>(
-      `SELECT ai_level FROM match_seats
+  async #computerTurn(client: PoolClient, matchId: string, eligibleActors: readonly string[]): Promise<MatchView['computerTurn']> {
+    // Query in public module order. A human at index zero must not hide a later
+    // eligible computer during simultaneous setup.
+    for (const actorId of eligibleActors) {
+      const result = await client.query<{ ai_level: 1 | 2 | 3 | 4 | 5 }>(
+        `SELECT ai_level FROM match_seats
         WHERE match_id = $1 AND actor_id = $2 AND revoked_at IS NULL AND seat_kind = 'computer'
         FOR SHARE`,
-      [matchId, actorId],
-    );
-    return result.rows[0] ? { actorId, level: result.rows[0].ai_level } : null;
+        [matchId, actorId],
+      );
+      if (result.rows[0]) return { actorId, level: result.rows[0].ai_level };
+    }
+    return null;
   }
 
   async #authorizeViewer(

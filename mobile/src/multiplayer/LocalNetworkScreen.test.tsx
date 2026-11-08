@@ -5,6 +5,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { LanMultiplayerClient, SUPPORTED_GAMES, createMemoryVault, type RequestTransport, type RoomView, type SupportedGameId, type MatchView } from '@little-game-hub/multiplayer-client';
 import { analyzeChess, createChess } from '../games/chess/engine';
 import { captureGlobeGameModule, createCaptureGame } from '@little-game-hub/game-capture-globe';
+import { battleshipGameModule, createBattleshipGame } from '@little-game-hub/game-battleship';
 import { AppState } from 'react-native';
 import { loadServerProfiles, saveServerProfile } from './credentials';
 import { LocalNetworkScreen } from './LocalNetworkScreen';
@@ -118,6 +119,7 @@ function watcherHarness(gameId:SupportedGameId,started=false,full=false){
   const common={matchId:MATCH,roomId:ROOM,gameId,revision:0,lifecycle:'active' as const,viewer:{kind:'spectator' as const},controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:[]},outcome:null,availableActions:[],events:[],reconciliation:{requestedRevision:0,currentRevision:0,completeEventWindow:true}};
   let view:MatchView;
   if(gameId==='capture-globe.conquest.v1'){const state=createCaptureGame({mapId:'globe',seed:42},['seat_1','seat_2'],{random:{integer:()=>0}});view={...common,state:captureGlobeGameModule.projectState(state,{kind:'spectator'}) as unknown as MatchView['state'],phase:captureGlobeGameModule.getPhase(state)};}
+  else if(gameId==='battleship.naval.v1'){const state=createBattleshipGame({preset:'quick-fleet',rulesVersion:'naval-1'},['seat_1','seat_2'],{random:{integer:()=>0}});view={...common,state:battleshipGameModule.projectState(state,{kind:'spectator'}) as unknown as MatchView['state'],phase:battleshipGameModule.getPhase(state),outcome:battleshipGameModule.getOutcome(state) as unknown as MatchView['outcome']};}
   else view={...common,state:gameId==='chess.casual.v1'?{board:analyzeChess(createChess()).board,turnActorId:'seat_1',inCheck:false,status:'playing',lastMove:null} as unknown as MatchView['state']:{board:Array(64).fill(null),turnActorId:'seat_1',forcedFrom:null,status:'playing',completedTurns:0,noProgressTurns:0,lastTurn:[]},phase:{id:'move',eligibleActors:['seat_1'],pendingActors:[]}};
   let failJoin=false;
   const request=jest.fn(async(input:Parameters<RequestTransport['request']>[0])=>{
@@ -135,7 +137,7 @@ function watcherHarness(gameId:SupportedGameId,started=false,full=false){
   return{client,request,failNextJoin:()=>{failJoin=true;},start:()=>{room={...room,status:'started',matchId:MATCH};},close:()=>{room={...room,status:'closed',members:room.members.filter(member=>member.role==='viewer'),seats:[]};},connect:()=>client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},gameId,'PAIR')};
 }
 
-test.each<SupportedGameId>(['chess.casual.v1','checkers.american.v1','capture-globe.conquest.v1'])('%s Watch room opens a full already-started room read-only',async gameId=>{
+test.each<SupportedGameId>(['chess.casual.v1','checkers.american.v1','capture-globe.conquest.v1','battleship.naval.v1'])('%s Watch room opens a full already-started room read-only',async gameId=>{
   const h=watcherHarness(gameId,true,true);await h.connect();const screen=render(<LocalNetworkScreen client={h.client} gameId={gameId} onClose={jest.fn()}/>);await act(async()=>{});
   expect(screen.getByRole('button',{name:'Watch room'})).toBeDisabled();fireEvent.changeText(screen.getByLabelText('Room code'),'abcdefghjk');fireEvent.press(screen.getByRole('button',{name:'Watch room'}));
   await waitFor(()=>expect(screen.getByTestId('remote-view-mode')).toHaveTextContent('View mode · Read-only'));
@@ -218,6 +220,24 @@ test('new LAN room explicitly defaults to classic Earth rather than the legacy o
   reopened.unmount();read.mockRestore();client.changeServer();
 });
 
+
+test('Battleship LAN creation sends only the selected versioned Classic or Quick Fleet settings',async()=>{
+  const battleshipIdentity={...identity,games:[battleshipGameModule.manifest]};
+  const transport:RequestTransport={cancelAll(){},async request(request){const path=request.path.split('?')[0];
+    if(path==='/v1/server')return{status:200,body:battleshipIdentity};if(path==='/v1/pairings/redeem')return{status:201,body:credentials};
+    if(path==='/v1/rooms'&&request.method==='GET')return{status:200,body:{rooms:[]}};if(path==='/v1/matches')return{status:200,body:{matches:[]}};
+    throw new Error(`Unexpected ${request.method} ${request.path}`);
+  }};
+  const client=new LanMultiplayerClient(()=>transport,createMemoryVault());await client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'battleship.naval.v1','PAIR');
+  const createRoom=jest.spyOn(client,'createRoom').mockResolvedValue(undefined),view=render(<LocalNetworkScreen client={client} gameId="battleship.naval.v1" onClose={jest.fn()}/>);
+  fireEvent.press(view.getByRole('tab',{name:'Create room'}));
+  fireEvent.press(view.getByRole('button',{name:'Create Battleship room'}));
+  await waitFor(()=>expect(createRoom).toHaveBeenLastCalledWith({preset:'classic',rulesVersion:'naval-1'}));
+  fireEvent.press(view.getByRole('radio',{name:'Quick Fleet · 7×7 · three ships'}));
+  fireEvent.press(view.getByRole('button',{name:'Create Battleship room'}));
+  await waitFor(()=>expect(createRoom).toHaveBeenLastCalledWith({preset:'quick-fleet',rulesVersion:'naval-1'}));
+  view.unmount();client.changeServer();
+});
 
 test.each(['ab23', 'abcdefghjk'])('room input explains four characters without truncating the older %s code',async code=>{
   const h=watcherHarness('chess.casual.v1');await h.connect();

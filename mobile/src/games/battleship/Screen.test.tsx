@@ -5,6 +5,7 @@ import { createBattleshipGame } from '@little-game-hub/game-battleship';
 import { createStore, emptyData } from '../../storage/store';
 import BattleshipScreen from './Screen';
 import { battleshipSessionCodec } from './session';
+import { LanMultiplayerClient, createMemoryVault } from '@little-game-hub/multiplayer-client';
 
 const driver = () => ({ getItem: jest.fn(async () => null), setItem: jest.fn(async () => undefined) });
 
@@ -118,4 +119,20 @@ test('future saves are preserved behind recovery guidance until explicit replace
   expect(view.getByText('This saved Battleship version is unsupported or damaged. It has not been replaced.')).toBeTruthy();
   view.unmount();
   expect(store.getSnapshot().data.sessions.battleship).toEqual(future);
+});
+
+test('opening and backing out of network play creates no room and does not change the offline save', () => {
+  const store = createStore(driver());
+  const multiplayer = new LanMultiplayerClient(() => { throw new Error('not connected'); }, createMemoryVault());
+  const view = render(<BattleshipScreen store={store} data={emptyData()} multiplayer={multiplayer} />);
+  const before = store.getSnapshot().data.sessions;
+  fireEvent.press(view.getByRole('button', { name: 'New game' }));
+  fireEvent.press(view.getByRole('button', { name: 'Join a game' }));
+  expect(view.getByText(/Battleship · Network play/)).toBeTruthy();
+  fireEvent.press(view.getByRole('button', { name: 'Back to play options' }));
+  expect(view.getByTestId('battleship-privacy-cover')).toBeTruthy();
+  fireEvent.press(view.getByRole('button', { name: 'Reveal Player 1' }));
+  fireEvent.press(view.getByRole('button', { name: 'Cancel' }));
+  expect(store.getSnapshot().data.sessions).toEqual(before);
+  multiplayer.changeServer();
 });
