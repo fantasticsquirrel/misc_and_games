@@ -108,7 +108,7 @@ The interactive evidence directory is `/tmp/ui-captures/battleship/2026-11-08/in
 
 ## Authoritative LAN, dual stores and pending-command recovery
 
-Milestone source is the current bounded network worktree; its pushed SHA is recorded immediately after the milestone commit. Implemented:
+Milestone source: pushed commit `097bfe84a4407ba0de3e05c294c99da9ac2f1e29`. `git ls-remote origin refs/heads/feature/battleship-integration` returned that exact SHA. Implemented:
 
 - production registration and exact manifest negotiation for Classic and Quick Fleet only, explicit client projection dispatch/validation, preset-aware room creation and a projected-only remote renderer;
 - explicit Ready and Confirm network actions, responsive setup/play reuse, spectator read-only rendering, lifecycle/rematch/leave controls and bounded automatic computer continuation;
