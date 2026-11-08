@@ -147,7 +147,7 @@ Current source was reevaluated against `/tmp/battleship-independent-review.md`, 
 - native recovery scope includes endpoint host/port as well as server/pin/player, uses UTF-8 byte limits, and uses validated JSON cloning that works when `structuredClone` is absent.
 - coordinator-level agreed draws now use the outer authoritative lifecycle/outcome for presentation even though the canonical game projection intentionally stays frozen; setup and combat draws show `Draw · agreed`, expose rematch rather than play/draw/resign actions, and cannot place or fire.
 
-Focused commands on the uncommitted milestone source:
+Focused commands on the independent-review milestone source (pushed as `cefddeec33a0db9b5eae9a9f3cf691c945f74819`):
 
 | Command | Result | Evidence boundary |
 | --- | --- | --- |
@@ -157,6 +157,32 @@ Focused commands on the uncommitted milestone source:
 | adjacent client/reconciliation/session run | 4 suites / 115 tests passed; moved-control assertion then passed 19/19 in `LocalNetworkScreen.test.tsx` | Existing games retain their controls; only Battleship uses the new compact menu in this path. |
 | exact Classic journal measurement script | 765-byte entry / 791-byte container | UTF-8 measurement in Node; not native storage-capacity proof. |
 | agreed-draw focused rerun | 2 suites / 16 tests passed | Frozen setup and combat projections cannot render `Your turn`, setup or targeting after the authoritative outer match becomes a draw; rematch remains available. |
+
+## Measured layout and rendered multiplayer reconciliation
+
+Milestone source: pushed commit `fa09d5b7746adb306d071f9590248ce4d82d9f9c`. The remote branch returned that exact SHA.
+
+This milestone closes the remaining confirmed browser/software issues from the independent review:
+
+- setup and combat boards now size from the measured game-shell rectangle rather than orientation-only window constants; local and LAN roots retain a bounded web scroll fallback when 200% browser zoom collapses the reported inner layout;
+- notification toasts feed a bounded persistent match-history dialog instead of disappearing with no later inspection path;
+- local and LAN browser QA includes a 640×272 short-landscape journey at 200% CSS zoom in addition to the normal nine-view matrix;
+- a revision advance no longer strands remote `Ready`, fire or lifecycle operations. The callback still owns the exact revision intent, while a separate unique operation token clears the accepted in-flight operation across the published next revision. Background cover or a new match invalidates the token, and an old completion cannot clear newer work;
+- real rendered actors start behind opaque private covers, independently ready fleets, commit a first shot, inspect only authorized boards, agree a draw from the authoritative outer lifecycle, create/open a rematch and rearm privacy. A third real rendered spectator can switch both public boards and explicitly follow the rematch without receiving a fleet view;
+- the rendered integration uses a disposable PostgreSQL 16 cluster, exact-loopback HTTP/TLS listeners, the real exported client and three isolated Chromium contexts. It asserts two durable Battleship matches and one rematch link, zero actionable browser/HTTP/console failures, and separately records bounded fast request cancellations caused by client navigation. A 10-second transport timeout is never classified as a navigation cancellation.
+
+The repeatedly observed post-Ready/first-shot failure was a **product defect**, not a browser-harness limitation: `ownerKey` included the revision, so the successful command published a new revision before its promise settled and its `finally` could never clear `operation`. The focused rendered action/lifecycle regressions and the real-client journey now cover that boundary. Later failed integration attempts were retained separately: two attempted toolbar refreshes were physically covered by still-open lifecycle dialogs; two telemetry assertions were too endpoint-specific; and the first rematch screenshot wait could match the old spectator board before asynchronous navigation settled. Those are not counted as passes. The final test waits for the rematch-accept 2xx response and for the old options dialog to unmount before accepting the new spectator board.
+
+| Command | Result | Evidence boundary |
+| --- | --- | --- |
+| focused `RemoteBattleshipMatch.test.tsx` | 1 suite / 16 tests passed | Action revision, lifecycle revision, old/new operation tokens, privacy cover/new match, authoritative draw, spectator boards and persistent retry/history. |
+| five focused mobile UI suites | 5 suites / 102 tests passed in 52.026 s | Shared measured geometry, 200% font scale, notice history and adjacent remote-match controls. Existing unrelated Capture `act(...)` warnings remain visible. |
+| `npm run typecheck --workspace mobile` | passed | Source-expanding mobile closure after measured layout and operation-token changes. |
+| `npm run typecheck --workspace server` | passed | Rendered integration and telemetry types. |
+| `npm run export:web --workspace mobile` | passed; 498 modules, 4.3 MB, bundle `index-41be4d0534c0d4744baccdbad95e0a6b.js` | Exact source used by the rendered clients. |
+| isolated rendered Battleship server test | 1/1 passed in 17.341 s (18.795 s TAP duration) | Final evidence: `/tmp/lan-phase-b-battleship-browser-final-4`; screenshots and telemetry: `/tmp/ui-captures/battleship/2026-11-08/lan-real-clients-final-4`. |
+
+Eight final rendered states were captured. All eight states from the immediately preceding clean functional run were inspected at original resolution; the rematch-lobby false-positive was found there. The corrected `spectator-rematch.png` from `lan-real-clients-final-4` was then inspected and shows the new public rematch board with both player target tabs and `0 of 2 players ready`. `network-telemetry.json` reports no actionable errors. Each context remained below the bound of eight fast cancellations; the recorded durations were 29–101 ms, not the 10-second transport timeout. The disposable listeners and cluster were closed; only the pre-existing system PostgreSQL listener remained.
 
 ### CUI-01–34 live ledger
 
