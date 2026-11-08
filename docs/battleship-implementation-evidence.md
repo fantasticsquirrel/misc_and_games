@@ -1,6 +1,6 @@
 # Battleship implementation evidence
 
-Status: scoped and implementable software acceptance is complete. Release qualification still requires the separately authorized installed-device, signing and intended physical-LAN gates; one upstream-only low-severity `deepmerge` advisory also remains disclosed below.
+Status: scoped and implementable software acceptance is complete. Release qualification still requires the separately authorized installed-device, signing and intended physical-LAN gates; the upstream low-severity `deepmerge` advisory remains an open A06 dependency gate, not a waiver. See the [dependency decision record](battleship-dependency-review.md) for all 16 baseline advisory roots, exact selected artifacts, consumer chains and runtime/tooling boundaries.
 
 ## Baseline
 
