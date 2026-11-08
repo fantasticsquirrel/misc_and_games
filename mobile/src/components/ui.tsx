@@ -3,7 +3,7 @@ import { PanResponder, Platform, Pressable, StyleSheet, Text, View, useWindowDim
 import type { Direction } from '../games/2048/engine';
 import { capturePlayerDarkColor, useCapturePlayerColor } from '../games/capture-globe/CapturePlayerTheme';
 
-export const colors = { paper: '#f7f5ef', ink: '#243b44', muted: '#53656a', teal: '#276f65', mint: '#dceee4', peach: '#f5d6b8', blue: '#dbe8f4', line: '#dce3df', white: '#ffffff' };
+export const colors = { paper: '#f7f5ef', ink: '#243b44', muted: '#53656a', teal: '#276f65', mint: '#dceee4', peach: '#f5d6b8', blue: '#dbe8f4', line: '#657672', white: '#ffffff' };
 export function Copy({ style, ...props }: TextProps) { return <Text {...props} style={[styles.copy, style]} />; }
 export function Button({ label, onPress, secondary = false, disabled = false }: { label: string; onPress: () => void; secondary?: boolean; disabled?: boolean }) {
   const playerColor=useCapturePlayerColor();

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { WebSocket } from 'ws';
 import { rulesForPreset, type BattleshipPlacement, type BattleshipPreset } from '@little-game-hub/game-battleship';
 import type { JsonValue } from '@little-game-hub/game-core';
 import type { ComputerAdvanceCommand, GameActionCommand, MatchLifecycleCommand } from '@little-game-hub/protocol';
-import { LobbyService, MatchCoordinator, createProductionRegistry } from '../src/index.js';
-import { createServices, pair, resetDatabase, type Services } from './helpers.js';
+import { LobbyService, LoopbackTlsTransport, MatchCoordinator, createProductionRegistry } from '../src/index.js';
+import { createServices, httpsJson, openWebSocket, pair, resetDatabase, tlsMaterial, type Services } from './helpers.js';
 
 let services: Services;
 before(async () => { services = await createServices(); });
@@ -38,6 +40,14 @@ function advance(matchId: string, commandId: string, expectedRevision: number): 
 
 function resign(matchId: string, commandId: string, expectedRevision: number): MatchLifecycleCommand {
   return { protocolVersion: 3, type: 'match.lifecycle', matchId, commandId, expectedRevision, action: { type: 'resign' } };
+}
+
+async function waitForSocket(predicate: () => boolean): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error('Expected Battleship socket update did not arrive');
+    await delay(10);
+  }
 }
 
 test('PostgreSQL authority keeps simultaneous setup private and receipts strict for Classic and Quick Fleet', async () => {
@@ -165,4 +175,103 @@ test('Battleship room settings reject unsupported variants before persistence', 
     );
   }
   assert.equal((await lobby.listRooms(host.sessionToken)).rooms.length, 0);
+});
+
+test('PostgreSQL actual HTTP fire reaches actor and spectator WSS projections and revoked observers get no future update', async () => {
+  const { lobby, coordinator } = authority();
+  const host = await pair(services, 'HTTP Battleship host');
+  const guest = await pair(services, 'HTTP Battleship guest');
+  const spectator = await pair(services, 'HTTP Battleship spectator');
+  const created = await lobby.createRoom(host.sessionToken, 'battleship.naval.v1', { preset: 'quick-fleet', rulesVersion: 'naval-1' });
+  await lobby.joinRoom(guest.sessionToken, created.roomCode);
+  await lobby.joinRoom(spectator.sessionToken, created.roomCode, 'viewer');
+  await lobby.claimSeat(host.sessionToken, created.room.id, 0);
+  await lobby.claimSeat(guest.sessionToken, created.room.id, 1);
+  await lobby.setReady(host.sessionToken, created.room.id, true);
+  await lobby.setReady(guest.sessionToken, created.room.id, true);
+  const started = await lobby.startMatch(host.sessionToken, created.room.id);
+  const hostFleet = fleet('quick-fleet', 0), guestFleet = fleet('quick-fleet', 4);
+  await coordinator.executeAction(host.sessionToken, gameAction(started.matchId, 'http_pg_host_fleet', 0,
+    { type: 'place_fleet', ships: hostFleet as unknown as JsonValue }));
+  await coordinator.executeAction(guest.sessionToken, gameAction(started.matchId, 'http_pg_guest_fleet', 1,
+    { type: 'place_fleet', ships: guestFleet as unknown as JsonValue }));
+  const current = await coordinator.getMatchView(host.sessionToken, started.matchId, 0);
+  const turnActorId = (current.state as { turnActorId: string }).turnActorId;
+  const shooter = turnActorId === 'seat_1' ? host : guest;
+  const observer = turnActorId === 'seat_1' ? guest : host;
+  const observerFleet = turnActorId === 'seat_1' ? guestFleet : hostFleet;
+  const target = turnActorId === 'seat_1' ? { row: 4, col: 0 } : { row: 0, col: 0 };
+  const tls = await tlsMaterial();
+  const transport = new LoopbackTlsTransport({
+    tls, allowedOrigin: 'https://app.test', identities: services.identities, lobby, coordinator,
+    limits: { rateLimitPerMinute: 10_000 },
+  });
+  const originalGetMatchView = coordinator.getMatchView;
+  const listener = await transport.listen();
+  let actorSocket: WebSocket | undefined, spectatorSocket: WebSocket | undefined;
+  const actorMessages: Record<string, any>[] = [], spectatorMessages: Record<string, any>[] = [];
+  let revokedActorFanoutRead: ReturnType<MatchCoordinator['getMatchView']> | undefined;
+  try {
+    actorSocket = await openWebSocket(listener.origin, tls.cert, observer.sessionToken);
+    spectatorSocket = await openWebSocket(listener.origin, tls.cert, spectator.sessionToken);
+    actorSocket.on('message', raw => actorMessages.push(JSON.parse(raw.toString())));
+    spectatorSocket.on('message', raw => spectatorMessages.push(JSON.parse(raw.toString())));
+    for (const socket of [actorSocket, spectatorSocket]) socket.send(JSON.stringify({
+      protocolVersion: 3, type: 'match.reconcile', matchId: started.matchId, knownRevision: 2,
+    }));
+    await waitForSocket(() => actorMessages.length === 1 && spectatorMessages.length === 1);
+
+    const fired = await httpsJson({
+      origin: listener.origin, method: 'POST', path: `/v1/matches/${started.matchId}/actions`, ca: tls.cert,
+      token: shooter.sessionToken,
+      body: gameAction(started.matchId, 'http_pg_fire', 2, { type: 'fire', ...target }),
+    });
+    assert.equal(fired.status, 200);
+    assert.equal((fired.body as { revision: number }).revision, 3);
+    await waitForSocket(() => actorMessages.length === 2 && spectatorMessages.length === 2);
+    const actorUpdate = actorMessages[1]!, spectatorUpdate = spectatorMessages[1]!;
+    assert.equal(actorUpdate.type, 'match.update');assert.equal(actorUpdate.revision, 3);
+    assert.deepEqual(actorUpdate.state.ownFleet, observerFleet);
+    assert.equal(actorUpdate.state.players.some((player: Record<string, unknown>) => 'fleet' in player || 'ownFleet' in player), false);
+    assert.equal(spectatorUpdate.type, 'match.update');assert.equal(spectatorUpdate.revision, 3);
+    assert.equal(spectatorUpdate.state.ownFleet, null);
+    assert.equal(JSON.stringify(spectatorUpdate).includes('orientation'), false);
+    assert.equal(JSON.stringify(spectatorUpdate).includes('privateReceipt'), false);
+    const socketEvent = spectatorUpdate.events.find((event: any) => event.event.type === 'shot_resolved');
+    assert.deepEqual(socketEvent.event, { type: 'shot_resolved', actorId: turnActorId,
+      targetActorId: turnActorId === 'seat_1' ? 'seat_2' : 'seat_1', ...target, result: 'hit', sunkShip: null });
+    const polled = await httpsJson({ origin: listener.origin, method: 'GET',
+      path: `/v1/matches/${started.matchId}?sinceRevision=2`, ca: tls.cert, token: spectator.sessionToken });
+    assert.equal(polled.status, 200);
+    assert.equal((polled.body as any).revision, spectatorUpdate.revision);
+    assert.deepEqual((polled.body as any).state, spectatorUpdate.state);
+    assert.deepEqual((polled.body as any).events, spectatorUpdate.events);
+
+    const revoked = await httpsJson({ origin: listener.origin, method: 'POST', path: '/v1/sessions/revoke',
+      ca: tls.cert, token: observer.sessionToken });
+    assert.equal(revoked.status, 200);
+    coordinator.getMatchView = (...args: Parameters<MatchCoordinator['getMatchView']>) => {
+      const read = originalGetMatchView.apply(coordinator, args);
+      if (args[0] === observer.sessionToken && args[1] === started.matchId && args[2] === 3
+        && revokedActorFanoutRead === undefined) {
+        revokedActorFanoutRead = read;
+        void read.catch(() => {});
+      }
+      return read;
+    };
+    const offered = await httpsJson({ origin: listener.origin, method: 'POST', path: `/v1/matches/${started.matchId}/commands`,
+      ca: tls.cert, token: shooter.sessionToken,
+      body: { protocolVersion: 3, type: 'match.lifecycle', matchId: started.matchId, commandId: 'http_pg_after_revoke',
+        expectedRevision: 3, action: { type: 'draw.offer' } } });
+    assert.equal(offered.status, 200);
+    await waitForSocket(() => revokedActorFanoutRead !== undefined);
+    await assert.rejects(revokedActorFanoutRead!, { code: 'session-revoked' });
+    await waitForSocket(() => spectatorMessages.some(message => message.revision === 4));
+    assert.equal(actorMessages.length, 2, 'revoked actor session receives no future committed fanout');
+    assert.equal((await httpsJson({ origin: listener.origin, method: 'GET', path: `/v1/matches/${started.matchId}`,
+      ca: tls.cert, token: observer.sessionToken })).status, 401);
+  } finally {
+    coordinator.getMatchView = originalGetMatchView;
+    actorSocket?.close();spectatorSocket?.close();await transport.close();
+  }
 });

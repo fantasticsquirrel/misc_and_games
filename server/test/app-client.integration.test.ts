@@ -582,6 +582,84 @@ test('exact-loopback TLS client starts every two-to-eight-seat Capture mix and s
   }finally{client?.changeServer();await server.close();}
 });
 
+test('Battleship client paginates beyond 100 newer records and resumes an older active match and unfinished lobby', {timeout:30_000}, async()=>{
+  const tls=await tlsMaterial(),registry=createProductionRegistry();
+  const lobby=new LobbyService(services.pool,services.identities,registry,services.identities.hasher);
+  const coordinator=new MatchCoordinator(services.pool,services.identities,registry,services.identities.hasher);
+  const server=new LoopbackTlsTransport({tls,allowedOrigin:'http://127.0.0.1:18081',serverName:'Battleship deep history',identities:services.identities,lobby,coordinator,limits:{rateLimitPerMinute:10_000}});
+  const listener=await server.listen();let client:LanMultiplayerClient|undefined;
+  try{
+    const leaf=new X509Certificate(tls.cert),pin=`sha256/${createHash('sha256').update(leaf.publicKey.export({type:'spki',format:'der'})).digest('base64')}`;
+    const pairing=await services.identities.issuePairingCode('Battleship history host');
+    const transport=new HttpsClientTransport(listener.origin,tls.cert);
+    let command=0;const host=new LanMultiplayerClient(()=>transport,createMemoryVault(),()=>`history_${++command}`,60_000);client=host;
+    await host.connect({host:'127.0.0.1',port:listener.port,certificatePin:pin},'battleship.naval.v1',pairing.pairingCode,'History host');
+    const guest=await pair(services,'Battleship history guest');
+
+    await host.createRoom({preset:'quick-fleet',rulesVersion:'naval-1'});
+    const activeRoomId=host.getSnapshot().room!.id,activeCode=host.getSnapshot().roomCode!;
+    await lobby.joinRoom(guest.sessionToken,activeCode);
+    await host.claimSeat(0);await lobby.claimSeat(guest.sessionToken,activeRoomId,1);
+    await host.setReady(true);await lobby.setReady(guest.sessionToken,activeRoomId,true);
+    await host.reconcile();await host.startMatch();
+    const activeMatchId=host.getSnapshot().match!.matchId;
+    host.leaveScreen();
+
+    await host.createRoom({preset:'classic',rulesVersion:'naval-1'});
+    const unfinishedRoomId=host.getSnapshot().room!.id;
+    host.leaveScreen();
+    const hostPlayerId=host.getSnapshot().identity!.playerId;
+    await services.pool.query("UPDATE rooms SET created_at='2025-01-01T00:00:00.000001Z' WHERE id=$1",[activeRoomId]);
+    await services.pool.query("UPDATE matches SET created_at='2025-01-01T00:00:00.000001Z' WHERE id=$1",[activeMatchId]);
+    await services.pool.query("UPDATE rooms SET created_at='2025-01-01T00:00:00.000002Z' WHERE id=$1",[unfinishedRoomId]);
+    await services.pool.query(`
+      WITH new_rooms AS (
+        INSERT INTO rooms (id, code_hash, code_expires_at, game_id, settings, status, host_player_id, min_seats, max_seats, max_members, created_at)
+        SELECT gen_random_uuid(), md5(n::text)||md5((n+5000)::text), clock_timestamp()+n*interval '1 microsecond',
+          r.game_id, r.settings, 'started', r.host_player_id, r.min_seats, r.max_seats, r.max_members,
+          '2026-11-08T00:00:00Z'::timestamptz+n*interval '1 microsecond'
+        FROM rooms r CROSS JOIN generate_series(1,102) n WHERE r.id=$1 RETURNING id
+      ), new_matches AS (
+        INSERT INTO matches (id, room_id, game_id, module_version, rules_version, state_schema_version, canonical_state, revision, lifecycle, outcome, created_at)
+        SELECT gen_random_uuid(), r.id, m.game_id, m.module_version, m.rules_version, m.state_schema_version, m.canonical_state,
+          m.revision, 'completed', '{"status":"completed","result":"draw","winners":[],"losers":[],"eliminatedActors":[]}'::jsonb,
+          '2026-11-08T00:00:00Z'::timestamptz+row_number() OVER ()*interval '1 microsecond'
+        FROM new_rooms r CROSS JOIN matches m WHERE m.id=$2 RETURNING id,room_id
+      ), new_members AS (
+        INSERT INTO room_members (room_id, player_id, role) SELECT id,$3,'host' FROM new_rooms
+      )
+      INSERT INTO match_seats (match_id, seat_index, actor_id, player_id)
+        SELECT id,0,'seat_1',$3 FROM new_matches`,[activeRoomId,activeMatchId,hostPlayerId]);
+
+    await host.refreshMatches();
+    assert.equal(host.getSnapshot().matches.length,100);
+    assert.equal(host.getSnapshot().rooms.length,100);
+    assert(host.getSnapshot().matchesNextCursor);assert(host.getSnapshot().roomsNextCursor);
+    assert.equal(host.getSnapshot().matches.some(match=>match.matchId===activeMatchId),false);
+    assert.equal(host.getSnapshot().rooms.some(room=>room.roomId===unfinishedRoomId||room.roomId===activeRoomId),false);
+    await host.loadMoreMatches();await host.loadMoreRooms();
+    assert.equal(host.getSnapshot().matches.length,103);
+    assert.equal(host.getSnapshot().rooms.length,104);
+    assert.equal(new Set(host.getSnapshot().matches.map(match=>match.matchId)).size,103);
+    assert.equal(new Set(host.getSnapshot().rooms.map(room=>room.roomId)).size,104);
+    assert(host.getSnapshot().matches.some(match=>match.matchId===activeMatchId&&match.lifecycle==='active'&&match.gameId==='battleship.naval.v1'));
+    assert(host.getSnapshot().rooms.some(room=>room.roomId===unfinishedRoomId&&room.status==='lobby'&&room.gameId==='battleship.naval.v1'));
+
+    await host.openMatch(activeMatchId);
+    assert.equal(host.getSnapshot().stage,'match');assert.equal(host.getSnapshot().match?.matchId,activeMatchId);
+    assert.equal(host.getSnapshot().match?.lifecycle,'active');
+    host.leaveScreen();
+    await host.openRoom(unfinishedRoomId);
+    assert.equal(host.getSnapshot().stage,'lobby');assert.equal(host.getSnapshot().room?.id,unfinishedRoomId);
+    assert.equal(host.getSnapshot().room?.status,'lobby');assert.equal(host.getSnapshot().room?.matchId,undefined);
+    const memberships=await services.pool.query<{room_id:string;members:string}>(
+      `SELECT room_id,count(*)::text AS members FROM room_members WHERE player_id=$1 AND room_id=ANY($2::uuid[]) GROUP BY room_id ORDER BY room_id`,
+      [hostPlayerId,[activeRoomId,unfinishedRoomId]],
+    );
+    assert.equal(memberships.rows.length,2);assert(memberships.rows.every(row=>row.members==='1'));
+  }finally{client?.changeServer();await server.close();}
+});
+
 test('restarted clients discover unfinished lobbies and all board games reconcile terminal draw and resignation phases', {timeout:45_000}, async()=>{
   const tls=await tlsMaterial(),registry=createProductionRegistry();
   const lobby=new LobbyService(services.pool,services.identities,registry,services.identities.hasher);

@@ -7,6 +7,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { once } from 'node:events';
 import { chromium, type Page, type Request } from 'playwright';
+import { battleshipGameModule, cellsForPlacement, type BattleshipCell, type BattleshipState } from '@little-game-hub/game-battleship';
 import { createProductionRegistry, LobbyService, LoopbackTlsTransport, MatchCoordinator } from '../src/index.js';
 import { createServices, resetDatabase, tlsMaterial } from './helpers.js';
 
@@ -62,14 +63,16 @@ async function telemetryFor(page: Page): Promise<BrowserTelemetry> {
   return { errors, superseded };
 }
 
-function assertCleanTelemetry(telemetry: BrowserTelemetry) {
+function assertCleanTelemetry(telemetry: BrowserTelemetry, maxSuperseded = 8, maxSupersededMutations = 1) {
   assert.deepEqual(telemetry.errors, []);
-  assert(telemetry.superseded.length <= 8, 'bounded navigation supersessions');
+  assert(telemetry.superseded.length <= maxSuperseded,
+    `bounded navigation supersessions (${telemetry.superseded.length}/${maxSuperseded}): ${JSON.stringify(telemetry.superseded)}`);
   assert(telemetry.superseded.every(({ request, elapsedMs }) => /^[A-Z]+ \/v1\//.test(request)
     && elapsedMs >= 0 && elapsedMs < 9_000 && !/[?&](?:token|credential|code|proof)=/i.test(request)),
   `superseded requests must be fast API cancellations with no URL secrets: ${JSON.stringify(telemetry.superseded)}`);
-  assert(telemetry.superseded.filter(({ request }) => /POST \/v1\/matches\/[0-9a-f-]+\/(?:actions|commands)$/.test(request)).length <= 1,
-    'at most one already-confirmed match mutation may be superseded by navigation');
+  const supersededMutations = telemetry.superseded.filter(({ request }) => /POST \/v1\/matches\/[0-9a-f-]+\/(?:actions|commands)$/.test(request));
+  assert(supersededMutations.length <= maxSupersededMutations,
+    `already-confirmed match mutation supersessions stay within rendered submissions (${supersededMutations.length}/${maxSupersededMutations}): ${JSON.stringify(supersededMutations)}`);
 }
 
 async function enterNetwork(page: Page, origin: string, port: number, pin: string, pairingCode: string, label: string) {
@@ -103,6 +106,21 @@ async function roomCode(page: Page) {
 async function refresh(page: Page) { await click(page, 'Refresh'); }
 async function options(page: Page) { await click(page, /Match options/); }
 async function closeDialog(page: Page) { await click(page, 'Close'); }
+
+function coordinate(cell: BattleshipCell) {
+  return `${String.fromCharCode(65 + cell.col)}${cell.row + 1}`;
+}
+
+async function fireRendered(page: Page, cell: BattleshipCell, expectedShots: number) {
+  await page.getByText('Your turn · select a target', { exact: true }).waitFor({ timeout: 15_000 });
+  await page.getByTestId(`battleship-cell-${coordinate(cell)}`).click();
+  const accepted = page.waitForResponse(response => response.request().method() === 'POST'
+    && /\/v1\/matches\/[0-9a-f-]+\/actions$/.test(new URL(response.url()).pathname)
+    && response.ok());
+  await click(page, `Confirm ${coordinate(cell)}`);
+  await accepted;
+  await page.getByText(`Confirmed shots · ${expectedShots}`, { exact: true }).waitFor({ timeout: 15_000 });
+}
 
 test('rendered Battleship uses two private actors and a public spectator through authoritative PostgreSQL/TLS draw and rematch', { timeout: 180_000 }, async () => {
   mkdirSync(evidence, { recursive: true });
@@ -229,6 +247,169 @@ test('rendered Battleship uses two private actors and a public spectator through
     assert.deepEqual(durable.rows[0], { matches: '2', links: '1' });
     for (const telemetry of [hostTelemetry, guestTelemetry, spectatorTelemetry]) assertCleanTelemetry(telemetry);
     writeFileSync(join(evidence, 'network-telemetry.json'), `${JSON.stringify({ host: hostTelemetry, guest: guestTelemetry, spectator: spectatorTelemetry }, null, 2)}\n`, { mode: 0o600 });
+  } finally {
+    await Promise.allSettled(contexts.map(context => context.close()));
+    await browser?.close();
+    await transport?.close();
+    await services.pool.end();
+    await closeServer(site.server);
+  }
+});
+
+test('rendered Quick Fleet retains help focus across an opponent update and reaches a natural sunk-fleet win', { timeout: 240_000 }, async () => {
+  mkdirSync(evidence, { recursive: true });
+  const site = await serveExport();
+  const services = await createServices();
+  let transport: LoopbackTlsTransport | undefined;
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  const contexts: Awaited<ReturnType<Awaited<ReturnType<typeof chromium.launch>>['newContext']>>[] = [];
+  try {
+    await resetDatabase(services.pool);
+    const registry = createProductionRegistry(), tls = await tlsMaterial();
+    transport = new LoopbackTlsTransport({
+      tls, allowedOrigin: site.origin, serverName: 'Battleship natural-win QA', identities: services.identities,
+      lobby: new LobbyService(services.pool, services.identities, registry, services.identities.hasher),
+      coordinator: new MatchCoordinator(services.pool, services.identities, registry, services.identities.hasher),
+      limits: { rateLimitPerMinute: 10_000 },
+    });
+    const listener = await transport.listen();
+    const leaf = new X509Certificate(tls.cert);
+    const pin = `sha256/${createHash('sha256').update(leaf.publicKey.export({ type: 'spki', format: 'der' })).digest('base64')}`;
+    const pairings = await Promise.all(['Natural host', 'Natural guest'].map(label => services.identities.issuePairingCode(label)));
+    browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+    for (let index = 0; index < 2; index += 1) contexts.push(await browser.newContext({
+      viewport: { width: 1024, height: 768 }, ignoreHTTPSErrors: true, hasTouch: true, reducedMotion: 'reduce',
+    }));
+    const [host, guest] = await Promise.all([contexts[0]!.newPage(), contexts[1]!.newPage()]);
+    const [hostTelemetry, guestTelemetry] = await Promise.all([telemetryFor(host), telemetryFor(guest)]);
+    await Promise.all([
+      enterNetwork(host, site.origin, listener.port, pin, pairings[0]!.pairingCode, 'Natural host'),
+      enterNetwork(guest, site.origin, listener.port, pin, pairings[1]!.pairingCode, 'Natural guest'),
+    ]);
+
+    await host.getByRole('tab', { name: 'Create room', exact: true }).click();
+    await host.getByRole('radio', { name: 'Quick Fleet · 7×7 · three ships' }).click();
+    await click(host, 'Create Battleship room');
+    await click(host, 'Play as Player 1');
+    const code = await roomCode(host);
+    await guest.getByLabel('Room code').fill(code);
+    await click(guest, 'Join room');
+    await click(guest, 'Play as Player 2');
+    await click(host, 'I’m ready');
+    await click(guest, 'I’m ready');
+    await host.waitForFunction(() => {
+      const node = [...document.querySelectorAll('[role="button"]')].find(item => item.getAttribute('aria-label') === 'Start match') as HTMLButtonElement | undefined;
+      return !!node && !node.disabled && node.getAttribute('aria-disabled') !== 'true';
+    });
+    await click(host, 'Start match');
+    await Promise.all([host.getByTestId('remote-battleship-privacy-cover').waitFor(), guest.getByTestId('remote-battleship-privacy-cover').waitFor()]);
+    await Promise.all([click(host, 'Reveal my board'), click(guest, 'Reveal my board')]);
+    await Promise.all([click(host, 'Randomize fleet'), click(guest, 'Randomize fleet')]);
+    await host.screenshot({ path: join(evidence, 'natural-setup-full.png'), fullPage: true });
+    await host.getByTestId('battleship-setup-root').screenshot({ path: join(evidence, 'natural-setup-component.png') });
+    await click(host, 'Ready Player 1');
+    await host.getByRole('button', { name: 'My fleet' }).waitFor();
+    await refresh(guest);
+    await click(guest, 'Ready Player 2');
+    await guest.getByRole('button', { name: 'My fleet' }).waitFor();
+    await refresh(host);
+    await Promise.all([host.getByText(/(?:Your turn|Player \d to fire)/).waitFor(), guest.getByText(/(?:Your turn|Player \d to fire)/).waitFor()]);
+
+    const stored = await services.pool.query<{ canonical_state: unknown }>(
+      `SELECT canonical_state FROM matches WHERE game_id='battleship.naval.v1' ORDER BY created_at DESC LIMIT 1`,
+    );
+    const decoded = battleshipGameModule.deserializeState(stored.rows[0]!.canonical_state);
+    assert(decoded.valid, 'rendered setup persisted a valid authoritative Battleship state');
+    const state: BattleshipState = decoded.state;
+    assert.equal(state.phase, 'combat');
+    const pages = [host, guest] as const;
+    const winnerIndex = state.starterIndex;
+    const loserIndex = winnerIndex === 0 ? 1 : 0;
+    const winner = pages[winnerIndex]!;
+    const loser = pages[loserIndex]!;
+    const target = state.players[loserIndex]!;
+    const winnerState = state.players[winnerIndex]!;
+    assert(target.fleet && winnerState.fleet);
+    const winningShots = target.fleet.flatMap(placement => {
+      const rule = state.rules.ships.find(ship => ship.id === placement.id);
+      assert(rule);
+      return cellsForPlacement(placement, rule);
+    });
+    const winnerFleet = new Set(winnerState.fleet.flatMap(placement => {
+      const rule = state.rules.ships.find(ship => ship.id === placement.id);
+      assert(rule);
+      return cellsForPlacement(placement, rule).map(cell => `${cell.row}:${cell.col}`);
+    }));
+    const losingMisses: BattleshipCell[] = [];
+    for (let row = 0; row < state.rules.boardSize; row += 1) for (let col = 0; col < state.rules.boardSize; col += 1) {
+      if (!winnerFleet.has(`${row}:${col}`)) losingMisses.push({ row, col });
+    }
+    assert(losingMisses.length >= winningShots.length - 1);
+
+    await click(loser, 'My fleet');
+    await click(loser, 'How to play');
+    const help = loser.getByTestId('board-game-dialog');
+    await help.waitFor();
+    const close = button(loser, 'Close');
+    await close.focus();
+    assert.equal(await loser.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Close');
+    await fireRendered(winner, winningShots[0]!, 1);
+    const firstCoordinate = coordinate(winningShots[0]!);
+    await loser.locator(`[aria-label="${firstCoordinate}, hit"]`).waitFor({ timeout: 15_000 });
+    assert(await help.isVisible(), 'help remains open after the authoritative opponent update');
+    assert.equal(await loser.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Close', 'dialog focus survives the opponent update');
+    assert(await loser.getByTestId('battleship-board-own').isVisible(), 'fleet inspection remains rendered after the opponent update');
+    assert.equal(await loser.getByTestId('battleship-board-target').count(), 0, 'opponent update does not reset inspection to Targets');
+    await loser.screenshot({ path: join(evidence, 'opponent-update-help-full.png'), fullPage: true });
+    await help.screenshot({ path: join(evidence, 'opponent-update-help-component.png') });
+    await closeDialog(loser);
+    await loser.getByRole('button', { name: `${firstCoordinate}, hit`, exact: true }).waitFor();
+
+    for (let index = 0; index < winningShots.length; index += 1) {
+      if (index > 0) await fireRendered(winner, winningShots[index]!, index + 1);
+      if (index === state.rules.ships[0]!.length - 1) {
+        const sunkCoordinate = coordinate(winningShots[index]!);
+        await winner.getByText(`${sunkCoordinate} · sunk · ${state.rules.ships[0]!.id} sunk`, { exact: true }).waitFor();
+        await winner.screenshot({ path: join(evidence, 'natural-first-sink-full.png'), fullPage: true });
+        await winner.getByTestId('battleship-match-root').screenshot({ path: join(evidence, 'natural-first-sink-component.png') });
+      }
+      if (index < winningShots.length - 1) {
+        await click(loser, 'Targets');
+        await fireRendered(loser, losingMisses[index]!, index + 1);
+      }
+    }
+
+    await Promise.all([
+      winner.getByText('You win · fleet destroyed', { exact: true }).waitFor({ timeout: 15_000 }),
+      loser.getByText('You lose · fleet destroyed', { exact: true }).waitFor({ timeout: 15_000 }),
+    ]);
+    assert.equal(await winner.getByRole('button', { name: /Confirm (?:shot|[A-Z]\d+)/ }).count(), 0);
+    await winner.screenshot({ path: join(evidence, 'natural-win-full.png'), fullPage: true });
+    await winner.getByTestId('battleship-match-root').screenshot({ path: join(evidence, 'natural-win-component.png') });
+    await loser.screenshot({ path: join(evidence, 'natural-loss-full.png'), fullPage: true });
+    await loser.getByTestId('battleship-match-root').screenshot({ path: join(evidence, 'natural-loss-component.png') });
+
+    const durable = await services.pool.query<{ lifecycle: string; revision: number; canonical_state: unknown }>(
+      `SELECT lifecycle,revision,canonical_state FROM matches WHERE game_id='battleship.naval.v1' ORDER BY created_at DESC LIMIT 1`,
+    );
+    assert.equal(durable.rows[0]!.lifecycle, 'completed');
+    assert.equal(durable.rows[0]!.revision, 2 + winningShots.length + winningShots.length - 1);
+    const terminal = battleshipGameModule.deserializeState(durable.rows[0]!.canonical_state);
+    assert(terminal.valid);
+    assert.deepEqual(terminal.state.outcome, {
+      status: 'completed', reason: 'fleet-destroyed',
+      winnerId: state.players[winnerIndex]!.actorId, loserId: state.players[loserIndex]!.actorId,
+    });
+    writeFileSync(join(evidence, 'natural-network-telemetry.json'), `${JSON.stringify({ host: hostTelemetry, guest: guestTelemetry }, null, 2)}\n`, { mode: 0o600 });
+    // The original eight-request bound covers navigation/setup. A full natural game adds
+    // one possible fast poll cancellation for each of its 2n-1 rendered actions.
+    const maximumNaturalGameSupersessions = 8 + (2 * winningShots.length) - 1;
+    // Each browser sends one placement and at most n shots. A CDP-level abort
+    // reported after the fetch has already reconciled must never exceed those submissions.
+    const maximumNaturalGameMutationSupersessions = winningShots.length + 1;
+    for (const telemetry of [hostTelemetry, guestTelemetry]) {
+      assertCleanTelemetry(telemetry, maximumNaturalGameSupersessions, maximumNaturalGameMutationSupersessions);
+    }
   } finally {
     await Promise.allSettled(contexts.map(context => context.close()));
     await browser?.close();

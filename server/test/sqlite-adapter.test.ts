@@ -5,7 +5,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
+import type { WebSocket } from 'ws';
+import type { GameActionCommand } from '@little-game-hub/protocol';
 import {
   LanMultiplayerClient, createMemoryVault, type RequestTransport, type TransportResponse,
 } from '@little-game-hub/multiplayer-client';
@@ -20,7 +23,7 @@ import { GameRegistry, createProductionRegistry } from '../src/modules.js';
 import { testCounterModule, TEST_GAME_ID } from './test-game.js';
 import { SQLITE_STATEMENTS } from '../src/sqlite/statements.js';
 import { LoopbackTlsTransport } from '../src/transport.js';
-import { httpsJson, tlsMaterial } from './helpers.js';
+import { httpsJson, openWebSocket, tlsMaterial } from './helpers.js';
 
 const hashKey = Buffer.alloc(32, 7); // Test fixture only, never an app credential.
 function services(pool: SqlitePool, registry = new GameRegistry([testCounterModule])) {
@@ -56,6 +59,14 @@ class SqliteHttpsClientTransport implements RequestTransport {
     return { status: response.status, body: response.body };
   }
   cancelAll() {}
+}
+
+async function waitForSocket(predicate: () => boolean): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error('Expected SQLite Battleship socket update did not arrive');
+    await delay(10);
+  }
 }
 
 test('SQLite initializes every reviewed statement and exact readiness; unknown SQL fails closed', async t => {
@@ -216,6 +227,105 @@ test('real TLS client retries exact private Battleship work across SQLite host r
     assert.equal(transport.botBodies.length, 2, 'lost ACK retry reaches the same durable SQLite receipt exactly once');
   } finally {
     await server.close();
+  }
+});
+
+test('SQLite actual HTTP fire reaches actor and spectator WSS projections and revoked observers get no future update', {
+  timeout: 30_000,
+  skip: (!process.env.TEST_TLS_KEY || !process.env.TEST_TLS_CERT) ? 'isolated TLS material is supplied by the full server harness' : false,
+}, async t => {
+  const f = await fixture(t), tls = await tlsMaterial(), registry = createProductionRegistry();
+  const s = services(f.pool, registry);
+  const host = await pair(s, 'SQLite HTTP Battleship host');
+  const guest = await pair(s, 'SQLite HTTP Battleship guest');
+  const spectator = await pair(s, 'SQLite HTTP Battleship spectator');
+  const room = await s.lobby.createRoom(host.sessionToken, 'battleship.naval.v1', { preset: 'quick-fleet', rulesVersion: 'naval-1' });
+  await s.lobby.joinRoom(guest.sessionToken, room.roomCode);
+  await s.lobby.joinRoom(spectator.sessionToken, room.roomCode, 'viewer');
+  await s.lobby.claimSeat(host.sessionToken, room.room.id, 0);
+  await s.lobby.claimSeat(guest.sessionToken, room.room.id, 1);
+  await s.lobby.setReady(host.sessionToken, room.room.id, true);
+  await s.lobby.setReady(guest.sessionToken, room.room.id, true);
+  const started = await s.lobby.startMatch(host.sessionToken, room.room.id);
+  const rules = rulesForPreset('quick-fleet');
+  const fleet = (offset: number) => rules.ships.map((ship, index) => ({
+    id: ship.id, row: offset + index, col: 0, orientation: 'horizontal' as const,
+  }));
+  const hostFleet = fleet(0), guestFleet = fleet(4);
+  const action = (token: string, commandId: string, revision: number, value: Record<string, unknown>) =>
+    s.coordinator.executeAction(token, { protocolVersion: 3, type: 'game.action', matchId: started.matchId,
+      commandId, expectedRevision: revision, action: value as GameActionCommand['action'] });
+  await action(host.sessionToken, 'sqlite_http_host_fleet', 0, { type: 'place_fleet', ships: hostFleet });
+  await action(guest.sessionToken, 'sqlite_http_guest_fleet', 1, { type: 'place_fleet', ships: guestFleet });
+  const view = await s.coordinator.getMatchView(host.sessionToken, started.matchId, 0);
+  const turnActorId = (view.state as { turnActorId: string }).turnActorId;
+  const shooter = turnActorId === 'seat_1' ? host : guest;
+  const observer = turnActorId === 'seat_1' ? guest : host;
+  const observerFleet = turnActorId === 'seat_1' ? guestFleet : hostFleet;
+  const target = turnActorId === 'seat_1' ? { row: 4, col: 0 } : { row: 0, col: 0 };
+  const transport = new LoopbackTlsTransport({ tls, allowedOrigin: 'https://app.test', serverName: 'SQLite HTTP Battleship',
+    identities: s.identities, lobby: s.lobby, coordinator: s.coordinator, limits: { rateLimitPerMinute: 10_000 } });
+  const originalGetMatchView = s.coordinator.getMatchView;
+  const listener = await transport.listen();
+  let actorSocket: WebSocket | undefined, spectatorSocket: WebSocket | undefined;
+  const actorMessages: Record<string, any>[] = [], spectatorMessages: Record<string, any>[] = [];
+  let revokedActorFanoutRead: ReturnType<MatchCoordinator['getMatchView']> | undefined;
+  try {
+    actorSocket = await openWebSocket(listener.origin, tls.cert, observer.sessionToken);
+    spectatorSocket = await openWebSocket(listener.origin, tls.cert, spectator.sessionToken);
+    actorSocket.on('message', raw => actorMessages.push(JSON.parse(raw.toString())));
+    spectatorSocket.on('message', raw => spectatorMessages.push(JSON.parse(raw.toString())));
+    for (const socket of [actorSocket, spectatorSocket]) socket.send(JSON.stringify({ protocolVersion: 3,
+      type: 'match.reconcile', matchId: started.matchId, knownRevision: 2 }));
+    await waitForSocket(() => actorMessages.length === 1 && spectatorMessages.length === 1);
+    const fired = await httpsJson({ origin: listener.origin, method: 'POST', path: `/v1/matches/${started.matchId}/actions`,
+      ca: tls.cert, token: shooter.sessionToken,
+      body: { protocolVersion: 3, type: 'game.action', matchId: started.matchId, commandId: 'sqlite_http_fire',
+        expectedRevision: 2, action: { type: 'fire', ...target } } });
+    assert.equal(fired.status, 200);assert.equal((fired.body as { revision: number }).revision, 3);
+    await waitForSocket(() => actorMessages.length === 2 && spectatorMessages.length === 2);
+    const actorUpdate = actorMessages[1]!, spectatorUpdate = spectatorMessages[1]!;
+    assert.equal(actorUpdate.type, 'match.update');assert.equal(actorUpdate.revision, 3);
+    assert.deepEqual(actorUpdate.state.ownFleet, observerFleet);
+    assert.equal(actorUpdate.state.players.some((player: Record<string, unknown>) => 'fleet' in player || 'ownFleet' in player), false);
+    assert.equal(spectatorUpdate.type, 'match.update');assert.equal(spectatorUpdate.revision, 3);
+    assert.equal(spectatorUpdate.state.ownFleet, null);
+    assert.equal(JSON.stringify(spectatorUpdate).includes('orientation'), false);
+    assert.equal(JSON.stringify(spectatorUpdate).includes('privateReceipt'), false);
+    const socketEvent = spectatorUpdate.events.find((event: any) => event.event.type === 'shot_resolved');
+    assert.deepEqual(socketEvent.event, { type: 'shot_resolved', actorId: turnActorId,
+      targetActorId: turnActorId === 'seat_1' ? 'seat_2' : 'seat_1', ...target, result: 'hit', sunkShip: null });
+    const polled = await httpsJson({ origin: listener.origin, method: 'GET',
+      path: `/v1/matches/${started.matchId}?sinceRevision=2`, ca: tls.cert, token: spectator.sessionToken });
+    assert.equal(polled.status, 200);assert.equal((polled.body as any).revision, 3);
+    assert.deepEqual((polled.body as any).state, spectatorUpdate.state);
+    assert.deepEqual((polled.body as any).events, spectatorUpdate.events);
+
+    assert.equal((await httpsJson({ origin: listener.origin, method: 'POST', path: '/v1/sessions/revoke',
+      ca: tls.cert, token: observer.sessionToken })).status, 200);
+    s.coordinator.getMatchView = (...args: Parameters<MatchCoordinator['getMatchView']>) => {
+      const read = originalGetMatchView.apply(s.coordinator, args);
+      if (args[0] === observer.sessionToken && args[1] === started.matchId && args[2] === 3
+        && revokedActorFanoutRead === undefined) {
+        revokedActorFanoutRead = read;
+        void read.catch(() => {});
+      }
+      return read;
+    };
+    const offered = await httpsJson({ origin: listener.origin, method: 'POST', path: `/v1/matches/${started.matchId}/commands`,
+      ca: tls.cert, token: shooter.sessionToken,
+      body: { protocolVersion: 3, type: 'match.lifecycle', matchId: started.matchId,
+        commandId: 'sqlite_http_after_revoke', expectedRevision: 3, action: { type: 'draw.offer' } } });
+    assert.equal(offered.status, 200);
+    await waitForSocket(() => revokedActorFanoutRead !== undefined);
+    await assert.rejects(revokedActorFanoutRead!, { code: 'session-revoked' });
+    await waitForSocket(() => spectatorMessages.some(message => message.revision === 4));
+    assert.equal(actorMessages.length, 2, 'revoked SQLite actor session receives no future committed fanout');
+    assert.equal((await httpsJson({ origin: listener.origin, method: 'GET', path: `/v1/matches/${started.matchId}`,
+      ca: tls.cert, token: observer.sessionToken })).status, 401);
+  } finally {
+    s.coordinator.getMatchView = originalGetMatchView;
+    actorSocket?.close();spectatorSocket?.close();await transport.close();
   }
 });
 

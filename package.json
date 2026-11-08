@@ -34,9 +34,20 @@
     "playwright": "1.61.1"
   },
   "overrides": {
+    "@expo/cli": {
+      "node-forge": "1.4.3",
+      "zod": "4.6.7"
+    },
+    "@expo/code-signing-certificates": {
+      "node-forge": "1.4.3"
+    },
+    "@expo/fingerprint": {
+      "minimatch": "11.0.5"
+    },
     "@istanbuljs/load-nyc-config": {
       "js-yaml": "4.3.2"
     },
+    "glob@^13.0.0": "14.0.4",
     "xcode": {
       "uuid": "11.1.1"
     }

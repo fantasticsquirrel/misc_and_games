@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { cellsForPlacement, type BattleshipCell, type BattleshipPlacement, type BattleshipProjectedShot, type BattleshipRules } from '@little-game-hub/game-battleship';
 import { Copy, colors } from '../../components/ui';
+import { battleshipColors, battleshipSymbols } from './theme';
 
 export type BattleshipBoardMode = 'target' | 'own' | 'setup';
 export type BattleshipCellState = 'unknown' | 'water' | 'ship' | 'miss' | 'hit' | 'sunk';
@@ -29,10 +30,6 @@ export function battleshipCellStates(
   }
   return states;
 }
-
-const symbols: Readonly<Record<BattleshipCellState, string>> = {
-  unknown: '', water: '', ship: '▰', miss: '○', hit: '×', sunk: '■',
-};
 
 export function BattleshipBoard({
   rules, mode, fleet = null, shots = [], selected = null, onPress, disabled = false, size,
@@ -89,7 +86,7 @@ export function BattleshipBoard({
             pressed && !disabled && styles.pressed,
           ]}
         >
-          <Copy allowFontScaling={false} style={[styles.symbol, { fontSize: Math.max(11, cellSize * 0.58), lineHeight: cellSize }]}>{isSelected && state === 'unknown' ? '◎' : symbols[state]}</Copy>
+          <Copy allowFontScaling={false} style={[styles.symbol, { fontSize: Math.max(11, cellSize * 0.58), lineHeight: cellSize }]}>{isSelected && state === 'unknown' ? battleshipSymbols.selected : battleshipSymbols[state]}</Copy>
         </Pressable>;
       })}
     </View>)}
@@ -98,12 +95,12 @@ export function BattleshipBoard({
 
 const styles = StyleSheet.create({
   header: { fontSize: 12, lineHeight: 14, fontWeight: '900', color: colors.ink },
-  cell: { borderRightWidth: 1, borderBottomWidth: 1, borderColor: '#78919a', alignItems: 'center', justifyContent: 'center', backgroundColor: '#eaf4f7' },
-  ship: { backgroundColor: '#d9d4c7' },
-  miss: { backgroundColor: '#f8fbfc' },
-  hit: { backgroundColor: '#f4c7a8' },
-  sunk: { backgroundColor: '#9dabae' },
-  selected: { borderWidth: 3, borderColor: '#8b3f19', backgroundColor: '#fff0c7' },
+  cell: { borderRightWidth: 1, borderBottomWidth: 1, borderColor: battleshipColors.grid, alignItems: 'center', justifyContent: 'center', backgroundColor: battleshipColors.water },
+  ship: { backgroundColor: battleshipColors.ship },
+  miss: { backgroundColor: battleshipColors.miss },
+  hit: { backgroundColor: battleshipColors.hit },
+  sunk: { backgroundColor: battleshipColors.sunk },
+  selected: { borderWidth: 3, borderColor: battleshipColors.selectedBorder, backgroundColor: battleshipColors.selected },
   pressed: { opacity: 0.72 },
-  symbol: { fontWeight: '900', color: '#243b44', textAlign: 'center' },
+  symbol: { fontWeight: '900', color: battleshipColors.symbol, textAlign: 'center' },
 });

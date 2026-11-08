@@ -119,6 +119,8 @@ try {
     ? ['dist/test/resource-cleanup.test.js', 'dist/test/capture-globe-browser.integration.js']
     : process.env.LGH_SERVER_TEST_FILES === 'battleship-browser'
       ? ['dist/test/battleship-browser.integration.js']
+      : process.env.LGH_SERVER_TEST_FILES === 'battleship-acceptance'
+        ? ['dist/test/app-client.integration.test.js', 'dist/test/battleship.integration.test.js', 'dist/test/sqlite-adapter.test.js']
       : ['dist/test/*.test.js'];
   const tests = command(process.execPath, [
     '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '--test', '--test-concurrency=1', ...selectedTests,
@@ -140,7 +142,8 @@ try {
     },
     allowFailure: true,
     timeout: process.env.LGH_SERVER_TEST_FILES === 'capture-browser' ? 1_290_000
-      : process.env.LGH_SERVER_TEST_FILES === 'battleship-browser' ? 240_000 : 300_000,
+      : process.env.LGH_SERVER_TEST_FILES === 'battleship-browser' ? 240_000
+        : process.env.LGH_SERVER_TEST_FILES === 'battleship-acceptance' ? 240_000 : 300_000,
   });
   await writeFile(join(evidenceDir, 'server-tests.tap'), tests.output, { mode: 0o600 });
   process.stdout.write(tests.output);

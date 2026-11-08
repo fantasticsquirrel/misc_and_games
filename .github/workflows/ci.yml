@@ -70,8 +70,26 @@ jobs:
       - run: npm run export:web
       - run: npx playwright install --with-deps chromium
       - run: npm run test:tablet
+      - name: Test Battleship browser matrix
+        env:
+          BATTLESHIP_EVIDENCE: ${{ github.workspace }}/evidence/battleship
+        run: npm run test:battleship-browser
+      - name: Test rendered Battleship LAN lifecycle
+        env:
+          LGH_SERVER_TEST_FILES: battleship-browser
+          LGH_BATTLESHIP_EVIDENCE_DIR: ${{ github.workspace }}/evidence/battleship-lan
+          LAN_TEST_EVIDENCE_DIR: ${{ github.workspace }}/evidence/battleship-lan-authority
+        run: npm test --workspace server
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: tablet-preview-evidence
           path: evidence/tablet/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: battleship-preview-evidence
+          path: |
+            evidence/battleship/
+            evidence/battleship-lan/
+            evidence/battleship-lan-authority/
