@@ -65,7 +65,7 @@ export function FleetSetup({
     <Copy accessibilityLiveRegion="polite">{message}</Copy></>}
     <View style={[styles.content, !wide && styles.contentNarrow]}>
       <BattleshipBoard rules={rules} mode="setup" fleet={draft} selected={selectedPlacement ?? null} onPress={place} disabled={disabled} size={size} />
-      <ScrollView style={styles.controlScroll} contentContainerStyle={styles.controls} keyboardShouldPersistTaps="handled">
+      <ScrollView testID="battleship-setup-controls" style={styles.controlScroll} contentContainerStyle={styles.controls} keyboardShouldPersistTaps="handled">
         {wide && <><Copy accessibilityRole="header" style={styles.title}>Place your fleet · Player {playerNumber}</Copy>
         <Copy accessibilityLiveRegion="polite">{message}</Copy></>}
         <Copy style={styles.label}>Ships</Copy>

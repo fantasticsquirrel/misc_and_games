@@ -82,11 +82,11 @@ function BattleshipLocalSetup({ draft, onChange, onBack }: {
       <Choice label="Play offline computer" checked={draft.opponent === 'computer'} onPress={() => onChange({ ...draft, opponent: 'computer' })} />
     </View>
     {draft.opponent === 'computer' && <>
-      <Copy style={styles.label}>Computer policy</Copy>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Computer policy" style={styles.options}>
+      <Copy style={styles.label}>Computer level</Copy>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Computer level" style={styles.options}>
         {AI_LEVELS.map(({ level, name }) => <Choice key={level} label={`${level} · ${name}`} checked={draft.level === level} onPress={() => onChange({ ...draft, level })} />)}
       </View>
-      <Copy>Higher policies use more public shot patterns and bounded placement sampling. They are not rated strengths.</Copy>
+      <Copy>Choose how the computer places ships and searches for hits.</Copy>
     </>}
   </>;
 }
@@ -118,6 +118,8 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
     opponent: session.seats[1].kind,
     level: session.seats[1].level,
   }));
+  const setupDraftRef = useRef(setupDraft);
+  setupDraftRef.current = setupDraft;
   const current = useRef(session);
   const transientNetworkCover = useRef(false);
   current.current = session;
@@ -161,7 +163,9 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
       const computer = eligibleComputer(value.state, value.seats) >= 0;
       update({ ...value, handoff: true, held: value.held || computer, dialog: null });
     },
-    suspendOnBlur: true,
+    // Android native Modals can emit blur. Their opaque backdrop already hides
+    // the board; only an unowned blur should arm the separate handoff cover.
+    suspendOnBlur: () => current.current.dialog === null && !remote,
   });
   const previousRecovery = useRef(recoveryRequired);
   useEffect(() => {
@@ -226,7 +230,8 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
 
   const dimensions = useWindowDimensions();
   const wide = dimensions.width >= 600 && dimensions.width > dimensions.height;
-  const setupBoardSize = Math.max(120, Math.min(500, dimensions.width - (wide ? 300 : 24), dimensions.height - (wide ? 150 : 380)));
+  const fontScale = Math.max(1, dimensions.fontScale ?? 1);
+  const setupBoardSize = Math.max(96, Math.min(500, dimensions.width - (wide ? Math.min(360, 280 * fontScale) : 24), dimensions.height - (wide ? 92 : 380)));
   const viewerPlayer = session.state.players[session.viewerIndex]!;
   const viewerReady = viewerPlayer.fleet !== null;
   const projection = projectBattleshipState(session.state, { kind: 'actor', actorId: viewerPlayer.actorId });
@@ -234,13 +239,16 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
   const computerThinking = eligibleComputer(session.state, session.seats) >= 0 && !session.held;
 
   const changeDraft = (draft: readonly BattleshipPlacement[]) => {
-    const value = current.current;
+    const value = session;
+    if (current.current !== value || recoveryRequired || value.handoff || value.held
+      || value.dialog || value.state.phase !== 'setup' || value.state.players[value.viewerIndex]!.fleet) return;
     const drafts: [readonly BattleshipPlacement[], readonly BattleshipPlacement[]] = [value.drafts[0], value.drafts[1]];
     drafts[value.viewerIndex] = draft;
     update({ ...value, drafts });
   };
   const readyFleet = () => {
-    const value = current.current;
+    const value = session;
+    if (current.current !== value || recoveryRequired || value.handoff || value.held || value.dialog || value.state.phase !== 'setup') return;
     const actorIndex = value.viewerIndex;
     const fleet = validateFleetPlacements(value.drafts[actorIndex], value.state.rules);
     if (!fleet || value.state.players[actorIndex]!.fleet) return;
@@ -251,7 +259,8 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
     if (result.accepted) update(afterAction(value, result.state, actorIndex));
   };
   const fire = (cell: BattleshipCell) => {
-    const value = current.current;
+    const value = session;
+    if (current.current !== value || recoveryRequired || value.dialog) return;
     if (value.handoff || value.held || value.state.phase !== 'combat' || value.state.turnIndex !== value.viewerIndex) return;
     const result = applyBattleshipAction(
       value.state, value.state.players[value.viewerIndex]!.actorId,
@@ -260,13 +269,18 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
     if (result.accepted) update(afterAction(value, result.state, value.viewerIndex));
   };
   const openNew = () => {
-    const value = current.current;
+    const value = session;
+    if (current.current !== value || recoveryRequired || value.handoff) return;
     clearWork();
     setSetupDraft({ preset: value.state.rules.preset, opponent: value.seats[1].kind, level: value.seats[1].level });
     update({ ...value, dialog: 'new' }, false);
   };
-  const closeDialog = () => update({ ...current.current, dialog: null }, false);
+  const closeDialog = () => {
+    if (current.current !== session || !session.dialog) return;
+    update({ ...session, dialog: null }, false);
+  };
   const startMatch = () => {
+    if (current.current !== session || session.dialog !== 'new-local' || setupDraftRef.current !== setupDraft) return;
     const seats: [BattleshipSeatOption, BattleshipSeatOption] = [
       { kind: 'human', level: 3 },
       { kind: setupDraft.opponent, level: setupDraft.level },
@@ -286,7 +300,10 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
   const dialog = session.dialog ? <BoardGameDialog
     title={session.dialog === 'help' ? 'How to play Battleship' : session.dialog === 'new' ? 'New match' : 'Single device setup'}
     onClose={closeDialog}
-    onBack={() => update({ ...current.current, dialog: session.dialog === 'new-local' ? 'new' : null }, false)}
+    onBack={() => {
+      if (current.current !== session || !session.dialog) return;
+      update({ ...session, dialog: session.dialog === 'new-local' ? 'new' : null }, false);
+    }}
     footer={session.dialog === 'new-local' ? <View style={styles.footerActions}>
       <View style={styles.footerButton}><Button label="Cancel" secondary onPress={closeDialog} /></View>
       <View style={styles.footerButton}><Button label="Start new match" onPress={startMatch} /></View>
@@ -294,18 +311,27 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
   >
     {session.dialog === 'help' ? <BattleshipHelp /> : session.dialog === 'new' ? <BoardPlayOptions
       onCancel={closeDialog}
-      onSingleDevice={() => update({ ...current.current, dialog: 'new-local' }, false)}
+      onSingleDevice={() => {
+        if (current.current === session && session.dialog === 'new') update({ ...session, dialog: 'new-local' }, false);
+      }}
       onLocalNetwork={multiplayer ? intent => {
+        if (current.current !== session || session.dialog !== 'new') return;
         clearWork();
-        const value = current.current;
+        const value = session;
         transientNetworkCover.current = true;
         update({ ...value, handoff: true, held: value.held || eligibleComputer(value.state, value.seats) >= 0, dialog: 'new' }, false);
         setNetworkIntent(intent); setRemote(true);
       } : undefined}
     /> : <BattleshipLocalSetup
       draft={setupDraft}
-      onChange={setSetupDraft}
-      onBack={() => update({ ...current.current, dialog: 'new' }, false)}
+      onChange={next => {
+        if (current.current !== session || session.dialog !== 'new-local' || setupDraftRef.current !== setupDraft) return;
+        setupDraftRef.current = next;
+        setSetupDraft(next);
+      }}
+      onBack={() => {
+        if (current.current === session && session.dialog === 'new-local') update({ ...session, dialog: 'new' }, false);
+      }}
     />}
   </BoardGameDialog> : null;
 
@@ -319,8 +345,12 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
   if (recoveryRequired) return <View testID="battleship-save-recovery" style={styles.cover}>
     <Copy accessibilityRole="header" style={styles.coverTitle}>Saved match unavailable</Copy>
     <Copy>This saved Battleship version is unsupported or damaged. It has not been replaced.</Copy>
-    <Button label="Start a replacement match" onPress={() => update({ ...current.current, dialog: 'new' }, false)} />
-    <Button label="How to play" secondary onPress={() => update({ ...current.current, dialog: 'help' }, false)} />
+    <Button label="Start a replacement match" onPress={() => {
+      if (current.current === session) update({ ...session, dialog: 'new' }, false);
+    }} />
+    <Button label="How to play" secondary onPress={() => {
+      if (current.current === session) update({ ...session, dialog: 'help' }, false);
+    }} />
     {dialog}
   </View>;
 
@@ -328,17 +358,22 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
     <Copy accessibilityRole="header" style={styles.coverTitle}>Pass to Player {session.viewerIndex + 1}</Copy>
     <Copy>Private fleet and targeting are hidden.</Copy>
     <Button label={`Reveal Player ${session.viewerIndex + 1}`} onPress={() => {
+      if (current.current !== session || !session.handoff) return;
       const durable = !transientNetworkCover.current;
       transientNetworkCover.current = false;
-      update({ ...current.current, handoff: false }, durable);
+      update({ ...session, handoff: false }, durable);
     }} />
   </View>;
 
   return <View style={styles.screen}>
     <View style={styles.toolbar}>
       <View style={styles.toolbarButton}><Button label="New game" secondary onPress={openNew} /></View>
-      <View style={styles.toolbarButton}><Button label="How to play" secondary onPress={() => update({ ...current.current, dialog: 'help' }, false)} /></View>
-      {computerPaused && <View style={styles.toolbarButton}><Button label="Resume computer" onPress={() => update({ ...current.current, held: false })} /></View>}
+      <View style={styles.toolbarButton}><Button label="How to play" secondary onPress={() => {
+        if (current.current === session && !session.dialog && !session.handoff) update({ ...session, dialog: 'help' }, false);
+      }} /></View>
+      {computerPaused && <View style={styles.toolbarButton}><Button label="Resume computer" onPress={() => {
+        if (current.current === session && session.held && !session.handoff && !session.dialog) update({ ...session, held: false });
+      }} /></View>}
     </View>
     {!viewerReady && session.state.phase === 'setup'
       ? <FleetSetup

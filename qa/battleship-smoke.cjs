@@ -89,6 +89,25 @@ async function runViewport(browser, viewport) {
       'Classic renders exactly 100 board cells');
     await page.screenshot({ path: path.join(output, `setup-classic-${viewport.name}.png`) });
 
+    const beforeNetwork = await savedSession(page);
+    await page.getByRole('button', { name: 'New game', exact: true }).click();
+    await page.getByRole('button', { name: 'Join a game', exact: true }).click();
+    const networkSetup = page.getByTestId('lan-setup');
+    await networkSetup.waitFor();
+    await assertInside(networkSetup, viewport, 'Network setup');
+    assert.equal(await page.locator('[data-testid^="battleship-cell-"]').count(), 0,
+      'network setup unmounts the offline private board');
+    await page.getByText('Battleship · Network play', { exact: true }).waitFor();
+    await page.getByText('1 · Connect to the host', { exact: true }).waitFor();
+    await assertTarget(page.getByRole('button', { name: 'Back to play options', exact: true }), viewport, 'Back from network setup');
+    await page.screenshot({ path: path.join(output, `network-join-${viewport.name}.png`) });
+    await page.getByRole('button', { name: 'Back to play options', exact: true }).click();
+    await page.getByRole('header', { name: 'New game', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await classicBoard.waitFor();
+    assert.deepEqual(await savedSession(page), beforeNetwork,
+      'entering and leaving network setup does not rewrite the offline private save');
+
     await page.getByRole('button', { name: 'Randomize fleet', exact: true }).scrollIntoViewIfNeeded();
     await assertTarget(page.getByRole('button', { name: 'Randomize fleet', exact: true }), viewport, 'Randomize fleet');
     await assertTarget(page.getByRole('radio', { name: 'Setup row 1', exact: true }), viewport, 'Setup row choice');
@@ -148,7 +167,7 @@ async function runViewport(browser, viewport) {
 
     assert.deepEqual(errors, [], `${viewport.name} has no browser console, page, or HTTP errors`);
     assert.deepEqual(failedRequests, [], `${viewport.name} has no failed requests`);
-    return { viewport, screenshots: 5, errors, failedRequests, passed: true };
+    return { viewport, screenshots: 6, errors, failedRequests, passed: true };
   } catch (error) {
     const failurePath = path.join(output, `failure-${viewport.name}.png`);
     try { await page.screenshot({ path: failurePath }); } catch { /* preserve original failure */ }

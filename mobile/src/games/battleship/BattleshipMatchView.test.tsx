@@ -43,10 +43,39 @@ test('accessible row and column choices are 48dp alternatives and never auto-fir
   expect(view.getByRole('button', { name: 'Confirm E7' })).toBeEnabled();
 });
 
-test('spectator projection never renders a private fleet', () => {
+test('every accessible row and column intersection remains reachable when another intersection was fired', () => {
+  const state = projection();
+  const withShots: BattleshipProjection = { ...state, players: [
+    { ...state.players[0]!, shots: [
+      { row: 0, col: 0, result: 'miss', sunkShip: null },
+      { row: 1, col: 1, result: 'hit', sunkShip: null },
+    ] },
+    state.players[1]!,
+  ] };
+  const view = render(<BattleshipMatchView projection={withShots} onFire={jest.fn()} />);
+  for (let row = 0; row < 7; row += 1) for (let col = 0; col < 7; col += 1) {
+    fireEvent.press(view.getByRole('radio', { name: `Target row ${row + 1}` }));
+    fireEvent.press(view.getByRole('radio', { name: `Target column ${String.fromCharCode(65 + col)}` }));
+    const confirm = view.getByRole('button', { name: `Confirm ${String.fromCharCode(65 + col)}${row + 1}` });
+    if (row === col && row < 2) expect(confirm).toBeDisabled();
+    else expect(confirm).toBeEnabled();
+  }
+  fireEvent.press(view.getByRole('radio', { name: 'Target row 2' }));
+  fireEvent.press(view.getByRole('radio', { name: 'Target column G' }));
+  expect(view.getByRole('button', { name: 'Confirm G2' })).toBeEnabled();
+});
+
+test('spectator can inspect both public shot boards and never renders a private fleet', () => {
   const actor = projection();
-  const spectator: BattleshipProjection = { ...actor, viewerActorId: null, ownFleet: null, turnActorId: actor.turnActorId };
+  const spectator: BattleshipProjection = { ...actor, viewerActorId: null, ownFleet: null, turnActorId: actor.turnActorId, players: [
+    { ...actor.players[0]!, shots: [{ row: 0, col: 0, result: 'miss', sunkShip: null }] },
+    { ...actor.players[1]!, shots: [{ row: 1, col: 1, result: 'hit', sunkShip: null }] },
+  ] };
   const view = render(<BattleshipMatchView projection={spectator} />);
-  expect(view.getByRole('button', { name: 'My fleet' })).toBeDisabled();
+  expect(view.queryByRole('button', { name: 'My fleet' })).toBeNull();
+  expect(view.getByRole('button', { name: 'A1, miss' })).toBeTruthy();
+  fireEvent.press(view.getByRole('button', { name: 'Player 2 targets' }));
+  expect(view.getByRole('button', { name: 'B2, hit' })).toBeTruthy();
+  expect(view.getByText('Player 2 confirmed shots · 1')).toBeTruthy();
   expect(view.queryByText('▰')).toBeNull();
 });

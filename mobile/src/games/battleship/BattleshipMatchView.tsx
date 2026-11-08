@@ -15,45 +15,51 @@ function PickerChoice({ label, selected, onPress }: { label: string; selected: b
 }
 
 export function BattleshipMatchView({
-  projection, pending = false, computerThinking = false, onFire,
+  projection, pending = false, computerThinking = false, terminalStatus, onFire,
 }: {
   projection: BattleshipProjection;
   pending?: boolean;
   computerThinking?: boolean;
+  terminalStatus?: string;
   onFire?: (cell: BattleshipCell) => void;
 }) {
   const window = useWindowDimensions();
   const wide = window.width >= 600 && window.width > window.height;
-  const boardSize = Math.max(120, Math.min(520, window.width - (wide ? 300 : 24), window.height - (wide ? 150 : 330)));
-  const [tab, setTab] = useState<'targets' | 'fleet'>('targets');
-  const [selected, setSelected] = useState<BattleshipCell | null>(null);
-  const [notice, setNotice] = useState('');
+  const fontScale = Math.max(1, window.fontScale ?? 1);
+  const boardSize = Math.max(96, Math.min(520, window.width - (wide ? Math.min(360, 280 * fontScale) : 24), window.height - (wide ? 92 : 330)));
+  const [tab, setTab] = useState<'targets' | 'fleet' | 'player-1' | 'player-2'>('targets');
+  const [target, setTarget] = useState<{ row: number | null; col: number | null }>({ row: null, col: null });
   const viewer = projection.viewerActorId;
-  const viewerPlayer = projection.players.find(player => player.actorId === viewer) ?? projection.players[0]!;
+  const viewerIndex = viewer === null ? -1 : projection.players.findIndex(player => player.actorId === viewer);
+  const viewerPlayer = projection.players[Math.max(0, viewerIndex)]!;
   const opponent = projection.players.find(player => player.actorId !== viewerPlayer.actorId) ?? projection.players[1]!;
   const fired = useMemo(() => new Set(viewerPlayer.shots.map(shot => `${shot.row}:${shot.col}`)), [viewerPlayer.shots]);
-  const canFire = !!viewer && projection.phase === 'combat' && projection.turnActorId === viewer && !pending && !!onFire;
+  const selected = target.row === null || target.col === null ? null : { row: target.row, col: target.col };
+  const selectedWasFired = !!selected && fired.has(`${selected.row}:${selected.col}`);
+  const canFire = !terminalStatus && !!viewer && projection.phase === 'combat' && projection.turnActorId === viewer && !pending && !!onFire;
   useEffect(() => {
-    setSelected(null);
-    setNotice('');
+    setTarget({ row: null, col: null });
   }, [projection.turnNumber, projection.viewerActorId, projection.phase]);
+  useEffect(() => { setTab(viewer === null ? 'player-1' : 'targets'); }, [viewer]);
   const select = (cell: BattleshipCell) => {
     if (!canFire) return;
-    if (fired.has(`${cell.row}:${cell.col}`)) {
-      setNotice(`${battleshipCoordinate(cell)} already has a confirmed result. Choose an unknown cell.`);
-      return;
-    }
-    setNotice('');
-    setSelected(current => current?.row === cell.row && current.col === cell.col ? null : cell);
+    setTarget(current => current.row === cell.row && current.col === cell.col
+      ? { row: null, col: null } : { row: cell.row, col: cell.col });
   };
-  const status = projection.phase === 'completed'
-    ? projection.outcome.status === 'completed' ? `${projection.outcome.winnerId === viewer ? 'You win' : viewer ? 'You lose' : `${projection.outcome.winnerId} wins`} · ${projection.outcome.reason === 'resignation' ? 'resignation' : 'fleet destroyed'}` : 'Game complete'
+  const completedWinnerId = projection.outcome.status === 'completed' ? projection.outcome.winnerId : null;
+  const completedWinnerIndex = completedWinnerId === null
+    ? -1 : projection.players.findIndex(player => player.actorId === completedWinnerId);
+  const status = terminalStatus ?? (projection.phase === 'completed'
+    ? projection.outcome.status === 'completed' ? `${projection.outcome.winnerId === viewer ? 'You win' : viewer ? 'You lose' : `Player ${Math.max(1, completedWinnerIndex + 1)} wins`} · ${projection.outcome.reason === 'resignation' ? 'resignation' : 'fleet destroyed'}` : 'Game complete'
     : projection.phase === 'setup' ? `${projection.players.filter(player => player.ready).length} of 2 players ready`
     : projection.turnActorId === viewer ? 'Your turn · select a target'
     : computerThinking ? `Computer thinking · Player ${Math.max(1, projection.players.findIndex(player => player.actorId === projection.turnActorId) + 1)}`
-    : `Player ${Math.max(1, projection.players.findIndex(player => player.actorId === projection.turnActorId) + 1)} to fire`;
-  const board = tab === 'targets'
-    ? <BattleshipBoard rules={projection.rules} mode="target" shots={viewerPlayer.shots} selected={selected} onPress={select} disabled={!canFire} size={boardSize} />
+    : `Player ${Math.max(1, projection.players.findIndex(player => player.actorId === projection.turnActorId) + 1)} to fire`);
+  const shotPlayer = viewer === null
+    ? projection.players[tab === 'player-2' ? 1 : 0]!
+    : viewerPlayer;
+  const board = tab !== 'fleet'
+    ? <BattleshipBoard rules={projection.rules} mode="target" shots={shotPlayer.shots} selected={selected} onPress={viewer ? select : undefined} disabled={!canFire} size={boardSize} />
     : projection.ownFleet
       ? <BattleshipBoard rules={projection.rules} mode="own" fleet={projection.ownFleet} shots={opponent.shots} disabled size={boardSize} />
       : <View style={[styles.hiddenFleet, { width: boardSize, height: boardSize }]}><Copy>Fleet hidden for this view.</Copy></View>;
@@ -61,8 +67,13 @@ export function BattleshipMatchView({
     <Copy accessibilityRole="header" style={styles.title}>Battleship</Copy>
     <Copy accessibilityLiveRegion="polite" style={styles.status}>{status}</Copy>
     <View style={styles.tabs} accessibilityRole="tablist">
-      <View style={styles.tab}><Button label="Targets" secondary={tab !== 'targets'} onPress={() => setTab('targets')} /></View>
-      <View style={styles.tab}><Button label="My fleet" secondary={tab !== 'fleet'} disabled={!viewer} onPress={() => setTab('fleet')} /></View>
+      {viewer ? <>
+        <View style={styles.tab}><Button label="Targets" secondary={tab !== 'targets'} onPress={() => setTab('targets')} /></View>
+        <View style={styles.tab}><Button label="My fleet" secondary={tab !== 'fleet'} onPress={() => setTab('fleet')} /></View>
+      </> : <>
+        <View style={styles.tab}><Button label="Player 1 targets" secondary={tab !== 'player-1'} onPress={() => setTab('player-1')} /></View>
+        <View style={styles.tab}><Button label="Player 2 targets" secondary={tab !== 'player-2'} onPress={() => setTab('player-2')} /></View>
+      </>}
     </View>
   </>;
   return <View style={styles.root}>
@@ -71,33 +82,31 @@ export function BattleshipMatchView({
       <View style={{ width: boardSize, height: boardSize, alignSelf: wide ? 'flex-start' : 'center' }}>{board}</View>
       <ScrollView testID="battleship-controls" style={styles.controlScroll} contentContainerStyle={styles.controls} keyboardShouldPersistTaps="handled">
         {wide && header}
-        {tab === 'targets' && <>
+        {viewer !== null && tab === 'targets' && projection.phase === 'combat' && !terminalStatus && <>
           <Copy style={styles.label}>{selected ? `Selected ${battleshipCoordinate(selected)}` : canFire ? 'Select a target' : 'Targeting unavailable'}</Copy>
-          {!!notice && <Copy accessibilityLiveRegion="polite">{notice}</Copy>}
+          {selectedWasFired && <Copy accessibilityLiveRegion="polite">{battleshipCoordinate(selected!)} already has a confirmed result. Change either row or column.</Copy>}
           <Copy>Grid taps select only. Confirm sends one shot.</Copy>
           <Copy style={styles.label}>Accessible target picker</Copy>
           <Copy>Row</Copy>
           <ScrollView horizontal contentContainerStyle={styles.pickerRow} showsHorizontalScrollIndicator>
-            {Array.from({ length: projection.rules.boardSize }, (_, row) => <PickerChoice key={row} label={`Target row ${row + 1}`} selected={selected?.row === row} onPress={() => {
-              const col = selected?.col ?? 0;
-              select({ row, col });
+            {Array.from({ length: projection.rules.boardSize }, (_, row) => <PickerChoice key={row} label={`Target row ${row + 1}`} selected={target.row === row} onPress={() => {
+              if (canFire) setTarget(current => ({ ...current, row }));
             }} />)}
           </ScrollView>
           <Copy>Column</Copy>
           <ScrollView horizontal contentContainerStyle={styles.pickerRow} showsHorizontalScrollIndicator>
-            {Array.from({ length: projection.rules.boardSize }, (_, col) => <PickerChoice key={col} label={`Target column ${String.fromCharCode(65 + col)}`} selected={selected?.col === col} onPress={() => {
-              const row = selected?.row ?? 0;
-              select({ row, col });
+            {Array.from({ length: projection.rules.boardSize }, (_, col) => <PickerChoice key={col} label={`Target column ${String.fromCharCode(65 + col)}`} selected={target.col === col} onPress={() => {
+              if (canFire) setTarget(current => ({ ...current, col }));
             }} />)}
           </ScrollView>
-          <Button label={selected ? `Confirm ${battleshipCoordinate(selected)}` : 'Confirm shot'} disabled={!selected || !canFire} onPress={() => {
-            if (!selected || !canFire) return;
+          <Button label={selected ? `Confirm ${battleshipCoordinate(selected)}` : 'Confirm shot'} disabled={!selected || selectedWasFired || !canFire} onPress={() => {
+            if (!selected || selectedWasFired || !canFire) return;
             onFire?.(selected);
-            setSelected(null);
+            setTarget({ row: null, col: null });
           }} />
         </>}
-        <Copy style={styles.label}>Confirmed shots · {viewerPlayer.shots.length}</Copy>
-        {viewerPlayer.shots.length === 0 ? <Copy>No confirmed shots yet.</Copy> : viewerPlayer.shots.slice(-8).reverse().map(shot => <Copy key={`${shot.row}:${shot.col}`}>
+        <Copy style={styles.label}>{viewer === null ? `Player ${shotPlayer === projection.players[1] ? 2 : 1} confirmed shots` : 'Confirmed shots'} · {shotPlayer.shots.length}</Copy>
+        {shotPlayer.shots.length === 0 ? <Copy>No confirmed shots yet.</Copy> : shotPlayer.shots.slice(-8).reverse().map(shot => <Copy key={`${shot.row}:${shot.col}`}>
           {battleshipCoordinate(shot)} · {shot.result}{shot.sunkShip ? ` · ${shot.sunkShip.id} sunk` : ''}
         </Copy>)}
         <Copy style={styles.legend}>○ miss · × hit · ■ sunk · ▰ your ship · ◎ selected</Copy>

@@ -1,11 +1,14 @@
 import React from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { createBattleshipGame } from '@little-game-hub/game-battleship';
 import { createStore, emptyData } from '../../storage/store';
 import BattleshipScreen from './Screen';
 import { battleshipSessionCodec } from './session';
 import { LanMultiplayerClient, createMemoryVault } from '@little-game-hub/multiplayer-client';
+import { FleetSetup } from './FleetSetup';
+import { BattleshipMatchView } from './BattleshipMatchView';
+import { Button } from '../../components/ui';
 
 const driver = () => ({ getItem: jest.fn(async () => null), setItem: jest.fn(async () => undefined) });
 
@@ -135,4 +138,82 @@ test('opening and backing out of network play creates no room and does not chang
   fireEvent.press(view.getByRole('button', { name: 'Cancel' }));
   expect(store.getSnapshot().data.sessions).toEqual(before);
   multiplayer.changeServer();
+});
+
+test('stale local draft, Ready, reveal and Start callbacks cannot cross a privacy or new-match boundary', () => {
+  const events: Record<string, Set<(state: string) => void>> = {};
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((event, callback) => {
+    (events[event] ??= new Set()).add(callback as (state: string) => void);
+    return { remove: () => events[event]?.delete(callback as (state: string) => void) };
+  });
+  const view = render(<BattleshipScreen store={createStore(driver())} data={emptyData()} />);
+  fireEvent.press(view.getByRole('button', { name: 'New game' }));
+  fireEvent.press(view.getByRole('button', { name: 'Play locally' }));
+  fireEvent.press(view.getByRole('radio', { name: 'Two players on this device' }));
+  const staleStart = view.UNSAFE_getAllByType(Button).find(node => node.props.label === 'Start new match')!.props.onPress;
+  fireEvent.press(view.getByRole('button', { name: 'Start new match' }));
+  fireEvent.press(view.getByRole('button', { name: 'Randomize fleet' }));
+  const setup = view.UNSAFE_getByType(FleetSetup), staleReady = setup.props.onReady, staleDraft = setup.props.onChange;
+  act(() => events.change?.forEach(listener => listener('background')));
+  const firstReveal = view.UNSAFE_getAllByType(Button).find(node => node.props.label === 'Reveal Player 1')!.props.onPress;
+  act(() => { staleDraft([]); staleReady(); });
+  expect(view.getByTestId('battleship-privacy-cover')).toBeTruthy();
+  fireEvent.press(view.getByRole('button', { name: 'Reveal Player 1' }));
+  expect(view.getByText('5 of 5 ships placed · horizontal')).toBeTruthy();
+  act(() => events.change?.forEach(listener => listener('background')));
+  act(() => firstReveal());
+  expect(view.getByTestId('battleship-privacy-cover')).toBeTruthy();
+  fireEvent.press(view.getByRole('button', { name: 'Reveal Player 1' }));
+  fireEvent.press(view.getByRole('button', { name: 'New game' }));
+  fireEvent.press(view.getByRole('button', { name: 'Play locally' }));
+  const sameDialogStaleStart = view.UNSAFE_getAllByType(Button).find(node => node.props.label === 'Start new match')!.props.onPress;
+  fireEvent.press(view.getByRole('radio', { name: 'Quick Fleet · 7×7 · three ships' }));
+  act(() => sameDialogStaleStart());
+  expect(view.getByRole('header', { name: 'Single device setup' })).toBeTruthy();
+  act(() => staleStart());
+  expect(view.getByRole('header', { name: 'Single device setup' })).toBeTruthy();
+  expect(view.getByRole('radio', { name: 'Quick Fleet · 7×7 · three ships' }).props.accessibilityState).toEqual({ checked: true });
+});
+
+test('stale local fire callback cannot act after background concealment', () => {
+  const events: Record<string, Set<(state: string) => void>> = {};
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((event, callback) => {
+    (events[event] ??= new Set()).add(callback as (state: string) => void);
+    return { remove: () => events[event]?.delete(callback as (state: string) => void) };
+  });
+  const view = render(<BattleshipScreen store={createStore(driver())} data={emptyData()} />);
+  fireEvent.press(view.getByRole('button', { name: 'Randomize fleet' }));
+  fireEvent.press(view.getByRole('button', { name: 'Ready Player 1' }));
+  const staleFire = view.UNSAFE_getByType(BattleshipMatchView).props.onFire;
+  act(() => events.change?.forEach(listener => listener('background')));
+  act(() => staleFire({ row: 0, col: 0 }));
+  fireEvent.press(view.getByRole('button', { name: 'Reveal Player 1' }));
+  expect(view.getByText('Confirmed shots · 0')).toBeTruthy();
+});
+
+test('own native Modal blur does not replace the dialog, while an unowned Android blur conceals play', () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const events: Record<string, Set<() => void>> = {};
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((event, callback) => {
+    (events[event] ??= new Set()).add(callback as () => void);
+    return { remove: () => events[event]?.delete(callback as () => void) };
+  });
+  const view = render(<BattleshipScreen store={createStore(driver())} data={emptyData()} />);
+  fireEvent.press(view.getByRole('button', { name: 'New game' }));
+  act(() => events.blur?.forEach(listener => listener()));
+  expect(view.getByRole('header', { name: 'New match' })).toBeTruthy();
+  expect(view.queryByTestId('battleship-privacy-cover')).toBeNull();
+  fireEvent.press(view.getByRole('button', { name: 'Cancel' }));
+  act(() => events.blur?.forEach(listener => listener()));
+  expect(view.getByTestId('battleship-privacy-cover')).toBeTruthy();
+});
+
+test('short landscape at 200% font scale keeps a bounded board and scrollable 48dp controls', () => {
+  jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({ width: 640, height: 272, scale: 1, fontScale: 2 });
+  const view = render(<BattleshipScreen store={createStore(driver())} data={emptyData()} />);
+  const setup = view.UNSAFE_getByType(FleetSetup);
+  expect(setup.props.size).toBeGreaterThanOrEqual(96);
+  expect(setup.props.size).toBeLessThanOrEqual(180);
+  expect(view.getByTestId('battleship-setup-controls')).toBeTruthy();
+  expect(view.getByRole('button', { name: 'Randomize fleet' })).toBeTruthy();
 });

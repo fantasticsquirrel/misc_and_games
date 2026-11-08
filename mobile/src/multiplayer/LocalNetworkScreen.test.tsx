@@ -142,7 +142,9 @@ test.each<SupportedGameId>(['chess.casual.v1','checkers.american.v1','capture-gl
   expect(screen.getByRole('button',{name:'Watch room'})).toBeDisabled();fireEvent.changeText(screen.getByLabelText('Room code'),'abcdefghjk');fireEvent.press(screen.getByRole('button',{name:'Watch room'}));
   await waitFor(()=>expect(screen.getByTestId('remote-view-mode')).toHaveTextContent('View mode · Read-only'));
   expect(h.request.mock.calls.find(([input])=>input.path==='/v1/rooms/join')?.[0].body).toEqual({roomCode:'ABCDEFGHJK',mode:'viewer'});
-  expect(screen.queryByRole('button',{name:'I’m ready'})).toBeNull();expect(screen.queryByRole('button',{name:'Start match'})).toBeNull();expect(screen.getByRole('button',{name:'Stop watching'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'I’m ready'})).toBeNull();expect(screen.queryByRole('button',{name:'Start match'})).toBeNull();
+  if(gameId==='battleship.naval.v1')fireEvent.press(screen.getByRole('button',{name:'Match options'}));
+  expect(screen.getByRole('button',{name:'Stop watching'})).toBeTruthy();
   screen.unmount();h.client.changeServer();
 });
 
