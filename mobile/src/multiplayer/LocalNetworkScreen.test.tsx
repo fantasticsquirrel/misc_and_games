@@ -25,6 +25,18 @@ test('invalid local address returns to usable setup with a visible error',async(
   await waitFor(()=>expect(view.getByText(/valid local server address/i)).toBeTruthy());expect(view.getByRole('button',{name:'Connect securely'})).toBeEnabled();view.unmount();client.changeServer();
 });
 
+test('network shell uses its measured narrow width for a stacked unclipped heading',()=>{
+  const client=new LanMultiplayerClient(()=>fake,createMemoryVault());
+  const view=render(<LocalNetworkScreen client={client} gameId="chess.casual.v1" onClose={jest.fn()}/>);
+  fireEvent(view.getByTestId('lan-setup'),'layout',{nativeEvent:{layout:{width:320,height:272,x:0,y:0}}});
+  expect(view.getByTestId('lan-heading').props.style).toEqual(expect.arrayContaining([
+    expect.objectContaining({flexDirection:'column',alignItems:'stretch'}),
+  ]));
+  expect(view.getByRole('header',{name:'Chess · Network play'})).toBeTruthy();
+  expect(view.getByRole('button',{name:'Back to offline game'})).toBeTruthy();
+  view.unmount();client.changeServer();
+});
+
 test('unsupported cross-game selection offers recovery instead of an endless spinner',async()=>{
   const client=new LanMultiplayerClient(()=>fake,createMemoryVault());await client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'chess.casual.v1','PAIR');
   const view=render(<LocalNetworkScreen client={client} gameId="checkers.american.v1" onClose={jest.fn()}/>);

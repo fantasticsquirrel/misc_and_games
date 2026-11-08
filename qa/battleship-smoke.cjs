@@ -217,6 +217,14 @@ async function runZoomedShortLandscape(browser) {
     await page.getByRole('button', { name: 'New game', exact: true }).click();
     await page.getByRole('button', { name: 'Join a game', exact: true }).click();
     await page.getByTestId('lan-setup').waitFor();
+    const scrollTop = await page.evaluate(() => {
+      const scroller = document.querySelector('[data-testid="lan-setup"]');
+      if (scroller) scroller.scrollTop += 40;
+      return scroller?.scrollTop ?? 0;
+    });
+    assert(scrollTop > 0, '200% zoom network shell remains vertically scrollable');
+    await assertInside(page.getByRole('heading', { name: 'Battleship · Network play', exact: true }), viewport, '200% zoom network title');
+    await page.screenshot({ path: path.join(output, 'zoom200-network-title-short-640x272.png') });
     const back = page.getByRole('button', { name: 'Back to play options', exact: true });
     const backBox = await assertInside(back, viewport, '200% zoom network Back');
     assert(backBox.width >= 95 && backBox.height >= 95,
@@ -224,7 +232,7 @@ async function runZoomedShortLandscape(browser) {
     await page.screenshot({ path: path.join(output, 'zoom200-network-short-640x272.png') });
     assert.deepEqual(errors, [], '200% short landscape has no browser console, page, or HTTP errors');
     assert.deepEqual(failedRequests, [], '200% short landscape has no failed requests');
-    return { viewport, zoom: 2, screenshots: 2, errors, failedRequests, passed: true };
+    return { viewport, zoom: 2, screenshots: 3, errors, failedRequests, passed: true };
   } catch (error) {
     const failurePath = path.join(output, 'failure-short-640x272-zoom200.png');
     try { await page.screenshot({ path: failurePath }); } catch { /* preserve original failure */ }
