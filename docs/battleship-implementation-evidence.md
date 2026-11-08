@@ -82,7 +82,7 @@ This milestone proves the pure module boundary only. It does not claim UI, serve
 
 ## Local game, durable saves and accessible mobile UI
 
-Milestone source is the local/mobile implementation commit that contains this section; its pushed SHA is recorded in the following verification commit. LAN controls remain deliberately disabled and labeled unavailable until the network milestone is implemented and tested.
+Milestone source: pushed commit `1529adb0978f5e5b5388b0e8da2f0095a25971b3`. `git ls-remote --heads origin feature/battleship-integration` returned that exact SHA. LAN controls remain deliberately disabled and labeled unavailable until the network milestone is implemented and tested.
 
 Implemented:
 
