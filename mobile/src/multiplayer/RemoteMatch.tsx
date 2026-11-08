@@ -37,6 +37,7 @@ import {useCaptureHistory} from '../games/capture-globe/history';
 import {CaptureHistoryToolbar,CaptureHistoryPanel} from '../games/capture-globe/CaptureHistoryPanel';
 import type {CaptureHistorySelector} from '../games/capture-globe/historyMapGeometry';
 import { preserveCaptureReadingPanel, useCaptureTurnNotice } from '../games/capture-globe/turnNotice';
+import { RemoteBattleshipMatch } from './RemoteBattleshipMatch';
 
 type ChessPiece = { square: string; type: 'p'|'n'|'b'|'r'|'q'|'k'; color: 'w'|'b' };
 type ChessAction = { from: string; to: string; promotion?: 'q'|'r'|'b'|'n' };
@@ -63,9 +64,13 @@ export function RemoteMatch(props:{match:MatchView;pending:PendingCommand|null;c
     {!fullMap&&props.onHostControls&&props.match.gameId!=='capture-globe.conquest.v1'&&<Button label="Android host controls" secondary onPress={props.onHostControls}/>}
     {!fullMap&&props.roomCode&&!props.viewerMembership&&<Button label="Share room code" secondary onPress={()=>setShowCode(true)}/>}
     {!fullMap&&props.match.viewer.kind==='spectator'&&<Copy testID="remote-view-mode" style={{fontSize:14,lineHeight:19,fontWeight:'800'}}>View mode · Read-only</Copy>}
-    {props.match.gameId!=='capture-globe.conquest.v1'&&props.error&&<Copy testID="remote-match-error" accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{fontSize:14,lineHeight:18,color:'#8a2e22'}}>{props.error}</Copy>}
-    {props.match.gameId!=='capture-globe.conquest.v1'&&props.notice&&<Copy testID="remote-match-notice" accessibilityLiveRegion="polite" style={{fontSize:14,lineHeight:18}}>{props.notice}</Copy>}
-    {props.match.gameId==='capture-globe.conquest.v1'?<RemoteCaptureMatch {...props} externalDialogOpen={showCode} onShareCode={props.roomCode&&!props.viewerMembership?()=>setShowCode(true):undefined}/>:<SquareRemoteMatch {...props}/>}
+    {!['capture-globe.conquest.v1','battleship.naval.v1'].includes(props.match.gameId)&&props.error&&<Copy testID="remote-match-error" accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{fontSize:14,lineHeight:18,color:'#8a2e22'}}>{props.error}</Copy>}
+    {!['capture-globe.conquest.v1','battleship.naval.v1'].includes(props.match.gameId)&&props.notice&&<Copy testID="remote-match-notice" accessibilityLiveRegion="polite" style={{fontSize:14,lineHeight:18}}>{props.notice}</Copy>}
+    {props.match.gameId==='capture-globe.conquest.v1'
+      ?<RemoteCaptureMatch {...props} externalDialogOpen={showCode} onShareCode={props.roomCode&&!props.viewerMembership?()=>setShowCode(true):undefined}/>
+      :props.match.gameId==='battleship.naval.v1'
+        ?<RemoteBattleshipMatch {...props}/>
+        :<SquareRemoteMatch {...props}/>}
     {showCode&&props.roomCode&&!props.viewerMembership&&<BoardGameDialog closeIcon={props.match.gameId==='capture-globe.conquest.v1'} title="Room code" onClose={()=>setShowCode(false)}><Copy selectable style={{fontSize:24,lineHeight:32,fontWeight:'900',letterSpacing:2}}>{props.roomCode}</Copy><Copy>Another device paired with this server can enter this code and choose Watch room, even after the match starts.</Copy><Copy>Room codes normally expire eight hours after creation. Save this code before leaving this screen; the server keeps only a hashed copy and cannot show it again.</Copy></BoardGameDialog>}
   </View>;
 }

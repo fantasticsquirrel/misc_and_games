@@ -13,7 +13,7 @@ REPO = Path(__file__).resolve().parents[3]
 INSTALL = REPO / 'deploy/lan-server/Install'
 MIGRATIONS = ['001_phase_b.sql', '002_match_lifecycle.sql', '003_operations_readiness.sql',
               '004_capture_globe.sql', '005_multiplayer_consent.sql', '006_viewer_membership.sql', '007_pairing_requests.sql']
-GAMES = ['capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1']
+GAMES = ['battleship.naval.v1', 'capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1']
 
 
 def fingerprint(root):

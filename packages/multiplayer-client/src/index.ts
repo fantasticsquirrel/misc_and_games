@@ -1,3 +1,8 @@
+import { validateBattleshipProjection, type BattleshipProjection } from '@little-game-hub/game-battleship';
+import type { PendingCommandJournalScope, PendingCommandStore } from './pendingStore.js';
+export { createMemoryPendingCommandStore } from './pendingStore.js';
+export type { PendingCommandJournalScope, PendingCommandStore } from './pendingStore.js';
+
 export const APP_PROTOCOL_VERSION = 3 as const;
 const CAPTURE_EARTH_CAPABILITY = 'capture-earth-classic-v1';
 const CAPTURE_EARTH_MAP_ID = 'earth-classic-v1';
@@ -16,9 +21,11 @@ const CAPTURE_MARCH_SUPPORT='forced-march-v1';
 const MAX_REVISION = 2_147_483_647;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ACTOR = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const ACTION_TYPE = /^[a-z][a-z0-9._-]{0,63}$/;
 const SQUARE = /^[a-h][1-8]$/;
 
 export const SUPPORTED_GAMES = {
+  'battleship.naval.v1': { title: 'Battleship', moduleVersion: '1.0.0', rulesVersion: 'naval-1', stateSchemaVersion: '1', playerCount:{min:2,max:2}, capabilities: ['battleship-grid-v1','battleship-quick-fleet-v1','private-fleets','computer-seats','module-resignation'] },
   'chess.casual.v1': { title: 'Chess', moduleVersion: '1.0.0', rulesVersion: 'casual-1', stateSchemaVersion: '1', playerCount:{min:2,max:2}, capabilities: ['square-board', 'chess-casual-v1'] },
   'checkers.american.v1': { title: 'Checkers', moduleVersion: '1.0.0', rulesVersion: 'american-english-1', stateSchemaVersion: '1', playerCount:{min:2,max:2}, capabilities: ['square-board', 'checkers-american-v1'] },
   'capture-globe.conquest.v1': { title: 'Capture the Globe', moduleVersion: '1.0.0', rulesVersion: 'conquest-1', stateSchemaVersion: '1', playerCount:{min:2,max:8}, capabilities: ['capture-map','capture-conquest-v1','private-hands','computer-seats','module-resignation','server-seeded-rng'] },
@@ -79,6 +86,57 @@ function isJson(value: unknown, depth = 0, count = { value: 0 }): value is Json 
   if (Array.isArray(value)) return value.length <= 512 && value.every(item => isJson(item, depth + 1, count));
   if (!record(value) || Object.keys(value).length > 128) return false;
   return Object.entries(value).every(([key, item]) => !['__proto__', 'prototype', 'constructor'].includes(key) && key.length <= 128 && isJson(item, depth + 1, count));
+}
+interface PendingCommandJournalEntry {
+  readonly schemaVersion: 1;
+  readonly serverId: string;
+  readonly certificatePin: string;
+  readonly endpointHost: string;
+  readonly endpointPort: number;
+  readonly playerId: string;
+  readonly gameId: SupportedGameId;
+  readonly matchId: string;
+  readonly commandId: string;
+  readonly commandType: PendingCommand['commandType'];
+  readonly expectedRevision: number;
+  readonly action: PendingCommand['action'];
+}
+const JOURNAL_KEYS = ['schemaVersion','serverId','certificatePin','endpointHost','endpointPort','playerId','gameId','matchId','commandId','commandType','expectedRevision','action'] as const;
+function utf8ByteLength(value: string): number {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+    if (unit <= 0x7f) bytes += 1;
+    else if (unit <= 0x7ff) bytes += 2;
+    else if (unit >= 0xd800 && unit <= 0xdbff && index + 1 < value.length
+      && value.charCodeAt(index + 1) >= 0xdc00 && value.charCodeAt(index + 1) <= 0xdfff) { bytes += 4; index += 1; }
+    else bytes += 3;
+  }
+  return bytes;
+}
+function jsonClone<T>(value: T): T {
+  const encoded = JSON.stringify(value);
+  if (typeof encoded !== 'string') throw new ClientError('pending-command-storage-invalid');
+  return JSON.parse(encoded) as T;
+}
+function parsePendingJournalEntry(value: unknown, scope: PendingCommandJournalScope, gameId: SupportedGameId): PendingCommandJournalEntry {
+  if (!record(value) || Object.keys(value).length !== JOURNAL_KEYS.length || !exact(value, JOURNAL_KEYS)
+    || value.schemaVersion !== 1 || value.serverId !== scope.serverId || value.certificatePin !== scope.certificatePin
+    || value.endpointHost !== scope.endpointHost || value.endpointPort !== scope.endpointPort
+    || value.playerId !== scope.playerId || value.gameId !== gameId || typeof value.matchId !== 'string' || !UUID.test(value.matchId)
+    || typeof value.commandId !== 'string' || !ACTOR.test(value.commandId)
+    || !['game.action','match.lifecycle','match.computers.advance'].includes(String(value.commandType))
+    || !revision(value.expectedRevision) || !record(value.action) || typeof value.action.type !== 'string' || !ACTION_TYPE.test(value.action.type)
+    || !isJson(value.action)) throw new ClientError('pending-command-storage-invalid');
+  const encoded = JSON.stringify(value);
+  if (utf8ByteLength(encoded) > 16_384) throw new ClientError('pending-command-storage-invalid');
+  return value as unknown as PendingCommandJournalEntry;
+}
+function pendingJournalEntry(scope: PendingCommandJournalScope, gameId: SupportedGameId, pending: PendingCommand): PendingCommandJournalEntry {
+  return {
+    schemaVersion: 1, ...scope, gameId, matchId: pending.matchId, commandId: pending.commandId,
+    commandType: pending.commandType, expectedRevision: pending.expectedRevision, action: jsonClone(pending.action),
+  };
 }
 function normalizedPin(value: string): string {
   const pin = value.trim(), body = pin.startsWith('sha256/') ? pin.slice(7) : pin;
@@ -333,6 +391,39 @@ function captureProjection(state:Record<string,unknown>,actions:unknown[],viewer
   }else if(state.pendingBattle!==undefined)return false;
   return actions.every(action=>captureActionHint(action,ids)&&isJson(action));
 }
+function hasOnlyExactKeys(value:Record<string,unknown>,keys:readonly string[]):boolean{
+  return Object.keys(value).length===keys.length&&exact(value,keys);
+}
+function battleshipProjection(state:Record<string,unknown>,actions:unknown[],viewerActor:string|null,eligibleActors:readonly string[]):boolean{
+  const validated=validateBattleshipProjection(state);
+  if(!validated.valid||validated.state.viewerActorId!==viewerActor)return false;
+  const projection=validated.state as BattleshipProjection;
+  if(viewerActor===null)return actions.length===0;
+  const eligible=eligibleActors.includes(viewerActor);
+  if(projection.phase==='setup'){
+    const player=projection.players.find(item=>item.actorId===viewerActor);
+    if(!player||player.ready||!eligible)return actions.length===0;
+    if(actions.length!==1||!record(actions[0])||!hasOnlyExactKeys(actions[0],['type','boardSize','ships','orientations'])
+      ||actions[0].type!=='place_fleet'||actions[0].boardSize!==projection.rules.boardSize
+      ||!Array.isArray(actions[0].ships)||actions[0].ships.length!==projection.rules.ships.length
+      ||!actions[0].ships.every((ship,index)=>record(ship)&&hasOnlyExactKeys(ship,['id','length'])
+        &&ship.id===projection.rules.ships[index]?.id&&ship.length===projection.rules.ships[index]?.length)
+      ||!Array.isArray(actions[0].orientations)||actions[0].orientations.length!==2
+      ||actions[0].orientations[0]!=='horizontal'||actions[0].orientations[1]!=='vertical')return false;
+    return true;
+  }
+  if(projection.phase==='combat'){
+    if(projection.turnActorId!==viewerActor||!eligible)return actions.length===0;
+    if(actions.length!==1||!record(actions[0])||!hasOnlyExactKeys(actions[0],['type','boardSize','targetable'])
+      ||actions[0].type!=='fire'||actions[0].boardSize!==projection.rules.boardSize||!Array.isArray(actions[0].targetable))return false;
+    const own=projection.players.find(player=>player.actorId===viewerActor);
+    if(!own)return false;
+    const fired=new Set(own.shots.map(shot=>shot.row*projection.rules.boardSize+shot.col));
+    const expected=Array.from({length:projection.rules.boardSize**2},(_,index)=>index).filter(index=>!fired.has(index));
+    return actions[0].targetable.length===expected.length&&actions[0].targetable.every((value,index)=>value===expected[index]);
+  }
+  return actions.length===0;
+}
 function parseMatch(value: unknown, expectedMatchId: string, expectedGame: SupportedGameId): MatchView {
   if (!record(value) || value.matchId !== expectedMatchId || !UUID.test(expectedMatchId) || typeof value.roomId !== 'string' || !UUID.test(value.roomId) || value.gameId !== expectedGame || !revision(value.revision)
     || !['active', 'completed', 'abandoned'].includes(String(value.lifecycle)) || !record(value.viewer) || !['actor', 'spectator'].includes(String(value.viewer.kind))
@@ -353,7 +444,8 @@ function parseMatch(value: unknown, expectedMatchId: string, expectedGame: Suppo
     ? value.phase.eligibleActors.length > 0 || value.phase.pendingActors.length > 0 : !gamePhase))) throw new ClientError('invalid-match-response');
   if (expectedGame === 'chess.casual.v1') { if (!chessProjection(value.state, value.availableActions)) throw new ClientError('invalid-match-response'); }
   else if(expectedGame==='checkers.american.v1'){if (!checkersProjection(value.state, value.availableActions)) throw new ClientError('invalid-match-response');}
-  else if(!captureProjection(value.state,value.availableActions,value.viewer.kind==='actor'?String(value.viewer.actorId):null))throw new ClientError('invalid-match-response');
+  else if(expectedGame==='capture-globe.conquest.v1'){if(!captureProjection(value.state,value.availableActions,value.viewer.kind==='actor'?String(value.viewer.actorId):null))throw new ClientError('invalid-match-response');}
+  else if(!battleshipProjection(value.state,value.availableActions,value.viewer.kind==='actor'?String(value.viewer.actorId):null,value.phase.eligibleActors))throw new ClientError('invalid-match-response');
   if ((value.viewer.kind === 'spectator' || value.lifecycle !== 'active') && value.availableActions.length) throw new ClientError('invalid-match-response');
   for (const item of value.events) if (!record(item) || !revision(item.revision) || Number(item.revision) > Number(value.revision) || !Number.isInteger(item.ordinal) || Number(item.ordinal) < 0 || !isJson(item.event)) throw new ClientError('invalid-match-response');
   if (value.captureHistory !== undefined) {
@@ -377,7 +469,9 @@ function parseMatch(value: unknown, expectedMatchId: string, expectedGame: Suppo
     }
   }
   const actorId = value.viewer.kind === 'actor' ? String(value.viewer.actorId) : null, turnActor = value.state.turnActorId;
-  if (value.availableActions.length && (actorId === null || actorId !== turnActor || !value.phase.eligibleActors.includes(actorId))) throw new ClientError('invalid-match-response');
+  if (value.availableActions.length && (actorId === null || !value.phase.eligibleActors.includes(actorId)
+    || expectedGame!=='battleship.naval.v1'&&actorId!==turnActor
+    || expectedGame==='battleship.naval.v1'&&value.state.phase!=='setup'&&actorId!==turnActor)) throw new ClientError('invalid-match-response');
   const parsed = value as unknown as MatchView;
   return terminal ? { ...parsed, phase: { id: parsed.lifecycle, eligibleActors: [], pendingActors: [] }, computerTurn: null } : parsed;
 }
@@ -446,11 +540,14 @@ function publicMessage(error: unknown): string {
     'membership-mode-conflict': 'You already joined this room in a different role. Leave the room before joining in another role.',
     'viewer-read-only': 'You are watching this room. Only players can change the game.',
     'invalid-room-response': 'The server returned an unsafe room. It was not opened.',
-    'invalid-match-response': 'The server returned an unsafe game position. This match was not opened.' } as Record<string, string>)[code]
+    'invalid-match-response': 'The server returned an unsafe game position. This match was not opened.',
+    'pending-command-storage-unavailable': 'Private recovery storage is unavailable. Nothing was sent. Free secure storage or restart the app, then try again.',
+    'pending-command-storage-invalid': 'A saved network request could not be verified. Nothing will be repeated automatically. Reopen the match and review its server-confirmed position.',
+    'pending-command-cleanup-unavailable': 'The server confirmed this request, but private recovery cleanup failed. Retry the same request after secure storage is available; do not make a different move yet.' } as Record<string, string>)[code]
     ?? 'The local server is unavailable. Check the server is running and both devices are on the same Wi-Fi or LAN, then retry. If its address changed, choose the saved server and update its address.';
 }
 
-interface OperationContext { readonly generation: number; readonly transport: RequestTransport; readonly connection: ServerConnection; vaultKey: string | null; credentials: StoredCredentials | null }
+interface OperationContext { readonly generation: number; readonly transport: RequestTransport; readonly connection: ServerConnection; serverId: string | null; vaultKey: string | null; credentials: StoredCredentials | null }
 
 export class LanMultiplayerClient {
   #snapshot: ClientSnapshot = INITIAL;
@@ -472,12 +569,57 @@ export class LanMultiplayerClient {
   #pendingLeaveByRoom = new Map<string, string>();
   #deliveryOwners = new Map<string, symbol>();
   constructor(readonly createTransport: (connection: ServerConnection) => RequestTransport, readonly vault: CredentialVault,
-    readonly commandId: () => string = () => { const randomUUID = globalThis.crypto?.randomUUID?.bind(globalThis.crypto); return `cmd_${randomUUID ? randomUUID().replaceAll('-', '_') : `${Date.now()}_${Math.random().toString(36).slice(2)}`}`; }, readonly pollMs = 2_500) {}
+    readonly commandId: () => string = () => { const randomUUID = globalThis.crypto?.randomUUID?.bind(globalThis.crypto); return `cmd_${randomUUID ? randomUUID().replaceAll('-', '_') : `${Date.now()}_${Math.random().toString(36).slice(2)}`}`; }, readonly pollMs = 2_500,
+    readonly pendingStore: PendingCommandStore | null = null) {}
   getSnapshot = (): ClientSnapshot => this.#snapshot;
   subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => this.#listeners.delete(listener); };
   #nextNavigation(): number { this.#discardApproval(); this.#pollOwner = null; this.#recovery = null; this.#roomRead += 1; this.#stopPolling(); return ++this.#navigation; }
   #publish(patch: Partial<ClientSnapshot>): void { this.#snapshot = { ...this.#snapshot, ...patch }; this.#listeners.forEach(listener => listener()); }
   #assert(context: OperationContext, allowPaused = false): void { if (this.#context !== context || context.generation !== this.#generation || (!allowPaused && this.#paused)) throw new ClientError('stale-operation'); }
+  #pendingScope(context: OperationContext): PendingCommandJournalScope {
+    if (!context.serverId || !context.credentials) throw new ClientError('stale-operation');
+    return {
+      serverId: context.serverId, certificatePin: context.connection.certificatePin,
+      endpointHost: context.connection.host, endpointPort: context.connection.port,
+      playerId: context.credentials.playerId,
+    };
+  }
+  async #restorePending(context: OperationContext, gameId: SupportedGameId): Promise<void> {
+    if (!this.pendingStore) return;
+    const scope = this.#pendingScope(context);
+    let values: readonly unknown[];
+    try { values = await this.pendingStore.load(scope); }
+    catch { throw new ClientError('pending-command-storage-unavailable'); }
+    this.#assert(context);
+    if (!Array.isArray(values) || values.length > 16) throw new ClientError('pending-command-storage-invalid');
+    const restored = new Map<string, PendingCommand>();
+    for (const value of values) {
+      if (record(value) && value.gameId !== gameId) continue;
+      const entry = parsePendingJournalEntry(value, scope, gameId);
+      if (restored.has(entry.matchId)) throw new ClientError('pending-command-storage-invalid');
+      restored.set(entry.matchId, {
+        commandId: entry.commandId, commandType: entry.commandType, matchId: entry.matchId,
+        expectedRevision: entry.expectedRevision, action: jsonClone(entry.action), state: 'uncertain',
+      });
+    }
+    for (const [matchId, pending] of this.#pendingByMatch) if (pending.state !== 'uncertain') {
+      this.#pendingByMatch.set(matchId, { ...pending, state: 'uncertain' });
+    }
+    for (const [matchId, pending] of restored) this.#pendingByMatch.set(matchId, pending);
+  }
+  async #removePending(context: OperationContext, pending: PendingCommand): Promise<boolean> {
+    if (this.pendingStore) {
+      try { await this.pendingStore.remove(this.#pendingScope(context), pending.matchId, pending.commandId); }
+      catch {
+        const uncertain = { ...pending, state: 'uncertain' as const };
+        this.#pendingByMatch.set(pending.matchId, uncertain);
+        return false;
+      }
+      this.#assert(context);
+    }
+    this.#pendingByMatch.delete(pending.matchId);
+    return true;
+  }
   #assertView(context: OperationContext, navigation: number, stage?: ClientSnapshot['stage'], id?: string): void {
     this.#assert(context);
     if (navigation !== this.#navigation || (stage && this.#snapshot.stage !== stage) || (stage === 'match' && id && this.#snapshot.match?.matchId !== id)
@@ -566,7 +708,7 @@ export class LanMultiplayerClient {
     let context: OperationContext | null = null;
     try {
       const selected = checkedConnection(connection);
-      context = { generation, transport: this.createTransport(selected), connection: selected, vaultKey: null, credentials: null }; this.#context = context; this.#publish({ connection: selected });
+      context = { generation, transport: this.createTransport(selected), connection: selected, serverId: null, vaultKey: null, credentials: null }; this.#context = context; this.#publish({ connection: selected });
       const identity = parseServerIdentity(await this.#raw(context, 'GET', '/v1/server', undefined, false), selected.certificatePin);
       if (expectedServerId && identity.serverId !== expectedServerId) throw new ClientError('saved-server-identity-mismatch');
       requireSupported(identity, gameId);
@@ -576,7 +718,7 @@ export class LanMultiplayerClient {
       // vault read so a new pin cannot solicit another host's credential.
       const vaultKey = `server-v2|${identity.serverId}|${identity.certificatePin}`;
       const legacyKey = `${selected.host}:${selected.port}|${identity.serverId}|${identity.certificatePin}`;
-      context.vaultKey = vaultKey;
+      context.serverId = identity.serverId; context.vaultKey = vaultKey;
       let storedKey = vaultKey;
       let storedValue = await this.vault.load(vaultKey); this.#assertView(context, navigation, 'connecting');
       if (!storedValue) {
@@ -620,6 +762,11 @@ export class LanMultiplayerClient {
         await this.#pair(context, pairingCode, deviceLabel);
       }
       this.#assert(context); await this.#refreshMatches(context, navigation, 'connecting');
+      try { await this.#restorePending(context, gameId); }
+      catch (journalError) {
+        this.#assertView(context, navigation, 'home');
+        this.#publish({ error: publicMessage(journalError) });
+      }
     } catch (error) {
       const ownsGeneration = generation === this.#generation && ((context === null && this.#context === null) || this.#context === context);
       if (ownsGeneration && !(error instanceof ClientError && error.code === 'stale-operation')) this.#publish({ stage: 'setup', connectivity: 'offline', error: publicMessage(error) });
@@ -812,6 +959,11 @@ export class LanMultiplayerClient {
   async createRoom(settings:Json={}): Promise<void> {
     const context = this.#context, gameId = this.#snapshot.gameId; if (!context || !gameId || this.#paused || this.#snapshot.stage !== 'home') return; const navigation = this.#nextNavigation();
     if(!isJson(settings))throw new ClientError('invalid-room-response');
+    if(gameId==='battleship.naval.v1'){
+      if(!record(settings)||!hasOnlyExactKeys(settings,['preset','rulesVersion'])
+        ||!['classic','quick-fleet'].includes(String(settings.preset))||settings.rulesVersion!=='naval-1')throw new ClientError('invalid-room-response');
+      settings={preset:settings.preset as 'classic'|'quick-fleet',rulesVersion:'naval-1'};
+    }
     if (gameId === 'capture-globe.conquest.v1' && record(settings)) {
       settings = {...settings, mapId: settings.mapId ?? CAPTURE_EARTH_MAP_ID};
       if (settings.mapId !== CAPTURE_EARTH_MAP_ID && settings.mapId !== CAPTURE_SHATTERED_MAP_ID) throw new ClientError('game-update-required');
@@ -942,10 +1094,17 @@ export class LanMultiplayerClient {
     if (savedRoom?.role === 'viewer' && match.viewer.kind !== 'spectator') throw new ClientError('invalid-match-response');
     if (room && room.matchId && room.matchId !== matchId || member?.role === 'viewer' && match.viewer.kind !== 'spectator'
       || member && match.viewer.kind === 'actor' && member.actorId !== match.viewer.actorId) throw new ClientError('invalid-match-response');
-    if (match.viewer.kind === 'spectator') this.#pendingByMatch.delete(matchId);
+    let journalCleanupFailed = false;
+    if (match.viewer.kind === 'spectator') {
+      const inaccessible = this.#pendingByMatch.get(matchId);
+      if (inaccessible) journalCleanupFailed = !(await this.#removePending(context, inaccessible));
+      this.#assertView(context, navigation, fromStage, fromStage === 'lobby' ? this.#snapshot.room?.id : undefined);
+    }
     const pending = match.viewer.kind === 'actor' ? this.#pendingByMatch.get(matchId) ?? null : null;
     const roomCode = member?.role === 'host' ? this.#snapshot.roomCode : null;
-    this.#publish({ stage: 'match', match, room, roomCode, connectivity: 'connected', pending, notice: pending ? 'An earlier request still needs confirmation. Retry it safely.' : null, error: null }); this.#schedulePoll();
+    this.#publish({ stage: 'match', match, room, roomCode, connectivity: 'connected', pending,
+      notice: pending ? 'An earlier request still needs confirmation. Retry it safely.' : null,
+      error: journalCleanupFailed ? publicMessage(new ClientError('pending-command-cleanup-unavailable')) : null }); this.#schedulePoll();
   }
   async openMatch(matchId: string): Promise<void> {
     const context = this.#context; if (!context) return; const navigation = this.#nextNavigation();
@@ -984,14 +1143,28 @@ export class LanMultiplayerClient {
       || match.viewer.kind === 'actor' && current.viewer.kind === 'actor' && match.viewer.actorId !== current.viewer.actorId) throw new ClientError('invalid-match-response');
     const latestRevision = this.#snapshot.match?.revision ?? 0;
     let pending = this.#snapshot.pending;
-    if (resolution && pending?.commandId === resolution.commandId && latestRevision >= resolution.minimumRevision) { this.#pendingByMatch.delete(matchId); pending = null; }
+    let cleanupFailed = false;
+    const resolvePending = async (): Promise<void> => {
+      if (!pending) return;
+      const resolved = pending;
+      if (await this.#removePending(context, resolved)) { pending = null; cleanupFailed = false; }
+      else { pending = { ...resolved, state: 'uncertain' }; cleanupFailed = true; }
+      this.#assertView(context, navigation, 'match', matchId);
+    };
+    if (resolution && pending?.commandId === resolution.commandId && latestRevision >= resolution.minimumRevision) await resolvePending();
     if (match.revision < latestRevision) {
-      if (pending !== this.#snapshot.pending) this.#publish({ pending, connectivity: 'connected', error: null, notice: resolution?.notice !== undefined ? resolution.notice : 'Confirmation received. The server-confirmed match is current.' });
+      if (pending !== this.#snapshot.pending) this.#publish({ pending, connectivity: 'connected',
+        error: cleanupFailed ? publicMessage(new ClientError('pending-command-cleanup-unavailable')) : null,
+        notice: cleanupFailed ? 'The confirmed request remains locked until private recovery cleanup succeeds.'
+          : resolution?.notice !== undefined ? resolution.notice : 'Confirmation received. The server-confirmed match is current.' });
       return;
     }
     const gap = match.revision > current.revision + 1 || !match.reconciliation.completeEventWindow;
-    if (resolution && pending?.commandId === resolution.commandId && match.revision >= resolution.minimumRevision) { this.#pendingByMatch.delete(matchId); pending = null; }
-    this.#publish({ match, pending, connectivity: 'connected', error: null, notice: resolution?.notice !== undefined ? resolution.notice : (gap ? 'The latest authoritative position was restored after missed updates.' : pending ? this.#snapshot.notice : resolution ? 'The authoritative position is up to date.' : null) });
+    if (resolution && pending?.commandId === resolution.commandId && match.revision >= resolution.minimumRevision) await resolvePending();
+    this.#publish({ match, pending, connectivity: 'connected',
+      error: cleanupFailed ? publicMessage(new ClientError('pending-command-cleanup-unavailable')) : null,
+      notice: cleanupFailed ? 'The confirmed request remains locked until private recovery cleanup succeeds.'
+        : resolution?.notice !== undefined ? resolution.notice : (gap ? 'The latest authoritative position was restored after missed updates.' : pending ? this.#snapshot.notice : resolution ? 'The authoritative position is up to date.' : null) });
   }
   async reconcile(): Promise<void> {
     if (this.#paused) { await this.reconnect(); return; }
@@ -1018,9 +1191,23 @@ export class LanMultiplayerClient {
     await this.#sendPending(context,pending,'Waiting for the server to finish bounded computer work.');
   }
   async #sendPending(context: OperationContext, pending: PendingCommand, notice: string): Promise<void> {
-    this.#assertActor(context, this.#navigation, pending.matchId);
+    const navigation = this.#navigation, gameId = this.#snapshot.gameId;
+    this.#assertActor(context, navigation, pending.matchId);
+    if (this.pendingStore) {
+      if (!gameId) return;
+      try { await this.pendingStore.save(this.#pendingScope(context), pendingJournalEntry(this.#pendingScope(context), gameId, pending)); }
+      catch {
+        try {
+          this.#assertActor(context, navigation, pending.matchId);
+          this.#publish({ error: publicMessage(new ClientError('pending-command-storage-unavailable')),
+            notice: 'The request was not sent because private recovery could not be saved.' });
+        } catch { /* The old screen no longer owns this intent. */ }
+        return;
+      }
+      try { this.#assertActor(context, navigation, pending.matchId); } catch { return; }
+    }
     const owner = Symbol(pending.commandId); this.#deliveryOwners.set(pending.matchId, owner);
-    this.#pendingByMatch.set(pending.matchId, pending); this.#publish({ pending, error: null, notice }); await this.#deliver(context, this.#navigation, pending, owner);
+    this.#pendingByMatch.set(pending.matchId, pending); this.#publish({ pending, error: null, notice }); await this.#deliver(context, navigation, pending, owner);
   }
   async retryPending(): Promise<void> {
     const context = this.#context, pending = this.#snapshot.pending;
@@ -1108,7 +1295,11 @@ export class LanMultiplayerClient {
     const navigation = this.#navigation;
     this.#publish({ gameId, stage: context?.credentials ? 'home' : identity ? 'pairing-required' : 'setup', room: null, roomCode: null, match: null, pairingRequest: null, pending: null, matches: [], matchesNextCursor: null, rooms: [], roomsNextCursor: null, notice: null, error: null });
     if (context?.credentials) {
-      try { await this.#refreshMatches(context, navigation, 'home'); }
+      try {
+        await this.#refreshMatches(context, navigation, 'home');
+        try { await this.#restorePending(context, gameId); }
+        catch (journalError) { this.#assertView(context, navigation, 'home'); this.#publish({ error: publicMessage(journalError) }); }
+      }
       catch (error) { if (this.#reportFailure(context, navigation, error)) throw error; }
       finally { if (this.#context === context && this.#navigation === navigation) this.#schedulePoll(); }
     }

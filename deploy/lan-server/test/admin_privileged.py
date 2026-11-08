@@ -305,7 +305,7 @@ class AdminTests(unittest.TestCase):
 
     def test_stopped_status_is_success_only_with_exact_validated_report(self):
         valid = ('Release: 0.1.14-1111111111111111\nWire protocol: 3 (app and server must match)\n'
-                 'Supported games: capture-globe.conquest.v1, checkers.american.v1, chess.casual.v1\n'
+                 'Supported games: battleship.naval.v1, capture-globe.conquest.v1, checkers.american.v1, chess.casual.v1\n'
                  'Database service: inactive\nApplication service: inactive\nHTTPS readiness: no\n'
                  'Address: 192.168.50.10\nPort: 8443\nCertificate PIN: sha256/' + 'A' * 43 + '=\n')
         self.results = [subprocess.CompletedProcess([], 1, valid, '')]

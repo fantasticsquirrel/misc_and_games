@@ -1,4 +1,5 @@
 import type { JsonValue } from '@little-game-hub/game-core';
+import { BATTLESHIP_GAME_ID, normalizeBattleshipSettings } from '@little-game-hub/game-battleship';
 import type { DatabasePool as Pool, DatabaseClient as PoolClient } from './database-types.js';
 import { transaction } from './database.js';
 import { DISCOVERY_PAGE_SIZE, validateDiscoveryCursor, type DiscoveryCursor } from './discovery.js';
@@ -75,7 +76,10 @@ export class LobbyService {
 
   async createRoom(sessionToken: string, gameId: string, settings: JsonValue, supportedMaps: SupportedCaptureMaps = []): Promise<CreatedRoom> {
     const module = this.registry.get(gameId);
-    const authoritativeSettings = authoritativeGameSettings(module, newCaptureRoomSettings(gameId, settings) as JsonValue);
+    const candidateSettings = authoritativeGameSettings(module, newCaptureRoomSettings(gameId, settings) as JsonValue);
+    const authoritativeSettings = gameId === BATTLESHIP_GAME_ID
+      ? normalizeBattleshipSettings(candidateSettings) : candidateSettings;
+    if (authoritativeSettings === null) throw new DomainError('invalid-game-settings', 400);
     requireCaptureMapSupport(gameId, authoritativeSettings, supportedMaps);
     const roomId = randomId();
     const roomCode = await transaction(this.pool, async client => {

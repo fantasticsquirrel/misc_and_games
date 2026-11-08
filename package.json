@@ -23,6 +23,7 @@
     "export:android": "npm run export:android --workspace mobile",
     "export:web": "npm run export:web --workspace mobile",
     "test:tablet": "node qa/tablet-smoke.cjs",
+    "test:battleship-browser": "node qa/battleship-smoke.cjs",
     "test:capture-browser": "node qa/capture-globe-screenshot-runner.cjs",
     "test:capture-research": "python3 research/capture-globe-cartography/analyze_graphs.py --check && python3 -m unittest discover -s research/capture-globe-cartography/tests -v",
     "test:capture-lifecycle": "npm run export:web --workspace mobile && LGH_SERVER_TEST_FILES=capture-browser node server/scripts/run-postgres-tests.mjs",
@@ -33,9 +34,20 @@
     "playwright": "1.61.1"
   },
   "overrides": {
+    "@expo/cli": {
+      "node-forge": "1.4.3",
+      "zod": "4.6.7"
+    },
+    "@expo/code-signing-certificates": {
+      "node-forge": "1.4.3"
+    },
+    "@expo/fingerprint": {
+      "minimatch": "11.0.5"
+    },
     "@istanbuljs/load-nyc-config": {
       "js-yaml": "4.3.2"
     },
+    "glob@^13.0.0": "14.0.4",
     "xcode": {
       "uuid": "11.1.1"
     }

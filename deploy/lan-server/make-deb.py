@@ -30,7 +30,7 @@ NODE_VERSION = '22.23.4'
 # This compares bytes without executing an incoming bundle's binary during packaging.
 NODE_EXECUTABLE_SHA256 = '94efd062ed066c1a0b332e18249859c905e920eeada5df55d24c99b919629a90'
 SOURCE_INPUTS = ['package.json', 'package-lock.json', 'server', 'packages', 'deploy/lan-server', 'docs/multiplayer/OPERATIONS.md', 'docs/multiplayer/QUICKSTART.md', 'THIRD_PARTY_NOTICES.md']
-GAMES = ['capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1']
+GAMES = ['battleship.naval.v1', 'capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1']
 MIGRATIONS = ['001_phase_b.sql', '002_match_lifecycle.sql', '003_operations_readiness.sql', '004_capture_globe.sql', '005_multiplayer_consent.sql', '006_viewer_membership.sql', '007_pairing_requests.sql']
 DESKTOP = '''[Desktop Entry]
 Version=1.0

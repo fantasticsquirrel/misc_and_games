@@ -8,7 +8,7 @@ const installer = fs.readFileSync(path.join(__dirname, '../deploy/lan-server/Ins
 // Exercise the actual metadata validator without root, services, network, credentials,
 // or bypassing the production installer's distinct privileged host checks.
 const validate = installer.slice(installer.indexOf('validate_bundle() {'), installer.indexOf('\ncleanup_staged_bundle()'));
-const games = ['capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1'];
+const games = ['battleship.naval.v1', 'capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1'];
 const migrations = ['001_phase_b.sql', '002_match_lifecycle.sql', '003_operations_readiness.sql', '004_capture_globe.sql', '005_multiplayer_consent.sql', '006_viewer_membership.sql', '007_pairing_requests.sql'];
 function fixture(run) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capture-bundle-metadata-'));

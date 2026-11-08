@@ -7,8 +7,9 @@ import { chessGameModule } from '@little-game-hub/game-chess/module';
 import type { CheckersPiece, CheckersState } from '@little-game-hub/game-checkers';
 import { checkersGameModule } from '@little-game-hub/game-checkers/module';
 import { captureGlobeGameModule, createCaptureGame } from '@little-game-hub/game-capture-globe';
+import { rulesForPreset, type BattleshipPlacement, type BattleshipPreset } from '@little-game-hub/game-battleship';
 import {
-  LanMultiplayerClient, createMemoryVault, type CredentialVault, type RequestTransport,
+  LanMultiplayerClient, createMemoryPendingCommandStore, createMemoryVault, type CredentialVault, type PendingCommandStore, type RequestTransport,
   type MatchView, type ServerConnection, type StoredCredentials, type TransportResponse,
 } from '@little-game-hub/multiplayer-client';
 import { createProductionRegistry, LobbyService, LoopbackTlsTransport, MatchCoordinator } from '../src/index.js';
@@ -27,6 +28,7 @@ const identity = { protocolVersion: 3, serverId: SERVER_ID, serverName: 'Family 
   { gameId:'chess.casual.v1',moduleVersion:'1.0.0',rulesVersion:'casual-1',stateSchemaVersion:'1',playerCount:{min:2,max:2},spectatorPolicy:'allowed',clientCapabilities:['square-board','chess-casual-v1'] },
   { gameId:'checkers.american.v1',moduleVersion:'1.0.0',rulesVersion:'american-english-1',stateSchemaVersion:'1',playerCount:{min:2,max:2},spectatorPolicy:'allowed',clientCapabilities:['square-board','checkers-american-v1'] },
   { gameId:'capture-globe.conquest.v1',moduleVersion:'1.0.0',rulesVersion:'conquest-1',stateSchemaVersion:'1',playerCount:{min:2,max:8},spectatorPolicy:'allowed',clientCapabilities:['capture-map','capture-conquest-v1','private-hands','computer-seats','module-resignation','server-seeded-rng'] },
+  { gameId:'battleship.naval.v1',moduleVersion:'1.0.0',rulesVersion:'naval-1',stateSchemaVersion:'1',playerCount:{min:2,max:2},spectatorPolicy:'allowed',clientCapabilities:['battleship-grid-v1','battleship-quick-fleet-v1','private-fleets','computer-seats','module-resignation'] },
 ] };
 function chessView(revision = 0, matchId = MATCH_ID) {
   const state = analyzeChess(createChess());
@@ -43,6 +45,9 @@ function captureView(revision=0,matchId=MATCH_ID,seatCount=8){
     state:captureGlobeGameModule.projectState(state,viewer),phase:{id:phase.id,eligibleActors:[...phase.eligibleActors],pendingActors:[...phase.pendingActors]},
     availableActions:captureGlobeGameModule.availableActions(state,'seat_1'),outcome:captureGlobeGameModule.getOutcome(state),computerTurn:null,
     controls:{drawOffer:null,rematchOffer:null,rematchMatchId:null,available:['resign']},events:[],reconciliation:{requestedRevision:0,currentRevision:revision,completeEventWindow:true}};
+}
+function battleshipFleet(preset:BattleshipPreset,rowOffset=0):BattleshipPlacement[]{
+  return rulesForPreset(preset).ships.map((ship,index)=>({id:ship.id,row:rowOffset+index,col:0,orientation:'horizontal'}));
 }
 class FakeTransport implements RequestTransport {
   cancelled = 0;
@@ -246,6 +251,78 @@ test('Capture client forwards the additive Shattered Reaches identity when creat
   assert.deepEqual(created,{gameId:'capture-globe.conquest.v1',settings:{mapId:'shattered-reaches-v2'}});assert.equal(client.getSnapshot().stage,'lobby');
 });
 
+test('durable journal restores an exact uncertain command after process death and removes it only after receipt reconciliation',async t=>{
+  const vault=createMemoryVault(),store=createMemoryPendingCommandStore();let revision=0,actionCalls=0;const bodies:unknown[]=[];
+  const transport=new FakeTransport(async request=>{
+    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem'||request.path==='/v1/sessions/resume')return ok(credentials(),201);
+    if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path.startsWith(`/v1/matches/${MATCH_ID}?`))return ok(chessView(revision));
+    if(request.path.endsWith('/actions')){bodies.push(request.body);actionCalls+=1;revision=1;if(actionCalls===1)throw new Error('commit succeeded but ACK was lost');return ok({status:'accepted',commandId:'journal_cmd',revision:1,duplicate:true});}
+    throw new Error(`unexpected ${request.path}`);
+  });
+  const first=new LanMultiplayerClient(()=>transport,vault,()=> 'journal_cmd',60_000,store);t.after(()=>first.changeServer());
+  await first.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'chess.casual.v1','PAIR');await first.openMatch(MATCH_ID);
+  await first.sendAction({type:'move',from:'e2',to:'e4'});assert.equal(first.getSnapshot().pending?.state,'uncertain');first.changeServer();
+  const second=new LanMultiplayerClient(()=>transport,vault,()=> 'must_not_replace',60_000,store);t.after(()=>second.changeServer());
+  await second.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'chess.casual.v1');await second.openMatch(MATCH_ID);
+  assert.deepEqual(second.getSnapshot().pending,{commandId:'journal_cmd',commandType:'game.action',matchId:MATCH_ID,expectedRevision:0,action:{type:'move',from:'e2',to:'e4'},state:'uncertain'});
+  await second.retryPending();assert.equal(second.getSnapshot().pending,null);assert.equal(actionCalls,2);assert.deepEqual(bodies[1],bodies[0]);
+  const third=new LanMultiplayerClient(()=>transport,vault,()=> 'third',60_000,store);t.after(()=>third.changeServer());
+  await third.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'chess.casual.v1');await third.openMatch(MATCH_ID);assert.equal(third.getSnapshot().pending,null);
+});
+
+test('journal write is a hard pre-send boundary and a stale screen can only restore for the same verified identity',async t=>{
+  const vault=createMemoryVault(),memory=createMemoryPendingCommandStore();let release!:()=>void,saveStarted=false,actionCalls=0;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const store:PendingCommandStore={
+    load:scope=>memory.load(scope),
+    async save(scope,entry){saveStarted=true;await gate;await memory.save(scope,entry);},
+    remove:(scope,matchId,commandId)=>memory.remove(scope,matchId,commandId),
+  };
+  const transport=new FakeTransport(async request=>{
+    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem'||request.path==='/v1/sessions/resume')return ok(credentials(),201);
+    if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path.startsWith(`/v1/matches/${MATCH_ID}?`))return ok(chessView(actionCalls?1:0));
+    if(request.path.endsWith('/actions')){actionCalls+=1;return ok({status:'accepted',commandId:'pre_send',revision:1});}
+    throw new Error(`unexpected ${request.path}`);
+  });
+  const old=new LanMultiplayerClient(()=>transport,vault,()=> 'pre_send',60_000,store);t.after(()=>old.changeServer());
+  await old.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'chess.casual.v1','PAIR');await old.openMatch(MATCH_ID);
+  const sending=old.sendAction({type:'move',from:'e2',to:'e4'});await waitFor(()=>saveStarted);old.changeServer();release();await sending;assert.equal(actionCalls,0,'navigation during journal write cannot send');
+  const restored=new LanMultiplayerClient(()=>transport,vault,()=> 'replacement',60_000,store);t.after(()=>restored.changeServer());
+  await restored.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'chess.casual.v1');await restored.openMatch(MATCH_ID);
+  assert.equal(restored.getSnapshot().pending?.commandId,'pre_send');await restored.retryPending();assert.equal(actionCalls,1);assert.equal(restored.getSnapshot().pending,null);
+  const otherIdentityTransport=new FakeTransport(async request=>{
+    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials('44444444-4444-4444-8444-444444444444'),201);
+    if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path.startsWith(`/v1/matches/${MATCH_ID}?`))return ok(chessView());throw new Error(`unexpected ${request.path}`);
+  });
+  const other=new LanMultiplayerClient(()=>otherIdentityTransport,createMemoryVault(),()=> 'other',60_000,store);t.after(()=>other.changeServer());
+  await other.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'chess.casual.v1','PAIR');await other.openMatch(MATCH_ID);assert.equal(other.getSnapshot().pending,null);
+});
+
+test('storage failures send nothing and confirmed cleanup failure locks out new intentions until exact retry',async t=>{
+  let actionCalls=0,removeCalls=0;const bodies:unknown[]=[];const memory=createMemoryPendingCommandStore();
+  const unavailable:PendingCommandStore={async load(){return[];},async save(){throw new Error('secure storage full');},async remove(){}};
+  const transport=new FakeTransport(async request=>{
+    if(request.path==='/v1/server')return ok(identity);if(request.path==='/v1/pairings/redeem')return ok(credentials(),201);
+    if(request.path==='/v1/rooms'&&request.method==='GET')return ok({rooms:[]});if(request.path==='/v1/matches')return ok({matches:[]});
+    if(request.path.startsWith(`/v1/matches/${MATCH_ID}?`))return ok(chessView(actionCalls?1:0));
+    if(request.path.endsWith('/actions')){actionCalls+=1;bodies.push(request.body);return ok({status:'accepted',commandId:'cleanup_cmd',revision:1,duplicate:actionCalls>1});}
+    throw new Error(`unexpected ${request.path}`);
+  });
+  const blocked=new LanMultiplayerClient(()=>transport,createMemoryVault(),()=> 'blocked_cmd',60_000,unavailable);t.after(()=>blocked.changeServer());
+  await blocked.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'chess.casual.v1','PAIR');await blocked.openMatch(MATCH_ID);
+  await blocked.sendAction({type:'move',from:'e2',to:'e4'});assert.equal(actionCalls,0);assert.equal(blocked.getSnapshot().pending,null);assert.match(blocked.getSnapshot().error??'',/Private recovery storage/);
+
+  const cleanupStore:PendingCommandStore={load:scope=>memory.load(scope),save:(scope,entry)=>memory.save(scope,entry),async remove(scope,matchId,commandId){removeCalls+=1;if(removeCalls===1)throw new Error('cleanup unavailable');await memory.remove(scope,matchId,commandId);}};
+  const client=new LanMultiplayerClient(()=>transport,createMemoryVault(),()=> 'cleanup_cmd',60_000,cleanupStore);t.after(()=>client.changeServer());
+  await client.connect({host:'127.0.0.1',port:8443,certificatePin:PIN},'chess.casual.v1','PAIR');await client.openMatch(MATCH_ID);
+  await client.sendAction({type:'move',from:'e2',to:'e4'});assert.equal(client.getSnapshot().pending?.state,'uncertain');assert.match(client.getSnapshot().error??'',/cleanup failed/);
+  await client.sendAction({type:'move',from:'d2',to:'d4'});assert.equal(actionCalls,1,'a different intention is blocked while cleanup is uncertain');
+  await client.retryPending();assert.equal(actionCalls,2);assert.deepEqual(bodies[1],bodies[0]);assert.equal(client.getSnapshot().pending,null);
+});
+
 let services:Services;
 before(async()=>{services=await createServices();});
 beforeEach(async()=>{await resetDatabase(services.pool);});
@@ -376,6 +453,86 @@ test('two app clients use real loopback TLS and disposable PostgreSQL for rooms,
   }finally{hostClient?.changeServer();guestClient?.changeServer();await server.close();}
 });
 
+test('two real TLS clients play private PostgreSQL Battleship setup for both presets and Quick Fleet to completion', {timeout:45_000}, async()=>{
+  const tls=await tlsMaterial(),registry=createProductionRegistry();
+  const lobby=new LobbyService(services.pool,services.identities,registry,services.identities.hasher);
+  const coordinator=new MatchCoordinator(services.pool,services.identities,registry,services.identities.hasher);
+  const server=new LoopbackTlsTransport({tls,allowedOrigin:'http://127.0.0.1:18081',serverName:'Battleship integration server',identities:services.identities,lobby,coordinator,limits:{rateLimitPerMinute:10_000}});
+  const listener=await server.listen();let hostClient:LanMultiplayerClient|undefined,guestClient:LanMultiplayerClient|undefined;
+  try{
+    const leaf=new X509Certificate(tls.cert),pin=`sha256/${createHash('sha256').update(leaf.publicKey.export({type:'spki',format:'der'})).digest('base64')}`;
+    const connection:ServerConnection={host:'127.0.0.1',port:listener.port,certificatePin:pin};
+    const hostPairing=await services.identities.issuePairingCode('Battleship app host');
+    const guestPairing=await services.identities.issuePairingCode('Battleship app guest');
+    const hostTransport=new HttpsClientTransport(listener.origin,tls.cert),guestTransport=new HttpsClientTransport(listener.origin,tls.cert);
+    let hostCommand=0,guestCommand=0;
+    const host=new LanMultiplayerClient(()=>hostTransport,createMemoryVault(),()=>`battleship_host_${++hostCommand}`,10);hostClient=host;
+    const guest=new LanMultiplayerClient(()=>guestTransport,createMemoryVault(),()=>`battleship_guest_${++guestCommand}`,10);guestClient=guest;
+    await Promise.all([
+      host.connect(connection,'battleship.naval.v1',hostPairing.pairingCode,'Battleship host client'),
+      guest.connect(connection,'battleship.naval.v1',guestPairing.pairingCode,'Battleship guest client'),
+    ]);
+    for(const preset of ['classic','quick-fleet'] as const){
+      await host.createRoom({preset,rulesVersion:'naval-1'});await guest.joinRoom(host.getSnapshot().roomCode!);
+      await Promise.all([host.claimSeat(0),guest.claimSeat(1)]);await Promise.all([host.setReady(true),guest.setReady(true)]);
+      await host.startMatch();await waitFor(()=>guest.getSnapshot().stage==='match');
+      const hostFleet=battleshipFleet(preset,0),guestFleet=battleshipFleet(preset,preset==='classic'?5:4);
+      if(preset==='classic')hostTransport.dropNextActionAck=true;
+      await host.sendAction({type:'place_fleet',ships:hostFleet as unknown as import('@little-game-hub/game-core').JsonValue});
+      if(preset==='classic'){
+        assert.equal(host.getSnapshot().pending?.state,'uncertain');
+        await host.retryPending();
+        assert.equal(host.getSnapshot().pending,null);
+        assert.deepEqual(hostTransport.actionBodies.at(-1),hostTransport.actionBodies.at(-2),'setup retry retains exact private payload and command ID');
+      }
+      await waitFor(()=>guest.getSnapshot().match?.revision===1);await guest.sendAction({type:'place_fleet',ships:guestFleet as unknown as import('@little-game-hub/game-core').JsonValue});await host.reconcile();
+      for(const [client,expected] of [[host,hostFleet],[guest,guestFleet]] as const){
+        const state=client.getSnapshot().match!.state as {ownFleet:BattleshipPlacement[]|null;players:Array<Record<string,unknown>>;phase:string};
+        assert.deepEqual(state.ownFleet,expected);assert.equal(state.phase,'combat');
+        assert.equal(state.players.some(player=>'fleet' in player||'ownFleet' in player),false,'opponent geometry has no projection field');
+      }
+      if(preset==='classic'){
+        await guest.sendLifecycle({type:'resign'});await host.reconcile();
+        assert.equal(host.getSnapshot().match?.lifecycle,'completed');
+      }else{
+        const state=host.getSnapshot().match!.state as {turnActorId:string};
+        const hostActor=(host.getSnapshot().match!.viewer as {kind:'actor';actorId:string}).actorId;
+        const guestActor=(guest.getSnapshot().match!.viewer as {kind:'actor';actorId:string}).actorId;
+        const winnerActor=state.turnActorId;
+        const clients:Record<string,LanMultiplayerClient>={[hostActor]:host,[guestActor]:guest};
+        const targetFleet=winnerActor===hostActor?guestFleet:hostFleet;
+        const winnerFleet=winnerActor===hostActor?hostFleet:guestFleet;
+        const rules=rulesForPreset(preset);
+        const hits=targetFleet.flatMap(placement=>{
+          const length=rules.ships.find(ship=>ship.id===placement.id)!.length;
+          return Array.from({length},(_,offset)=>({row:placement.row,col:placement.col+offset}));
+        });
+        const winnerOccupied=new Set(winnerFleet.flatMap(placement=>{
+          const length=rules.ships.find(ship=>ship.id===placement.id)!.length;
+          return Array.from({length},(_,offset)=>`${placement.row}:${placement.col+offset}`);
+        }));
+        const misses=Array.from({length:rules.boardSize*rules.boardSize},(_,index)=>({row:Math.floor(index/rules.boardSize),col:index%rules.boardSize}))
+          .filter(cell=>!winnerOccupied.has(`${cell.row}:${cell.col}`));
+        let turns=0;
+        while(host.getSnapshot().match?.lifecycle==='active'&&turns<40){
+          const current=(host.getSnapshot().match!.state as {turnActorId:string}).turnActorId;
+          const cell=current===winnerActor?hits.shift():misses.shift();assert.ok(cell);
+          await clients[current]!.sendAction({type:'fire',row:cell.row,col:cell.col});
+          await Promise.all([host.reconcile(),guest.reconcile()]);turns+=1;
+        }
+        assert.equal(host.getSnapshot().match?.lifecycle,'completed');assert.equal(guest.getSnapshot().match?.lifecycle,'completed');
+        assert.equal(hits.length,0);assert.equal((host.getSnapshot().match!.state as {outcome:{winnerId:string}}).outcome.winnerId,winnerActor);
+      }
+      const matchId=host.getSnapshot().match!.matchId;
+      const persisted=await services.pool.query<{preset:string;receipts:string}>(
+        `SELECT r.settings->>'preset' AS preset,(SELECT count(*) FROM command_receipts WHERE match_id=$1)::text AS receipts
+           FROM matches m JOIN rooms r ON r.id=m.room_id WHERE m.id=$1`,[matchId]);
+      assert.equal(persisted.rows[0]!.preset,preset);assert(Number(persisted.rows[0]!.receipts)>=3);
+      host.leaveScreen();guest.leaveScreen();
+    }
+  }finally{hostClient?.changeServer();guestClient?.changeServer();await server.close();}
+});
+
 test('exact-loopback TLS client starts every two-to-eight-seat Capture mix and safely retries bounded bot work', {timeout:60_000},async()=>{
   const tls=await tlsMaterial(),registry=createProductionRegistry();
   const lobby=new LobbyService(services.pool,services.identities,registry,services.identities.hasher);
@@ -425,6 +582,84 @@ test('exact-loopback TLS client starts every two-to-eight-seat Capture mix and s
   }finally{client?.changeServer();await server.close();}
 });
 
+test('Battleship client paginates beyond 100 newer records and resumes an older active match and unfinished lobby', {timeout:30_000}, async()=>{
+  const tls=await tlsMaterial(),registry=createProductionRegistry();
+  const lobby=new LobbyService(services.pool,services.identities,registry,services.identities.hasher);
+  const coordinator=new MatchCoordinator(services.pool,services.identities,registry,services.identities.hasher);
+  const server=new LoopbackTlsTransport({tls,allowedOrigin:'http://127.0.0.1:18081',serverName:'Battleship deep history',identities:services.identities,lobby,coordinator,limits:{rateLimitPerMinute:10_000}});
+  const listener=await server.listen();let client:LanMultiplayerClient|undefined;
+  try{
+    const leaf=new X509Certificate(tls.cert),pin=`sha256/${createHash('sha256').update(leaf.publicKey.export({type:'spki',format:'der'})).digest('base64')}`;
+    const pairing=await services.identities.issuePairingCode('Battleship history host');
+    const transport=new HttpsClientTransport(listener.origin,tls.cert);
+    let command=0;const host=new LanMultiplayerClient(()=>transport,createMemoryVault(),()=>`history_${++command}`,60_000);client=host;
+    await host.connect({host:'127.0.0.1',port:listener.port,certificatePin:pin},'battleship.naval.v1',pairing.pairingCode,'History host');
+    const guest=await pair(services,'Battleship history guest');
+
+    await host.createRoom({preset:'quick-fleet',rulesVersion:'naval-1'});
+    const activeRoomId=host.getSnapshot().room!.id,activeCode=host.getSnapshot().roomCode!;
+    await lobby.joinRoom(guest.sessionToken,activeCode);
+    await host.claimSeat(0);await lobby.claimSeat(guest.sessionToken,activeRoomId,1);
+    await host.setReady(true);await lobby.setReady(guest.sessionToken,activeRoomId,true);
+    await host.reconcile();await host.startMatch();
+    const activeMatchId=host.getSnapshot().match!.matchId;
+    host.leaveScreen();
+
+    await host.createRoom({preset:'classic',rulesVersion:'naval-1'});
+    const unfinishedRoomId=host.getSnapshot().room!.id;
+    host.leaveScreen();
+    const hostPlayerId=host.getSnapshot().identity!.playerId;
+    await services.pool.query("UPDATE rooms SET created_at='2025-01-01T00:00:00.000001Z' WHERE id=$1",[activeRoomId]);
+    await services.pool.query("UPDATE matches SET created_at='2025-01-01T00:00:00.000001Z' WHERE id=$1",[activeMatchId]);
+    await services.pool.query("UPDATE rooms SET created_at='2025-01-01T00:00:00.000002Z' WHERE id=$1",[unfinishedRoomId]);
+    await services.pool.query(`
+      WITH new_rooms AS (
+        INSERT INTO rooms (id, code_hash, code_expires_at, game_id, settings, status, host_player_id, min_seats, max_seats, max_members, created_at)
+        SELECT gen_random_uuid(), md5(n::text)||md5((n+5000)::text), clock_timestamp()+n*interval '1 microsecond',
+          r.game_id, r.settings, 'started', r.host_player_id, r.min_seats, r.max_seats, r.max_members,
+          '2026-11-08T00:00:00Z'::timestamptz+n*interval '1 microsecond'
+        FROM rooms r CROSS JOIN generate_series(1,102) n WHERE r.id=$1 RETURNING id
+      ), new_matches AS (
+        INSERT INTO matches (id, room_id, game_id, module_version, rules_version, state_schema_version, canonical_state, revision, lifecycle, outcome, created_at)
+        SELECT gen_random_uuid(), r.id, m.game_id, m.module_version, m.rules_version, m.state_schema_version, m.canonical_state,
+          m.revision, 'completed', '{"status":"completed","result":"draw","winners":[],"losers":[],"eliminatedActors":[]}'::jsonb,
+          '2026-11-08T00:00:00Z'::timestamptz+row_number() OVER ()*interval '1 microsecond'
+        FROM new_rooms r CROSS JOIN matches m WHERE m.id=$2 RETURNING id,room_id
+      ), new_members AS (
+        INSERT INTO room_members (room_id, player_id, role) SELECT id,$3,'host' FROM new_rooms
+      )
+      INSERT INTO match_seats (match_id, seat_index, actor_id, player_id)
+        SELECT id,0,'seat_1',$3 FROM new_matches`,[activeRoomId,activeMatchId,hostPlayerId]);
+
+    await host.refreshMatches();
+    assert.equal(host.getSnapshot().matches.length,100);
+    assert.equal(host.getSnapshot().rooms.length,100);
+    assert(host.getSnapshot().matchesNextCursor);assert(host.getSnapshot().roomsNextCursor);
+    assert.equal(host.getSnapshot().matches.some(match=>match.matchId===activeMatchId),false);
+    assert.equal(host.getSnapshot().rooms.some(room=>room.roomId===unfinishedRoomId||room.roomId===activeRoomId),false);
+    await host.loadMoreMatches();await host.loadMoreRooms();
+    assert.equal(host.getSnapshot().matches.length,103);
+    assert.equal(host.getSnapshot().rooms.length,104);
+    assert.equal(new Set(host.getSnapshot().matches.map(match=>match.matchId)).size,103);
+    assert.equal(new Set(host.getSnapshot().rooms.map(room=>room.roomId)).size,104);
+    assert(host.getSnapshot().matches.some(match=>match.matchId===activeMatchId&&match.lifecycle==='active'&&match.gameId==='battleship.naval.v1'));
+    assert(host.getSnapshot().rooms.some(room=>room.roomId===unfinishedRoomId&&room.status==='lobby'&&room.gameId==='battleship.naval.v1'));
+
+    await host.openMatch(activeMatchId);
+    assert.equal(host.getSnapshot().stage,'match');assert.equal(host.getSnapshot().match?.matchId,activeMatchId);
+    assert.equal(host.getSnapshot().match?.lifecycle,'active');
+    host.leaveScreen();
+    await host.openRoom(unfinishedRoomId);
+    assert.equal(host.getSnapshot().stage,'lobby');assert.equal(host.getSnapshot().room?.id,unfinishedRoomId);
+    assert.equal(host.getSnapshot().room?.status,'lobby');assert.equal(host.getSnapshot().room?.matchId,undefined);
+    const memberships=await services.pool.query<{room_id:string;members:string}>(
+      `SELECT room_id,count(*)::text AS members FROM room_members WHERE player_id=$1 AND room_id=ANY($2::uuid[]) GROUP BY room_id ORDER BY room_id`,
+      [hostPlayerId,[activeRoomId,unfinishedRoomId]],
+    );
+    assert.equal(memberships.rows.length,2);assert(memberships.rows.every(row=>row.members==='1'));
+  }finally{client?.changeServer();await server.close();}
+});
+
 test('restarted clients discover unfinished lobbies and all board games reconcile terminal draw and resignation phases', {timeout:45_000}, async()=>{
   const tls=await tlsMaterial(),registry=createProductionRegistry();
   const lobby=new LobbyService(services.pool,services.identities,registry,services.identities.hasher);
@@ -439,8 +674,8 @@ test('restarted clients discover unfinished lobbies and all board games reconcil
     host=makeHost();guest=new LanMultiplayerClient(()=>guestTransport,createMemoryVault(),()=>`resume_guest_${++guestCommand}`,60_000);
     const hostCode=await services.identities.issuePairingCode('Resume host'),guestCode=await services.identities.issuePairingCode('Resume guest');
     await host.connect(connection,'chess.casual.v1',hostCode.pairingCode);await guest.connect(connection,'chess.casual.v1',guestCode.pairingCode);
-    for(const gameId of ['chess.casual.v1','checkers.american.v1','capture-globe.conquest.v1'] as const){
-      await host.selectGame(gameId);await guest.selectGame(gameId);await host.createRoom();
+    for(const gameId of ['chess.casual.v1','checkers.american.v1','capture-globe.conquest.v1','battleship.naval.v1'] as const){
+      await host.selectGame(gameId);await guest.selectGame(gameId);await host.createRoom(gameId==='battleship.naval.v1'?{preset:'classic',rulesVersion:'naval-1'}:undefined);
       const roomId=host.getSnapshot().room!.id,roomCode=host.getSnapshot().roomCode!,expectedServerId=host.getSnapshot().server!.serverId;
       host.changeServer();host=makeHost();assert.equal(host.getSnapshot().stage,'setup');
       await host.connect(connection,gameId,undefined,'Resume host',expectedServerId);

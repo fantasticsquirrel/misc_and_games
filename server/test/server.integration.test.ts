@@ -121,7 +121,7 @@ test('rooms enforce admission, seats, readiness, host start, and module bounds',
   assert.equal(room.status, 'started');
   assert.equal(room.matchId, started.matchId);
   assert.deepEqual(createProductionRegistry().manifests().map(item => item.gameId).sort(), [
-    'capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1',
+    'battleship.naval.v1', 'capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1',
   ]);
 });
 

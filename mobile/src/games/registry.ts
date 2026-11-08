@@ -14,6 +14,8 @@ import { kaleidriftSessionCodec } from './kaleidrift/session';
 import { chessSessionCodec } from './chess/session';
 import { checkersSessionCodec } from './checkers/session';
 import { captureGlobeSessionCodec } from './capture-globe/session';
+import BattleshipScreen, { PreviewBattleship } from './battleship/Screen';
+import { battleshipSessionCodec } from './battleship/session';
 
 export const gameModules: readonly GameModule[] = [
   { id: '2048', session: codec2048, title: '2048', accent: '#f6e3cb', Screen: Game2048, Preview: Preview2048 },
@@ -23,4 +25,5 @@ export const gameModules: readonly GameModule[] = [
   { id: 'chess', session: chessSessionCodec, title: 'Chess', accent: '#e9eedf', description: 'Computer · 5 levels · 2 players', showBest: false, Screen: ChessScreen, Preview: PreviewChess },
   { id: 'checkers', session: checkersSessionCodec, title: 'Checkers', accent: '#f4ded1', description: 'Computer · 5 levels · 2 players', showBest: false, Screen: CheckersScreen, Preview: PreviewCheckers },
   { id: 'capture-globe', session: captureGlobeSessionCodec, title: 'Capture the Globe', accent: '#e8dfc7', description: '2–8 players · Earth + Shattered · 5 AI levels', showBest: false, Screen: CaptureGlobeScreen, Preview: PreviewCaptureGlobe },
+  { id: 'battleship', session: battleshipSessionCodec, title: 'Battleship', accent: '#dbe8e8', description: 'Classic + Quick Fleet · computer or 2 players', showBest: false, Screen: BattleshipScreen, Preview: PreviewBattleship },
 ];

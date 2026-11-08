@@ -1,4 +1,5 @@
 import { APP_PROTOCOL_VERSION, LanMultiplayerClient, SUPPORTED_GAMES, createMemoryVault, type ClientSnapshot, type CredentialVault, type MatchView, type RequestTransport, type RoomView, type SupportedGameId, type TransportResponse } from '@little-game-hub/multiplayer-client';
+import { battleshipGameModule, createBattleshipGame } from '@little-game-hub/game-battleship';
 import { createCaptureGame, captureGlobeGameModule } from '@little-game-hub/game-capture-globe';
 import { analyzeChess, createChess } from '../games/chess/engine';
 
@@ -26,6 +27,10 @@ function spectator(gameId: SupportedGameId = 'chess.casual.v1', revision = 0): M
   if (gameId === 'capture-globe.conquest.v1') {
     const state = createCaptureGame({ mapId: 'globe', seed: 42 }, ['seat_1', 'seat_2'], { random: { integer: () => 0 } });
     return { ...common, state: captureGlobeGameModule.projectState(state, { kind: 'spectator' }) as unknown as MatchView['state'], phase: captureGlobeGameModule.getPhase(state), computerTurn: { actorId: 'seat_1', level: 3 } };
+  }
+  if (gameId === 'battleship.naval.v1') {
+    const state = createBattleshipGame({ preset: 'quick-fleet', rulesVersion: 'naval-1' }, ['seat_1', 'seat_2'], { random: { integer: () => 0 } });
+    return { ...common, state: battleshipGameModule.projectState(state, { kind: 'spectator' }) as unknown as MatchView['state'], phase: battleshipGameModule.getPhase(state), computerTurn: null, outcome: battleshipGameModule.getOutcome(state) as unknown as MatchView['outcome'] };
   }
   if (gameId === 'checkers.american.v1') return { ...common,
     state: { board: Array(64).fill(null), turnActorId: 'seat_1', forcedFrom: null, status: 'playing', completedTurns: 0, noProgressTurns: 0, lastTurn: [] },
@@ -59,7 +64,7 @@ function mutations(h: ReturnType<typeof harness>) { return h.request.mock.calls.
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => { clients.splice(0).forEach(client => client.changeServer()); jest.useRealTimers(); });
 
-test.each<SupportedGameId>(['chess.casual.v1', 'checkers.american.v1', 'capture-globe.conquest.v1'])('watching %s sends explicit mode and a full started room opens a read-only match', async gameId => {
+test.each<SupportedGameId>(['chess.casual.v1', 'checkers.american.v1', 'capture-globe.conquest.v1', 'battleship.naval.v1'])('watching %s sends explicit mode and a full started room opens a read-only match', async gameId => {
   const h = harness(gameId); await watchStarted(h);
   expect(h.request.mock.calls.find(([input]) => input.path === '/v1/rooms/join')?.[0]).toMatchObject({ method: 'POST', body: { roomCode: 'ABCDEFGHJK', mode: 'viewer' } });
   expect(h.client.getSnapshot()).toMatchObject({ stage: 'match', match: { viewer: { kind: 'spectator' } }, room: { members: expect.arrayContaining([expect.objectContaining({ playerId: PLAYER, role: 'viewer' })]) }, pending: null });
@@ -128,6 +133,15 @@ test.each([
 test('Capture spectator private cards are rejected even if the card itself is valid', async () => {
   const h = harness('capture-globe.conquest.v1'); h.state.match = { ...h.state.match, state: { ...(h.state.match.state as object), hand: [{ id: 0, territoryId: 'northreach-1', symbol: 'chevron' }] } };
   await expect(watchStarted(h)).rejects.toMatchObject({ code: 'invalid-match-response' });
+});
+
+test('Battleship spectator projection rejects a private fleet and mismatched viewer identity', async () => {
+  const h = harness('battleship.naval.v1');
+  h.state.match = { ...h.state.match, state: { ...(h.state.match.state as object), ownFleet: [{ id: 'battleship', row: 0, col: 0, orientation: 'horizontal' }] } };
+  await expect(watchStarted(h)).rejects.toMatchObject({ code: 'invalid-match-response' });
+  const h2 = harness('battleship.naval.v1'), publicMatch = spectator('battleship.naval.v1');
+  h2.state.match = { ...publicMatch, state: { ...(publicMatch.state as object), viewerActorId: 'seat_1' } };
+  await expect(watchStarted(h2)).rejects.toMatchObject({ code: 'invalid-match-response' });
 });
 
 test('spectator public offers remain readable without sending lifecycle commands', async () => {

@@ -15,7 +15,7 @@ test('board-game journeys are wired into the existing CI browser runner',()=>{
   assert.match(runner,/require\('\.\/capture-globe-smoke\.cjs'\)/);
   assert.match(runner,/await captureGlobeSmoke\(page,viewport,output\)/);
   const sessions=text('qa/sessions-smoke.cjs');
-  for(const id of ['2048','snake','breakout','kaleidrift','chess','checkers','capture-globe']) assert.ok(sessions.includes(`'${id}'`));
+  for(const id of ['2048','snake','breakout','kaleidrift','chess','checkers','capture-globe','battleship']) assert.ok(sessions.includes(`'${id}'`));
   for(const lifecycle of ['All games','mounted reload','page close/new page','browser visibility']) assert.ok(sessions.includes(`'${lifecycle}'`));
   assert.match(sessions,/context\.close\(\)/);
 });

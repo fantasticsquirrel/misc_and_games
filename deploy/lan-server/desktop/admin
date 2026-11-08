@@ -389,7 +389,7 @@ def _stopped_status(result):
     if result.returncode != 1 or result.stderr:
         return False
     pattern = (r'Release: ' + RELEASE + r'\nWire protocol: 3 \(app and server must match\)\n'
-               r'Supported games: capture-globe\.conquest\.v1, checkers\.american\.v1, chess\.casual\.v1\n'
+               r'Supported games: battleship\.naval\.v1, capture-globe\.conquest\.v1, checkers\.american\.v1, chess\.casual\.v1\n'
                r'Database service: (active|inactive)\nApplication service: (active|inactive)\n'
                r'HTTPS readiness: (yes|no)\nAddress: [0-9.]+\nPort: [0-9]+\n'
                r'Certificate PIN: sha256/[A-Za-z0-9+/]{43}=\n')

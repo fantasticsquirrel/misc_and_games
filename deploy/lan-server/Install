@@ -137,8 +137,8 @@ validate_bundle() {
     || die 'bundle release metadata is invalid'
   jq -e '.==["001_phase_b.sql","002_match_lifecycle.sql","003_operations_readiness.sql","004_capture_globe.sql","005_multiplayer_consent.sql","006_viewer_membership.sql","007_pairing_requests.sql"]' \
     "$PAYLOAD_DIR/runtime/schema-migrations.json" >/dev/null || die 'bundle migration ledger is not the reviewed production ledger'
-  jq -e 'type=="array" and .==["capture-globe.conquest.v1","checkers.american.v1","chess.casual.v1"]' \
-    "$PAYLOAD_DIR/runtime/runtime-games.json" >/dev/null || die 'bundle production game registry is not the reviewed Capture/Checkers/Chess set'
+  jq -e 'type=="array" and .==["battleship.naval.v1","capture-globe.conquest.v1","checkers.american.v1","chess.casual.v1"]' \
+    "$PAYLOAD_DIR/runtime/runtime-games.json" >/dev/null || die 'bundle production game registry is not the reviewed Battleship/Capture/Checkers/Chess set'
   jq -e '.=={"protocolVersion":3}' "$PAYLOAD_DIR/runtime/runtime-protocol.json" >/dev/null \
     || die 'bundle wire protocol is not the reviewed paired app/server version'
   jq -e --slurpfile games "$PAYLOAD_DIR/runtime/runtime-games.json" \

@@ -44,7 +44,7 @@ class DebPackageTests(unittest.TestCase):
             'releaseId': '0.1.14-0123456789abcdef',
             'sourceRevision': 'a' * 40, 'sourceTreeState': 'clean',
             'sourceDateEpoch': 1792800000, 'protocolVersion': 3,
-            'supportedGames': ['capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1'],
+            'supportedGames': ['battleship.naval.v1', 'capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1'],
             'schemaMigrations': ['001_phase_b.sql', '002_match_lifecycle.sql', '003_operations_readiness.sql', '004_capture_globe.sql', '005_multiplayer_consent.sql', '006_viewer_membership.sql', '007_pairing_requests.sql'],
             'bundledNodeVersion': '22.23.4',
         }

@@ -33,7 +33,7 @@ class StatusContractTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
         (self.directory / 'runtime-protocol.json').write_text('{"protocolVersion":3}')
-        (self.directory / 'runtime-games.json').write_text(json.dumps(['capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1']))
+        (self.directory / 'runtime-games.json').write_text(json.dumps(['battleship.naval.v1', 'capture-globe.conquest.v1', 'checkers.american.v1', 'chess.casual.v1']))
         self.port = socket.socket()
         self.port.bind(('127.0.0.1', 0))  # Bound but not listening: reserve a refused local endpoint.
         self.addCleanup(self.port.close)

@@ -371,8 +371,12 @@ class CurrentRepairRefusal(RepairTransactionFixture, unittest.TestCase):
                       '003_operations_readiness.sql', '004_capture_globe.sql',
                       '005_multiplayer_consent.sql', '006_viewer_membership.sql',
                       '007_pairing_requests.sql']
+        games = ['battleship.naval.v1', 'capture-globe.conquest.v1',
+                 'checkers.american.v1', 'chess.casual.v1']
         release['schemaMigrations'] = migrations
+        release['supportedGames'] = games
         (runtime/'schema-migrations.json').write_text(json.dumps(migrations))
+        (runtime/'runtime-games.json').write_text(json.dumps(games))
         shutil.copy2(SOURCE.parents[2]/'server/migrations/007_pairing_requests.sql',
                      runtime/'server/migrations/007_pairing_requests.sql')
         # The harness never executes these incoming administrative entry points.

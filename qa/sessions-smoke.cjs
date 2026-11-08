@@ -4,7 +4,7 @@ const path=require('node:path');
 const {clickCaptureControl,dismissCaptureTurnNotice}=require('./capture-control-helpers.cjs');
 const KEY='little-game-hub:v1';
 const territorySelector='[role="button"][data-testid^="territory-"]';
-const variants=[['2048','2048','default'],...['Classic','Power Run','Survival','Rival'].map(mode=>['snake','Snake',mode]),...['Classic','Arcade'].map(mode=>['breakout','Breakout',mode]),['kaleidrift','Polygon Panic','Arcade'],['kaleidrift','Polygon Panic','Campaign'],['chess','Chess','Two players'],['checkers','Checkers','Two players'],['capture-globe','Capture the Globe','Same device']];
+const variants=[['2048','2048','default'],...['Classic','Power Run','Survival','Rival'].map(mode=>['snake','Snake',mode]),...['Classic','Arcade'].map(mode=>['breakout','Breakout',mode]),['kaleidrift','Polygon Panic','Arcade'],['kaleidrift','Polygon Panic','Campaign'],['chess','Chess','Two players'],['checkers','Checkers','Two players'],['capture-globe','Capture the Globe','Same device'],['battleship','Battleship','Quick Fleet']];
 
 // Real-clock isolated contexts: earlier mode QA installs a fake context clock.
 module.exports=async function sessionsSmoke(parent,viewport,output){
@@ -27,6 +27,7 @@ module.exports=async function sessionsSmoke(parent,viewport,output){
    const ui=async()=>{
     if(id==='chess'||id==='checkers')return page.locator(`[data-testid^="${id}-square-"]`).evaluateAll(nodes=>nodes.map(n=>[n.dataset.testid,n.getAttribute('aria-label')]));
     if(id==='capture-globe')return page.locator(territorySelector).evaluateAll(nodes=>nodes.map(n=>[n.dataset.testid,n.getAttribute('aria-label')]));
+    if(id==='battleship')return page.getByTestId('battleship-privacy-cover').innerText();
     if(id==='2048')return page.locator('[data-testid^="tile-"]').evaluateAll(nodes=>nodes.map(n=>[n.dataset.testid,n.getAttribute('aria-label')]));
     return page.getByTestId(id==='kaleidrift'?'polygon-panic-glassfield':`${id}-board`).getAttribute('aria-label');
    };
@@ -62,6 +63,14 @@ module.exports=async function sessionsSmoke(parent,viewport,output){
     assert(await confirm.isEnabled(),'Capture selection opens a confirmable deployment');
     assert.deepEqual(await session(),beforeSelection,'Capture territory selection is UI-only');
     await confirm.click();await page.waitForFunction(({key,id})=>JSON.parse(localStorage.getItem(key))?.sessions?.[id]?.state?.state?.reinforcements===0,{key:KEY,id});
+   }else if(id==='battleship'){
+    await button('New game').click();await button('Play locally').click();
+    await page.getByRole('radio',{name:'Quick Fleet · 7×7 · three ships',exact:true}).click();
+    await button('Start new match').click();await button('Randomize fleet').click();
+    await page.waitForFunction(({key,id})=>JSON.parse(localStorage.getItem(key))?.sessions?.[id]?.state?.drafts?.[0]?.length===3,{key:KEY,id});
+    await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'));});
+    await page.getByTestId('battleship-privacy-cover').waitFor();
+    await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'));});
    }else{
     const [from,to]=id==='chess'?['d2','d3']:['c3','d4'];
     await page.getByTestId(`${id}-square-${from}`).click();await page.getByTestId(`${id}-square-${to}`).click();await button('Flip board').click();
@@ -91,6 +100,6 @@ module.exports=async function sessionsSmoke(parent,viewport,output){
   }finally{await context.close();}
  }
  assert.equal(results.length,variants.length*4);
- assert.equal(new Set(results.map(r=>r.game)).size,7);
+ assert.equal(new Set(results.map(r=>r.game)).size,8);
  return results;
 };
