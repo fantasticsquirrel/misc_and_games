@@ -24,6 +24,7 @@ import { FleetSetup } from './FleetSetup';
 import { PreviewBattleship } from './PreviewBattleship';
 import { battleshipSessionCodec, type BattleshipSavedGame, type BattleshipSeatOption } from './session';
 import { LocalNetworkScreen } from '../../multiplayer/LocalNetworkScreen';
+import { useGameHeaderActions } from '../../components/GameHeaderActions';
 
 type Dialog = 'new' | 'new-local' | 'help' | null;
 interface LocalSession extends BattleshipSavedGame { readonly dialog: Dialog }
@@ -331,6 +332,25 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
     />}
   </BoardGameDialog> : null;
 
+  const gameHeader = useGameHeaderActions([
+    {
+      id: 'battleship-new', label: 'New game', compactLabel: 'New', order: 10,
+      onPress: openNew,
+    },
+    {
+      id: 'battleship-help', label: 'How to play', compactLabel: 'Help', order: 20,
+      onPress: () => {
+        if (current.current === session && !session.dialog && !session.handoff) update({ ...session, dialog: 'help' }, false);
+      },
+    },
+    ...(computerPaused ? [{
+      id: 'battleship-resume', label: 'Resume computer', compactLabel: 'Resume', order: 25,
+      onPress: () => {
+        if (current.current === session && session.held && !session.handoff && !session.dialog) update({ ...session, held: false });
+      },
+    }] : []),
+  ], !remote && !session.handoff && !recoveryRequired);
+
   if (remote && multiplayer) return <LocalNetworkScreen initialIntent={networkIntent} client={multiplayer}
     gameId="battleship.naval.v1" closeLabel="Back to play options" onClose={fromMatch => {
       setRemote(false);
@@ -361,8 +381,8 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
     }} />
   </View>;
 
-  return <View testID="battleship-screen" style={[styles.screen, Platform.OS === 'web' && styles.webScroll]}>
-    <View style={styles.toolbar}>
+  return <View testID="battleship-screen" style={styles.screen}>
+    {!gameHeader.inAppHeader && <View style={styles.toolbar}>
       <View style={styles.toolbarButton}><Button label="New game" secondary onPress={openNew} /></View>
       <View style={styles.toolbarButton}><Button label="How to play" secondary onPress={() => {
         if (current.current === session && !session.dialog && !session.handoff) update({ ...session, dialog: 'help' }, false);
@@ -370,7 +390,7 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
       {computerPaused && <View style={styles.toolbarButton}><Button label="Resume computer" onPress={() => {
         if (current.current === session && session.held && !session.handoff && !session.dialog) update({ ...session, held: false });
       }} /></View>}
-    </View>
+    </View>}
     {!viewerReady && session.state.phase === 'setup'
       ? <FleetSetup
           playerNumber={session.viewerIndex + 1}
@@ -389,7 +409,6 @@ export { PreviewBattleship };
 
 const styles = StyleSheet.create({
   screen: { flex: 1, minHeight: 0, gap: 7, backgroundColor: '#e6eff1' },
-  webScroll: { overflow: 'scroll' },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   toolbarButton: { flexGrow: 1, minWidth: 110 },
   cover: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24, backgroundColor: '#dbe8e8' },

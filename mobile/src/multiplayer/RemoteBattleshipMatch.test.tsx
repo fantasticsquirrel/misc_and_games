@@ -50,8 +50,19 @@ test('remote setup keeps a private draft local until explicit Ready sends one fl
   expect(view.getByTestId('remote-battleship-privacy-cover')).toBeTruthy();
   expect(view.queryByTestId('battleship-board-setup')).toBeNull();
   reveal(view);
+  fireEvent.press(view.getByTestId('battleship-cell-B2'));
+  expect(network.sendAction).not.toHaveBeenCalled();
+  expect(view.UNSAFE_getByType(FleetSetup).props.draft).toHaveLength(0);
+  fireEvent.press(view.getByRole('button', { name: 'Confirm battleship' }));
+  expect(network.sendAction).not.toHaveBeenCalled();
+  expect(view.UNSAFE_getByType(FleetSetup).props.draft).toEqual([{ id: 'battleship', row: 1, col: 1, orientation: 'horizontal' }]);
   fireEvent.press(view.getByRole('button', { name: 'Randomize fleet' }));
   expect(network.sendAction).not.toHaveBeenCalled();
+  fireEvent.press(view.getByTestId('battleship-cell-G7'));
+  expect(view.getByRole('button', { name: 'Ready Player 1' })).toBeDisabled();
+  fireEvent.press(view.getByRole('button', { name: 'Ready Player 1' }));
+  expect(network.sendAction).not.toHaveBeenCalled();
+  fireEvent.press(view.getByRole('button', { name: 'Discard cruiser edits' }));
   fireEvent.press(view.getByRole('button', { name: 'Ready Player 1' }));
   await act(async () => undefined);
   expect(network.sendAction).toHaveBeenCalledTimes(1);
@@ -143,10 +154,18 @@ test('remote target selection sends nothing until Confirm and spectator view has
   expect(network.sendAction).toHaveBeenCalledWith({ type: 'fire', row: 0, col: 0 });
   actor.unmount();
   const watching = render(<RemoteBattleshipMatch match={match(true, true)} pending={null} connectivity="connected" client={network} onLeave={jest.fn()} viewerMembership />);
-  expect(watching.queryByRole('button', { name: 'My fleet' })).toBeNull();
-  expect(watching.getByRole('button', { name: 'Player 1 targets' })).toBeTruthy();
-  expect(watching.getByRole('button', { name: 'Player 2 targets' })).toBeTruthy();
+  expect(watching.queryByTestId('battleship-board-own')).toBeNull();
+  expect(watching.getByTestId('battleship-board-target')).toBeTruthy();
+  expect(watching.getByTestId('battleship-board-player-2-targets')).toBeTruthy();
   expect(watching.queryByText(/battleship · 4 · placed/i)).toBeNull();
+});
+
+test('LAN combat reports unavailable confirmation while disconnected instead of presenting an actionable turn', () => {
+  const view = render(<RemoteBattleshipMatch match={match(true)} pending={null} connectivity="disconnected" client={client()} onLeave={jest.fn()} />);
+  reveal(view);
+  expect(view.getByText('Your turn · confirmation unavailable')).toBeTruthy();
+  expect(view.getByRole('button', { name: 'Confirm shot' })).toBeDisabled();
+  expect(view.getByTestId('battleship-cell-A1')).toBeDisabled();
 });
 
 test.each([false, true])('an agreed draw in %s state uses the outer result, blocks play, and exposes rematch controls', async combat => {

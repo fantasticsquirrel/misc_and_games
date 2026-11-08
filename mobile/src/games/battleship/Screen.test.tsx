@@ -28,17 +28,22 @@ test('local computer setup, draft checkpoint and first confirmed shot form a pla
   await act(async () => { await store.hydrate(); });
   const view = render(<BattleshipScreen store={store} data={emptyData()} />);
   await act(async () => { jest.advanceTimersByTime(100); });
+  fireEvent.press(view.getByTestId('battleship-cell-B2'));
+  expect(battleshipSessionCodec.decode(store.getSnapshot().data.sessions.battleship?.state)?.drafts[0]).toHaveLength(0);
+  fireEvent.press(view.getByRole('button', { name: 'Confirm carrier' }));
+  const explicitlySaved = battleshipSessionCodec.decode(store.getSnapshot().data.sessions.battleship?.state);
+  expect(explicitlySaved?.drafts[0]).toEqual([{ id: 'carrier', row: 1, col: 1, orientation: 'horizontal' }]);
   fireEvent.press(view.getByRole('button', { name: 'Randomize fleet' }));
   const draftSave = battleshipSessionCodec.decode(store.getSnapshot().data.sessions.battleship?.state);
   expect(draftSave?.drafts[0]).toHaveLength(5);
   fireEvent.press(view.getByRole('button', { name: 'Ready Player 1' }));
-  expect(view.getByText('Your turn · select a target')).toBeTruthy();
+  expect(view.getByText('Your turn')).toBeTruthy();
   fireEvent.press(view.getByTestId('battleship-cell-A1'));
   expect(view.getByRole('button', { name: 'Confirm A1' })).toBeEnabled();
   fireEvent.press(view.getByRole('button', { name: 'Confirm A1' }));
   expect(view.getByText('Computer thinking · Player 2')).toBeTruthy();
   await act(async () => { jest.advanceTimersByTime(100); });
-  expect(view.getByText('Your turn · select a target')).toBeTruthy();
+  expect(view.getByText('Your turn')).toBeTruthy();
   const saved = battleshipSessionCodec.decode(store.getSnapshot().data.sessions.battleship?.state);
   expect(saved?.state.turnNumber).toBe(2);
 });
@@ -56,7 +61,7 @@ test('two-human setup requires opaque handoffs and Reveal before private content
   expect(view.queryByTestId('battleship-board-setup')).toBeNull();
   expect(view.queryByText('carrier · 5 · placed')).toBeNull();
   fireEvent.press(view.getByRole('button', { name: 'Reveal Player 2' }));
-  expect(view.getByText('Place your fleet · Player 2')).toBeTruthy();
+  expect(view.getByText('Place fleet · Player 2')).toBeTruthy();
 });
 
 test('background immediately rearms privacy and cannot be dismissed without Reveal', () => {
@@ -160,7 +165,7 @@ test('stale local draft, Ready, reveal and Start callbacks cannot cross a privac
   act(() => { staleDraft([]); staleReady(); });
   expect(view.getByTestId('battleship-privacy-cover')).toBeTruthy();
   fireEvent.press(view.getByRole('button', { name: 'Reveal Player 1' }));
-  expect(view.getByText('5 of 5 ships placed · horizontal')).toBeTruthy();
+  expect(view.getByText('5 of 5 ships saved')).toBeTruthy();
   act(() => events.change?.forEach(listener => listener('background')));
   act(() => firstReveal());
   expect(view.getByTestId('battleship-privacy-cover')).toBeTruthy();
@@ -189,7 +194,7 @@ test('stale local fire callback cannot act after background concealment', () => 
   act(() => events.change?.forEach(listener => listener('background')));
   act(() => staleFire({ row: 0, col: 0 }));
   fireEvent.press(view.getByRole('button', { name: 'Reveal Player 1' }));
-  expect(view.getByText('Confirmed shots · 0')).toBeTruthy();
+  expect(view.getByTestId('battleship-cell-A1').props.accessibilityLabel).toBe('A1, unknown');
 });
 
 test('own native Modal blur does not replace the dialog, while an unowned Android blur conceals play', () => {
@@ -220,11 +225,11 @@ test('short landscape at 200% font scale keeps a bounded board and scrollable 48
   expect(view.getByRole('button', { name: 'Randomize fleet' })).toBeTruthy();
 });
 
-test('web setup retains a scrollable shell when extreme zoom leaves zero flex height', () => {
+test('web setup remains a fixed no-scroll shell when extreme zoom leaves zero flex height', () => {
   jest.replaceProperty(Platform, 'OS', 'web');
   const view = render(<BattleshipScreen store={createStore(driver())} data={emptyData()} />);
   fireEvent(view.getByTestId('battleship-setup-root'), 'layout', { nativeEvent: { layout: { width: 296, height: 0, x: 0, y: 0 } } });
-  expect(view.UNSAFE_getByType(BattleshipBoard).props.size).toBeLessThanOrEqual(76);
-  expect(StyleSheet.flatten(view.getByTestId('battleship-setup-root').props.style).minHeight).toBe(320);
-  expect(StyleSheet.flatten(view.getByTestId('battleship-screen').props.style).overflow).toBe('scroll');
+  expect(view.UNSAFE_getByType(BattleshipBoard).props.size).toBe(0);
+  expect(StyleSheet.flatten(view.getByTestId('battleship-setup-root').props.style).overflow).toBeUndefined();
+  expect(StyleSheet.flatten(view.getByTestId('battleship-screen').props.style).overflow).toBeUndefined();
 });

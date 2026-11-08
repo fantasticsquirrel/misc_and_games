@@ -1,0 +1,27 @@
+{
+  "tool": "OpenClaw image_generate",
+  "requestedAt": "2026-11-08",
+  "providerModel": "configured default; not disclosed by completion receipt",
+  "requests": [
+    {
+      "taskId": "982aa405-9ff9-4859-9863-028322a498ae",
+      "source": "source-initial.png",
+      "accepted": false,
+      "reason": "Side-profile mast and bridge protrusions violated the overhead deck-plan requirement.",
+      "size": "1536x1024",
+      "quality": "high",
+      "outputFormat": "png",
+      "prompt": "Create one clean sprite reference sheet on pure white. Exactly FIVE separate top-down naval ships arranged as FIVE horizontal rows with ample white gap. Each bow points RIGHT. Row 1 aircraft carrier long with simple runway line and small offset island; row 2 battleship with three round gun turrets; row 3 cruiser with two turrets and compact bridge; row 4 submarine with rounded capsule hull and central conning tower; row 5 small destroyer with one forward turret. Length proportions 5:4:3:3:2; same narrow hull beam. Flat 2D vector line art, strict overhead orthographic view, crisp solid near-black outlines and light gray fill, restrained monochrome, minimal details legible at tiny game-board size. No text, labels, numbers, water, wake, shadow, perspective, gradients or extra objects. All five distinct silhouettes, not touching. White margins."
+    },
+    {
+      "taskId": "699b0323-30be-4dd7-bd30-6af19031608f",
+      "reference": "source-initial.png",
+      "source": "source-topdown.png",
+      "accepted": true,
+      "size": "1536x1024",
+      "quality": "high",
+      "outputFormat": "png",
+      "prompt": "Revise this five-ship reference sheet. Critical correction: TRUE TOP DOWN VIEW as if camera directly above ship looking at deck. Current sheet has erroneous side-view masts/bridges protruding out of the top of hull. REMOVE ALL such external protrusions: every turret, bridge, conning tower and island is INSIDE the hull silhouette seen from directly above. NO side elevations, NO upright mast crosses. Each bow faces RIGHT. Five separate rows: aircraft carrier with wide flat flight deck simple runway stripe and small rectangular island on deck; battleship with three circular turrets on deck; cruiser with two circular turrets on deck; submarine with pill hull and small centered oval conning tower inside hull; destroyer with short pointed hull and one circular forward turret inside hull. Same crisp dark outline and very light gray solid deck; pure white background. Minimal flat vector line art, no shading, no perspective, no water, no text. Correct top-down technical plan silhouettes recognizable at small board size. Keep large blank separation, all ships fully within image."
+    }
+  ]
+}

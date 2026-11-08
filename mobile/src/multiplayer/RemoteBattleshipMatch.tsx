@@ -8,6 +8,7 @@ import { BattleshipMatchView } from '../games/battleship/BattleshipMatchView';
 import { BattleshipHelp } from '../games/battleship/BattleshipHelp';
 import { FleetSetup } from '../games/battleship/FleetSetup';
 import { useServerNotices } from './ServerNotice';
+import { useGameHeaderActions } from '../components/GameHeaderActions';
 
 function useAutomaticBattleshipComputer({ match, pending, connectivity, client, enabled }: {
   match: MatchView;
@@ -176,6 +177,16 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
     else if (failure.kind === 'leave-room') leaveRoom();
     else if (failure.kind === 'lifecycle' && failure.action) sendLifecycle(failure.action);
   };
+  const gameHeader = useGameHeaderActions([
+    {
+      id: 'battleship-help', label: 'How to play', compactLabel: 'Help', order: 10,
+      onPress: () => { if (owns()) setDialog('help'); },
+    },
+    {
+      id: 'battleship-options', label: failure ? 'Match options, action needed' : 'Match options', compactLabel: 'Options', order: 20,
+      onPress: () => { if (owns()) setDialog('menu'); },
+    },
+  ], !covered);
 
   if (actor !== null && covered) return <View testID="remote-battleship-privacy-cover" style={styles.cover}>
     <Copy accessibilityRole="header" style={styles.coverTitle}>Private network match</Copy>
@@ -188,16 +199,16 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
     <Button label="Leave match screen" secondary onPress={onLeave} />
   </View>;
 
-  return <View testID="remote-battleship-root" style={[styles.root, Platform.OS === 'web' && styles.webScroll]}>
+  return <View testID="remote-battleship-root" style={styles.root}>
     {serverNotices.toast}
-    <View style={styles.toolbar}>
+    {(pending?.state === 'uncertain' || !connected || computer.paused || !gameHeader.inAppHeader) && <View style={styles.toolbar}>
       {pending?.state === 'uncertain' && <Button label="Retry same request" onPress={() => void client.retryPending()} />}
       {!connected && <Button label="Reconnect" onPress={() => void client.reconnect().catch(() => undefined)} />}
       {computer.paused && <Button label="Retry computer" onPress={computer.retry} />}
-      <Button label="Refresh" secondary onPress={() => void client.reconcile().catch(() => undefined)} />
-      <Button label="How to play" secondary onPress={() => { if (owns()) setDialog('help'); }} />
-      <Button label={failure ? 'Match options · action needed' : 'Match options'} secondary onPress={() => { if (owns()) setDialog('menu'); }} />
-    </View>
+      {!gameHeader.inAppHeader && <><Button label="Refresh" secondary onPress={() => void client.reconcile().catch(() => undefined)} />
+        <Button label="How to play" secondary onPress={() => { if (owns()) setDialog('help'); }} />
+        <Button label={failure ? 'Match options · action needed' : 'Match options'} secondary onPress={() => { if (owns()) setDialog('menu'); }} /></>}
+    </View>}
     {failure && <View style={styles.failure}><Copy accessibilityRole="alert" accessibilityLiveRegion="assertive">{failure.message}</Copy>
       {failure.kind !== 'action' && dialog !== 'menu' && <Button label={failure.kind === 'leave-room' ? 'Retry leave room' : failure.kind === 'open-rematch' ? 'Retry open rematch' : 'Retry match request'} disabled={!!operation || !!pending} onPress={retryFailure} />}
     </View>}
@@ -213,7 +224,7 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
             if (!owns() || !canSetup || draftRef.current !== draft || !fleet) return;
             run('action', () => client.sendAction({ type: 'place_fleet', ships: fleet as unknown as import('@little-game-hub/multiplayer-client').Json }));
           }} />
-      : <BattleshipMatchView projection={projection} pending={!!pending || !connected || !!match.computerTurn}
+      : <BattleshipMatchView projection={projection} pending={!!pending || !connected || !!match.computerTurn || operation === 'action'}
           terminalStatus={terminalStatus}
           computerThinking={!!match.computerTurn}
           onFire={canFire ? cell => {
@@ -221,6 +232,7 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
           } : undefined} />}
     {dialog === 'help' && <BoardGameDialog title="How to play Battleship" onClose={() => { if (owns()) setDialog(null); }}><BattleshipHelp /></BoardGameDialog>}
     {dialog === 'menu' && <BoardGameDialog title="Match options" onClose={() => { if (owns()) setDialog(null); }}>
+      <Button label="Refresh match" secondary disabled={!!operation} onPress={() => void client.reconcile().catch(() => undefined)} />
       {serverNotices.historyButton}
       {failure && <Copy>{failure.message}</Copy>}
       {failure?.kind === 'lifecycle' && <Button label="Retry match request" disabled={!!operation || !!pending} onPress={retryFailure} />}
@@ -241,7 +253,6 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
 
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0, gap: 6, backgroundColor: '#e6eff1' },
-  webScroll: { overflow: 'scroll' },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   failure: { gap: 6, padding: 8, borderWidth: 2, borderColor: '#8b3f19', borderRadius: 10, backgroundColor: '#fff0c7' },
   cover: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24, backgroundColor: '#dbe8e8' },

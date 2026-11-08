@@ -234,9 +234,48 @@ test('narrow high-font layout keeps All games beside the brand without a gamepla
   await press(await view.findByRole('button', {name: /^(?:Play|Continue) 2048$/}));
   expect(StyleSheet.flatten(view.getByTestId('game-header').props.style).flexDirection).toBe('row');
   expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
+  expect(within(view.getByTestId('game-header')).getByRole('header', {name:'Little Game Hub'})).toBeTruthy();
   expect(StyleSheet.flatten(view.getByTestId('game-stage').props.style).flexDirection).toBe('column');
   expect(view.getByRole('button', {name:'All games'})).toBeEnabled();
   expect(view.getByRole('button', {name:'Move down'})).toBeEnabled();
+});
+test('Battleship owns the compact app header and removes its old full-width action row', async () => {
+  jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width:320,height:640,scale:1,fontScale:2});
+  const view = render(<App store={setup().store}/>);
+  await press(await view.findByRole('button', {name:/^(?:Play|Continue) Battleship$/}));
+  await waitFor(() => expect(within(view.getByTestId('game-header')).getByRole('button', {name:'New game'})).toBeEnabled());
+  const header = within(view.getByTestId('game-header'));
+  expect(header.getByRole('header', {name:'Battleship'})).toBeTruthy();
+  expect(header.getByRole('button', {name:'How to play'})).toBeEnabled();
+  expect(header.getByRole('button', {name:'All games'})).toBeEnabled();
+  const titleStyle = StyleSheet.flatten(header.getByRole('header', {name:'Battleship'}).props.style);
+  expect(titleStyle.opacity).not.toBe(0);
+  expect(titleStyle.width).not.toBe(0);
+  expect(view.queryByRole('header', {name:'Little Game Hub'})).toBeNull();
+  expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
+});
+
+test('Battleship header actions are disabled across the asynchronous exit boundary', async () => {
+  let finishWrite!: () => void;
+  const write = new Promise<void>(resolve => { finishWrite = resolve; });
+  const driver = {
+    getItem: jest.fn(async () => JSON.stringify(emptyData())),
+    setItem: jest.fn(async () => write),
+  };
+  const store = createStore(driver);
+  const view = render(<App store={store}/>);
+  await press(await view.findByRole('button', {name:/^(?:Play|Continue) Battleship$/}));
+  await waitFor(() => expect(view.getByRole('button', {name:'New game'})).toBeEnabled());
+  const staleNewPress = view.UNSAFE_getAllByProps({ accessibilityLabel: 'New game' })
+    .map(node => node.props.onPress).find(callback => typeof callback === 'function')!;
+  fireEvent.press(view.getByRole('button', {name:'All games'}));
+  expect(view.getByRole('button', {name:'All games'})).toBeDisabled();
+  expect(view.queryByRole('button', {name:'New game'})).toBeNull();
+  act(() => staleNewPress());
+  expect(view.queryByRole('header', {name:'New match'})).toBeNull();
+  finishWrite();
+  await act(async () => { await write; await Promise.resolve(); });
+  await waitFor(() => expect(view.getByRole('button', {name:/^(?:Play|Continue) Battleship$/})).toBeTruthy());
 });
 test('hub and Snake render only functional copy', async () => {
   const view = render(<App store={setup().store}/>);

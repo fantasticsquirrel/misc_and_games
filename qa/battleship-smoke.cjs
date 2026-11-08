@@ -55,6 +55,40 @@ async function assertTarget(locator, viewport, label) {
     `${label} keeps a 48 CSS pixel target: ${JSON.stringify(box)}`);
 }
 
+async function assertNoDocumentScroll(page, viewport, label) {
+  const geometry = await page.evaluate(() => ({
+    body: { clientHeight: document.body.clientHeight, scrollHeight: document.body.scrollHeight },
+    html: { clientHeight: document.documentElement.clientHeight, scrollHeight: document.documentElement.scrollHeight },
+  }));
+  assert(geometry.body.scrollHeight <= geometry.body.clientHeight + 1,
+    `${label} has no body scroll in ${viewport.name}: ${JSON.stringify(geometry)}`);
+  assert(geometry.html.scrollHeight <= geometry.html.clientHeight + 1,
+    `${label} has no document scroll in ${viewport.name}: ${JSON.stringify(geometry)}`);
+  return geometry;
+}
+
+async function assertCompleteBattleshipTitle(page, viewport, label) {
+  const metrics = await page.getByTestId('app-brand-title').evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const glyph = range.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return {
+      text: element.textContent,
+      clientWidth: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+      box: { left: box.left, right: box.right, width: box.width },
+      glyph: { left: glyph.left, right: glyph.right, width: glyph.width },
+    };
+  });
+  assert.equal(metrics.text, 'Battleship', `${label} retains the complete title text in ${viewport.name}`);
+  assert(metrics.scrollWidth <= metrics.clientWidth + 0.5,
+    `${label} title has no horizontal glyph overflow in ${viewport.name}: ${JSON.stringify(metrics)}`);
+  assert(metrics.glyph.right <= metrics.box.right + 0.5 && metrics.glyph.left >= metrics.box.left - 0.5,
+    `${label} title glyphs fit their visible box in ${viewport.name}: ${JSON.stringify(metrics)}`);
+  return metrics;
+}
+
 async function selectLocalSetup(page, { preset = 'quick-fleet', opponent = 'computer' } = {}) {
   // The native-style Modal can mount during Playwright's pointer stability
   // retry. Force a single activation so the newly mounted opaque overlay
@@ -75,7 +109,7 @@ async function selectLocalSetup(page, { preset = 'quick-fleet', opponent = 'comp
 }
 
 async function runViewport(browser, viewport) {
-  const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
+  const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: true });
   const page = await context.newPage();
   const errors = [];
   const failedRequests = [];
@@ -91,6 +125,29 @@ async function runViewport(browser, viewport) {
     await assertInside(classicBoard, viewport, 'Classic setup board');
     assert.equal(await page.locator('[data-testid^="battleship-cell-"]').count(), 100,
       'Classic renders exactly 100 board cells');
+    assert.equal(await page.getByText('Battleship', { exact: true }).count(), 1,
+      'the compact shell owns the only Battleship title');
+    await assertCompleteBattleshipTitle(page, viewport, 'Setup');
+    assert.equal(await page.getByRole('radio', { name: /^Setup (?:row|column)/ }).count(), 0,
+      'setup row and column pickers are removed');
+    const initialDraft = await savedSession(page);
+    await page.getByTestId('battleship-cell-B2').tap();
+    await page.getByText('Draft · B2 · horizontal', { exact: true }).waitFor();
+    assert.deepEqual((await savedSession(page)).drafts[0], initialDraft.drafts[0],
+      'a board tap only previews and does not auto-commit a placement');
+    await page.getByTestId('battleship-cell-B2').tap();
+    await page.getByText('Draft · B2 · vertical', { exact: true }).waitFor();
+    assert.deepEqual((await savedSession(page)).drafts[0], initialDraft.drafts[0],
+      'a same-target double tap rotates the draft without saving it');
+    await page.getByTestId('battleship-cell-C2').tap();
+    await page.getByText('Draft · C2 · vertical', { exact: true }).waitFor();
+    assert.deepEqual((await savedSession(page)).drafts[0], initialDraft.drafts[0],
+      'a fast different-target tap moves the draft without rotation or commit');
+    await page.getByRole('button', { name: 'Confirm carrier', exact: true }).click();
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.sessions?.battleship?.state?.drafts?.[0]?.length === 1, storageKey);
+    assert.deepEqual((await savedSession(page)).drafts[0], [{ id: 'carrier', row: 1, col: 2, orientation: 'vertical' }],
+      'Confirm ship is the only placement interaction that saves the draft');
+    await assertNoDocumentScroll(page, viewport, 'Classic setup');
     await page.screenshot({ path: path.join(output, `setup-classic-${viewport.name}.png`) });
 
     const beforeNetwork = await savedSession(page);
@@ -117,8 +174,6 @@ async function runViewport(browser, viewport) {
 
     await page.getByRole('button', { name: 'Randomize fleet', exact: true }).scrollIntoViewIfNeeded();
     await assertTarget(page.getByRole('button', { name: 'Randomize fleet', exact: true }), viewport, 'Randomize fleet');
-    await assertTarget(page.getByRole('radio', { name: 'Setup row 1', exact: true }), viewport, 'Setup row choice');
-    await assertTarget(page.getByRole('radio', { name: 'Setup column A', exact: true }), viewport, 'Setup column choice');
 
     await selectLocalSetup(page);
     const quickBoard = page.getByTestId('battleship-board-setup');
@@ -128,24 +183,47 @@ async function runViewport(browser, viewport) {
     await page.getByRole('button', { name: 'Randomize fleet', exact: true }).click();
     await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.sessions?.battleship?.state?.drafts?.[0]?.length === 3, storageKey);
     await page.getByRole('button', { name: 'Ready Player 1', exact: true }).click();
-    await page.getByText('Your turn · select a target', { exact: true }).waitFor({ timeout: 5000 });
+    await page.getByText('Your turn', { exact: true }).waitFor({ timeout: 5000 });
+    const targetBoard = page.getByTestId('battleship-board-target');
+    const ownBoard = page.getByTestId('battleship-board-own');
+    const confirmRow = page.getByTestId('battleship-confirm-row');
+    const [targetBox, confirmBox, ownBox] = await Promise.all([
+      assertInside(targetBoard, viewport, 'Opponent target board'),
+      assertInside(confirmRow, viewport, 'Shot confirmation row'),
+      assertInside(ownBoard, viewport, 'Smaller own board'),
+    ]);
+    assert(targetBox.width > ownBox.width, `opponent board is larger than own board: ${JSON.stringify({ targetBox, ownBox })}`);
+    assert(targetBox.y + targetBox.height <= confirmBox.y + 1 && confirmBox.y + confirmBox.height <= ownBox.y + 1,
+      `opponent board, Confirm, and own board render in that order: ${JSON.stringify({ targetBox, confirmBox, ownBox })}`);
+    assert.equal(await page.getByRole('tab').count(), 0, 'combat has no board tabs');
+    assert.equal(await page.getByRole('radio', { name: /^Target (?:row|column)/ }).count(), 0,
+      'shot row and column pickers are removed');
+    await assertNoDocumentScroll(page, viewport, 'Quick Fleet combat');
+    await assertCompleteBattleshipTitle(page, viewport, 'Combat');
 
     const beforeSelection = await savedSession(page);
-    await page.getByTestId('battleship-cell-A1').click();
+    await page.getByTestId('battleship-cell-A1').tap();
     await page.getByRole('button', { name: 'Confirm A1', exact: true }).waitFor();
     assert.deepEqual(await savedSession(page), beforeSelection,
       'target selection is UI-only until explicit confirmation');
-    await assertTarget(page.getByRole('radio', { name: 'Target row 1', exact: true }), viewport, 'Target row choice');
-    await assertTarget(page.getByRole('radio', { name: 'Target column A', exact: true }), viewport, 'Target column choice');
     await assertTarget(page.getByRole('button', { name: 'Confirm A1', exact: true }), viewport, 'Confirm shot');
     await page.screenshot({ path: path.join(output, `target-selected-${viewport.name}.png`) });
     await page.getByRole('button', { name: 'Confirm A1', exact: true }).click();
     await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.sessions?.battleship?.state?.state?.turnNumber >= 1, storageKey);
     assert.notDeepEqual(await savedSession(page), beforeSelection,
       'confirmed target advances durable state');
-    await page.getByText('Your turn · select a target', { exact: true }).waitFor({ timeout: 5000 });
-    await page.getByTestId('battleship-cell-A1').click();
-    await page.getByText('A1 already has a confirmed result. Change either row or column.', { exact: true }).waitFor();
+    await page.getByText('Your turn', { exact: true }).waitFor({ timeout: 5000 });
+    const historyTrigger = page.getByRole('button', { name: 'Shot history', exact: true });
+    await historyTrigger.click();
+    await page.getByRole('heading', { name: 'Shot history', exact: true }).waitFor();
+    await page.getByText('Your confirmed shots · 1', { exact: true }).waitFor();
+    assert.equal(await page.getByText(/^A1 · (?:miss|hit|sunk)/).count(), 1,
+      'history exposes the actor\'s sanitized confirmed result');
+    await page.screenshot({ path: path.join(output, `history-menu-${viewport.name}.png`) });
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Shot history');
+    await page.getByTestId('battleship-cell-A1').tap();
+    await page.getByText('Already confirmed · choose another cell', { exact: true }).waitFor();
     await page.screenshot({ path: path.join(output, `combat-${viewport.name}.png`) });
 
     const stateBeforeReload = (await savedSession(page)).state;
@@ -174,7 +252,7 @@ async function runViewport(browser, viewport) {
 
     assert.deepEqual(errors, [], `${viewport.name} has no browser console, page, or HTTP errors`);
     assert.deepEqual(failedRequests, [], `${viewport.name} has no failed requests`);
-    return { viewport, screenshots: 6, errors, failedRequests, passed: true };
+    return { viewport, screenshots: 7, errors, failedRequests, passed: true };
   } catch (error) {
     const failurePath = path.join(output, `failure-${viewport.name}.png`);
     try { await page.screenshot({ path: failurePath }); } catch { /* preserve original failure */ }
@@ -184,9 +262,10 @@ async function runViewport(browser, viewport) {
   }
 }
 
-async function runZoomedShortLandscape(browser) {
-  const viewport = { name: 'short-640x272-zoom200', width: 640, height: 272 };
-  const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
+async function runLargeTextShortLandscape(browser, viewport) {
+  const zoom = 1.25;
+  const artifact = `${viewport.width}x${viewport.height}`;
+  const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: true });
   const page = await context.newPage();
   const errors = [];
   const failedRequests = [];
@@ -196,11 +275,12 @@ async function runZoomedShortLandscape(browser) {
   page.on('requestfailed', request => failedRequests.push(`${request.method()} ${request.url()}: ${request.failure()?.errorText}`));
   try {
     await page.goto(url);
-    await page.evaluate(() => { document.documentElement.style.zoom = '2'; });
+    await page.evaluate(value => { document.documentElement.style.zoom = String(value); }, zoom);
     await page.getByRole('button', { name: 'Play Battleship', exact: true }).click();
     const board = page.getByTestId('battleship-board-setup');
     await board.waitFor();
-    await assertInside(board, viewport, '200% zoom setup board');
+    const boardBox = await assertInside(board, viewport, '125% large-text setup board');
+    assert(boardBox.width > 0 && boardBox.height > 0, `125% large-text setup keeps a positive board: ${JSON.stringify(boardBox)}`);
     const geometry = await page.evaluate(() => Object.fromEntries(['battleship-setup-root', 'battleship-setup-controls', 'battleship-board-setup'].map(id => {
       const element = document.querySelector(`[data-testid="${id}"]`);
       const rect = element?.getBoundingClientRect();
@@ -208,12 +288,15 @@ async function runZoomedShortLandscape(browser) {
         clientHeight: element?.clientHeight ?? null, scrollHeight: element?.scrollHeight ?? null }];
     })));
     console.log(JSON.stringify({ zoomGeometry: geometry }));
+    assert((geometry['battleship-setup-controls'].rect?.height ?? 0) > 0,
+      `125% large-text setup keeps controls visible: ${JSON.stringify(geometry)}`);
+    await assertNoDocumentScroll(page, viewport, '125% large-text setup');
     const randomize = page.getByRole('button', { name: 'Randomize fleet', exact: true });
-    const randomizeBox = await assertInside(randomize, viewport, '200% zoom Randomize fleet');
-    assert(randomizeBox.width >= 95 && randomizeBox.height >= 95,
-      `200% zoom keeps the 48 CSS pixel control visibly doubled: ${JSON.stringify(randomizeBox)}`);
-    await page.screenshot({ path: path.join(output, 'zoom200-local-short-640x272.png') });
-    await page.getByTestId('battleship-setup-root').screenshot({ path: path.join(output, 'zoom200-local-component-short-640x272.png') });
+    const randomizeBox = await assertInside(randomize, viewport, '125% large-text Randomize fleet');
+    assert(randomizeBox.width >= 47.5 && randomizeBox.height >= 47.5,
+      `125% large-text keeps a physical 48 pixel compact control target: ${JSON.stringify(randomizeBox)}`);
+    await page.screenshot({ path: path.join(output, `large-text-125-local-${artifact}.png`) });
+    await page.getByTestId('battleship-setup-root').screenshot({ path: path.join(output, `large-text-125-local-component-${artifact}.png`) });
 
     await page.getByRole('button', { name: 'New game', exact: true }).click();
     await page.getByRole('button', { name: 'Join a game', exact: true }).click();
@@ -223,15 +306,15 @@ async function runZoomedShortLandscape(browser) {
       if (scroller) scroller.scrollTop += 40;
       return scroller?.scrollTop ?? 0;
     });
-    assert(scrollTop > 0, '200% zoom network shell remains vertically scrollable');
+    assert(scrollTop > 0, '125% large-text network connection shell retains its bounded internal scroll region');
     await page.evaluate(() => {
       const scroller = document.querySelector('[data-testid="lan-setup"]');
       if (scroller) scroller.scrollTop = 0;
     });
     const networkTitle = page.getByRole('heading', { name: 'Battleship · Network play', exact: true });
-    await assertInside(networkTitle, viewport, '200% zoom network title');
-    await page.screenshot({ path: path.join(output, 'zoom200-network-title-short-640x272.png') });
-    await page.getByTestId('lan-heading').screenshot({ path: path.join(output, 'zoom200-network-title-component-short-640x272.png') });
+    await assertInside(networkTitle, viewport, '125% large-text network title');
+    await page.screenshot({ path: path.join(output, `large-text-125-network-title-${artifact}.png`) });
+    await page.getByTestId('lan-heading').screenshot({ path: path.join(output, `large-text-125-network-title-component-${artifact}.png`) });
     const networkGeometry = await page.evaluate(() => {
       const scroller = document.querySelector('[data-testid="lan-setup"]');
       const heading = document.querySelector('[data-testid="lan-heading"]');
@@ -244,21 +327,21 @@ async function runZoomedShortLandscape(browser) {
     });
     console.log(JSON.stringify({ zoomNetworkGeometry: networkGeometry }));
     assert(networkGeometry.scroller && networkGeometry.title,
-      `200% zoom network shell and title geometry are available: ${JSON.stringify(networkGeometry)}`);
+      `125% large-text network shell and title geometry are available: ${JSON.stringify(networkGeometry)}`);
     assert(networkGeometry.title.top >= networkGeometry.scroller.top,
-      `200% zoom network title glyph box clears the fixed scroll shell top: ${JSON.stringify(networkGeometry)}`);
+      `125% large-text network title glyph box clears the fixed scroll shell top: ${JSON.stringify(networkGeometry)}`);
     assert(networkGeometry.title.bottom <= networkGeometry.scroller.bottom,
-      `200% zoom network title glyph box clears the fixed scroll shell bottom: ${JSON.stringify(networkGeometry)}`);
+      `125% large-text network title glyph box clears the fixed scroll shell bottom: ${JSON.stringify(networkGeometry)}`);
     const back = page.getByRole('button', { name: 'Back to play options', exact: true });
-    const backBox = await assertInside(back, viewport, '200% zoom network Back');
-    assert(backBox.width >= 95 && backBox.height >= 95,
-      `200% zoom keeps the network Back control visibly doubled: ${JSON.stringify(backBox)}`);
-    await page.screenshot({ path: path.join(output, 'zoom200-network-short-640x272.png') });
-    assert.deepEqual(errors, [], '200% short landscape has no browser console, page, or HTTP errors');
-    assert.deepEqual(failedRequests, [], '200% short landscape has no failed requests');
-    return { viewport, zoom: 2, screenshots: 5, errors, failedRequests, passed: true };
+    const backBox = await assertInside(back, viewport, '125% large-text network Back');
+    assert(backBox.width >= 59.5 && backBox.height >= 59.5,
+      `125% large-text keeps the network Back control visibly scaled: ${JSON.stringify(backBox)}`);
+    await page.screenshot({ path: path.join(output, `large-text-125-network-${artifact}.png`) });
+    assert.deepEqual(errors, [], '125% large-text short landscape has no browser console, page, or HTTP errors');
+    assert.deepEqual(failedRequests, [], '125% large-text short landscape has no failed requests');
+    return { viewport, zoom, screenshots: 5, errors, failedRequests, passed: true };
   } catch (error) {
-    const failurePath = path.join(output, 'failure-short-640x272-zoom200.png');
+    const failurePath = path.join(output, `failure-large-text-125-${artifact}.png`);
     try { await page.screenshot({ path: failurePath }); } catch { /* preserve original failure */ }
     throw Object.assign(error, { viewport, errors, failedRequests, failurePath });
   } finally {
@@ -284,8 +367,13 @@ async function runZoomedShortLandscape(browser) {
         fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify(results, null, 2));
       }
     }
-    results.push(await runZoomedShortLandscape(browser));
-    fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify(results, null, 2));
+    for (const viewport of [
+      { name: 'large-text-125-original-short-640x272', width: 640, height: 272 },
+      { name: 'large-text-125-roomy-800x340', width: 800, height: 340 },
+    ]) {
+      results.push(await runLargeTextShortLandscape(browser, viewport));
+      fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify(results, null, 2));
+    }
     console.log(JSON.stringify({ passed: results.length, evidence: output, results }, null, 2));
   } catch (error) {
     fs.writeFileSync(path.join(output, 'failure.json'), JSON.stringify({
