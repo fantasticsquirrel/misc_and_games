@@ -82,12 +82,41 @@ test('spectator sees both public target boards simultaneously and no own fleet o
     { ...actor.players[1]!, shots: [{ row: 1, col: 1, result: 'hit', sunkShip: null }] },
   ] };
   const view = render(<BattleshipMatchView projection={spectator} />);
-  expect(view.getByLabelText('Player 1 public target board, 7 by 7')).toBeTruthy();
-  expect(view.getByLabelText('Player 2 public target board, 7 by 7')).toBeTruthy();
+  expect(view.getByLabelText('Player 1 shots at Player 2, public target board, 7 by 7')).toBeTruthy();
+  expect(view.getByLabelText('Player 2 shots at Player 1, public target board, 7 by 7')).toBeTruthy();
+  expect(view.getByText('Player 1 shots · Player 2 target board')).toBeTruthy();
+  expect(view.getByText('Player 2 shots · Player 1 target board')).toBeTruthy();
   expect(view.queryByTestId('battleship-board-own')).toBeNull();
   expect(view.queryAllByTestId(/battleship-ship-art-/)).toHaveLength(0);
+  expect(view.queryByRole('button', { name: /Confirm/ })).toBeNull();
   expect(view.getByTestId('battleship-cell-A1').props.accessibilityLabel).toBe('A1, miss');
   expect(view.getByTestId('battleship-player-2-cell-B2').props.accessibilityLabel).toBe('B2, hit');
+});
+
+test('spectator boards have equal prominence side by side in wide landscape and stack equally in portrait', () => {
+  const actor = projection();
+  const spectator: BattleshipProjection = { ...actor, viewerActorId: null, ownFleet: null };
+  const view = render(<BattleshipMatchView projection={spectator} />);
+
+  fireEvent(view.getByTestId('battleship-match-root'), 'layout', { nativeEvent: { layout: { width: 851, height: 285, x: 0, y: 0 } } });
+  let boards = view.UNSAFE_getAllByType(BattleshipBoard);
+  expect(boards[0]!.props.size).toBe(boards[1]!.props.size);
+  expect(boards[0]!.props.size).toBeGreaterThan(220);
+  let layout = StyleSheet.flatten(view.getByTestId('battleship-spectator-boards').props.style);
+  expect(layout.flexDirection).toBe('row');
+  expect(boards[0]!.props.size + 22 + 24).toBeLessThanOrEqual(285.001);
+
+  fireEvent(view.getByTestId('battleship-match-root'), 'layout', { nativeEvent: { layout: { width: 390, height: 700, x: 0, y: 0 } } });
+  boards = view.UNSAFE_getAllByType(BattleshipBoard);
+  expect(boards[0]!.props.size).toBe(boards[1]!.props.size);
+  layout = StyleSheet.flatten(view.getByTestId('battleship-spectator-boards').props.style);
+  expect(layout.flexDirection).toBe('column');
+  expect(boards[0]!.props.size * 2 + 44 + 8 + 24 + 4).toBeLessThanOrEqual(700.001);
+
+  fireEvent(view.getByTestId('battleship-match-root'), 'layout', { nativeEvent: { layout: { width: 640, height: 205, x: 0, y: 0 } } });
+  expect(view.getByText('P1 shots → P2')).toBeTruthy();
+  expect(view.getByText('P2 shots → P1')).toBeTruthy();
+  expect(view.getByLabelText('Player 1 shots at Player 2 target board')).toBeTruthy();
 });
 
 test('history is header-owned, remains open on incoming updates, handles Back, and restores trigger focus', () => {

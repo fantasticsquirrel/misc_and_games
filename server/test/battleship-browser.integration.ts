@@ -111,6 +111,119 @@ async function refresh(page: Page) {
 async function options(page: Page) { await click(page, /Match options/); }
 async function closeDialog(page: Page) { await click(page, 'Close'); }
 
+async function captureSpectatorBoards(page: Page, label: 'before' | 'after') {
+  const captureRoot = process.env.LGH_BATTLESHIP_WATCHER_CAPTURE_DIR;
+  if (!captureRoot) return;
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({ width: 851, height: 393 });
+  await page.waitForTimeout(250);
+  const first = page.getByTestId('battleship-target-board-slot');
+  const second = page.getByTestId('battleship-player-2-target-board-slot');
+  const [firstBounds, secondBounds] = await Promise.all([first.boundingBox(), second.boundingBox()]);
+  assert(firstBounds && secondBounds, 'both spectator boards expose screenshot bounds');
+  const x = Math.min(firstBounds.x, secondBounds.x);
+  const y = Math.min(firstBounds.y, secondBounds.y);
+  const right = Math.max(firstBounds.x + firstBounds.width, secondBounds.x + secondBounds.width);
+  const bottom = Math.max(firstBounds.y + firstBounds.height, secondBounds.y + secondBounds.height);
+  mkdirSync(captureRoot, { recursive: true });
+  await page.screenshot({ path: join(captureRoot, `${label}-full.png`), fullPage: true });
+  await page.screenshot({
+    path: join(captureRoot, `${label}-component-boards.png`),
+    clip: { x, y, width: right - x, height: bottom - y },
+  });
+  writeFileSync(join(captureRoot, `${label}-bounds.json`), `${JSON.stringify({
+    viewport: page.viewportSize(),
+    document: await page.evaluate(() => ({
+      clientWidth: document.documentElement.clientWidth,
+      clientHeight: document.documentElement.clientHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+      scrollHeight: document.documentElement.scrollHeight,
+    })),
+    boards: { player1: firstBounds, player2: secondBounds },
+  }, null, 2)}\n`, { mode: 0o600 });
+  if (originalViewport) await page.setViewportSize(originalViewport);
+}
+
+async function auditSpectatorLandscapeMatrix(page: Page, label: 'before' | 'after') {
+  const captureRoot = process.env.LGH_BATTLESHIP_WATCHER_MATRIX_DIR;
+  if (!captureRoot) return;
+  const originalViewport = page.viewportSize();
+  const cases = [
+    { name: 'phone-851x393', width: 851, height: 393, zoom: 1 },
+    { name: 'tablet-1024x600', width: 1024, height: 600, zoom: 1 },
+    { name: 'large-type-125-800x340', width: 800, height: 340, zoom: 1.25 },
+  ];
+  const results = [];
+  mkdirSync(captureRoot, { recursive: true });
+  for (const testCase of cases) {
+    await page.setViewportSize({ width: testCase.width, height: testCase.height });
+    await page.evaluate(zoom => { document.documentElement.style.zoom = String(zoom); }, testCase.zoom);
+    await page.waitForTimeout(250);
+    const measured = await page.evaluate(() => {
+      const bounds = (selector: string) => {
+        const node = document.querySelector(selector);
+        if (!node) return null;
+        const rect = node.getBoundingClientRect();
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right, bottom: rect.bottom };
+      };
+      const publicCells = [...document.querySelectorAll('[data-testid="battleship-board-target"] [aria-label], [data-testid="battleship-board-player-2-targets"] [aria-label]')];
+      return {
+        viewport: { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight },
+        document: { scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight },
+        root: bounds('[data-testid="remote-battleship-root"]'),
+        boards: {
+          player1: bounds('[data-testid="battleship-board-target"]'),
+          player2: bounds('[data-testid="battleship-board-player-2-targets"]'),
+        },
+        slots: {
+          player1: bounds('[data-testid="battleship-target-board-slot"]'),
+          player2: bounds('[data-testid="battleship-player-2-target-board-slot"]'),
+        },
+        labels: {
+          player1: document.querySelector('[data-testid="battleship-player-1-board-label"]')?.textContent ?? null,
+          player2: document.querySelector('[data-testid="battleship-player-2-board-label"]')?.textContent ?? null,
+        },
+        privacy: {
+          ownBoards: document.querySelectorAll('[data-testid="battleship-board-own"], [data-testid="battleship-board-setup"]').length,
+          intactShipCells: document.querySelectorAll('[aria-label$=", ship"]').length,
+          confirms: [...document.querySelectorAll('[role="button"]')].filter(node => /^Confirm(?: |$)/.test(node.getAttribute('aria-label') ?? node.textContent ?? '')).length,
+          selectedTargets: document.querySelectorAll('[data-testid^="battleship-selection-"]').length,
+          invalidPublicCells: publicCells.filter(node => !/, (?:unknown|miss|hit|sunk)$/.test(node.getAttribute('aria-label') ?? '')).map(node => node.getAttribute('aria-label')),
+        },
+      };
+    });
+    const first = measured.boards.player1, second = measured.boards.player2;
+    assert(first && second && measured.root && measured.slots.player1 && measured.slots.player2, `${testCase.name} exposes both board bounds`);
+    assert(Math.abs(first.width - second.width) <= 1 && Math.abs(first.height - second.height) <= 1,
+      `${testCase.name} gives both public boards equal prominence: ${JSON.stringify(measured.boards)}`);
+    assert(Math.abs(first.y - second.y) <= 2 && second.x >= first.right,
+      `${testCase.name} keeps both public boards side by side: ${JSON.stringify(measured.boards)}`);
+    for (const board of [first, second]) assert(board.x >= -1 && board.y >= -1
+      && board.right <= measured.viewport.width + 1 && board.bottom <= measured.viewport.height + 1,
+    `${testCase.name} board stays inside the visual viewport: ${JSON.stringify({ board, viewport: measured.viewport })}`);
+    assert(measured.document.scrollWidth <= measured.viewport.width + 1 && measured.document.scrollHeight <= measured.viewport.height + 1,
+      `${testCase.name} has no document scroll: ${JSON.stringify({ document: measured.document, viewport: measured.viewport })}`);
+    assert.deepEqual(measured.labels, testCase.zoom > 1 ? {
+      player1: 'P1 shots → P2',
+      player2: 'P2 shots → P1',
+    } : {
+      player1: 'Player 1 shots · Player 2 target board',
+      player2: 'Player 2 shots · Player 1 target board',
+    });
+    assert.deepEqual(measured.privacy, { ownBoards: 0, intactShipCells: 0, confirms: 0, selectedTargets: 0, invalidPublicCells: [] });
+    const x = Math.min(measured.slots.player1.x, measured.slots.player2.x);
+    const y = Math.min(measured.slots.player1.y, measured.slots.player2.y);
+    const right = Math.max(measured.slots.player1.right, measured.slots.player2.right);
+    const bottom = Math.max(measured.slots.player1.bottom, measured.slots.player2.bottom);
+    await page.screenshot({ path: join(captureRoot, `${label}-matrix-${testCase.name}-full.png`), fullPage: true });
+    await page.screenshot({ path: join(captureRoot, `${label}-matrix-${testCase.name}-boards.png`), clip: { x, y, width: right - x, height: bottom - y } });
+    results.push({ ...testCase, ...measured });
+  }
+  writeFileSync(join(captureRoot, `${label}-matrix-results.json`), `${JSON.stringify(results, null, 2)}\n`, { mode: 0o600 });
+  await page.evaluate(() => { document.documentElement.style.zoom = '1'; });
+  if (originalViewport) await page.setViewportSize(originalViewport);
+}
+
 function coordinate(cell: BattleshipCell) {
   return `${String.fromCharCode(65 + cell.col)}${cell.row + 1}`;
 }
@@ -218,8 +331,8 @@ test('rendered Battleship uses two private actors and a public spectator through
     await click(spectator, 'Watch room');
     await spectator.getByTestId('battleship-board-target').waitFor();
     await spectator.getByTestId('battleship-board-player-2-targets').waitFor();
-    await spectator.getByLabel('Player 1 public target board, 10 by 10', { exact: true }).waitFor();
-    await spectator.getByLabel('Player 2 public target board, 10 by 10', { exact: true }).waitFor();
+    await spectator.getByLabel('Player 1 shots at Player 2, public target board, 10 by 10', { exact: true }).waitFor();
+    await spectator.getByLabel('Player 2 shots at Player 1, public target board, 10 by 10', { exact: true }).waitFor();
     assert.equal(await spectator.getByTestId('battleship-board-own').count(), 0);
     assert.equal(await spectator.getByTestId('remote-battleship-privacy-cover').count(), 0);
     assert.equal(await spectator.locator('[aria-label$=", ship"]').count(), 0);
@@ -229,6 +342,9 @@ test('rendered Battleship uses two private actors and a public spectator through
     await spectator.getByText(/Player [12] confirmed shots · 1/, { exact: false }).waitFor();
     await closeDialog(spectator);
     await spectator.screenshot({ path: join(evidence, 'spectator-public-boards.png') });
+    const watcherCaptureLabel = process.env.LGH_BATTLESHIP_WATCHER_CAPTURE_LABEL === 'after' ? 'after' : 'before';
+    await captureSpectatorBoards(spectator, watcherCaptureLabel);
+    await auditSpectatorLandscapeMatrix(spectator, watcherCaptureLabel);
 
     await options(host); await click(host, 'Offer draw'); await closeDialog(host);
     await refresh(guest); await options(guest); await click(guest, 'Accept draw');
@@ -252,8 +368,8 @@ test('rendered Battleship uses two private actors and a public spectator through
     await spectator.getByRole('heading', { name: 'Match options', exact: true }).waitFor({ state: 'hidden' });
     await spectator.getByTestId('battleship-board-target').waitFor();
     await spectator.getByTestId('battleship-board-player-2-targets').waitFor();
-    await spectator.getByLabel('Player 1 public target board, 10 by 10', { exact: true }).waitFor();
-    await spectator.getByLabel('Player 2 public target board, 10 by 10', { exact: true }).waitFor();
+    await spectator.getByLabel('Player 1 shots at Player 2, public target board, 10 by 10', { exact: true }).waitFor();
+    await spectator.getByLabel('Player 2 shots at Player 1, public target board, 10 by 10', { exact: true }).waitFor();
     assert.equal(await spectator.getByTestId('remote-battleship-privacy-cover').count(), 0);
     await Promise.all([host.screenshot({ path: join(evidence, 'host-rematch-cover.png') }), spectator.screenshot({ path: join(evidence, 'spectator-rematch.png') })]);
 

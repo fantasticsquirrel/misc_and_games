@@ -9,6 +9,7 @@ import { BattleshipHelp } from '../games/battleship/BattleshipHelp';
 import { FleetSetup } from '../games/battleship/FleetSetup';
 import { useServerNotices } from './ServerNotice';
 import { useGameHeaderActions } from '../components/GameHeaderActions';
+import { useBattleshipWatcherOrientation } from './watcherOrientation';
 
 function useAutomaticBattleshipComputer({ match, pending, connectivity, client, enabled }: {
   match: MatchView;
@@ -55,6 +56,14 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
   if (!checked.valid) throw new Error('Validated Battleship projection was not retained');
   const projection: BattleshipProjection = checked.state;
   const actor = match.viewer.kind === 'actor' ? match.viewer.actorId : null;
+  const releaseWatcherOrientation = useBattleshipWatcherOrientation(
+    actor === null,
+    `${match.matchId}:${connectivity}`,
+  );
+  const leaveMatchScreen = () => {
+    releaseWatcherOrientation();
+    onLeave();
+  };
   const own = actor === null ? null : projection.players.find(player => player.actorId === actor) ?? null;
   const [draft, setDraft] = useState<readonly BattleshipPlacement[]>([]);
   const draftRef = useRef(draft);
@@ -196,7 +205,7 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
       privacy.current = { ...privacy.current, covered: false };
       setCovered(false);
     }} />
-    <Button label="Leave match screen" secondary onPress={onLeave} />
+    <Button label="Leave match screen" secondary onPress={leaveMatchScreen} />
   </View>;
 
   return <View testID="remote-battleship-root" style={styles.root}>
@@ -243,7 +252,7 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
       {controls.rematchOffer && available('rematch.accept') && <><Copy>The other player offered a rematch.</Copy><Button label="Accept rematch" disabled={!connected || !!pending || !!operation} onPress={() => sendLifecycle('rematch.accept')} /><Button label="Decline rematch" secondary disabled={!connected || !!pending || !!operation} onPress={() => sendLifecycle('rematch.decline')} /></>}
       {(actor || viewerMembership) && controls.rematchMatchId && <Button label={failure?.kind === 'open-rematch' ? actor ? 'Retry open rematch' : 'Retry watch rematch' : actor ? 'Open rematch' : 'Watch rematch'} disabled={!!operation || !!pending} onPress={openRematch} />}
       {(match.lifecycle !== 'active' || viewerMembership) && <Button label={failure?.kind === 'leave-room' ? viewerMembership ? 'Retry stop watching' : 'Retry leave room' : viewerMembership ? 'Stop watching' : 'Leave room'} secondary disabled={!!operation || !!pending} onPress={() => { if (owns()) setDialog('leave'); }} />}
-      <Button label={viewerMembership ? 'Back without leaving room' : 'Leave match screen'} secondary onPress={onLeave} />
+      <Button label={viewerMembership ? 'Back without leaving room' : 'Leave match screen'} secondary onPress={leaveMatchScreen} />
       <Copy style={styles.fine}>{viewerMembership ? 'Going back keeps your viewer access. Stop watching removes only your access.' : 'Leaving this screen keeps your room membership. Resume later from this server.'}</Copy>
     </BoardGameDialog>}
     {dialog === 'resign' && <BoardGameDialog title="Resign this match?" onClose={() => { if (owns()) setDialog(null); }}><Copy>The other player will win. Closing this message does not resign.</Copy><Button label="Confirm resignation" disabled={!!operation || !!pending} onPress={() => { if (owns()) { setDialog(null); sendLifecycle('resign'); } }} /><Button label="Keep playing" secondary onPress={() => { if (owns()) setDialog(null); }} /></BoardGameDialog>}

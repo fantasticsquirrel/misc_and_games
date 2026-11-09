@@ -72,11 +72,19 @@ export function BattleshipMatchView({
   const statusReserve = Math.max(24, statusHeight);
   const confirmReserve = showConfirm ? Math.max(selectedWasFired ? 68 : 52, confirmHeight) : 0;
   const boardBudget = Math.max(0, availableHeight - statusReserve - confirmReserve - 12);
+  const spectatorLabelHeight = 22;
+  const spectatorBoardGap = 8;
+  const spectatorWide = viewer === null && availableWidth >= 600 && availableWidth >= availableHeight * 1.15;
+  const spectatorContentHeight = Math.max(0, availableHeight - statusReserve - 4);
+  const spectatorSize = viewer === null ? Math.max(0, spectatorWide
+    ? Math.min((availableWidth - spectatorBoardGap) / 2, spectatorContentHeight - spectatorLabelHeight)
+    : Math.min(availableWidth, (spectatorContentHeight - spectatorLabelHeight * 2 - spectatorBoardGap) / 2)) : 0;
+  const compactSpectatorLabels = spectatorSize < 190;
   const targetSize = viewer === null
-    ? Math.min(availableWidth, boardBudget * 0.56)
+    ? spectatorSize
     : Math.min(availableWidth, boardBudget * 0.66);
   const ownSize = viewer === null
-    ? Math.min(availableWidth * 0.78, boardBudget - targetSize)
+    ? spectatorSize
     : projection.ownFleet ? Math.min(availableWidth * 0.72, boardBudget - targetSize) : 0;
   const select = (cell: BattleshipCell) => {
     if (!canFire) return;
@@ -90,7 +98,7 @@ export function BattleshipMatchView({
   const targetBoard = <BattleshipBoard
     rules={projection.rules}
     mode="target"
-    accessibilityLabel={viewer === null ? `Player 1 public target board, ${projection.rules.boardSize} by ${projection.rules.boardSize}` : undefined}
+    accessibilityLabel={viewer === null ? `Player 1 shots at Player 2, public target board, ${projection.rules.boardSize} by ${projection.rules.boardSize}` : undefined}
     shots={viewer === null ? projection.players[0]!.shots : viewerPlayer.shots}
     selected={viewer === null ? null : target}
     onPress={viewer !== null ? select : undefined}
@@ -102,7 +110,16 @@ export function BattleshipMatchView({
       const height = event.nativeEvent.layout.height;
       setStatusHeight(previous => Math.abs(previous - height) < 0.5 ? previous : height);
     }}>{status}</Copy>
-    <View testID="battleship-target-board-slot" style={{ width: targetSize, height: targetSize, alignSelf: 'center' }}>{targetBoard}</View>
+    {viewer === null ? <View testID="battleship-spectator-boards" style={[styles.spectatorBoards, spectatorWide ? styles.spectatorBoardsWide : styles.spectatorBoardsPortrait]}>
+      <View testID="battleship-target-board-slot" style={[styles.spectatorBoardSlot, { width: targetSize, height: targetSize + spectatorLabelHeight }]}>
+        <Copy testID="battleship-player-1-board-label" accessibilityRole="header" accessibilityLabel="Player 1 shots at Player 2 target board" numberOfLines={1} maxFontSizeMultiplier={1.2} style={styles.spectatorBoardLabel}>{compactSpectatorLabels ? 'P1 shots → P2' : 'Player 1 shots · Player 2 target board'}</Copy>
+        {targetBoard}
+      </View>
+      <View testID="battleship-player-2-target-board-slot" style={[styles.spectatorBoardSlot, { width: ownSize, height: ownSize + spectatorLabelHeight }]}>
+        <Copy testID="battleship-player-2-board-label" accessibilityRole="header" accessibilityLabel="Player 2 shots at Player 1 target board" numberOfLines={1} maxFontSizeMultiplier={1.2} style={styles.spectatorBoardLabel}>{compactSpectatorLabels ? 'P2 shots → P1' : 'Player 2 shots · Player 1 target board'}</Copy>
+        <BattleshipBoard testID="battleship-board-player-2-targets" cellTestIDPrefix="battleship-player-2-cell" accessibilityLabel={`Player 2 shots at Player 1, public target board, ${projection.rules.boardSize} by ${projection.rules.boardSize}`} rules={projection.rules} mode="target" shots={projection.players[1]!.shots} disabled size={ownSize} />
+      </View>
+    </View> : <View testID="battleship-target-board-slot" style={{ width: targetSize, height: targetSize, alignSelf: 'center' }}>{targetBoard}</View>}
     {showConfirm && <View testID="battleship-confirm-row" style={styles.confirmRow} onLayout={event => {
       const height = event.nativeEvent.layout.height;
       setConfirmHeight(previous => Math.abs(previous - height) < 0.5 ? previous : height);
@@ -120,9 +137,6 @@ export function BattleshipMatchView({
     </View>}
     {viewer !== null && projection.ownFleet && ownSize > 0 && <View testID="battleship-own-board-slot" style={{ width: ownSize, height: ownSize, alignSelf: 'center' }}>
       <BattleshipBoard cellTestIDPrefix="battleship-own-cell" rules={projection.rules} mode="own" fleet={projection.ownFleet} shots={opponent.shots} disabled size={ownSize} />
-    </View>}
-    {viewer === null && ownSize > 0 && <View testID="battleship-player-2-target-board-slot" style={{ width: ownSize, height: ownSize, alignSelf: 'center' }}>
-      <BattleshipBoard testID="battleship-board-player-2-targets" cellTestIDPrefix="battleship-player-2-cell" accessibilityLabel={`Player 2 public target board, ${projection.rules.boardSize} by ${projection.rules.boardSize}`} rules={projection.rules} mode="target" shots={projection.players[1]!.shots} disabled size={ownSize} />
     </View>}
     {!header.inAppHeader && <Pressable accessibilityRole="button" accessibilityLabel="Shot history" onPress={() => setHistoryOpen(true)} style={styles.floatingHistory}>
       <Copy maxFontSizeMultiplier={1.15} style={styles.floatingHistoryText}>History</Copy>
@@ -143,6 +157,11 @@ const styles = StyleSheet.create({
   status: { minHeight: 20, fontSize: 15, lineHeight: 20, fontWeight: '900' },
   confirmRow: { minHeight: 48, gap: 2 },
   invalid: { fontSize: 12, lineHeight: 14, color: '#7a2f19', fontWeight: '800', textAlign: 'center' },
+  spectatorBoards: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 0 },
+  spectatorBoardsWide: { flexDirection: 'row' },
+  spectatorBoardsPortrait: { flexDirection: 'column' },
+  spectatorBoardSlot: { alignItems: 'center', minWidth: 0 },
+  spectatorBoardLabel: { height: 22, fontSize: 13, lineHeight: 18, fontWeight: '900', textAlign: 'center', color: colors.ink },
   floatingHistory: { position: 'absolute', right: 0, top: 0, minWidth: 48, minHeight: 48, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.line, borderRadius: 12, backgroundColor: colors.white, zIndex: 10 },
   floatingHistoryText: { fontSize: 13, lineHeight: 16, fontWeight: '900' },
   historyList: { gap: 6 },
