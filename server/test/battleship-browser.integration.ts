@@ -103,23 +103,144 @@ async function roomCode(page: Page) {
   return values[0]!;
 }
 
-async function refresh(page: Page) { await click(page, 'Refresh'); }
+async function refresh(page: Page) {
+  await options(page);
+  await click(page, 'Refresh match');
+  await closeDialog(page);
+}
 async function options(page: Page) { await click(page, /Match options/); }
 async function closeDialog(page: Page) { await click(page, 'Close'); }
+
+async function captureSpectatorBoards(page: Page, label: 'before' | 'after') {
+  const captureRoot = process.env.LGH_BATTLESHIP_WATCHER_CAPTURE_DIR;
+  if (!captureRoot) return;
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({ width: 851, height: 393 });
+  await page.waitForTimeout(250);
+  const first = page.getByTestId('battleship-target-board-slot');
+  const second = page.getByTestId('battleship-player-2-target-board-slot');
+  const [firstBounds, secondBounds] = await Promise.all([first.boundingBox(), second.boundingBox()]);
+  assert(firstBounds && secondBounds, 'both spectator boards expose screenshot bounds');
+  const x = Math.min(firstBounds.x, secondBounds.x);
+  const y = Math.min(firstBounds.y, secondBounds.y);
+  const right = Math.max(firstBounds.x + firstBounds.width, secondBounds.x + secondBounds.width);
+  const bottom = Math.max(firstBounds.y + firstBounds.height, secondBounds.y + secondBounds.height);
+  mkdirSync(captureRoot, { recursive: true });
+  await page.screenshot({ path: join(captureRoot, `${label}-full.png`), fullPage: true });
+  await page.screenshot({
+    path: join(captureRoot, `${label}-component-boards.png`),
+    clip: { x, y, width: right - x, height: bottom - y },
+  });
+  writeFileSync(join(captureRoot, `${label}-bounds.json`), `${JSON.stringify({
+    viewport: page.viewportSize(),
+    document: await page.evaluate(() => ({
+      clientWidth: document.documentElement.clientWidth,
+      clientHeight: document.documentElement.clientHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+      scrollHeight: document.documentElement.scrollHeight,
+    })),
+    boards: { player1: firstBounds, player2: secondBounds },
+  }, null, 2)}\n`, { mode: 0o600 });
+  if (originalViewport) await page.setViewportSize(originalViewport);
+}
+
+async function auditSpectatorLandscapeMatrix(page: Page, label: 'before' | 'after') {
+  const captureRoot = process.env.LGH_BATTLESHIP_WATCHER_MATRIX_DIR;
+  if (!captureRoot) return;
+  const originalViewport = page.viewportSize();
+  const cases = [
+    { name: 'phone-851x393', width: 851, height: 393, zoom: 1 },
+    { name: 'tablet-1024x600', width: 1024, height: 600, zoom: 1 },
+    { name: 'large-type-125-800x340', width: 800, height: 340, zoom: 1.25 },
+  ];
+  const results = [];
+  mkdirSync(captureRoot, { recursive: true });
+  for (const testCase of cases) {
+    await page.setViewportSize({ width: testCase.width, height: testCase.height });
+    await page.evaluate(zoom => { document.documentElement.style.zoom = String(zoom); }, testCase.zoom);
+    await page.waitForTimeout(250);
+    const measured = await page.evaluate(() => {
+      const bounds = (selector: string) => {
+        const node = document.querySelector(selector);
+        if (!node) return null;
+        const rect = node.getBoundingClientRect();
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right, bottom: rect.bottom };
+      };
+      const publicCells = [...document.querySelectorAll('[data-testid="battleship-board-target"] [aria-label], [data-testid="battleship-board-player-2-targets"] [aria-label]')];
+      return {
+        viewport: { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight },
+        document: { scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight },
+        root: bounds('[data-testid="remote-battleship-root"]'),
+        boards: {
+          player1: bounds('[data-testid="battleship-board-target"]'),
+          player2: bounds('[data-testid="battleship-board-player-2-targets"]'),
+        },
+        slots: {
+          player1: bounds('[data-testid="battleship-target-board-slot"]'),
+          player2: bounds('[data-testid="battleship-player-2-target-board-slot"]'),
+        },
+        labels: {
+          player1: document.querySelector('[data-testid="battleship-player-1-board-label"]')?.textContent ?? null,
+          player2: document.querySelector('[data-testid="battleship-player-2-board-label"]')?.textContent ?? null,
+        },
+        privacy: {
+          ownBoards: document.querySelectorAll('[data-testid="battleship-board-own"], [data-testid="battleship-board-setup"]').length,
+          intactShipCells: document.querySelectorAll('[aria-label$=", ship"]').length,
+          confirms: [...document.querySelectorAll('[role="button"]')].filter(node => /^Confirm(?: |$)/.test(node.getAttribute('aria-label') ?? node.textContent ?? '')).length,
+          selectedTargets: document.querySelectorAll('[data-testid^="battleship-selection-"]').length,
+          invalidPublicCells: publicCells.filter(node => !/, (?:unknown|miss|hit|sunk)$/.test(node.getAttribute('aria-label') ?? '')).map(node => node.getAttribute('aria-label')),
+        },
+      };
+    });
+    const first = measured.boards.player1, second = measured.boards.player2;
+    assert(first && second && measured.root && measured.slots.player1 && measured.slots.player2, `${testCase.name} exposes both board bounds`);
+    assert(Math.abs(first.width - second.width) <= 1 && Math.abs(first.height - second.height) <= 1,
+      `${testCase.name} gives both public boards equal prominence: ${JSON.stringify(measured.boards)}`);
+    assert(Math.abs(first.y - second.y) <= 2 && second.x >= first.right,
+      `${testCase.name} keeps both public boards side by side: ${JSON.stringify(measured.boards)}`);
+    for (const board of [first, second]) assert(board.x >= -1 && board.y >= -1
+      && board.right <= measured.viewport.width + 1 && board.bottom <= measured.viewport.height + 1,
+    `${testCase.name} board stays inside the visual viewport: ${JSON.stringify({ board, viewport: measured.viewport })}`);
+    assert(measured.document.scrollWidth <= measured.viewport.width + 1 && measured.document.scrollHeight <= measured.viewport.height + 1,
+      `${testCase.name} has no document scroll: ${JSON.stringify({ document: measured.document, viewport: measured.viewport })}`);
+    assert.deepEqual(measured.labels, testCase.zoom > 1 ? {
+      player1: 'P1 shots → P2',
+      player2: 'P2 shots → P1',
+    } : {
+      player1: 'Player 1 shots · Player 2 target board',
+      player2: 'Player 2 shots · Player 1 target board',
+    });
+    assert.deepEqual(measured.privacy, { ownBoards: 0, intactShipCells: 0, confirms: 0, selectedTargets: 0, invalidPublicCells: [] });
+    const x = Math.min(measured.slots.player1.x, measured.slots.player2.x);
+    const y = Math.min(measured.slots.player1.y, measured.slots.player2.y);
+    const right = Math.max(measured.slots.player1.right, measured.slots.player2.right);
+    const bottom = Math.max(measured.slots.player1.bottom, measured.slots.player2.bottom);
+    await page.screenshot({ path: join(captureRoot, `${label}-matrix-${testCase.name}-full.png`), fullPage: true });
+    await page.screenshot({ path: join(captureRoot, `${label}-matrix-${testCase.name}-boards.png`), clip: { x, y, width: right - x, height: bottom - y } });
+    results.push({ ...testCase, ...measured });
+  }
+  writeFileSync(join(captureRoot, `${label}-matrix-results.json`), `${JSON.stringify(results, null, 2)}\n`, { mode: 0o600 });
+  await page.evaluate(() => { document.documentElement.style.zoom = '1'; });
+  if (originalViewport) await page.setViewportSize(originalViewport);
+}
 
 function coordinate(cell: BattleshipCell) {
   return `${String.fromCharCode(65 + cell.col)}${cell.row + 1}`;
 }
 
 async function fireRendered(page: Page, cell: BattleshipCell, expectedShots: number) {
-  await page.getByText('Your turn · select a target', { exact: true }).waitFor({ timeout: 15_000 });
-  await page.getByTestId(`battleship-cell-${coordinate(cell)}`).click();
+  await page.getByText('Your turn', { exact: true }).waitFor({ timeout: 15_000 });
+  await page.getByTestId(`battleship-cell-${coordinate(cell)}`).tap();
   const accepted = page.waitForResponse(response => response.request().method() === 'POST'
     && /\/v1\/matches\/[0-9a-f-]+\/actions$/.test(new URL(response.url()).pathname)
     && response.ok());
   await click(page, `Confirm ${coordinate(cell)}`);
   await accepted;
-  await page.getByText(`Confirmed shots · ${expectedShots}`, { exact: true }).waitFor({ timeout: 15_000 });
+  await page.waitForFunction(expected => {
+    const board = document.querySelector('[data-testid="battleship-board-target"]');
+    return [...(board?.querySelectorAll('[aria-label]') ?? [])]
+      .filter(node => /, (?:miss|hit|sunk)$/.test(node.getAttribute('aria-label') ?? '')).length >= expected;
+  }, expectedShots, { timeout: 15_000 });
 }
 
 test('rendered Battleship uses two private actors and a public spectator through authoritative PostgreSQL/TLS draw and rematch', { timeout: 180_000 }, async () => {
@@ -155,7 +276,7 @@ test('rendered Battleship uses two private actors and a public spectator through
     ]);
 
     await host.getByRole('tab', { name: 'Create room', exact: true }).click();
-    await host.getByRole('radio', { name: 'Quick Fleet · 7×7 · three ships' }).click();
+    await host.getByRole('radio', { name: 'Classic · 10×10 · five ships' }).click();
     await click(host, 'Create Battleship room');
     await click(host, 'Play as Player 1');
     const code = await roomCode(host);
@@ -176,46 +297,54 @@ test('rendered Battleship uses two private actors and a public spectator through
     await Promise.all([click(host, 'Reveal my board'), click(guest, 'Reveal my board')]);
     await Promise.all([click(host, 'Randomize fleet'), click(guest, 'Randomize fleet')]);
     await click(host, 'Ready Player 1');
-    await host.getByRole('button', { name: 'My fleet' }).waitFor();
+    await host.getByTestId('battleship-board-own').waitFor();
     await refresh(guest);
     await click(guest, 'Ready Player 2');
-    await guest.getByRole('button', { name: 'My fleet' }).waitFor();
+    await guest.getByTestId('battleship-board-own').waitFor();
     await refresh(host);
-    await Promise.all([host.getByRole('button', { name: 'My fleet' }).waitFor(), guest.getByRole('button', { name: 'My fleet' }).waitFor()]);
+    await Promise.all([host.getByTestId('battleship-board-target').waitFor(), guest.getByTestId('battleship-board-target').waitFor()]);
     for (const page of [host, guest]) {
-      assert.equal(await page.locator('[aria-label$=", ship"]').count(), 0, 'target board reveals no ship cells');
-      await click(page, 'My fleet');
-      assert(await page.locator('[aria-label$=", ship"]').count() > 0, 'actor sees their own fleet after explicit reveal');
-      await click(page, 'Targets');
+      assert.equal(await page.getByTestId('battleship-board-target').locator('[aria-label$=", ship"]').count(), 0, 'target board reveals no ship cells');
+      assert(await page.getByTestId('battleship-board-own').locator('[aria-label$=", ship"]').count() > 0, 'actor simultaneously sees their own fleet after explicit reveal');
+      assert.equal(await page.getByRole('tab').count(), 0, 'combat has no target/fleet tabs');
     }
 
-    const hostTurn = await host.getByText('Your turn · select a target', { exact: true }).count() > 0;
+    const hostTurn = await host.getByText('Your turn', { exact: true }).count() > 0;
     const shooter = hostTurn ? host : guest, other = hostTurn ? guest : host;
-    await shooter.getByTestId('battleship-cell-A1').click();
+    await shooter.getByTestId('battleship-cell-A1').tap();
     assert(await button(shooter, 'Confirm A1').isEnabled(), 'selected shot is enabled for the authoritative current actor');
     await click(shooter, 'Confirm A1');
     await shooter.waitForTimeout(500);
     await refresh(shooter);
     await refresh(other);
     try {
-      await shooter.getByText('Confirmed shots · 1', { exact: true }).waitFor({ timeout: 10_000 });
+      await shooter.getByTestId('battleship-board-target').getByRole('button', { name: /^A1, (?:miss|hit|sunk)$/ }).waitFor({ timeout: 10_000 });
     } catch (error) {
       const rendered = await shooter.locator('body').innerText();
       const persisted = await services.pool.query<{ revision: number; lifecycle: string }>('SELECT revision,lifecycle FROM matches ORDER BY created_at DESC LIMIT 1');
       throw new Error(`Confirmed shot did not appear after reconciliation. Durable match: ${JSON.stringify(persisted.rows[0])}. Rendered text:\n${rendered}`, { cause: error });
     }
-    await click(other, 'My fleet');
-    await other.getByRole('button', { name: /^A1, (?:miss|hit|sunk)$/ }).waitFor();
+    await other.getByTestId('battleship-board-own').getByRole('button', { name: /^A1, (?:miss|hit|sunk)$/ }).waitFor();
     await Promise.all([host.screenshot({ path: join(evidence, 'host-after-shot.png') }), guest.screenshot({ path: join(evidence, 'guest-after-shot.png') })]);
 
     await spectator.getByLabel('Room code').fill(code);
     await click(spectator, 'Watch room');
-    await spectator.getByRole('button', { name: 'Player 1 targets' }).waitFor();
-    assert.equal(await spectator.getByRole('button', { name: 'My fleet' }).count(), 0);
+    await spectator.getByTestId('battleship-board-target').waitFor();
+    await spectator.getByTestId('battleship-board-player-2-targets').waitFor();
+    await spectator.getByLabel('Player 1 shots at Player 2, public target board, 10 by 10', { exact: true }).waitFor();
+    await spectator.getByLabel('Player 2 shots at Player 1, public target board, 10 by 10', { exact: true }).waitFor();
+    assert.equal(await spectator.getByTestId('battleship-board-own').count(), 0);
     assert.equal(await spectator.getByTestId('remote-battleship-privacy-cover').count(), 0);
-    await click(spectator, 'Player 2 targets');
     assert.equal(await spectator.locator('[aria-label$=", ship"]').count(), 0);
+    await click(spectator, 'Shot history');
+    await spectator.getByRole('heading', { name: 'Shot history', exact: true }).waitFor();
+    await click(spectator, hostTurn ? 'Player 1' : 'Player 2');
+    await spectator.getByText(/Player [12] confirmed shots · 1/, { exact: false }).waitFor();
+    await closeDialog(spectator);
     await spectator.screenshot({ path: join(evidence, 'spectator-public-boards.png') });
+    const watcherCaptureLabel = process.env.LGH_BATTLESHIP_WATCHER_CAPTURE_LABEL === 'after' ? 'after' : 'before';
+    await captureSpectatorBoards(spectator, watcherCaptureLabel);
+    await auditSpectatorLandscapeMatrix(spectator, watcherCaptureLabel);
 
     await options(host); await click(host, 'Offer draw'); await closeDialog(host);
     await refresh(guest); await options(guest); await click(guest, 'Accept draw');
@@ -237,7 +366,10 @@ test('rendered Battleship uses two private actors and a public spectator through
     await host.getByTestId('remote-battleship-privacy-cover').waitFor();
     await refresh(spectator); await options(spectator); await click(spectator, 'Watch rematch');
     await spectator.getByRole('heading', { name: 'Match options', exact: true }).waitFor({ state: 'hidden' });
-    await spectator.getByRole('button', { name: 'Player 1 targets' }).waitFor();
+    await spectator.getByTestId('battleship-board-target').waitFor();
+    await spectator.getByTestId('battleship-board-player-2-targets').waitFor();
+    await spectator.getByLabel('Player 1 shots at Player 2, public target board, 10 by 10', { exact: true }).waitFor();
+    await spectator.getByLabel('Player 2 shots at Player 1, public target board, 10 by 10', { exact: true }).waitFor();
     assert.equal(await spectator.getByTestId('remote-battleship-privacy-cover').count(), 0);
     await Promise.all([host.screenshot({ path: join(evidence, 'host-rematch-cover.png') }), spectator.screenshot({ path: join(evidence, 'spectator-rematch.png') })]);
 
@@ -245,7 +377,17 @@ test('rendered Battleship uses two private actors and a public spectator through
       `SELECT count(*)::text AS matches,(SELECT count(*) FROM rematch_links)::text AS links FROM matches WHERE game_id='battleship.naval.v1'`,
     );
     assert.deepEqual(durable.rows[0], { matches: '2', links: '1' });
-    for (const telemetry of [hostTelemetry, guestTelemetry, spectatorTelemetry]) assertCleanTelemetry(telemetry);
+    // Explicit refreshes around placement, draw, and rematch can supersede one
+    // in-flight long poll each. Keep the allowance bounded to those navigations;
+    // mutation cancellations retain the stricter default below.
+    const maximumClassicLifecycleSupersessions = 12;
+    // This journey renders exactly three action submissions: two fleet
+    // placements and one shot. A refresh can make CDP report the settled fetch
+    // as aborted, but the bound must never exceed the submissions made.
+    const maximumClassicLifecycleMutationSupersessions = 3;
+    for (const telemetry of [hostTelemetry, guestTelemetry, spectatorTelemetry]) {
+      assertCleanTelemetry(telemetry, maximumClassicLifecycleSupersessions, maximumClassicLifecycleMutationSupersessions);
+    }
     writeFileSync(join(evidence, 'network-telemetry.json'), `${JSON.stringify({ host: hostTelemetry, guest: guestTelemetry, spectator: spectatorTelemetry }, null, 2)}\n`, { mode: 0o600 });
   } finally {
     await Promise.allSettled(contexts.map(context => context.close()));
@@ -308,10 +450,10 @@ test('rendered Quick Fleet retains help focus across an opponent update and reac
     await host.screenshot({ path: join(evidence, 'natural-setup-full.png'), fullPage: true });
     await host.getByTestId('battleship-setup-root').screenshot({ path: join(evidence, 'natural-setup-component.png') });
     await click(host, 'Ready Player 1');
-    await host.getByRole('button', { name: 'My fleet' }).waitFor();
+    await host.getByTestId('battleship-board-own').waitFor();
     await refresh(guest);
     await click(guest, 'Ready Player 2');
-    await guest.getByRole('button', { name: 'My fleet' }).waitFor();
+    await guest.getByTestId('battleship-board-own').waitFor();
     await refresh(host);
     await Promise.all([host.getByText(/(?:Your turn|Player \d to fire)/).waitFor(), guest.getByText(/(?:Your turn|Player \d to fire)/).waitFor()]);
 
@@ -346,35 +488,36 @@ test('rendered Quick Fleet retains help focus across an opponent update and reac
     }
     assert(losingMisses.length >= winningShots.length - 1);
 
-    await click(loser, 'My fleet');
-    await click(loser, 'How to play');
-    const help = loser.getByTestId('board-game-dialog');
-    await help.waitFor();
+    await click(loser, 'Shot history');
+    const history = loser.getByTestId('board-game-dialog');
+    await history.waitFor();
     const close = button(loser, 'Close');
     await close.focus();
     assert.equal(await loser.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Close');
     await fireRendered(winner, winningShots[0]!, 1);
     const firstCoordinate = coordinate(winningShots[0]!);
-    await loser.locator(`[aria-label="${firstCoordinate}, hit"]`).waitFor({ timeout: 15_000 });
-    assert(await help.isVisible(), 'help remains open after the authoritative opponent update');
+    await loser.getByTestId('battleship-board-own').getByRole('button', { name: new RegExp(`^${firstCoordinate}, (?:hit|sunk)$`) }).waitFor({ timeout: 15_000 });
+    assert(await history.isVisible(), 'shot history remains open after the authoritative opponent update');
     assert.equal(await loser.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Close', 'dialog focus survives the opponent update');
-    assert(await loser.getByTestId('battleship-board-own').isVisible(), 'fleet inspection remains rendered after the opponent update');
-    assert.equal(await loser.getByTestId('battleship-board-target').count(), 0, 'opponent update does not reset inspection to Targets');
-    await loser.screenshot({ path: join(evidence, 'opponent-update-help-full.png'), fullPage: true });
-    await help.screenshot({ path: join(evidence, 'opponent-update-help-component.png') });
+    assert(await loser.getByTestId('battleship-board-own').isVisible(), 'own fleet remains rendered after the opponent update');
+    assert(await loser.getByTestId('battleship-board-target').isVisible(), 'target board remains rendered simultaneously after the opponent update');
+    await loser.screenshot({ path: join(evidence, 'opponent-update-history-full.png'), fullPage: true });
+    await history.screenshot({ path: join(evidence, 'opponent-update-history-component.png') });
     await closeDialog(loser);
-    await loser.getByRole('button', { name: `${firstCoordinate}, hit`, exact: true }).waitFor();
+    await loser.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Shot history');
 
     for (let index = 0; index < winningShots.length; index += 1) {
       if (index > 0) await fireRendered(winner, winningShots[index]!, index + 1);
       if (index === state.rules.ships[0]!.length - 1) {
         const sunkCoordinate = coordinate(winningShots[index]!);
+        await winner.getByTestId('battleship-board-target').getByRole('button', { name: `${sunkCoordinate}, sunk`, exact: true }).waitFor();
+        await click(winner, 'Shot history');
         await winner.getByText(`${sunkCoordinate} · sunk · ${state.rules.ships[0]!.id} sunk`, { exact: true }).waitFor();
+        await closeDialog(winner);
         await winner.screenshot({ path: join(evidence, 'natural-first-sink-full.png'), fullPage: true });
         await winner.getByTestId('battleship-match-root').screenshot({ path: join(evidence, 'natural-first-sink-component.png') });
       }
       if (index < winningShots.length - 1) {
-        await click(loser, 'Targets');
         await fireRendered(loser, losingMisses[index]!, index + 1);
       }
     }

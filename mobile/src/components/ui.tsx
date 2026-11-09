@@ -5,10 +5,10 @@ import { capturePlayerDarkColor, useCapturePlayerColor } from '../games/capture-
 
 export const colors = { paper: '#f7f5ef', ink: '#243b44', muted: '#53656a', teal: '#276f65', mint: '#dceee4', peach: '#f5d6b8', blue: '#dbe8f4', line: '#657672', white: '#ffffff' };
 export function Copy({ style, ...props }: TextProps) { return <Text {...props} style={[styles.copy, style]} />; }
-export function Button({ label, onPress, secondary = false, disabled = false }: { label: string; onPress: () => void; secondary?: boolean; disabled?: boolean }) {
+export function Button({ label, displayLabel, onPress, secondary = false, disabled = false, compact = false }: { label: string; displayLabel?: string; onPress: () => void; secondary?: boolean; disabled?: boolean; compact?: boolean }) {
   const playerColor=useCapturePlayerColor();
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.button, secondary && styles.secondary, playerColor && { backgroundColor: secondary ? playerColor+'22' : capturePlayerDarkColor(playerColor), borderColor:playerColor, borderWidth:2 }, disabled && { opacity: 0.45 }, pressed && !disabled && { opacity: 0.8 }]}>
-    <Copy maxFontSizeMultiplier={1.3} style={[styles.buttonText, secondary && { color: colors.ink }, playerColor && {color:secondary?capturePlayerDarkColor(playerColor):'#ffffff'}]}>{label}</Copy>
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.button, compact && styles.compactButton, secondary && styles.secondary, playerColor && { backgroundColor: secondary ? playerColor+'22' : capturePlayerDarkColor(playerColor), borderColor:playerColor, borderWidth:2 }, disabled && { opacity: 0.45 }, pressed && !disabled && { opacity: 0.8 }]}>
+    <Copy maxFontSizeMultiplier={1.3} style={[styles.buttonText, compact && styles.compactButtonText, secondary && { color: colors.ink }, playerColor && {color:secondary?capturePlayerDarkColor(playerColor):'#ffffff'}]}>{displayLabel ?? label}</Copy>
   </Pressable>;
 }
 export function Stats({ score, best, unit = 'SCORE', compact=false }: { score: number; best: number; unit?: string; compact?: boolean }) {
@@ -78,8 +78,10 @@ export const styles = StyleSheet.create({
   title: { fontSize: 34, lineHeight: 42, fontWeight: '800', color: colors.ink },
   subtitle: { color: colors.muted, fontSize: 16, lineHeight: 24 },
   button: { minHeight: 48, borderRadius: 12, backgroundColor: colors.teal, paddingVertical: 8, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  compactButton: { minHeight: 40, paddingVertical: 2, paddingHorizontal: 5 },
   secondary: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line },
   buttonText: { color: colors.white, fontWeight: '800', textAlign: 'center', fontSize: 16 },
+  compactButtonText: { fontSize: 14, lineHeight: 18 },
   stats: { flexDirection: 'row', gap: 12 },
   stat: { flex: 1, backgroundColor: colors.white, borderRadius: 16, padding: 8, borderWidth: 1, borderColor: colors.line },
   statNumber: { fontSize: 22, lineHeight: 24, fontWeight: '800' },

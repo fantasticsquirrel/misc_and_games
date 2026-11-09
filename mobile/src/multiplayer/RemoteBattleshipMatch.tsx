@@ -8,6 +8,8 @@ import { BattleshipMatchView } from '../games/battleship/BattleshipMatchView';
 import { BattleshipHelp } from '../games/battleship/BattleshipHelp';
 import { FleetSetup } from '../games/battleship/FleetSetup';
 import { useServerNotices } from './ServerNotice';
+import { useGameHeaderActions } from '../components/GameHeaderActions';
+import { useBattleshipWatcherOrientation } from './watcherOrientation';
 
 function useAutomaticBattleshipComputer({ match, pending, connectivity, client, enabled }: {
   match: MatchView;
@@ -54,6 +56,14 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
   if (!checked.valid) throw new Error('Validated Battleship projection was not retained');
   const projection: BattleshipProjection = checked.state;
   const actor = match.viewer.kind === 'actor' ? match.viewer.actorId : null;
+  const releaseWatcherOrientation = useBattleshipWatcherOrientation(
+    actor === null,
+    `${match.matchId}:${connectivity}`,
+  );
+  const leaveMatchScreen = () => {
+    releaseWatcherOrientation();
+    onLeave();
+  };
   const own = actor === null ? null : projection.players.find(player => player.actorId === actor) ?? null;
   const [draft, setDraft] = useState<readonly BattleshipPlacement[]>([]);
   const draftRef = useRef(draft);
@@ -176,6 +186,16 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
     else if (failure.kind === 'leave-room') leaveRoom();
     else if (failure.kind === 'lifecycle' && failure.action) sendLifecycle(failure.action);
   };
+  const gameHeader = useGameHeaderActions([
+    {
+      id: 'battleship-help', label: 'How to play', compactLabel: 'Help', order: 10,
+      onPress: () => { if (owns()) setDialog('help'); },
+    },
+    {
+      id: 'battleship-options', label: failure ? 'Match options, action needed' : 'Match options', compactLabel: 'Options', order: 20,
+      onPress: () => { if (owns()) setDialog('menu'); },
+    },
+  ], !covered);
 
   if (actor !== null && covered) return <View testID="remote-battleship-privacy-cover" style={styles.cover}>
     <Copy accessibilityRole="header" style={styles.coverTitle}>Private network match</Copy>
@@ -185,19 +205,19 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
       privacy.current = { ...privacy.current, covered: false };
       setCovered(false);
     }} />
-    <Button label="Leave match screen" secondary onPress={onLeave} />
+    <Button label="Leave match screen" secondary onPress={leaveMatchScreen} />
   </View>;
 
-  return <View testID="remote-battleship-root" style={[styles.root, Platform.OS === 'web' && styles.webScroll]}>
+  return <View testID="remote-battleship-root" style={styles.root}>
     {serverNotices.toast}
-    <View style={styles.toolbar}>
+    {(pending?.state === 'uncertain' || !connected || computer.paused || !gameHeader.inAppHeader) && <View style={styles.toolbar}>
       {pending?.state === 'uncertain' && <Button label="Retry same request" onPress={() => void client.retryPending()} />}
       {!connected && <Button label="Reconnect" onPress={() => void client.reconnect().catch(() => undefined)} />}
       {computer.paused && <Button label="Retry computer" onPress={computer.retry} />}
-      <Button label="Refresh" secondary onPress={() => void client.reconcile().catch(() => undefined)} />
-      <Button label="How to play" secondary onPress={() => { if (owns()) setDialog('help'); }} />
-      <Button label={failure ? 'Match options · action needed' : 'Match options'} secondary onPress={() => { if (owns()) setDialog('menu'); }} />
-    </View>
+      {!gameHeader.inAppHeader && <><Button label="Refresh" secondary onPress={() => void client.reconcile().catch(() => undefined)} />
+        <Button label="How to play" secondary onPress={() => { if (owns()) setDialog('help'); }} />
+        <Button label={failure ? 'Match options · action needed' : 'Match options'} secondary onPress={() => { if (owns()) setDialog('menu'); }} /></>}
+    </View>}
     {failure && <View style={styles.failure}><Copy accessibilityRole="alert" accessibilityLiveRegion="assertive">{failure.message}</Copy>
       {failure.kind !== 'action' && dialog !== 'menu' && <Button label={failure.kind === 'leave-room' ? 'Retry leave room' : failure.kind === 'open-rematch' ? 'Retry open rematch' : 'Retry match request'} disabled={!!operation || !!pending} onPress={retryFailure} />}
     </View>}
@@ -213,7 +233,7 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
             if (!owns() || !canSetup || draftRef.current !== draft || !fleet) return;
             run('action', () => client.sendAction({ type: 'place_fleet', ships: fleet as unknown as import('@little-game-hub/multiplayer-client').Json }));
           }} />
-      : <BattleshipMatchView projection={projection} pending={!!pending || !connected || !!match.computerTurn}
+      : <BattleshipMatchView projection={projection} pending={!!pending || !connected || !!match.computerTurn || operation === 'action'}
           terminalStatus={terminalStatus}
           computerThinking={!!match.computerTurn}
           onFire={canFire ? cell => {
@@ -221,6 +241,7 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
           } : undefined} />}
     {dialog === 'help' && <BoardGameDialog title="How to play Battleship" onClose={() => { if (owns()) setDialog(null); }}><BattleshipHelp /></BoardGameDialog>}
     {dialog === 'menu' && <BoardGameDialog title="Match options" onClose={() => { if (owns()) setDialog(null); }}>
+      <Button label="Refresh match" secondary disabled={!!operation} onPress={() => void client.reconcile().catch(() => undefined)} />
       {serverNotices.historyButton}
       {failure && <Copy>{failure.message}</Copy>}
       {failure?.kind === 'lifecycle' && <Button label="Retry match request" disabled={!!operation || !!pending} onPress={retryFailure} />}
@@ -231,7 +252,7 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
       {controls.rematchOffer && available('rematch.accept') && <><Copy>The other player offered a rematch.</Copy><Button label="Accept rematch" disabled={!connected || !!pending || !!operation} onPress={() => sendLifecycle('rematch.accept')} /><Button label="Decline rematch" secondary disabled={!connected || !!pending || !!operation} onPress={() => sendLifecycle('rematch.decline')} /></>}
       {(actor || viewerMembership) && controls.rematchMatchId && <Button label={failure?.kind === 'open-rematch' ? actor ? 'Retry open rematch' : 'Retry watch rematch' : actor ? 'Open rematch' : 'Watch rematch'} disabled={!!operation || !!pending} onPress={openRematch} />}
       {(match.lifecycle !== 'active' || viewerMembership) && <Button label={failure?.kind === 'leave-room' ? viewerMembership ? 'Retry stop watching' : 'Retry leave room' : viewerMembership ? 'Stop watching' : 'Leave room'} secondary disabled={!!operation || !!pending} onPress={() => { if (owns()) setDialog('leave'); }} />}
-      <Button label={viewerMembership ? 'Back without leaving room' : 'Leave match screen'} secondary onPress={onLeave} />
+      <Button label={viewerMembership ? 'Back without leaving room' : 'Leave match screen'} secondary onPress={leaveMatchScreen} />
       <Copy style={styles.fine}>{viewerMembership ? 'Going back keeps your viewer access. Stop watching removes only your access.' : 'Leaving this screen keeps your room membership. Resume later from this server.'}</Copy>
     </BoardGameDialog>}
     {dialog === 'resign' && <BoardGameDialog title="Resign this match?" onClose={() => { if (owns()) setDialog(null); }}><Copy>The other player will win. Closing this message does not resign.</Copy><Button label="Confirm resignation" disabled={!!operation || !!pending} onPress={() => { if (owns()) { setDialog(null); sendLifecycle('resign'); } }} /><Button label="Keep playing" secondary onPress={() => { if (owns()) setDialog(null); }} /></BoardGameDialog>}
@@ -241,7 +262,6 @@ export function RemoteBattleshipMatch({ match, pending, connectivity, client, on
 
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0, gap: 6, backgroundColor: '#e6eff1' },
-  webScroll: { overflow: 'scroll' },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   failure: { gap: 6, padding: 8, borderWidth: 2, borderColor: '#8b3f19', borderRadius: 10, backgroundColor: '#fff0c7' },
   cover: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24, backgroundColor: '#dbe8e8' },
