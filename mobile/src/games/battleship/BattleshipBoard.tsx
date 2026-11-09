@@ -52,7 +52,11 @@ export function BattleshipBoard({
   const safeSize = Number.isFinite(size) ? Math.max(0, size) : 0;
   const header = Math.min(safeSize, Math.max(Math.min(18, safeSize * 0.25), Math.min(28, safeSize * 0.075)));
   const cellSize = Math.max(0, (safeSize - header) / rules.boardSize);
-  const headerFontSize = Math.max(6, Math.min(12, header * 0.55));
+  const baseHeaderFontSize = Math.min(12, header * 0.55);
+  const columnHeaderFontSize = Math.max(0, Math.min(baseHeaderFontSize, cellSize * 0.78));
+  const rowHeaderFontSize = Math.max(0, Math.min(baseHeaderFontSize, cellSize * 0.72));
+  const columnHeaderLineHeight = Math.max(0, Math.min(header, columnHeaderFontSize + 2));
+  const rowHeaderLineHeight = Math.max(0, Math.min(cellSize * 0.98, rowHeaderFontSize + 2));
   const states = useMemo(() => battleshipCellStates(rules, mode, fleet, shots), [rules, mode, fleet, shots]);
   const selectedPlacementCells = useMemo(() => {
     if (!selectedPlacement) return new Set<string>();
@@ -94,13 +98,13 @@ export function BattleshipBoard({
     <View style={{ flexDirection: 'row', height: header }}>
       <View style={{ width: header }} />
       {Array.from({ length: rules.boardSize }, (_, col) => <View key={col} style={{ width: cellSize, alignItems: 'center', justifyContent: 'center' }}>
-        <Copy allowFontScaling={false} style={[styles.header, { fontSize: headerFontSize, lineHeight: Math.max(7, headerFontSize + 2) }]}>{String.fromCharCode(65 + col)}</Copy>
+        <Copy allowFontScaling={false} style={[styles.header, { fontSize: columnHeaderFontSize, lineHeight: columnHeaderLineHeight }]}>{String.fromCharCode(65 + col)}</Copy>
       </View>)}
     </View>
     <View style={{ flex: 1, flexDirection: 'row' }}>
       <View style={{ width: header }}>
         {Array.from({ length: rules.boardSize }, (_, row) => <View key={row} style={{ height: cellSize, alignItems: 'center', justifyContent: 'center' }}>
-          <Copy allowFontScaling={false} style={[styles.header, { fontSize: headerFontSize, lineHeight: Math.max(7, headerFontSize + 2) }]}>{row + 1}</Copy>
+          <Copy allowFontScaling={false} style={[styles.header, { fontSize: rowHeaderFontSize, lineHeight: rowHeaderLineHeight }]}>{row + 1}</Copy>
         </View>)}
       </View>
       <View style={{ width: cellSize * rules.boardSize, height: cellSize * rules.boardSize, overflow: 'hidden' }}>
