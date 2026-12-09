@@ -536,8 +536,8 @@ Sources: `Rules!A32, A41, A92:A98`.
 
 A normal Research action draws one research discovery and keeps one; Explore
 draws one exploration discovery and keeps one. Research uses decks corresponding
-to planet types. Sets can span research/exploration and multiple planet types.
-Cards may have immediate or lasting effects. Set bonuses below are added to card
+to planet types. Sets may span multiple planet types, but **Research and Exploration sets stay separate** (confirmed). Only completed Research cards count toward Research sets, and only completed Exploration cards count toward Exploration sets. This supersedes the workbook's mixed-type set rule.
+Cards may have immediate or lasting effects. Workbook set bonuses below are added to card
 VP, not replacements for the printed values:
 
 | Cards in set | 1 | 2 | 3 | 4 | 5 | 6 |
@@ -583,8 +583,9 @@ deck, except for the approved sensor additions below. The separate
 baseline** with its listed objectives, cargo, costs, rewards and batch-specific
 sample conventions. Its values remain provisional for playtesting, and it does
 not finalize the earlier ten or establish universal sample-replacement rules.
-How these objectives fit the inherited Research/Explore draw actions, mixed
-sets and printed/set-bonus scoring remains to be resolved (G-12).
+How these objectives fit the inherited Research/Explore draw actions, which
+same-type set each card belongs to, and printed/set-bonus scoring timing remain
+to be resolved (G-12).
 
 **Approved sensor additions to four starter designs (working balance):**
 

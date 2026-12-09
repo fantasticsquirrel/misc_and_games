@@ -67,8 +67,9 @@ Accepted 2026-11-04, `Sentinel_b0c8a06d146481918e896b0b148d77a9`.
 
 ## Integration and balance still open
 
-- Assign these cards to research/exploration decks and existing collection sets;
-  determine copy counts and setup/removal rules. This is not a complete new deck.
+- Research and Exploration sets stay separate. Assign these cards to decks and
+  same-type collection sets; determine copy counts and setup/removal rules.
+  This is not a complete new deck.
 - Clarify objective timing relative to the inherited Research/Explore draw actions,
   including any collection or handover timing not explicit in the card text. Do not
   silently add extra collection actions or infer that every observation is free.

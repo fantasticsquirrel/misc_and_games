@@ -93,6 +93,7 @@ decision changes them. Provisional does not mean optional during a match.
 | 2026-11-04 | Gas Analyzer may spend 1 energy once per Harvest to roll three possible d20 resource results and choose one instead of one normal result. Four starter discoveries gain named sensor requirements and +1 VP. | No extra Harvest or three rewards. Existing bonus/modifier interactions remain open; other starter-card specifics and the other six cards are not finalized. |
 | 2026-11-04 | Accept the separate 20-card discovery selection as the working baseline, including its listed costs, rewards, cargo and sample conventions. | Values remain subject to playtesting. See [discovery catalog](discovery-cards.md). Research/exploration deck assignment, set scoring and remaining timing/cargo interactions stay open; this does not approve all earlier starter designs. |
 | 2026-11-04 | Completed discoveries move into a cargo-free completed collection and retain earned points and set credit despite later cargo damage/loss. Associated samples may be discarded after completion. | Sample disposal is optional, not required. Retained samples' cargo/further uses, ongoing effects and detailed set-scoring timing remain open. Source: `Sentinel_b0c8a06d146481918e896b0b148d77a9`. |
+| 2026-12-08 | Keep Research and Exploration discovery sets separate. Only completed cards of that type count toward its sets. | Supersedes the workbook's mixed-type sets. Card assignments, set sizes and scoring details remain open (G-12). |
 
 ## Source and precedence
 
