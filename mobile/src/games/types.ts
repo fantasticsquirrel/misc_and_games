@@ -17,7 +17,7 @@ export interface LibrarySummary {
   /** Primary slot to recover, plus other slots necessary to resume this mode. */
   slot?: GameSessionCodec<unknown>;
   relatedSlots?: readonly string[];
-  /** Optional non-session data required by an older save format. */
+  /** Also check separately stored progress, such as a Campaign bank or legacy board. */
   matchesDurable?: (durable:Data)=>boolean;
 }
 export interface GameModule {

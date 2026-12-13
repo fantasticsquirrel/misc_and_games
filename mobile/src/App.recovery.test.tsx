@@ -4,6 +4,9 @@ import { AppState, StyleSheet } from 'react-native';
 import App from './App';
 import { createStore, emptyData } from './storage/store';
 import { gameModules } from './games/registry';
+import { createKaleidrift } from './games/kaleidrift/engine';
+import { kaleidriftSessionCodec } from './games/kaleidrift/session';
+import { createCampaignProgress, purchaseTech } from './games/kaleidrift/campaign';
 import type { GameModule } from './games/types';
 import { useGameHeaderActions } from './components/GameHeaderActions';
 import * as multiplayer from './multiplayer/client';
@@ -59,6 +62,43 @@ test('a failed write keeps Continue without claiming durable progress, until ret
   expect(card.getByText('Not saved yet')).toBeTruthy();expect(card.queryByText('Saved game')).toBeNull();
   full=false;await press(view.getByRole('button',{name:'Try saving again'}));
   expect(card.getByText('Saved game')).toBeTruthy();
+});
+test('Polygon Panic shows an unsaved Campaign upgrade even when the Arcade world is unchanged', async () => {
+  let raw: string | null = null;
+  let full = false;
+  const driver = {getItem: async () => raw, setItem: async (_key:string, value:string) => {
+    if (full) throw Error('full');
+    raw = value;
+  }};
+  const store = createStore(driver);
+  await store.hydrate();
+  const world = {state:createKaleidrift({mode:'arcade'})};
+  const bank = {...createCampaignProgress(), credits:90};
+  expect(store.saveSession(kaleidriftSessionCodec, world, bank)).toBe(true);
+  await store.flush();
+  const view = render(<App store={store}/>);
+  const card = within(view.getByTestId('game-card-kaleidrift'));
+  expect(card.getByText('Saved game')).toBeTruthy();
+  const upgraded = purchaseTech(bank, 'pulse-count');
+  expect(upgraded.techRanks['pulse-count']).toBe(1);
+  full = true;
+  await act(async () => {
+    expect(store.saveSession(kaleidriftSessionCodec, world, upgraded)).toBe(true);
+    await store.flush();
+    expect(store.saveSession(kaleidriftSessionCodec, world)).toBe(true);
+    await store.flush();
+  });
+  expect(store.getSnapshot().data.kaleidriftCampaign).toEqual(upgraded);
+  expect(JSON.parse(raw!).kaleidriftCampaign).toEqual(bank);
+  expect(card.getByRole('button',{name:'Continue Polygon Panic'})).toBeEnabled();
+  expect(card.queryByText('Saved game')).toBeNull();
+  expect(card.getByText('Not saved yet')).toBeTruthy();
+  full = false;
+  await press(view.getByRole('button',{name:'Try saving again'}));
+  expect(card.getByText('Saved game')).toBeTruthy();
+  const cold = createStore(driver);
+  await cold.hydrate();
+  expect(cold.getSnapshot().data.kaleidriftCampaign).toEqual(upgraded);
 });
 test('selected 5×5 has its own record, and short shelves show thumbnail rows',async()=>{
   jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:640,height:272,fontScale:1,scale:1});
