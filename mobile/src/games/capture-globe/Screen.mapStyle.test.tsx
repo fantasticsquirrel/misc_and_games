@@ -1,5 +1,4 @@
 import React from 'react';
-import {captureUsesOverlayLayout} from './landscape';
 import {AppState,Platform} from 'react-native';
 import {act,cleanup,fireEvent,render} from '@testing-library/react-native';
 import {createStore,emptyData} from '../../storage/store';
@@ -13,7 +12,7 @@ jest.mock('./mapStylePreference',()=>({useCaptureMapStyle:()=>{
 }}));
 afterEach(()=>{cleanup();jest.restoreAllMocks();});
 
-test.each([[390,844],[844,390]])('offline map style switches only presentation and closes safely at %i×%i',async(width,height)=>{
+test.each([[390,844],[844,390],[800,1280]])('offline map style switches only presentation and closes safely at %i×%i',async(width,height)=>{
   jest.replaceProperty(Platform,'OS','android');AppState.currentState='active';
   jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width,height,scale:1,fontScale:1});
   const view=render(<Screen store={createStore({getItem:async()=>null,setItem:async()=>undefined})} data={emptyData()}/>);
@@ -21,7 +20,7 @@ test.each([[390,844],[844,390]])('offline map style switches only presentation a
   const before=view.UNSAFE_getByType(GlobeMap).props;
   const initialTerritories=JSON.stringify(before.territories);
   expect(before.mapStyle).toBe('classic');
-  if(captureUsesOverlayLayout(width,height))fireEvent.press(view.getByRole('button',{name:'Menu'}));
+  fireEvent.press(view.getByRole('button',{name:'Menu'}));
   fireEvent.press(view.getByRole('button',{name:'Map style'}));
   expect(view.getByRole('header',{name:'Map style'})).toBeTruthy();
   expect(view.getAllByRole('radio')).toHaveLength(3);
@@ -34,7 +33,7 @@ test.each([[390,844],[844,390]])('offline map style switches only presentation a
   }
   fireEvent.press(view.getByRole('button',{name:'Close'}));
   expect(view.queryByRole('header',{name:'Map style'})).toBeNull();
-  if(captureUsesOverlayLayout(width,height))fireEvent.press(view.getByRole('button',{name:'Menu'}));
+  fireEvent.press(view.getByRole('button',{name:'Menu'}));
   fireEvent.press(view.getByRole('button',{name:'Map style'}));
   expect(view.getByRole('radio',{name:'Classic map style'}).props.accessibilityState.checked).toBe(true);
 });

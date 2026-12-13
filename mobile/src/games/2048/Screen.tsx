@@ -4,7 +4,7 @@ import { Button, Copy, DirectionPad, GameStage, Stats, colors, styles, useSwipe 
 import { boardSize, createGame, isStuck, scoreKey2048, slide, spawn, type BoardSize, type Direction, type State2048 } from './engine';
 import Board2048, { palette, type BoardTransition } from './Board';
 import type { GameProps } from '../types';
-import { readSavedGame } from '../session';
+import { inspectSession, readSavedGame, type StoredGameSession } from '../session';
 import { useGameSession } from '../useGameSession';
 import { codec2048, codecForSize, settings2048Codec } from './session';
 
@@ -28,13 +28,18 @@ export default function Game2048({ store, data, registerSession }: GameProps) {
   const [transition, setTransition] = useState<BoardTransition | null>(null);
   const [confirm, setConfirm] = useState(false);
   const confirming = useRef(false);
+  const [replacement,setReplacement] = useState<{size:BoardSize;slot:StoredGameSession} | null>(null);
+  function dismissReplacement() {
+    confirming.current = false;
+    setReplacement(null);
+  }
   const won = state.board.some(n => n >= 2048) && !state.continued;
   const stuck = isStuck(state.board);
   // Boards are saved on every accepted input; lifecycle checkpoints retain the
   // selection separately, without ever putting a 5×5 board in the legacy slot.
   const { checkpoint } = useGameSession({store,codec:settings2048Codec,registerSession,intervalMs:0,
     getSnapshot:()=>({size:selected.current}), suspend:()=>{
-      pending.current=null;setTransition(null);setState(current.current);confirming.current=false;setConfirm(false);
+      pending.current=null;setTransition(null);setState(current.current);dismissReplacement();setConfirm(false);
     }});
   useEffect(() => { persist(current.current);checkpoint(); }, [store,checkpoint]);
   useEffect(() => () => { pending.current = null; }, []);
@@ -42,8 +47,6 @@ export default function Game2048({ store, data, registerSession }: GameProps) {
     const mode = boardSize(next.board);
     runs.current[mode] = next;
     store.saveSession(codecForSize(mode),next);
-    if (mode === 4) store.saveProgress(next);
-    else store.recordBest(scoreKey2048(mode),next.score);
   }
   function commit(next: State2048) {
     pending.current = null; setTransition(null);
@@ -52,7 +55,14 @@ export default function Game2048({ store, data, registerSession }: GameProps) {
   function selectSize(nextSize: BoardSize) {
     if (confirming.current || selected.current === nextSize) return;
     const latest = store.getSnapshot().data;
-    const next = runs.current[nextSize] ?? readSavedGame(latest.sessions,codecForSize(nextSize))
+    const codec = codecForSize(nextSize);
+    const result = inspectSession(latest.sessions,codec);
+    if (result.status === 'unsupported' || result.status === 'damaged') {
+      confirming.current = true;
+      setReplacement({size:nextSize,slot:latest.sessions[codec.id]!});
+      return;
+    }
+    const next = runs.current[nextSize] ?? (result.status === 'valid' ? result.value : null)
       ?? (nextSize === 4 ? codec2048.decode(latest.progress2048) : null) ?? createGame(Math.random,nextSize);
     selected.current = nextSize;
     // An accepted move is already durable, even while its old board is sliding.
@@ -92,6 +102,20 @@ export default function Game2048({ store, data, registerSession }: GameProps) {
       </View>
       </>}
     </GameStage>
+    {replacement && <Modal visible transparent animationType="fade" onRequestClose={dismissReplacement}>
+      <View style={local.scrim}><View accessibilityViewIsModal style={local.dialog}>
+        <ScrollView style={{flexGrow:0}} contentContainerStyle={local.dialogContent}>
+          <Copy accessibilityRole="header" style={styles.title}>Replace the {replacement.size}×{replacement.size} save?</Copy>
+          <Copy>This board is unsupported or damaged. Replacing it cannot be undone. Your current board and best scores stay intact.</Copy>
+          <Button label="Keep current board" onPress={dismissReplacement}/>
+          <Button secondary label={`Replace ${replacement.size}×${replacement.size} save`} onPress={()=>{
+            if (!confirming.current || !store.discardProtectedSession(codecForSize(replacement.size),replacement.slot)) return;
+            dismissReplacement();
+            selectSize(replacement.size);
+          }}/>
+        </ScrollView>
+      </View></View>
+    </Modal>}
     <Modal visible={confirm} transparent animationType="fade" onRequestClose={() => {confirming.current=false;setConfirm(false);}}>
       <View style={local.scrim}><View testID="restart-dialog" accessibilityViewIsModal style={local.dialog}>
         <ScrollView testID="restart-scroll" style={{ flexGrow: 0 }} contentContainerStyle={local.dialogContent}>

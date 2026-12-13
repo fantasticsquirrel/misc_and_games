@@ -92,3 +92,28 @@ test('don’t-remind toggle is noncommittal; later end turn bypasses warning and
   await act(async()=>{await Promise.resolve();});
  }
 });
+
+test('portrait tablet stacks the Earth map and turn panel with direct actions, fallback and a separate menu', () => {
+ jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:800,height:1280,scale:1,fontScale:1});
+ const view=render(<Screen store={createStore({getItem:async()=>null,setItem:async()=>undefined})} data={emptyData()}/>);
+ fireEvent(view.getByTestId('capture-globe-screen'),'layout',{nativeEvent:{layout:{width:776,height:1196}}});
+ expect(view.getByTestId('capture-body')).toHaveStyle({flexDirection:'column'});
+ expect(view.getByTestId('capture-action-panel')).not.toHaveStyle({maxWidth:'36%'});
+ expect(view.getByTestId('capture-map-shell')).toHaveStyle({width:'100%'});
+ for(const name of ['Zoom in','Choose amount','Turn actions','Menu'])expect(view.getByRole('button',{name})).toHaveStyle({minHeight:48});
+ fireEvent.press(view.getByRole('button',{name:'Turn actions'}));
+ expect(view.getByRole('header',{name:'Turn actions'})).toBeTruthy();
+ expect(view.getByRole('button',{name:'Choose amount'})).toBeDisabled();
+ fireEvent.press(view.getByRole('button',{name:'Close'}));
+ for(const name of ['Map style','Turn preferences']) expect(view.queryByRole('button',{name})).toBeNull();
+ fireEvent.press(view.getByRole('button',{name:'Menu'}));
+ for(const name of ['Map style','Turn preferences']) expect(view.getByRole('button',{name})).toBeEnabled();
+});
+
+test('320dp HUD keeps the player and color short, with troops on the phase strip', () => {
+ jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:320,height:640,scale:1,fontScale:1.6});
+ const {view}=fixture('deploy');
+ expect(view.queryByText('P1 · Rust')).toBeTruthy();
+ expect(view.getByTestId('capture-phase-deploy')).toHaveTextContent('Deploy: 3 left');
+ expect(view.getByRole('button',{name:'Match details'}).props.accessibilityHint).toContain('Player 1 (Rust)');
+});

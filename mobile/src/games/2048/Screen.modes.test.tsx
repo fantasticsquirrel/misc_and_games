@@ -283,3 +283,16 @@ test.each([
   await act(async()=>{finish!({finished:true});});
   expect(complete).toHaveBeenCalledWith(1);expect(complete).toHaveBeenCalledTimes(1);
 });
+
+test('changing size cannot overwrite a protected second board without confirmation',async()=>{
+  const future = {version:999,state:game(5,320)};
+  const {view,store,raw}=await setup({...emptyData(),progress2048:game(4,8),sessions:{[codec2048Five.id]:future}});
+  await select(view,5);
+  expect(view.getByText('Replace the 5×5 save?')).toBeTruthy();
+  await press(view,'Keep current board');
+  expect(view.getByTestId('score')).toHaveTextContent('8');
+  await store.flush();expect(JSON.parse(raw()).sessions[codec2048Five.id]).toEqual(future);
+  await select(view,5);await press(view,'Replace 5×5 save');await store.flush();
+  expect(JSON.parse(raw()).sessions[codec2048Five.id].version).toBe(1);
+  expect(JSON.parse(raw()).progress2048).toEqual(game(4,8));
+});

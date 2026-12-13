@@ -55,7 +55,7 @@ test('non-scoring modules show their description without a fictional best score'
     const card=view.getByTestId('game-card-local-board');
     expect(within(card).getByText('2 players · Same device')).toBeTruthy();
     expect(within(card).queryByText('Best')).toBeNull();
-    expect(within(view.getByTestId('game-card-2048')).getByText('Best')).toBeTruthy();
+    expect(within(view.getByTestId('game-card-2048')).getByText('4×4 · Best')).toBeTruthy();
   } finally { (gameModules as GameModule[]).pop(); }
 });
 
@@ -321,7 +321,7 @@ test('large-text restart modal bounds a scroll region containing both real actio
   expect(view.getByTestId('score')).toHaveTextContent('0');
 });
 
-test('landscape library wraps cards into a vertical two-column grid without unreachable horizontal overflow', async () => {
+test('landscape library wraps cards into a vertical four-column grid without unreachable horizontal overflow', async () => {
   jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width:1280,height:576,scale:1,fontScale:1});
   const view = render(<App store={setup().store}/>);
   await view.findByRole('button', {name: /^(?:Play|Continue) 2048$/});
@@ -330,7 +330,7 @@ test('landscape library wraps cards into a vertical two-column grid without unre
   const grid = view.getByTestId('library-grid');
   expect(StyleSheet.flatten(grid.props.style)).toMatchObject({flexDirection:'row',flexWrap:'wrap'});
   for (const id of ['2048','snake','breakout','kaleidrift']) {
-    expect(StyleSheet.flatten(view.getByTestId(`game-card-${id}`).props.style).width).toBe('48.5%');
+    expect(StyleSheet.flatten(view.getByTestId(`game-card-${id}`).props.style).width).toBe('24%');
   }
 });
 

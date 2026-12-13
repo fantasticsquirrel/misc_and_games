@@ -11,9 +11,24 @@ export interface SessionParticipant { suspendAndSave():void; handleBack?():boole
 /** Registration cleanup must only remove its own participant, never a newer mount. */
 export type SessionRegistrar=(participant:SessionParticipant)=>(()=>void);
 
-export function readSavedGame<T>(sessions:StoredGameSessions,codec:GameSessionCodec<T>):T|null {
-  if(!Object.prototype.hasOwnProperty.call(sessions,codec.id))return null;
-  const saved=sessions[codec.id];
-  if(!saved||saved.version!==codec.version)return null;
-  try { return codec.decode(saved.state); } catch { return null; }
+export type SessionRead<T> =
+  | { status: 'missing' | 'unsupported' | 'damaged' }
+  | { status: 'valid'; value: T };
+
+/** Never confuse an absent save with an occupied slot that must be protected. */
+export function inspectSession<T>(sessions: StoredGameSessions, codec: GameSessionCodec<T>): SessionRead<T> {
+  if (!Object.hasOwn(sessions, codec.id)) return { status: 'missing' };
+  const saved = sessions[codec.id];
+  if (!saved || !Number.isSafeInteger(saved.version) || saved.version < 1) return { status: 'damaged' };
+  if (saved.version !== codec.version) return { status: 'unsupported' };
+  try {
+    const value = codec.decode(saved.state);
+    if (value !== null) return { status: 'valid', value };
+  } catch { /* Treat a decoder exception as local damage. */ }
+  return { status: 'damaged' };
+}
+
+export function readSavedGame<T>(sessions: StoredGameSessions, codec: GameSessionCodec<T>): T | null {
+  const result = inspectSession(sessions, codec);
+  return result.status === 'valid' ? result.value : null;
 }

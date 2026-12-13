@@ -2,6 +2,9 @@ import { CAPTURE_MAX_TROOPS, getCaptureMap, type CaptureState } from '@little-ga
 
 export const CAPTURE_SEAT_COLORS = ['#a44a3c', '#3f6f8f', '#67724c', '#a66f2f', '#76558a', '#2d7c73', '#a44f77', '#56616b'] as const;
 export const CAPTURE_SEAT_COLOR_NAMES = ['Rust', 'Blue', 'Olive', 'Gold', 'Purple', 'Teal', 'Rose', 'Slate'] as const;
+export function captureSeatLabel(index: number) {
+  return `P${index + 1} · ${CAPTURE_SEAT_COLOR_NAMES[index]}`;
+}
 export const CAPTURE_TURN_STEPS = ['Cards', 'Deploy', 'Attack', 'Fortify'] as const;
 export function captureTurnStep(phase: CaptureState['phase']): number {
   return phase === 'trade' ? 0 : phase === 'deploy' ? 1 : phase === 'attack' || phase === 'occupy' ? 2 : phase === 'fortify' ? 3 : -1;

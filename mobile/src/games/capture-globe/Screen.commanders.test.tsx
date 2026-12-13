@@ -31,7 +31,7 @@ test('custom rules are per new match: back retains draft, cancel discards, start
  // A territory already holding a commander cannot be selected for another.
  act(()=>view.UNSAFE_getByType(GlobeMap).props.onTerritory(owned[0]));
  expect(view.getByRole('button',{name:'Place commander · 1 left'})).toBeDisabled();
- press('Active custom rules');expect(view.getByText('Commanders · Active')).toBeTruthy();press('Close');
+ press('Menu');press('Active custom rules');expect(view.getByText('Commanders · Active')).toBeTruthy();press('Close');
  expect(view.getByRole('button',{name:'Place commander · 1 left'})).toBeTruthy();
  press('New');press('Play locally');await act(async()=>{});expect(view.getByRole('switch',{name:'Commanders'}).props.value).toBe(false);
 });
@@ -109,6 +109,6 @@ test('restored partial commander placement resumes without duplicating the first
  expect(view.getByRole('button',{name:'Place commander · 1 left'})).toBeDisabled();
  expect(view.UNSAFE_getByType(GlobeMap).props.territories[id].commander).toBe(true);
  expect(view.UNSAFE_getByType(GlobeMap).props.legalTargets).not.toContain(id);
- fireEvent.press(view.getByRole('button',{name:'Active custom rules'}));fireEvent.press(view.getByRole('button',{name:'Close'}));
+ fireEvent.press(view.getByRole('button',{name:'Menu'}));fireEvent.press(view.getByRole('button',{name:'Active custom rules'}));fireEvent.press(view.getByRole('button',{name:'Close'}));
  expect(view.getByRole('button',{name:'Place commander · 1 left'})).toBeDisabled();
 });

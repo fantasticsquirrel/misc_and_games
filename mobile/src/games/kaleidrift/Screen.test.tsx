@@ -69,6 +69,14 @@ test('renders an original full-screen Glassfield with persistent dual sticks and
   expect(modal).toBeTruthy();
 });
 
+test.each([[320, 640], [640, 272]])('the %i × %i phone intro names both modes without a line clamp', async (width, height) => {
+  const {view} = await setup();
+  fireEvent(view.getByTestId('polygon-panic-glassfield'), 'layout', {nativeEvent:{layout:{width,height}}});
+  expect(view.getByText('Arcade or 1,000 levels.').props.numberOfLines).toBeUndefined();
+  expect(view.getByRole('button', {name:'Start Arcade'})).toBeEnabled();
+  expect(view.getByRole('button', {name:'Start Campaign level 1'})).toBeEnabled();
+});
+
 test('Polygon Panic displays a separate best for each mode', async () => {
   jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width:900,height:600,scale:1,fontScale:1});
   const data={...emptyData(),best:{...emptyData().best,'kaleidrift:arcade':40,'kaleidrift:campaign':90}};

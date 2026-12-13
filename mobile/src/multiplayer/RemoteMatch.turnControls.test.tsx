@@ -7,7 +7,7 @@ import {GlobeMap} from '../games/capture-globe/GlobeMap';
 import {Button} from '../components/ui';
 const client={sendAction:jest.fn(),sendLifecycle:jest.fn(),advanceComputers:jest.fn(),retryPending:jest.fn(),reconnect:jest.fn(),reconcile:jest.fn()} as unknown as LanMultiplayerClient;
 beforeEach(()=>{jest.useFakeTimers();jest.clearAllMocks();(client.sendAction as jest.Mock).mockResolvedValue(undefined);});
-afterEach(()=>{cleanup();jest.clearAllTimers();jest.useRealTimers();});
+afterEach(()=>{cleanup();jest.restoreAllMocks();jest.clearAllTimers();jest.useRealTimers();});
 function fixture(troops=4){
  const base=createCaptureGame({mapId:'archipelago',seed:91},['seat_1','seat_2','seat_3'],{random:{integer:()=>0}}),map=getCaptureMap(base.mapId),from=map.territories[0]!,to=map.territories.find(item=>item.id===from.adjacent[0])!;
  const state:CaptureState={...base,phase:'attack',reinforcements:0,territories:{...base.territories,[from.id]:{owner:'seat_1',troops},[to.id]:{owner:'seat_2',troops:1}}},viewer={kind:'actor' as const,actorId:'seat_1'};
@@ -89,7 +89,7 @@ test('opting out and closing warning never commits; settings can restore the war
  fireEvent.press(view.getByRole('button',{name:'Close'}));expect(client.sendAction).not.toHaveBeenCalled();
  await act(async()=>{fireEvent.press(view.getByRole('button',{name:'End turn'}));});
  expect(client.sendAction).toHaveBeenCalledWith({type:'end-turn'});expect(view.queryByRole('header',{name:'End turn without fortifying?'})).toBeNull();
- fireEvent.press(view.getByRole('button',{name:'Turn preferences'}));fireEvent(view.getByLabelText('Warn about unused fortification'),'valueChange',true);
+ fireEvent.press(view.getByRole('button',{name:'Menu'}));fireEvent.press(view.getByRole('button',{name:'Turn preferences'}));fireEvent(view.getByLabelText('Warn about unused fortification'),'valueChange',true);
  fireEvent.press(view.getByRole('button',{name:'Close'}));fireEvent.press(view.getByRole('button',{name:'End turn'}));
  expect(view.getByRole('header',{name:'End turn without fortifying?'})).toBeTruthy();expect(client.sendAction).toHaveBeenCalledTimes(1);
 });
@@ -109,4 +109,55 @@ test('client snapshot blocks a move before newer server revision reaches rendere
  mockClient.getSnapshot=()=>({pending:null,connectivity:'connected',match:{...match,revision:11}});
  try{const view=render(screen(match));fireEvent.press(view.getByRole('button',{name:'Finish attacks'}));expect(client.sendAction).not.toHaveBeenCalled();}
  finally{delete mockClient.getSnapshot;}
+});
+
+test('LAN fortify crosses a full friendly bridge but only offers destinations allowed by the server', () => {
+ const {match,state,from,to}=phaseFixture('fortify');
+ const beyond=to.adjacent.find(id=>id!==from.id&&!from.adjacent.includes(id))!;
+ expect(beyond).toBeDefined();
+ const other=from.adjacent.find(id=>id!==to.id)!;
+ expect(other).toBeDefined();
+ const territories={...state.territories,[to.id]:{owner:'seat_1',troops:1_000_000},[beyond]:{owner:'seat_1',troops:1},[other]:{owner:'seat_1',troops:1}};
+ const projection=captureGlobeGameModule.projectState({...state,territories},match.viewer) as unknown as Json;
+ const hints=(territoryIds:string[]):Json[]=>[{type:'fortify',territoryIds},{type:'end-turn'}];
+ const view=render(screen({...match,state:projection,availableActions:hints([from.id,to.id,beyond])}));
+ fireEvent.press(view.getByTestId(`territory-${from.id}`));
+ expect(view.UNSAFE_getByType(GlobeMap).props.legalTargets).toEqual([beyond]);
+ fireEvent.press(view.getByTestId(`territory-${other}`));
+ expect(view.queryByRole('header',{name:'Fortification troops'})).toBeNull();
+ fireEvent.press(view.getByTestId(`territory-${from.id}`));
+ fireEvent.press(view.getByTestId(`territory-${beyond}`));
+ const confirm=view.UNSAFE_getAllByType(Button).find(b=>b.props.label==='Confirm 1 troops')!.props.onPress;
+ view.rerender(screen({...match,state:projection,revision:11,availableActions:hints([from.id,to.id,other])}));
+ act(()=>confirm());
+ expect(client.sendAction).not.toHaveBeenCalled();
+ expect(view.UNSAFE_getByType(GlobeMap).props.legalTargets).toEqual([other]);
+});
+
+test('LAN tablet keeps phase controls and action fallback under the map, with settings in Menu', () => {
+ jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:800,height:1280,scale:1,fontScale:1});
+ const {match}=phaseFixture('deploy'),view=render(screen(match));
+ fireEvent(view.getByTestId('remote-capture-match'),'layout',{nativeEvent:{layout:{width:776,height:1120}}});
+ expect(view.getByTestId('remote-capture-body')).toHaveStyle({flexDirection:'column'});
+ expect(view.getByTestId('remote-capture-map-shell')).toHaveStyle({width:'100%'});
+ for(const name of ['Zoom in','Choose amount','Turn actions','Menu'])expect(view.getByRole('button',{name})).toHaveStyle({minHeight:48});
+ fireEvent.press(view.getByRole('button',{name:'Turn actions'}));
+ expect(view.getByRole('header',{name:'Turn actions'})).toBeTruthy();
+ expect(view.getByRole('button',{name:'Choose amount'})).toBeDisabled();
+ fireEvent.press(view.getByRole('button',{name:'Close'}));
+ for(const name of ['Map style','Turn preferences'])expect(view.queryByRole('button',{name})).toBeNull();
+ fireEvent.press(view.getByRole('button',{name:'Menu'}));
+ for(const name of ['Map style','Turn preferences'])expect(view.getByRole('button',{name})).toBeEnabled();
+ expect(client.sendAction).not.toHaveBeenCalled();
+});
+
+test('320dp LAN HUD separates identity from phase and keeps watch mode explicit', () => {
+ jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:320,height:640,scale:1,fontScale:1.6});
+ const {match}=phaseFixture('deploy'),view=render(screen(match));
+ expect(view.getByTestId('remote-match-status')).toHaveTextContent(/^P1 · Rust$/);
+ expect(view.getByTestId('capture-phase-deploy')).toHaveTextContent('Deploy: 5 left');
+ view.rerender(screen({...match,viewer:{kind:'spectator'},availableActions:[]}));
+ expect(view.getByTestId('capture-landscape-hud')).toHaveTextContent(/Read-only/);
+ expect(view.getByRole('button',{name:'View options'})).toBeEnabled();
+ expect(view.queryByRole('button',{name:'Turn actions'})).toBeNull();
 });
