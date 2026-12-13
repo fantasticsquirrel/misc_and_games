@@ -6,17 +6,20 @@ import type {
   CaptureRegionDefinition,
   CaptureTerritoryDefinition,
 } from './types.js';
-import { SHATTERED_REACHES_V2_MAP } from './generated/shattered-reaches-v2.js';
-import { buildClassicEarthMap } from './classic-earth-v1.js';
+import { mapSources, sourceMetadata } from './map-sources.js';
 import { captureGeometryArea, capturePointInGeometry } from './geometry.js';
 import { buildCaptureIslandCoast } from './refinement.js';
-import { GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, GLOBE_TERRITORY_GEOMETRY } from './generated/globe-geography.js';
-import { MERIDIAN_REACH_V1_AUDIT, MERIDIAN_REACH_V1_REGIONS, MERIDIAN_REACH_V1_ROUTES, MERIDIAN_REACH_V1_SOURCE, MERIDIAN_REACH_V1_TERRITORIES } from './generated/meridian-reach-v1-geography.js';
-import { RINGLANDS_V2_AUDIT, RINGLANDS_V2_REGIONS, RINGLANDS_V2_ROUTES, RINGLANDS_V2_SOURCE, RINGLANDS_V2_TERRITORIES } from './generated/ringlands-v2-geography.js';
-import { RINGLANDS_V3_AUDIT, RINGLANDS_V3_REGIONS, RINGLANDS_V3_ROUTES, RINGLANDS_V3_SOURCE, RINGLANDS_V3_TERRITORIES } from './generated/ringlands-v3-geography.js';
-import { SHATTERED_REACHES_V1_AUDIT, SHATTERED_REACHES_V1_REGIONS, SHATTERED_REACHES_V1_ROUTES, SHATTERED_REACHES_V1_SOURCE, SHATTERED_REACHES_V1_TERRITORIES } from './generated/shattered-reaches-v1-geography.js';
 
-export { GLOBE_GEOGRAPHY_AUDIT, GLOBE_GEOGRAPHY_SOURCE, MERIDIAN_REACH_V1_AUDIT, MERIDIAN_REACH_V1_SOURCE, RINGLANDS_V2_AUDIT, RINGLANDS_V2_SOURCE, RINGLANDS_V3_AUDIT, RINGLANDS_V3_SOURCE, SHATTERED_REACHES_V1_AUDIT, SHATTERED_REACHES_V1_SOURCE };
+export const GLOBE_GEOGRAPHY_AUDIT = sourceMetadata(() => mapSources.globe.GLOBE_GEOGRAPHY_AUDIT);
+export const GLOBE_GEOGRAPHY_SOURCE = sourceMetadata(() => mapSources.globe.GLOBE_GEOGRAPHY_SOURCE);
+export const MERIDIAN_REACH_V1_AUDIT = sourceMetadata(() => mapSources.meridian.MERIDIAN_REACH_V1_AUDIT);
+export const MERIDIAN_REACH_V1_SOURCE = sourceMetadata(() => mapSources.meridian.MERIDIAN_REACH_V1_SOURCE);
+export const RINGLANDS_V2_AUDIT = sourceMetadata(() => mapSources.ringlandsV2.RINGLANDS_V2_AUDIT);
+export const RINGLANDS_V2_SOURCE = sourceMetadata(() => mapSources.ringlandsV2.RINGLANDS_V2_SOURCE);
+export const RINGLANDS_V3_AUDIT = sourceMetadata(() => mapSources.ringlandsV3.RINGLANDS_V3_AUDIT);
+export const RINGLANDS_V3_SOURCE = sourceMetadata(() => mapSources.ringlandsV3.RINGLANDS_V3_SOURCE);
+export const SHATTERED_REACHES_V1_AUDIT = sourceMetadata(() => mapSources.shatteredV1.SHATTERED_REACHES_V1_AUDIT);
+export const SHATTERED_REACHES_V1_SOURCE = sourceMetadata(() => mapSources.shatteredV1.SHATTERED_REACHES_V1_SOURCE);
 
 type AuthoredRegion = {
   readonly id: string;
@@ -37,7 +40,7 @@ type WorldRegion = {
 };
 
 /* Stable game identity/graph. Natural Earth geometry is generated separately. */
-const WORLD:readonly WorldRegion[]=[
+const worldRegions = (): readonly WorldRegion[] => [
   {id:'northreach',name:'Northreach',bonus:5,color:'#9cae82',names:['Aleut Watch','Polar Shield','Rain Coast','Prairie North','Atlantic Crown','Sunset Range','Great Divide','Isthmus Road'],links:[[0,1],[0,2],[1,2],[1,3],[1,4],[2,3],[2,5],[3,4],[3,6],[4,6],[5,6],[5,7],[6,7]]},
   {id:'southreach',name:'Southreach',bonus:3,color:'#b7a86a',names:['Emerald Gate','Cloud Spine','River Crown','High Basin','Long Cape','Silver Coast'],links:[[0,1],[0,2],[0,3],[1,3],[1,4],[2,3],[2,5],[3,4],[3,5],[4,5]]},
   {id:'westfold',name:'Westfold',bonus:4,color:'#b98e65',names:['Western Isles','Iberian Gate','Low Countries','Northern March','Amber Plain','Fjord Reach','Sapphire Coast'],links:[[0,2],[0,3],[1,2],[1,6],[2,3],[2,4],[2,6],[3,4],[3,5],[4,5],[4,6]]},
@@ -47,8 +50,9 @@ const WORLD:readonly WorldRegion[]=[
 ];
 
 function buildWorldMap():CaptureMapDefinition{
+  const { GLOBE_TERRITORY_GEOMETRY } = mapSources.globe;
   const edges=new Map<string,Set<string>>(),regions:CaptureRegionDefinition[]=[],territories:CaptureTerritoryDefinition[]=[];
-  for(const region of WORLD){const ids=region.names.map((_,index)=>`${region.id}-${index+1}`);
+  for(const region of worldRegions()){const ids=region.names.map((_,index)=>`${region.id}-${index+1}`);
     regions.push({id:region.id,name:region.name,bonus:region.bonus,color:region.color,territoryIds:ids});
     for(const [index,name] of region.names.entries()){const id=ids[index]!,authored=GLOBE_TERRITORY_GEOMETRY[id]!,geometry:CaptureMultiPolygonGeometry=authored.polygons.map(polygon=>({outer:polygon[0]!.map(([x,y])=>({x,y})),holes:polygon.slice(1).map(ring=>ring.map(([x,y])=>({x,y})))})),points=geometry[0]!.outer;edges.set(id,new Set());territories.push({id,name,regionId:region.id,center:{x:authored.center[0],y:authored.center[1]},points,geometry,adjacent:[]});}
     for(const [left,right] of region.links){edges.get(ids[left]!)!.add(ids[right]!);edges.get(ids[right]!)!.add(ids[left]!);}}
@@ -61,7 +65,7 @@ function buildWorldMap():CaptureMapDefinition{
   return{id:'globe',name:'Atlas Front',width:1000,height:620,regions,routes,territories:territories.map(item=>({...item,adjacent:[...edges.get(item.id)!].sort()}))};
 }
 
-const archipelagoRegions:readonly AuthoredRegion[]=[
+const archipelagoRegions = (): readonly AuthoredRegion[] => [
   {id:'gale',name:'Gale Isles',bonus:4,color:'#759d91',names:['Windward','Kestrel Key','Sailrock','Cloudlet','Hush Cay','Telltale','North Buoy','Squall Rest'],centers:[{x:70,y:88},{x:166,y:58},{x:250,y:110},{x:115,y:168},{x:215,y:195},{x:310,y:155},{x:58,y:244},{x:282,y:255}]},
   {id:'orchid',name:'Orchid Chain',bonus:3,color:'#95839f',names:['Violet Key','Petal Cay','Bloom Rock','Nectar Isle','Pollen Reach','Iris Haven','Mauve Atoll','Stem Point'],centers:[{x:374,y:72},{x:475,y:54},{x:557,y:119},{x:408,y:158},{x:510,y:190},{x:610,y:165},{x:372,y:250},{x:577,y:260}]},
   {id:'lantern',name:'Lantern Shoals',bonus:4,color:'#b58d54',names:['Wick Isle','Glow Cay','Beacon Rock','Lightwell','Brass Buoy','Flare Key','Halo Haven','Signal Point'],centers:[{x:700,y:78},{x:806,y:55},{x:904,y:98},{x:735,y:165},{x:846,y:180},{x:942,y:170},{x:705,y:258},{x:905,y:250}]},
@@ -71,7 +75,7 @@ const archipelagoRegions:readonly AuthoredRegion[]=[
 ];
 
 function ringCenters(radius:number,offset:number):CapturePoint[]{return Array.from({length:8},(_,index)=>{const angle=offset+index*Math.PI/4;return{x:Math.round(500+Math.cos(angle)*radius),y:Math.round(310+Math.sin(angle)*radius*.62)};});}
-const ringlandsRegions:readonly AuthoredRegion[]=[
+const ringlandsRegions = (): readonly AuthoredRegion[] => [
   {id:'outer-north',name:'Outer Crown',bonus:4,color:'#829780',names:['Crown North','Crown Northeast','Crown East','Crown Southeast','Crown South','Crown Southwest','Crown West','Crown Northwest'],centers:ringCenters(430,-Math.PI/2)},
   {id:'second-ring',name:'Granite Circuit',bonus:4,color:'#8c8377',names:['Granite North','Granite Dawn','Granite East','Granite Dusk','Granite South','Granite Ember','Granite West','Granite Frost'],centers:ringCenters(345,-Math.PI/2+.18)},
   {id:'third-ring',name:'Meadow Circuit',bonus:3,color:'#87966a',names:['Meadow North','Meadow Dawn','Meadow East','Meadow Dusk','Meadow South','Meadow Ember','Meadow West','Meadow Frost'],centers:ringCenters(260,-Math.PI/2)},
@@ -99,6 +103,7 @@ function buildAbstractMap(id:'archipelago'|'ringlands',name:string,authored:read
 }
 
 function buildRinglandsV2Map():CaptureMapDefinition{
+  const { RINGLANDS_V2_REGIONS, RINGLANDS_V2_ROUTES, RINGLANDS_V2_TERRITORIES } = mapSources.ringlandsV2;
   const regions:CaptureRegionDefinition[]=RINGLANDS_V2_REGIONS.map(region=>({...region,territoryIds:[...region.territoryIds]}));
   const territories:CaptureTerritoryDefinition[]=Object.entries(RINGLANDS_V2_TERRITORIES).map(([id,authored])=>{
     const geometry:CaptureMultiPolygonGeometry=authored.polygons.map(polygon=>({outer:polygon[0]!.map(([x,y])=>({x,y})),holes:polygon.slice(1).map(ring=>ring.map(([x,y])=>({x,y})))}));
@@ -108,6 +113,7 @@ function buildRinglandsV2Map():CaptureMapDefinition{
 }
 
 function buildRinglandsV3Map():CaptureMapDefinition{
+  const { RINGLANDS_V3_REGIONS, RINGLANDS_V3_ROUTES, RINGLANDS_V3_TERRITORIES } = mapSources.ringlandsV3;
   const regions:CaptureRegionDefinition[]=RINGLANDS_V3_REGIONS.map(region=>({...region,territoryIds:[...region.territoryIds]}));
   const territories:CaptureTerritoryDefinition[]=Object.entries(RINGLANDS_V3_TERRITORIES).map(([id,authored])=>{
     const geometry:CaptureMultiPolygonGeometry=authored.polygons.map(polygon=>({outer:polygon[0]!.map(([x,y])=>({x,y})),holes:polygon.slice(1).map(ring=>ring.map(([x,y])=>({x,y})))}));
@@ -117,6 +123,7 @@ function buildRinglandsV3Map():CaptureMapDefinition{
 }
 
 function buildMeridianReachV1Map():CaptureMapDefinition{
+  const { MERIDIAN_REACH_V1_REGIONS, MERIDIAN_REACH_V1_ROUTES, MERIDIAN_REACH_V1_TERRITORIES } = mapSources.meridian;
   const regions:CaptureRegionDefinition[]=MERIDIAN_REACH_V1_REGIONS.map(region=>({...region,territoryIds:[...region.territoryIds]}));
   const territories:CaptureTerritoryDefinition[]=Object.entries(MERIDIAN_REACH_V1_TERRITORIES).map(([id,authored])=>{
     const geometry:CaptureMultiPolygonGeometry=authored.polygons.map(polygon=>({outer:polygon[0]!.map(([x,y])=>({x,y})),holes:polygon.slice(1).map(ring=>ring.map(([x,y])=>({x,y})))}));
@@ -126,6 +133,7 @@ function buildMeridianReachV1Map():CaptureMapDefinition{
 }
 
 function buildShatteredReachesV1Map():CaptureMapDefinition{
+  const { SHATTERED_REACHES_V1_REGIONS, SHATTERED_REACHES_V1_ROUTES, SHATTERED_REACHES_V1_TERRITORIES } = mapSources.shatteredV1;
   const regions:CaptureRegionDefinition[]=SHATTERED_REACHES_V1_REGIONS.map(region=>({...region,territoryIds:[...region.territoryIds]}));
   const territories:CaptureTerritoryDefinition[]=Object.entries(SHATTERED_REACHES_V1_TERRITORIES).map(([id,authored])=>{
     const geometry:CaptureMultiPolygonGeometry=authored.polygons.map(polygon=>({outer:polygon[0]!.map(([x,y])=>({x,y})),holes:polygon.slice(1).map(ring=>ring.map(([x,y])=>({x,y})))}));
@@ -134,17 +142,41 @@ function buildShatteredReachesV1Map():CaptureMapDefinition{
   return{id:'shattered-reaches-v1',name:'Shattered Reaches',width:1000,height:620,regions,territories,routes:SHATTERED_REACHES_V1_ROUTES.map(([left,right])=>[left,right])};
 }
 
-export const CAPTURE_MAPS:Readonly<Record<CaptureMapId,CaptureMapDefinition>>={
-  globe:buildWorldMap(),
-  archipelago:buildAbstractMap('archipelago','The Far Archipelagos',archipelagoRegions,false),
-  ringlands:buildAbstractMap('ringlands','The Ringlands',ringlandsRegions,true),
-  'ringlands-v2':buildRinglandsV2Map(),
-  'ringlands-v3':buildRinglandsV3Map(),
-  'meridian-reach-v1':buildMeridianReachV1Map(),
-  'shattered-reaches-v1':buildShatteredReachesV1Map(),
-  'earth-classic-v1':buildClassicEarthMap(),
-  'shattered-reaches-v2':SHATTERED_REACHES_V2_MAP,
+const builders: Record<CaptureMapId, () => CaptureMapDefinition> = {
+  globe: buildWorldMap,
+  archipelago: () => buildAbstractMap('archipelago', 'The Far Archipelagos', archipelagoRegions(), false),
+  ringlands: () => buildAbstractMap('ringlands', 'The Ringlands', ringlandsRegions(), true),
+  'ringlands-v2': buildRinglandsV2Map,
+  'ringlands-v3': buildRinglandsV3Map,
+  'meridian-reach-v1': buildMeridianReachV1Map,
+  'shattered-reaches-v1': buildShatteredReachesV1Map,
+  'earth-classic-v1': () => mapSources.classic.buildClassicEarthMap(),
+  'shattered-reaches-v2': () => mapSources.shatteredV2.SHATTERED_REACHES_V2_MAP,
 };
+
+// Listing IDs is cheap. Reading a value (including via Object.values in QA)
+// builds and audits that board once, shared by the registry and getCaptureMap.
+function createMapRegistry(): Readonly<Record<CaptureMapId, CaptureMapDefinition>> {
+  const maps = {} as Record<CaptureMapId, CaptureMapDefinition>;
+  for (const id of Object.keys(builders) as CaptureMapId[]) {
+    let cached: CaptureMapDefinition | undefined;
+    Object.defineProperty(maps, id, {
+      enumerable: true,
+      get() {
+        if (cached) return cached;
+        const map = builders[id]();
+        if (map.id !== id) throw new Error(`Invalid authored Capture map ${id}: unexpected ID ${map.id}`);
+        const issues = auditCaptureMap(map);
+        if (issues.length) throw new Error(`Invalid authored Capture map ${id}: ${issues.join(',')}`);
+        cached = Object.freeze(map);
+        return cached;
+      },
+    });
+  }
+  return Object.freeze(maps);
+}
+
+export const CAPTURE_MAPS = createMapRegistry();
 
 /** Public new-game catalogue. The complete registry above remains immutable legacy resolution. */
 export const CAPTURE_NEW_GAME_MAPS = [
@@ -168,5 +200,3 @@ export function auditCaptureMap(map:CaptureMapDefinition):readonly string[]{
   if(!connected(ids))issues.push('map-disconnected');for(const region of map.regions)if(region.territoryIds.length<4||!connected(new Set(region.territoryIds)))issues.push(`region-disconnected:${region.id}`);
   for(const [left,right] of map.routes)if(!byId.get(left)?.adjacent.includes(right))issues.push(`route:${left}:${right}`);return issues;
 }
-
-for(const map of Object.values(CAPTURE_MAPS)){const issues=auditCaptureMap(map);if(issues.length)throw new Error(`Invalid authored Capture map ${map.id}: ${issues.join(',')}`);}

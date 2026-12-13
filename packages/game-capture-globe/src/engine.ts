@@ -1,5 +1,6 @@
 import type { ApplyActionContext, CreateGameContext, GameOutcome, RandomSource, StateValidation } from '@little-game-hub/game-core';
 import { getCaptureMap } from './maps.js';
+import { captureFriendlyReachability } from './reachability.js';
 import { CAPTURE_AI_PERSONALITIES, createCaptureAiPersonalities } from './personality.js';
 import type {
   CaptureAction,
@@ -307,13 +308,6 @@ export function availableCaptureTradeSets(state:CaptureState,actorId:string):rea
   });
 }
 
-function connectedFriendly(state:CaptureState,actorId:string,from:string,to:string):boolean{
-  const map=getCaptureMap(state.mapId),byId=new Map(map.territories.map(territory=>[territory.id,territory]));
-  const seen=new Set([from]),queue=[from];
-  while(queue.length){const current=queue.shift()!;if(current===to)return true;for(const next of byId.get(current)?.adjacent??[])if(!seen.has(next)&&state.territories[next]?.owner===actorId){seen.add(next);queue.push(next);}}
-  return false;
-}
-
 function nextSurvivor(state:CaptureState,fromIndex:number):number{
   for(let offset=1;offset<=state.players.length;offset+=1){const index=(fromIndex+offset)%state.players.length;if(!state.players[index]!.eliminated)return index;}
   return fromIndex;
@@ -559,7 +553,9 @@ export function applyCaptureAction(state:CaptureState,actorId:string,action:Capt
     if(state.phase!=='fortify'||state.fortifiedThisTurn||!exact(action as unknown as Record<string,unknown>,'moveCommander' in action?['type','from','to','troops','moveCommander']:['type','from','to','troops'])||('moveCommander' in action&&typeof action.moveCommander!=='boolean')||typeof action.from!=='string'||typeof action.to!=='string'
       ||!integer(action.troops,1,1_000_000)||action.from===action.to)return reject('invalid-fortification');
     const from=state.territories[action.from],to=state.territories[action.to];
-    if(!from||!to||from.owner!==actorId||to.owner!==actorId||action.troops>=from.troops||!connectedFriendly(state,actorId,action.from,action.to))return reject('invalid-fortification');
+    if(!from||!to||from.owner!==actorId||to.owner!==actorId||action.troops>=from.troops)return reject('invalid-fortification');
+    const reachable = captureFriendlyReachability(getCaptureMap(state.mapId).territories, state.territories, actorId);
+    if (!reachable(action.from).includes(action.to)) return reject('invalid-fortification');
     if(action.moveCommander&&(!state.customRules?.commanders||!from.commander||to.commander))return reject('invalid-commander-fortification');
     if(to.troops>CAPTURE_MAX_TROOPS-action.troops||!canFinishTurn(state,!!random))return reject('state-limit-reached');
     const moved:CaptureState={...state,fortifiedThisTurn:true,territories:{...state.territories,[action.from]:{...(action.moveCommander?withoutCommander(from):from),troops:from.troops-action.troops},[action.to]:{...to,troops:to.troops+action.troops,...(action.moveCommander?{commander:true}:{})}}};
@@ -634,18 +630,16 @@ export function availableCaptureActions(state:CaptureState,actorId:string):reado
   // them once instead of rebuilding the graph and searching it for every pair.
   // Keep the original owned-key order, and exclude the territory itself when
   // checking for a partner (a lone donor/receiver cannot fortify itself).
-  const byId=new Map(map.territories.map(territory=>[territory.id,territory]));
-  const components=new Map<string,{donors:number;receivers:number}>();
-  for(const id of owned){
-    if(components.has(id))continue;
-    const counts={donors:0,receivers:0},queue=[id];components.set(id,counts);
-    for(let index=0;index<queue.length;index+=1){
-      const current=queue[index]!,troops=state.territories[current]!.troops;
-      if(troops>1)counts.donors+=1;
-      if(troops<CAPTURE_MAX_TROOPS)counts.receivers+=1;
-      for(const next of byId.get(current)?.adjacent??[]){
-        if(state.territories[next]?.owner===actorId&&!components.has(next)){components.set(next,counts);queue.push(next);}
-      }
+  const reachable = captureFriendlyReachability(map.territories, state.territories, actorId);
+  const components = new Map<string,{donors:number;receivers:number}>();
+  for (const id of owned) {
+    if (components.has(id)) continue;
+    const counts = {donors:0, receivers:0};
+    for (const current of [id, ...reachable(id)]) {
+      const troops = state.territories[current]!.troops;
+      if (troops > 1) counts.donors++;
+      if (troops < CAPTURE_MAX_TROOPS) counts.receivers++;
+      components.set(current, counts);
     }
   }
   const territoryIds=owned.filter(id=>{

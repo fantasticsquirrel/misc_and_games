@@ -10,6 +10,7 @@ import {
   analyzeChess,
   createChess,
   moveChess,
+  type ChessAnalysis,
   type ChessMove,
   type ChessState,
 } from '@little-game-hub/game-chess';
@@ -55,7 +56,24 @@ function validMove(value: unknown): value is ChessMove {
   if (keys.some(key => !['from', 'to', 'promotion'].includes(key))) return false;
   return typeof value.from === 'string' && /^[a-h][1-8]$/.test(value.from)
     && typeof value.to === 'string' && /^[a-h][1-8]$/.test(value.to)
-    && (value.promotion === undefined || ['q', 'r', 'b', 'n'].includes(String(value.promotion)));
+    && (value.promotion === undefined
+      || (typeof value.promotion === 'string' && ['q', 'r', 'b', 'n'].includes(value.promotion)));
+}
+
+// Only validation inserts owned, frozen snapshots. Identity includes the entire
+// history (not just the FEN) and lets each decoded position be collected.
+const validatedAnalyses = new WeakMap<ChessState, Readonly<ChessAnalysis>>();
+
+function analysisFor(chess: ChessState) {
+  return validatedAnalyses.get(chess) ?? analyzeChess(chess);
+}
+
+function freezeAnalysis(analysis: ChessAnalysis) {
+  for (const piece of analysis.board) if (piece) Object.freeze(piece);
+  for (const move of analysis.legalMoves) Object.freeze(move);
+  Object.freeze(analysis.board);
+  Object.freeze(analysis.legalMoves);
+  return Object.freeze(analysis);
 }
 
 function validate(candidate: unknown): StateValidation<ChessModuleState> {
@@ -66,12 +84,12 @@ function validate(candidate: unknown): StateValidation<ChessModuleState> {
     return { valid: false, issues: [{ code: 'invalid-chess-state' }] };
   }
   try {
-    const chess: ChessState = {
+    const chess: ChessState = Object.freeze({
       initialFen: candidate.chess.initialFen,
-      moves: candidate.chess.moves.map(move => ({ ...move })),
-    };
-    analyzeChess(chess);
-    return { valid: true, state: { chess, white: candidate.white, black: candidate.black } };
+      moves: Object.freeze(candidate.chess.moves.map(move => Object.freeze({ ...move }))),
+    });
+    validatedAnalyses.set(chess, freezeAnalysis(analyzeChess(chess)));
+    return { valid: true, state: Object.freeze({ chess, white: candidate.white, black: candidate.black }) };
   } catch {
     return { valid: false, issues: [{ code: 'invalid-chess-history' }] };
   }
@@ -144,7 +162,7 @@ export const chessGameModule: GameModule<
   },
   validateState: validate,
   getPhase(state) {
-    const analysis = analyzeChess(state.chess);
+    const analysis = analysisFor(state.chess);
     if (analysis.status !== 'playing') return { id: 'move', eligibleActors: [], pendingActors: [] };
     return {
       id: 'move',
@@ -153,12 +171,13 @@ export const chessGameModule: GameModule<
     };
   },
   availableActions(state, actorId) {
-    const analysis = analyzeChess(state.chess);
+    const analysis = analysisFor(state.chess);
     const eligible = analysis.turn === 'w' ? state.white : state.black;
-    return analysis.status === 'playing' && actorId === eligible ? analysis.legalMoves : [];
+    return analysis.status === 'playing' && actorId === eligible
+      ? analysis.legalMoves.map(move => ({ ...move })) : [];
   },
   applyAction(state, actorId, action) {
-    const analysis = analyzeChess(state.chess);
+    const analysis = analysisFor(state.chess);
     if (analysis.status !== 'playing') return rejected('game-over');
     const eligible = analysis.turn === 'w' ? state.white : state.black;
     if (actorId !== eligible) return rejected('not-eligible');
@@ -175,9 +194,9 @@ export const chessGameModule: GameModule<
     return accepted({ ...state, chess: next }, [{ type: 'move', actorId, ...move }]);
   },
   projectState(state) {
-    const analysis = analyzeChess(state.chess);
+    const analysis = analysisFor(state.chess);
     return {
-      board: analysis.board,
+      board: analysis.board.map(piece => piece && { ...piece }),
       turnActorId: analysis.turn === 'w' ? state.white : state.black,
       inCheck: analysis.inCheck,
       status: analysis.status,
@@ -188,7 +207,7 @@ export const chessGameModule: GameModule<
     return { ...event } as JsonValue;
   },
   getOutcome(state) {
-    const analysis = analyzeChess(state.chess);
+    const analysis = analysisFor(state.chess);
     if (analysis.status === 'playing') return { status: 'ongoing', eliminatedActors: [] };
     if (analysis.status === 'checkmate') {
       const loser = analysis.turn === 'w' ? state.white : state.black;

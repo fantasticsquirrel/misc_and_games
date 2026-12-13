@@ -130,7 +130,11 @@ async function runViewport(browser, viewport) {
     await assertCompleteBattleshipTitle(page, viewport, 'Setup');
     assert.equal(await page.getByRole('radio', { name: /^Setup (?:row|column)/ }).count(), 0,
       'setup row and column pickers are removed');
+    // The setup board renders before the computer places its fleet and checkpoints.
+    // Read a real persisted baseline before testing that preview taps do not change it.
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.sessions?.battleship?.state != null, storageKey);
     const initialDraft = await savedSession(page);
+    assert.deepEqual(initialDraft.drafts[0], [], 'the first checkpoint has no human placements');
     await page.getByTestId('battleship-cell-B2').tap();
     await page.getByText('Draft · B2 · horizontal', { exact: true }).waitFor();
     assert.deepEqual((await savedSession(page)).drafts[0], initialDraft.drafts[0],

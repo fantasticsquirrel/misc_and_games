@@ -1,4 +1,7 @@
 import { Chess } from 'chess.js';
+import { Position, encode } from './search/position';
+import { Search } from './search/search';
+import { LINES } from './search/openings';
 import type { AiLevel, SearchResult, SearchTask } from '../board-ai/types';
 import { CHESS_AI_LIMITS, searchChess } from './ai';
 import { analyzeChess, createChess, moveChess, type ChessMove, type ChessState } from './engine';
@@ -46,7 +49,7 @@ for (const level of LEVELS) {
       expect(analyzeChess(state).legalMoves).toContainEqual(result.move);
       expect(result.nodes).toBeGreaterThan(0);
       expect(result.nodes).toBeLessThanOrEqual(CHESS_AI_LIMITS[level].maxNodes);
-      expect(result.yields).toBeGreaterThanOrEqual(result.nodes);
+      expect(result.yields).toBeGreaterThanOrEqual(state.moves.length + Math.ceil(result.nodes / 32));
       expect(result.depth).toBeLessThanOrEqual(CHESS_AI_LIMITS[level].depth);
       expect(JSON.stringify(state)).toBe(before);
     });
@@ -120,40 +123,59 @@ test('recognizes a repetition reached inside search, not just at the root', () =
 test('all search levels finish progressively deeper iterations on a small legal tree', () => {
   const state = createChess('8/7k/7p/8/8/P7/K7/8 w - - 0 1');
   const results = LEVELS.map(level => finish(searchChess(state, level, () => 0)));
-  expect(results.map(result => result.depth)).toEqual([0, 1, 2, 3, 4]);
+  expect(results.map(result => result.depth)).toEqual([0, 1, 2, 3, 8]);
   results.slice(1).forEach((result, i) => expect(result.nodes).toBeGreaterThan(results[i]!.nodes));
 });
 
-test('calibrated budgets cap costly positions and keep only a completed root iteration', () => {
+test('the node cap cannot publish an unfinished root search', () => {
   const state = createChess('r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 4 6');
-  expect(CHESS_AI_LIMITS[4].maxNodes).toBeLessThanOrEqual(1800);
-  expect(CHESS_AI_LIMITS[5].maxNodes).toBeLessThanOrEqual(3600);
-  const complete = finish(searchChess(state, 3));
-  const interrupted = finish(searchChess(state, 4));
-  expect(interrupted.nodes).toBe(CHESS_AI_LIMITS[4].maxNodes);
-  expect(interrupted.depth).toBe(2);
-  expect(interrupted.move).toEqual(complete.move);
-  const deeper = finish(searchChess(state, 5));
-  expect(deeper.nodes).toBe(CHESS_AI_LIMITS[5].maxNodes);
-  expect(deeper.depth).toBe(3);
-  expect(analyzeChess(state).legalMoves).toContainEqual(deeper.move);
+  const result = finish(searchChess(state, 5));
+  expect(result.nodes).toBe(CHESS_AI_LIMITS[5].maxNodes);
+  expect(result.depth).toBeGreaterThanOrEqual(5);
+  expect(result.depth).toBeLessThan(CHESS_AI_LIMITS[5].depth);
+  const legal = analyzeChess(state).legalMoves;
+  expect(legal).toContainEqual(result.move);
+  const reference = new Search(new Position(state.initialFen), 5, Infinity);
+  const complete = finish(reference.run(legal.map(encode), 0, () => .25, result.depth));
+  expect(complete.nodes).toBeLessThan(result.nodes);
+  expect(complete.move).toEqual(result.move);
+});
+
+test('all opening preferences are legal and limited to actual standard history', () => {
+  for (const line of LINES) {
+    const board = new Chess();
+    for (const lan of line.split(' ')) expect(board.move(lan).lan).toBe(lan);
+  }
+  const first = finish(searchChess(createChess(), 4, () => 0)).move;
+  const last = finish(searchChess(createChess(), 4, () => 0.999)).move;
+  expect(first).not.toEqual(last);
+  for (const move of [first, last]) expect(LINES.some(line => line.startsWith(move!.from + move!.to))).toBe(true);
 });
 
 test('cancellation while a child is active unwinds the private board and history', () => {
   const state = play({ from: 'e2', to: 'e4' }, { from: 'e7', to: 'e5' });
   const before = JSON.stringify(state);
   const moveSpy = jest.spyOn(Chess.prototype, 'move');
+  const push = jest.spyOn(Position.prototype, 'push');
   try {
     const task = searchChess(state, 5);
     for (let i = 0; i < 12; i++) expect(task.next().done).toBe(false);
     const privateBoard = moveSpy.mock.contexts[0] as Chess;
-    expect(privateBoard.history().length).toBeGreaterThan(state.moves.length);
+    expect(privateBoard.history()).toHaveLength(state.moves.length);
+    const scratch = push.mock.contexts[0] as Position;
+    const original = new Position(state.initialFen);
+    expect(scratch.hash).not.toBe(original.hash);
+    expect(push.mock.calls.length).toBeGreaterThan(state.moves.length);
     expect(task.return({ move: null, nodes: 0, depth: 0 }).done).toBe(true);
     expect(privateBoard.fen()).toBe(state.initialFen);
+    expect(scratch.hash).toBe(original.hash);
+    expect(scratch.board).toEqual(original.board);
+    expect(scratch.half).toBe(0);
     expect(privateBoard.history()).toEqual([]);
     expect(task.next().done).toBe(true);
     expect(JSON.stringify(state)).toBe(before);
   } finally {
+    push.mockRestore();
     moveSpy.mockRestore();
   }
 });
@@ -170,4 +192,28 @@ test('history replay itself yields and can be cancelled before search', () => {
   } finally {
     spy.mockRestore();
   }
+});
+
+test('Medium varies development among playable choices, never passing up mate in one', () => {
+  const start = createChess();
+  const options = new Set<string>();
+  for (const sample of [0.01, 0.23, 0.45, 0.6, 0.79, 0.99]) {
+    const move = finish(searchChess(start, 3, () => sample)).move!;
+    options.add(move.from + move.to);
+    const win = createChess(MATE);
+    const reply = finish(searchChess(win, 3, () => sample)).move!;
+    expect(analyzeChess(moveChess(win, reply)).status).toBe('checkmate');
+  }
+  expect(options.size).toBeGreaterThan(1);
+});
+
+test('the mounted path reuses its analyzed legal root without replaying the game a second time', () => {
+  const state = play(...CYCLE);
+  const {legalMoves} = analyzeChess(state);
+  const spy = jest.spyOn(Chess.prototype, 'move');
+  const fast = finish(searchChess(state, 3, () => .2, legalMoves));
+  expect(spy).not.toHaveBeenCalled();
+  spy.mockRestore();
+  expect(fast.move).toEqual(finish(searchChess(state, 3, () => .2)).move);
+  expect(legalMoves).toContainEqual(fast.move);
 });

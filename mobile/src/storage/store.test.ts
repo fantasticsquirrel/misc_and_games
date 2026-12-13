@@ -120,8 +120,9 @@ test('storage failures keep play available and expose truthful unsaved status', 
   await store.hydrate(); expect(store.getSnapshot().ready).toBe(true); expect(store.getSnapshot().error).toBeTruthy();
   store.recordBest('snake',8); await store.flush(); expect(store.getSnapshot().data.best.snake).toBe(8); expect(store.getSnapshot().error).toMatch(/not saved/i);
 });
-test('corrupt storage recovers in memory and a later good write clears the warning', async () => {
+test('corrupt storage stays protected until confirmed reset, then a good write clears the warning', async () => {
   const store=createStore({getItem:async()=>'{',setItem:async()=>{}}); await store.hydrate();
   expect(store.getSnapshot().data).toEqual(emptyData()); expect(store.getSnapshot().error).toBeTruthy();
-  store.recordBest('snake',1); await store.flush(); expect(store.getSnapshot().error).toBeNull();
+  store.recordBest('snake',1); await store.flush(); expect(store.getSnapshot().error).toMatch(/not saved/i);
+  store.resetAfterLoadError(); await store.flush(); expect(store.getSnapshot().error).toBeNull();
 });

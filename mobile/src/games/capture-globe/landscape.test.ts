@@ -1,7 +1,7 @@
 import React from 'react';
 import {render} from '@testing-library/react-native';
 import {CaptureOverlayButton} from './CaptureOverlayButton';
-import {captureUsesOverlayLayout,captureLandscapeStyles} from './landscape';
+import {captureActionPlacement,captureUsesOverlayLayout,captureLandscapeStyles} from './landscape';
 import {StyleSheet} from 'react-native';
 
 test.each([[320,640],[390,844],[459,1024],[599,1000],[640,272],[1024,768]])('map-first overlays protect phone/landscape space at %ix%i',(width,height)=>{
@@ -25,4 +25,12 @@ test('long LAN overlay labels wrap within their column without shrinking touch t
   expect(StyleSheet.flatten(view.getByRole('button',{name:label}).props.style)).toMatchObject({minWidth:48,minHeight:48});
   expect(StyleSheet.flatten(view.getByText(label).props.style)).toMatchObject({maxWidth:'100%',flexShrink:1,textAlign:'center'});
   expect(view.getByText(label).props.numberOfLines).toBeUndefined();
+});
+
+test('the same measured width can favor different placements based on available map height and aspect',()=>{
+ const earth={width:1000,height:620};
+ expect(typeof captureActionPlacement).toBe('function');
+ expect(captureActionPlacement({width:776,height:1196},earth)).toBe('below');
+ expect(captureActionPlacement({width:776,height:480},earth)).toBe('beside');
+ expect(captureActionPlacement({width:776,height:480},{width:1000,height:120})).toBe('below');
 });

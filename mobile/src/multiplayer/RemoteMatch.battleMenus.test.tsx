@@ -1,5 +1,4 @@
 import React from 'react';
-import {captureUsesOverlayLayout} from '../games/capture-globe/landscape';
 import {act,cleanup,fireEvent,render} from '@testing-library/react-native';
 import {captureGlobeGameModule,createCaptureGame,getCaptureMap,type CaptureState} from '@little-game-hub/game-capture-globe';
 import type {Json,LanMultiplayerClient,MatchView} from '@little-game-hub/multiplayer-client';
@@ -94,11 +93,11 @@ test.each(['actor','spectator'] as const)('LAN %s can dismiss public attack feed
   act(()=>jest.advanceTimersByTime(8000));expect(view.queryByTestId('capture-battle-result')).toBeNull();
 });
 
-test.each([[390,844],[844,390]])('LAN Turn preferences entry is separate from Help at %i×%i', (width,height)=>{
+test.each([[390,844],[844,390],[800,1280]])('LAN Turn preferences entry is separate from Help at %i×%i', (width,height)=>{
   const dimensions=jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width,height,scale:1,fontScale:1});
   try{
     const {match}=fixture(),view=render(screen(match));
-    if(captureUsesOverlayLayout(width,height))fireEvent.press(view.getByRole('button',{name:'Menu'}));
+    fireEvent.press(view.getByRole('button',{name:'Menu'}));
     fireEvent.press(view.getByRole('button',{name:'Turn preferences'}));
     expect(view.getByRole('header',{name:'Turn preferences'})).toBeTruthy();
     expect(view.getByTestId('capture-turn-alert-settings')).toBeTruthy();

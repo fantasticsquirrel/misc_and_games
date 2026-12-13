@@ -486,7 +486,7 @@ export default function PolygonPanicScreen({ store, data, onExit, systemBackSign
       {isDebug && !pauseVisible && <View style={[local.pauseWrap,{top:64}]}><GameButton label="Exit to debug menu" visualLabel="Debug menu" secondary onPress={exitToDebugMenu}/></View>}
       {state.phase === 'intro' && !pauseVisible && !debugMenuVisible && <View pointerEvents="box-none" style={[local.centerOverlay,{left:offset.left,top:offset.top,width:boardWidth,height:boardHeight}]}><View style={[local.introCard,compactOverlay && local.compactIntroCard]}>
         <Text accessibilityRole="header" style={[local.overlayTitle,compactOverlay && local.compactOverlayTitle]}>Polygon Panic</Text>
-        <Text numberOfLines={compactOverlay ? 1 : undefined} style={[local.overlayCopy,compactOverlay && local.compactOverlayCopy]}>Survive Arcade tides, or clear a 1,000-level campaign with a growing arsenal.</Text>
+        <Text style={[local.overlayCopy,compactOverlay && local.compactOverlayCopy]}>{compactOverlay ? 'Arcade or 1,000 levels.' : 'Survive Arcade tides, or clear a 1,000-level campaign with a growing arsenal.'}</Text>
         <View style={local.introActions}>
           <GameButton label="Start Arcade" visualLabel={compactOverlay ? 'Arcade' : undefined} onPress={startArcade}/>
           <GameButton label={`Start Campaign level ${campaign.highestUnlocked}`} visualLabel={compactOverlay ? `Campaign ${campaign.highestUnlocked}` : undefined} secondary onPress={() => startCampaign()}/>

@@ -27,7 +27,7 @@ import { LocalNetworkScreen } from '../../multiplayer/LocalNetworkScreen';
 import { useGameHeaderActions } from '../../components/GameHeaderActions';
 
 type Dialog = 'new' | 'new-local' | 'help' | null;
-interface LocalSession extends BattleshipSavedGame { readonly dialog: Dialog }
+interface LocalSession extends BattleshipSavedGame { readonly dialog: Dialog; readonly matchKey: number }
 interface SetupDraft {
   readonly preset: BattleshipPreset;
   readonly opponent: 'human' | 'computer';
@@ -95,8 +95,8 @@ function BattleshipLocalSetup({ draft, onChange, onBack }: {
 export default function BattleshipScreen({ store, data, registerSession, multiplayer }: GameProps) {
   const [remote, setRemote] = useState(false);
   const [networkIntent, setNetworkIntent] = useState<'host' | 'join'>('join');
-  const saved = readSavedGame(data.sessions, battleshipSessionCodec);
-  const [recoveryRequired, setRecoveryRequired] = useState(
+  const [saved] = useState(() => readSavedGame(data.sessions, battleshipSessionCodec));
+  const [recoveryRequired, setRecoveryRequired] = useState(() =>
     Object.prototype.hasOwnProperty.call(data.sessions, battleshipSessionCodec.id) && saved === null,
   );
   const [session, setSession] = useState<LocalSession>(() => {
@@ -111,6 +111,7 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
       handoff: !!saved,
       held: !!saved && (saved.held || restoredComputer),
       drafts: saved?.drafts ?? [[], []],
+      matchKey: 0,
       dialog: null,
     };
   });
@@ -282,10 +283,12 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
       { kind: 'human', level: 3 },
       { kind: setupDraft.opponent, level: setupDraft.level },
     ];
+    if (recoveryRequired && store.discardProtectedSession(battleshipSessionCodec, data.sessions[battleshipSessionCodec.id]) !== true) return;
     clearWork();
     setRecoveryRequired(false);
     update({
       state: newState(setupDraft.preset),
+      matchKey: session.matchKey + 1,
       seats,
       viewerIndex: 0,
       handoff: false,
@@ -393,6 +396,7 @@ export default function BattleshipScreen({ store, data, registerSession, multipl
     </View>}
     {!viewerReady && session.state.phase === 'setup'
       ? <FleetSetup
+          key={session.matchKey}
           playerNumber={session.viewerIndex + 1}
           rules={session.state.rules}
           draft={session.drafts[session.viewerIndex]}

@@ -4,6 +4,7 @@ import { cellsForPlacement, type BattleshipCell, type BattleshipPlacement, type 
 import { Copy, colors } from '../../components/ui';
 import { battleshipColors, battleshipSymbols } from './theme';
 import { BattleshipFleetArt } from './BattleshipShipArt';
+import type { magnifiedPlacement } from './layout';
 
 export type BattleshipBoardMode = 'target' | 'own' | 'setup';
 export type BattleshipCellState = 'unknown' | 'water' | 'ship' | 'miss' | 'hit' | 'sunk';
@@ -34,7 +35,7 @@ export function battleshipCellStates(
 }
 
 export function BattleshipBoard({
-  rules, mode, fleet = null, shots = [], selected = null, selectedPlacement = null, onPress, disabled = false, size, testID, cellTestIDPrefix = 'battleship-cell', accessibilityLabel,
+  rules, mode, fleet = null, shots = [], selected = null, selectedPlacement = null, onPress, disabled = false, size, viewport, testID, cellTestIDPrefix = 'battleship-cell', accessibilityLabel,
 }: {
   rules: BattleshipRules;
   mode: BattleshipBoardMode;
@@ -45,13 +46,19 @@ export function BattleshipBoard({
   onPress?: (cell: BattleshipCell, press: BattleshipBoardPress) => void;
   disabled?: boolean;
   size: number;
+  viewport?: ReturnType<typeof magnifiedPlacement>;
   testID?: string;
   cellTestIDPrefix?: string;
   accessibilityLabel?: string;
 }) {
   const safeSize = Number.isFinite(size) ? Math.max(0, size) : 0;
-  const header = Math.min(safeSize, Math.max(Math.min(18, safeSize * 0.25), Math.min(28, safeSize * 0.075)));
-  const cellSize = Math.max(0, (safeSize - header) / rules.boardSize);
+  const header = viewport?.header ?? Math.min(safeSize, Math.max(Math.min(18, safeSize * 0.25), Math.min(28, safeSize * 0.075)));
+  const cellSize = viewport?.cellSize ?? Math.max(0, (safeSize - header) / rules.boardSize);
+  const rows = Array.from({ length: viewport?.rows ?? rules.boardSize }, (_, index) => (viewport?.row ?? 0) + index);
+  const cols = Array.from({ length: viewport?.cols ?? rules.boardSize }, (_, index) => (viewport?.col ?? 0) + index);
+  // Keep the original coordinate space for the vector hulls and selection outlines.
+  // Only visible cells are mounted, so no clipped button is reachable by focus.
+  const offset = viewport && { left: -viewport.col * cellSize, top: -viewport.row * cellSize };
   const baseHeaderFontSize = Math.min(12, header * 0.55);
   const columnHeaderFontSize = Math.max(0, Math.min(baseHeaderFontSize, cellSize * 0.78));
   const rowHeaderFontSize = Math.max(0, Math.min(baseHeaderFontSize, cellSize * 0.72));
@@ -93,23 +100,23 @@ export function BattleshipBoard({
   return <View
     testID={testID ?? `battleship-board-${mode}`}
     accessibilityLabel={accessibilityLabel ?? `${mode === 'target' ? 'Target' : mode === 'setup' ? 'Fleet setup' : 'My fleet'} board, ${rules.boardSize} by ${rules.boardSize}`}
-    style={{ width: safeSize, height: safeSize }}
+    style={viewport ? { width: header + cols.length * cellSize, height: header + rows.length * cellSize } : { width: safeSize, height: safeSize }}
   >
     <View style={{ flexDirection: 'row', height: header }}>
       <View style={{ width: header }} />
-      {Array.from({ length: rules.boardSize }, (_, col) => <View key={col} style={{ width: cellSize, alignItems: 'center', justifyContent: 'center' }}>
+      {cols.map(col => <View key={col} style={{ width: cellSize, alignItems: 'center', justifyContent: 'center' }}>
         <Copy allowFontScaling={false} style={[styles.header, { fontSize: columnHeaderFontSize, lineHeight: columnHeaderLineHeight }]}>{String.fromCharCode(65 + col)}</Copy>
       </View>)}
     </View>
     <View style={{ flex: 1, flexDirection: 'row' }}>
       <View style={{ width: header }}>
-        {Array.from({ length: rules.boardSize }, (_, row) => <View key={row} style={{ height: cellSize, alignItems: 'center', justifyContent: 'center' }}>
+        {rows.map(row => <View key={row} style={{ height: cellSize, alignItems: 'center', justifyContent: 'center' }}>
           <Copy allowFontScaling={false} style={[styles.header, { fontSize: rowHeaderFontSize, lineHeight: rowHeaderLineHeight }]}>{row + 1}</Copy>
         </View>)}
       </View>
-      <View style={{ width: cellSize * rules.boardSize, height: cellSize * rules.boardSize, overflow: 'hidden' }}>
-      {Array.from({ length: rules.boardSize }, (_, row) => <View key={row} style={{ flexDirection: 'row', height: cellSize }}>
-      {Array.from({ length: rules.boardSize }, (__, col) => {
+      <View style={{ width: cellSize * cols.length, height: cellSize * rows.length, overflow: 'hidden' }}>
+      {rows.map(row => <View key={row} style={{ flexDirection: 'row', height: cellSize }}>
+      {cols.map(col => {
         const cell = { row, col };
         const coordinate = battleshipCoordinate(cell);
         const state = states.get(`${row}:${col}`) ?? (mode === 'target' ? 'unknown' : 'water');
@@ -136,11 +143,11 @@ export function BattleshipBoard({
         />;
       })}
       </View>)}
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.artLayer]}>
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.artLayer, offset]}>
         <BattleshipFleetArt rules={rules} fleet={revealedFleet} cellSize={cellSize} selectedId={selectedPlacement?.id ?? null} />
       </View>
-      <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, styles.markerLayer]}>
-        {Array.from({ length: rules.boardSize }, (_, row) => Array.from({ length: rules.boardSize }, (__, col) => {
+      <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, styles.markerLayer, offset]}>
+        {rows.map(row => cols.map(col => {
           const state = states.get(`${row}:${col}`) ?? (mode === 'target' ? 'unknown' : 'water');
           const isSelected = selected?.row === row && selected.col === col;
           const isPlacementSelected = selectedPlacementCells.has(`${row}:${col}`);

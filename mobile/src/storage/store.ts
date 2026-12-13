@@ -1,5 +1,6 @@
-import type { GameSessionCodec, StoredGameSessions } from '../games/session';
-import type { State2048 } from '../games/2048/engine';
+import { inspectSession, type GameSessionCodec, type StoredGameSession, type StoredGameSessions } from '../games/session';
+import { codec2048, codec2048Five } from '../games/2048/session';
+import { scoreKey2048, type State2048 } from '../games/2048/engine';
 import { cloneCampaignProgress, createCampaignProgress, isCampaignProgress, type CampaignProgress } from '../games/kaleidrift/campaign';
 import { kaleidriftScoreKey } from '../games/kaleidrift/engine';
 import { RIVAL_TARGET, SNAKE_MODES, isSnakeRivalScoreKey, snakeLegacyScoreKey, snakeScoreKey } from '../games/snake/modes';
@@ -26,7 +27,23 @@ export interface Data {
   kaleidrift: KaleidriftSettings;
   kaleidriftCampaign: CampaignProgress;
 }
-export interface Snapshot { ready: boolean; saving: boolean; data: Data; error: string | null }
+type LoadProblem = 'unavailable' | 'unsupported' | 'damaged';
+const loadMessages: Record<LoadProblem,string> = {
+  unavailable: 'Could not load local saves.',
+  unsupported: 'This save file needs a different app version.',
+  damaged: 'The local save file is damaged.',
+};
+export interface Snapshot {
+  ready: boolean;
+  saving: boolean;
+  data: Data;
+  /** Last driver-acknowledged snapshot. Unchanged session objects retain identity. */
+  durable: Data | null;
+  rejected: readonly string[];
+  loadProblem: LoadProblem | null;
+  temporary: boolean;
+  error: string | null;
+}
 interface Driver { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> }
 
 export const emptyData = (): Data => ({
@@ -137,10 +154,14 @@ function canonicalJSON(value: unknown): string {
 
 function decodeSessions(value: unknown): StoredGameSessions {
   const sessions: StoredGameSessions = {};
-  if (!record(value)) return sessions;
-  for (const [id, envelope] of Object.entries(value).slice(0, 64)) {
-    if (!sessionId(id) || !record(envelope) || !Number.isSafeInteger(envelope.version) || (envelope.version as number) < 1) continue;
-    try { sessions[id] = { version: envelope.version as number, state: JSON.parse(canonicalJSON(envelope.state)) }; }
+  if (!record(value) || Object.keys(value).length > 64) throw Error('Invalid session directory');
+  for (const [id, envelope] of Object.entries(value)) {
+    if (!sessionId(id)) throw Error('Invalid session ID');
+    if (!record(envelope) || !Number.isSafeInteger(envelope.version) || (envelope.version as number) < 1) continue;
+    try {
+      if (!Object.hasOwn(envelope,'state')) continue;
+      sessions[id] = JSON.parse(canonicalJSON(envelope));
+    }
     catch { /* A corrupt module must not erase other sessions or legacy data. */ }
   }
   return sessions;
@@ -149,7 +170,9 @@ function decodeSessions(value: unknown): StoredGameSessions {
 /** Upgrade additively to v5; retain the original v1–v3 Campaign retirement. */
 export function decode(raw: string | null): Data {
   if (raw === null) return emptyData();
-  const data: unknown = JSON.parse(raw);
+  return decodeData(JSON.parse(raw));
+}
+function decodeData(data: unknown): Data {
   if (!record(data)) throw Error('Invalid save');
   const base = decodeBase(data);
   if (data.version === 1) return { version: 5, sessions: {}, ...base, kaleidrift: cloneSettings(), kaleidriftCampaign: createCampaignProgress() };
@@ -161,11 +184,15 @@ export function decode(raw: string | null): Data {
 }
 
 export function createStore(driver: Driver) {
-  let snapshot: Snapshot = { ready: false, saving: false, data: emptyData(), error: null };
+  let snapshot: Snapshot = { ready: false, saving: false, data: emptyData(), error: null,
+    durable: null, rejected: [], loadProblem: null, temporary: false };
+  // Unreadable envelopes stay opaque. A version-zero marker keeps them out of
+  // game decoders; unrelated writes round-trip the original, not the marker.
+  const opaque = new Map<string, unknown>();
   const listeners = new Set<() => void>();
   let hydration: Promise<void> | undefined;
   let queue: Promise<void> | undefined;
-  let pending: { encoded: string; revision: number } | null = null;
+  let pending: { encoded: string; revision: number; data: Data } | null = null;
   let revision = 0;
   const validated = new Map<string, { codec: GameSessionCodec<unknown>; candidate: string; canonical: string }>();
   // Writing accepted data cannot recover a module's rejected latest snapshot.
@@ -174,24 +201,38 @@ export function createStore(driver: Driver) {
   function publish(patch: Partial<Omit<Snapshot, 'error'>>) {
     snapshot = {
       ...snapshot, ...patch,
+      rejected: [...invalidSessions],
       error: invalidSessions.size ? 'Progress not saved. This game snapshot is invalid or too large.' : storageError,
     };
     listeners.forEach(listener => listener());
   }
   function persist(data: Data) {
-    const encoded = JSON.stringify(data);
+    if (snapshot.loadProblem) {
+      publish({ data, temporary: true });
+      return;
+    }
+    let encoded: string;
+    try {
+      encoded = JSON.stringify(opaque.size
+        ? { ...data, sessions: { ...data.sessions, ...Object.fromEntries(opaque) } }
+        : data);
+    } catch {
+      // JSON.parse can accept nested damage too deep for JSON.stringify.
+      // Never strip a quarantined slot just to make the rest writable.
+      storageError = 'Cannot encode local saves. Temporary progress is not saved.';
+      publish({data,temporary:true,loadProblem:'damaged'});
+      return;
+    }
     // One active write + one replaceable latest snapshot, never an unbounded chain.
-    pending = { encoded, revision: ++revision };
+    pending = { data, encoded, revision: ++revision };
     if (!queue) queue = Promise.resolve().then(async () => {
       while (pending) {
         const next = pending;
         pending = null;
         try {
           await driver.setItem(STORAGE_KEY, next.encoded);
-          if (next.revision === revision) {
-            storageError = null;
-            publish({});
-          }
+          if (next.revision === revision) storageError = null;
+          publish({ durable: next.data });
         } catch {
           storageError = 'Progress not saved. You can still play; storage may be full.';
           publish({});
@@ -202,24 +243,73 @@ export function createStore(driver: Driver) {
     });
     publish({ data, saving: true });
   }
+  function clearTransientState() {
+    invalidSessions.clear();
+    opaque.clear();
+    validated.clear();
+    storageError = null;
+  }
+  async function load() {
+    let problem: LoadProblem = 'unavailable';
+    let data: Data;
+    let stored: unknown;
+    try {
+      const raw = await driver.getItem(STORAGE_KEY);
+      problem = 'damaged';
+      stored = raw === null ? null : JSON.parse(raw);
+      if (record(stored) && Number.isSafeInteger(stored.version) && (stored.version as number) > 5) problem = 'unsupported';
+      data = raw === null ? emptyData() : decodeData(stored);
+    } catch {
+      storageError = `${loadMessages[problem]} Temporary progress is not saved.`;
+      publish({ ready: true, loadProblem: problem });
+      return;
+    }
+    clearTransientState();
+    if (record(stored) && stored.version === 5 && record(stored.sessions)) {
+      for (const [id, envelope] of Object.entries(stored.sessions)) {
+        if (Object.hasOwn(data.sessions, id)) continue;
+        opaque.set(id, envelope);
+        data.sessions[id] = {version:0,state:null};
+      }
+    }
+    // Queue migrations before notifying ready subscribers. Retry must lift the
+    // write barrier only after a successful read, never on a failed attempt.
+    snapshot = {...snapshot, data, durable:data, loadProblem:null, temporary:false};
+    if (record(stored) && stored.version !== data.version) persist(data);
+    publish({ ready: true });
+  }
+  function protectedSlot(codec: GameSessionCodec<unknown>) {
+    const result = inspectSession(snapshot.data.sessions,codec);
+    return result.status === 'unsupported' || result.status === 'damaged';
+  }
   return {
     getSnapshot: () => snapshot,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    hydrate() {
-      if (!hydration) hydration = (async () => {
-        try {
-          const raw = await driver.getItem(STORAGE_KEY);
-          const data = decode(raw);
-          // Queue the migration before notifying ready subscribers, so their newer writes win.
-          if (raw !== null && JSON.parse(raw).version !== data.version) persist(data);
-          publish({ data: snapshot.saving ? snapshot.data : data, ready: true });
-        }
-        catch {
-          storageError = 'Previous progress could not be loaded. You can start fresh.';
-          publish({ ready: true });
-        }
-      })();
+    hydrate() { return hydration ??= load(); },
+    retryLoad() {
+      if (snapshot.ready && snapshot.loadProblem) {
+        publish({ready:false});
+        hydration = load();
+      }
       return hydration;
+    },
+    resetAfterLoadError() {
+      if (!snapshot.ready || !snapshot.loadProblem) return;
+      clearTransientState();
+      snapshot = {...snapshot, loadProblem:null, temporary:false};
+      persist(emptyData());
+    },
+    /** Only after explicit confirmation for this exact, still unreadable slot. */
+    discardProtectedSession(codec: GameSessionCodec<unknown>, expected: StoredGameSession | undefined) {
+      const data = snapshot.data;
+      if (!snapshot.ready || !expected || data.sessions[codec.id] !== expected || !protectedSlot(codec)) return false;
+      const sessions = {...data.sessions};
+      delete sessions[codec.id];
+      opaque.delete(codec.id);
+      validated.delete(codec.id);
+      invalidSessions.delete(codec.id);
+      publish({data:{...data, sessions, progress2048: codec === codec2048 ? null : data.progress2048}});
+      return true;
     },
     /** Reports synchronous validation/acceptance, not completion of the driver write. */
     saveSession<T>(codec: GameSessionCodec<T>, value: T, campaign?: CampaignProgress): boolean {
@@ -231,6 +321,7 @@ export function createStore(driver: Driver) {
         const candidate = canonicalJSON(value);
         const previous = validated.get(codec.id);
         const current = snapshot.data.sessions[codec.id];
+        if (current && previous?.codec !== codec && protectedSlot(codec)) return false;
         let canonical: string;
         // Skip expensive module replay only for a candidate validated by this decoder.
         if (previous?.codec === codec && previous.candidate === candidate && current?.version === codec.version) {
@@ -243,15 +334,29 @@ export function createStore(driver: Driver) {
         validated.set(codec.id, { codec, candidate, canonical });
         const recovered = invalidSessions.delete(codec.id);
         const campaignChanged = campaign !== undefined && canonicalJSON(campaign) !== canonicalJSON(snapshot.data.kaleidriftCampaign);
-        if (current?.version === codec.version && canonicalJSON(current.state) === canonical && !campaignChanged) {
+        const data = snapshot.data;
+        const sameSession = current?.version === codec.version && canonicalJSON(current.state) === canonical;
+        const state = sameSession ? current!.state : JSON.parse(canonical);
+        let { best, progress2048 } = data;
+        // A move is one transaction, including the legacy 4×4 mirror. Never
+        // write a board outside the legacy schema into the shared save file.
+        if (codec === codec2048 || codec === codec2048Five) {
+          const board = state as State2048;
+          const key = scoreKey2048(codec === codec2048 ? 4 : 5);
+          if (board.score > (best[key] ?? 0)) best = {...best,[key]:board.score};
+          if (codec === codec2048 && canonicalJSON(progress2048) !== canonical) {
+            progress2048 = board.board.every(tile=>tile <= 131072) && board.board.filter(Boolean).length >= 2 ? board : null;
+          }
+        }
+        if (sameSession && !campaignChanged && best === data.best && progress2048 === data.progress2048) {
           if (recovered) publish({});
           return true;
         }
-        // One publication and queued snapshot: reentrant subscribers cannot see
-        // or retry a new Campaign bank paired with an old collectible world.
-        persist({ ...snapshot.data,
-          kaleidriftCampaign: campaign === undefined ? snapshot.data.kaleidriftCampaign : cloneCampaignProgress(campaign),
-          sessions: { ...snapshot.data.sessions, [codec.id]: { version: codec.version, state: JSON.parse(canonical) } } });
+        // One publication: a reentrant retry never pairs a new Campaign bank
+        // with an old world, or a new board with an old score.
+        persist({ ...data, best, progress2048,
+          kaleidriftCampaign: campaign === undefined ? data.kaleidriftCampaign : cloneCampaignProgress(campaign),
+          sessions: sameSession ? data.sessions : { ...data.sessions, [codec.id]: { version: codec.version, state } } });
         return true;
       } catch {
         invalidSessions.add(codec.id);
@@ -277,7 +382,7 @@ export function createStore(driver: Driver) {
       if (!snapshot.ready || !isCampaignProgress(progress)) return;
       persist({ ...snapshot.data, kaleidriftCampaign: cloneCampaignProgress(progress) });
     },
-    retrySave() { if (snapshot.ready) persist(snapshot.data); },
+    retrySave() { if (snapshot.ready && !snapshot.loadProblem) persist(snapshot.data); },
     async flush() { while (queue) await queue; },
   };
 }

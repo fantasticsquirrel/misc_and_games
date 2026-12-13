@@ -6,11 +6,11 @@ import {createStore,emptyData} from '../../storage/store';
 import Screen from './Screen';
 
 afterEach(()=>{cleanup();jest.restoreAllMocks();});
-test.each([[390,844],[844,390]])('Turn preferences is an explicit offline entry at %i×%i, separate from Help, with safe Close',async(width,height)=>{
+test.each([[390,844],[844,390],[800,1280]])('Turn preferences is an explicit offline entry at %i×%i, separate from Help, with safe Close',async(width,height)=>{
   jest.replaceProperty(Platform,'OS','android');AppState.currentState='active';
   jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width,height,scale:1,fontScale:1});
   const view=render(<Screen store={createStore({getItem:async()=>null,setItem:async()=>undefined})} data={emptyData()}/>);await act(async()=>{});
-  if(captureUsesOverlayLayout(width,height))fireEvent.press(view.getByRole('button',{name:'Menu'}));
+  fireEvent.press(view.getByRole('button',{name:'Menu'}));
   fireEvent.press(view.getByRole('button',{name:'Turn preferences'}));
   expect(view.getByRole('header',{name:'Turn preferences'})).toBeTruthy();
   expect(view.getByTestId('capture-turn-alert-settings')).toBeTruthy();

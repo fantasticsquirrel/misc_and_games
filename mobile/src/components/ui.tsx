@@ -5,9 +5,9 @@ import { capturePlayerDarkColor, useCapturePlayerColor } from '../games/capture-
 
 export const colors = { paper: '#f7f5ef', ink: '#243b44', muted: '#53656a', teal: '#276f65', mint: '#dceee4', peach: '#f5d6b8', blue: '#dbe8f4', line: '#657672', white: '#ffffff' };
 export function Copy({ style, ...props }: TextProps) { return <Text {...props} style={[styles.copy, style]} />; }
-export function Button({ label, displayLabel, onPress, secondary = false, disabled = false, compact = false }: { label: string; displayLabel?: string; onPress: () => void; secondary?: boolean; disabled?: boolean; compact?: boolean }) {
+export function Button({ label, displayLabel, onPress, secondary = false, disabled = false, compact = false, buttonRef }: { buttonRef?: React.Ref<React.ElementRef<typeof Pressable>>; label: string; displayLabel?: string; onPress: () => void; secondary?: boolean; disabled?: boolean; compact?: boolean }) {
   const playerColor=useCapturePlayerColor();
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.button, compact && styles.compactButton, secondary && styles.secondary, playerColor && { backgroundColor: secondary ? playerColor+'22' : capturePlayerDarkColor(playerColor), borderColor:playerColor, borderWidth:2 }, disabled && { opacity: 0.45 }, pressed && !disabled && { opacity: 0.8 }]}>
+  return <Pressable ref={buttonRef} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.button, compact && styles.compactButton, secondary && styles.secondary, playerColor && { backgroundColor: secondary ? playerColor+'22' : capturePlayerDarkColor(playerColor), borderColor:playerColor, borderWidth:2 }, disabled && { opacity: 0.45 }, pressed && !disabled && { opacity: 0.8 }]}>
     <Copy maxFontSizeMultiplier={1.3} style={[styles.buttonText, compact && styles.compactButtonText, secondary && { color: colors.ink }, playerColor && {color:secondary?capturePlayerDarkColor(playerColor):'#ffffff'}]}>{displayLabel ?? label}</Copy>
   </Pressable>;
 }

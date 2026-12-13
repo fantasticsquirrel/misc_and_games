@@ -31,7 +31,7 @@ test('dismissed and stale commander placement cannot send',()=>{
 test('spectators can inspect active custom rules but cannot place commanders',()=>{
  const {match,from}=fixture(),view=render(screen({...match,viewer:{kind:'spectator'},availableActions:[]}));
  fireEvent.press(view.getByTestId(`territory-${from.id}`));expect(view.queryByRole('button',{name:'Confirm commander placement'})).toBeNull();
- fireEvent.press(view.getByRole('button',{name:'Custom rules'}));expect(view.getByRole('header',{name:'Active custom rules'})).toBeTruthy();expect(view.getByText(/Commanders/)).toBeTruthy();expect(client.sendAction).not.toHaveBeenCalled();
+ fireEvent.press(view.getByRole('button',{name:'Menu'}));fireEvent.press(view.getByRole('button',{name:'Custom rules'}));expect(view.getByRole('header',{name:'Active custom rules'})).toBeTruthy();expect(view.getByText(/Commanders/)).toBeTruthy();expect(client.sendAction).not.toHaveBeenCalled();
 });
 test('disconnect closes placement on refresh and reconnect never auto-places',()=>{
  const {match,from}=fixture(),view=render(screen(match));fireEvent.press(view.getByTestId(`territory-${from.id}`));
@@ -58,7 +58,7 @@ test('cannot move commander into marked territory but can deselect it',()=>{
 });
 test('legacy game custom rules reader says none and stays open across snapshots',()=>{
  const {match}=fixture('fortify'),state=match.state as Record<string,Json>;delete state.customRules;
- const view=render(screen({...match,state}));fireEvent.press(view.getByRole('button',{name:'Custom rules'}));
+ const view=render(screen({...match,state}));fireEvent.press(view.getByRole('button',{name:'Menu'}));fireEvent.press(view.getByRole('button',{name:'Custom rules'}));
  expect(view.getByText(/No custom rules/)).toBeTruthy();view.rerender(screen({...match,state,revision:11}));expect(view.getByRole('header',{name:'Active custom rules'})).toBeTruthy();expect(client.sendAction).not.toHaveBeenCalled();
 });
 test('landscape exposes fortify commander toggle next to map controls',()=>{

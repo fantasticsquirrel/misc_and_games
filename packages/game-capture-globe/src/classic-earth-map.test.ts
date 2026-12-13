@@ -19,7 +19,24 @@ const epsilon = 1e-7;
 type Segment = readonly [CapturePoint, CapturePoint];
 
 const ringEdges = (ring: readonly CapturePoint[]): Segment[] => ring.map((point, index) => [point, ring[(index + 1) % ring.length]!] as const);
-const polygonEdges = (polygon: CapturePolygonGeometry): Segment[] => [polygon.outer, ...polygon.holes].flatMap(ringEdges);
+// Reuse immutable polygon edges and skip disjoint island pairs. Detailed
+// coastlines make rebuilding every segment for every scanline prohibitive.
+function prepare(polygon: CapturePolygonGeometry) {
+  const xs = polygon.outer.map(p => p.x), ys = polygon.outer.map(p => p.y);
+  return {edges: [polygon.outer, ...polygon.holes].flatMap(ringEdges),
+    minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys)};
+}
+const prepared = new WeakMap<CapturePolygonGeometry, ReturnType<typeof prepare>>();
+function bounds(polygon: CapturePolygonGeometry) {
+  let value = prepared.get(polygon);
+  if (!value) { value = prepare(polygon); prepared.set(polygon, value); }
+  return value;
+}
+function disjoint(left: CapturePolygonGeometry, right: CapturePolygonGeometry) {
+  const a = bounds(left), b = bounds(right);
+  return a.maxX < b.minX || b.maxX < a.minX || a.maxY < b.minY || b.maxY < a.minY;
+}
+const polygonEdges = (polygon: CapturePolygonGeometry) => bounds(polygon).edges;
 const territoryEdges = (territory: CaptureTerritoryDefinition): Segment[] => territory.geometry.flatMap(polygonEdges);
 const cross = (a: CapturePoint, b: CapturePoint, c: CapturePoint) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 const interpolate = (a: CapturePoint, b: CapturePoint, fraction: number): CapturePoint => ({x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction});
@@ -52,7 +69,9 @@ function segmentIntersection([a, b]: Segment, [c, d]: Segment): CapturePoint | n
 
 function horizontalIntervals(polygon: CapturePolygonGeometry, y: number): Array<readonly [number, number]> {
   // Even-odd crossings handle both concavity and holes, independently of the production hit test.
-  const crossings = polygonEdges(polygon).flatMap(([a, b]) =>
+  const {minY, maxY, edges} = bounds(polygon);
+  if (y < minY || y > maxY) return [];
+  const crossings = edges.flatMap(([a, b]) =>
     (a.y > y) !== (b.y > y) ? [a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y)] : []
   ).sort((a, b) => a - b);
   const intervals: Array<readonly [number, number]> = [];
@@ -66,6 +85,7 @@ function horizontalIntervals(polygon: CapturePolygonGeometry, y: number): Array<
  * A positive-width intersection at a band's midpoint means positive overlap area.
  */
 function hasPositiveAreaOverlap(left: CapturePolygonGeometry, right: CapturePolygonGeometry): boolean {
+  if (disjoint(left, right)) return false;
   const a = polygonEdges(left), b = polygonEdges(right);
   const ys = new Set([...a, ...b].flatMap(segment => segment.map(point => point.y)));
   for (const one of a) for (const two of b) {
@@ -84,10 +104,15 @@ function hasPositiveAreaOverlap(left: CapturePolygonGeometry, right: CapturePoly
 }
 
 function bordersBetween(left: CaptureTerritoryDefinition, right: CaptureTerritoryDefinition): Segment[] {
-  return territoryEdges(left).flatMap(a => territoryEdges(right).flatMap(b => {
-    const shared = sharedSegment(a, b);
-    return shared ? [shared] : [];
-  }));
+  const borders: Segment[] = [];
+  for (const a of left.geometry) for (const b of right.geometry) {
+    if (disjoint(a, b)) continue;
+    for (const one of polygonEdges(a)) for (const two of polygonEdges(b)) {
+      const shared = sharedSegment(one, two);
+      if (shared) borders.push(shared);
+    }
+  }
+  return borders;
 }
 
 function interior(point: CapturePoint, territory: CaptureTerritoryDefinition): boolean {
@@ -120,6 +145,40 @@ test('classic Earth matches an independent 42-territory, six-continent, 83-edge 
   }
   expect(auditCaptureMap(map)).toEqual([]);
   expect(getCaptureMap('earth-classic-v1')).toEqual(map);
+});
+
+test('Classic uses the Atlas Front Earth projection for land, islands and oceans, not a schematic silhouette', () => {
+  const atlas = getCaptureMap('globe');
+  // Fixed points on the same Equal Earth grid: Alaska, Greenland, Iceland,
+  // Honshu, Madagascar, Tasmania, Patagonia and Borneo, then open water.
+  const landmarks: [number, number, string][] = [
+    [200,126,'alaska'], [418,112,'greenland'], [455,126,'iceland'], [836,206,'japan'],
+    [620,399,'madagascar'], [842,476,'eastern-australia'], [336,499,'argentina'], [809,331,'indonesia'],
+  ];
+  for (const [x,y,id] of landmarks) {
+    expect(captureTerritoryAtPoint(atlas,{x,y})).not.toBeNull();
+    expect(captureTerritoryAtPoint(map,{x,y})?.id).toBe(id);
+  }
+  for (const [x,y] of [[82,105],[120,300],[930,260],[400,440],[875,520]] as const) {
+    expect(captureTerritoryAtPoint(atlas,{x,y})).toBeNull();
+    expect(captureTerritoryAtPoint(map,{x,y})).toBeNull();
+  }
+  // Compare the entire land mask, including inlets. Rasterize each row once
+  // rather than ray casting through every coastline for every grid point.
+  const row = (board: typeof map, y: number) => {
+    const spans = board.territories.flatMap(t => t.geometry.flatMap(p => horizontalIntervals(p, y)));
+    return (x: number) => spans.some(([start, end]) => x >= start && x <= end);
+  };
+  let different = 0, inhabited = 0;
+  for (let y = 5; y < map.height; y += 10) {
+    const atlasLand = row(atlas, y), classicLand = row(map, y);
+    for (let x = 5; x < map.width; x += 10) {
+      const expected = atlasLand(x), actual = classicLand(x);
+      if (expected || actual) inhabited++;
+      if (expected !== actual) different++;
+    }
+  }
+  expect(different / inhabited).toBeLessThan(0.03);
 });
 
 test('classic territory polygons are finite, in bounds, simple, positive-area, and have strictly interior centers', () => {
@@ -176,8 +235,9 @@ test('classic territories never overlap or imply illegal land borders, and every
   for (const key of expectedEdges) if (!actualLandEdges.has(key) && !waterEdges.has(key)) issues.push(`${key}: missing visible connection`);
   expect(issues).toEqual([]);
   expect(new Set([...actualLandEdges, ...waterEdges]).size).toBe(83);
-  // The fixture's Sinai land edge may be a short strait in an original schematic.
-  // This is a drawing distinction, not permission to alter the classic graph.
+  // The Suez crossing and all required sea routes remain visible on the projected board.
+  expect(waterEdges.size).toBe(reference.seaRoutes.length + 1);
+  expect(waterEdges.has(edgeKey('egypt','middle-east'))).toBe(true);
   for (const [left, right] of reference.seaRoutes) expect(waterEdges.has(edgeKey(left, right))).toBe(true);
 });
 
@@ -221,10 +281,14 @@ test('Alaska–Kamchatka is split at opposite Pacific edges, never drawn across 
   expect(segments?.flat().some(point => point.x === map.width)).toBe(true);
   expect(segments?.flat().some(point => capturePointInGeometry(point, byId.get('alaska')!.geometry))).toBe(true);
   expect(segments?.flat().some(point => capturePointInGeometry(point, byId.get('kamchatka')!.geometry))).toBe(true);
-  for (const segment of segments ?? []) {
-    expect(Math.max(...segment.map(point => point.x)) - Math.min(...segment.map(point => point.x))).toBeLessThan(100);
-    expect(segment.every(point => point.x <= 100) || segment.every(point => point.x >= 900)).toBe(true);
-  }
+  // Equal Earth curves the date line inward at high latitude. Keep each leg
+  // inside the corresponding ocean margin and anchored at its own coast.
+  const [west,east] = segments!;
+  expect(west!.every(point => point.x < map.width * 0.18)).toBe(true);
+  expect(east!.every(point => point.x > map.width * 0.82)).toBe(true);
+  expect(west!.at(-1)).toEqual({x:0,y:east![0]!.y});
+  expect(capturePointInGeometry(west![0]!, byId.get('alaska')!.geometry)).toBe(true);
+  expect(capturePointInGeometry(east!.at(-1)!, byId.get('kamchatka')!.geometry)).toBe(true);
   for (const [key, parts] of Object.entries(map.routeGeometry ?? {})) if (key !== 'alaska:kamchatka') expect(parts).toHaveLength(1);
 });
 

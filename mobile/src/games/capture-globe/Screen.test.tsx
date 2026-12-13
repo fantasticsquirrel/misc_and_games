@@ -129,16 +129,19 @@ test('returning from the LAN setup keeps an offline human turn playable',()=>{
   expect(view.getByRole('button',{name:'Choose amount'})).toBeDisabled();expect(view.queryByRole('button',{name:'Resume computer'})).toBeNull();
 });
 
-test('offline human players require an explicit private handoff before cards or turn controls are exposed',()=>{
+test('offline human players require an explicit private handoff before cards or turn controls are exposed',async()=>{
   const created=createCaptureGame({mapId:'globe',seed:91},['seat_1','seat_2'],{random});
   const state={...created,phase:'fortify' as const,reinforcements:0};
   const data=emptyData();data.sessions['capture-globe']={version:1,state:{state,seats:[{kind:'human',level:3},{kind:'human',level:3}],held:false}};
   const store=createStore({getItem:async()=>null,setItem:async()=>undefined}),view=render(<Screen store={store} data={data}/>);
   expect(view.getByRole('header',{name:'Pass to Player 1'})).toBeTruthy();expect(view.queryByRole('button',{name:'Cards'})).toBeNull();expect(view.UNSAFE_getAllByType(Button).find(button=>button.props.label==='Cards')?.props.disabled).toBe(true);
+  expect(view.getByText('Hand the device to Player 1. Keep the screen covered until that player is ready to reveal their turn and private cards.')).toBeTruthy();
+  expect(view.queryByText(/No hand is shown/)).toBeNull();
   expect(view.queryByText(/No cards yet/)).toBeNull();fireEvent.press(view.getByRole('button',{name:'Reveal Player 1 turn'}));expect(view.getByRole('button',{name:'Cards'})).toBeEnabled();
   fireEvent.press(view.getByRole('button',{name:'End turn'}));
   if(view.queryByRole('button',{name:'End without fortifying'}))fireEvent.press(view.getByRole('button',{name:'End without fortifying'}));expect(view.getByRole('header',{name:'Pass to Player 2'})).toBeTruthy();expect(view.queryByRole('button',{name:'Cards'})).toBeNull();expect(view.UNSAFE_getAllByType(Button).find(button=>button.props.label==='Cards')?.props.disabled).toBe(true);
   expect(view.queryByRole('button',{name:'Close'})).toBeNull();fireEvent.press(view.getByRole('button',{name:'Reveal Player 2 turn'}));expect(view.getByRole('button',{name:'Cards'})).toBeEnabled();
+  await act(async()=>{await store.flush();});
 });
 
 test('backgrounding an unrevealed or revealed hotseat turn conceals the private hand until a fresh Reveal',()=>{

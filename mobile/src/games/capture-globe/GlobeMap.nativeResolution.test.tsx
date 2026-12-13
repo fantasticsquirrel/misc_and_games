@@ -32,11 +32,18 @@ test('phone edge target keeps badge anchored and dispatches native page and loca
  const mapId='earth-classic-v1',players=['a','b'],state=createCaptureGame({mapId,seed:91},players,{random:{integer:()=>0}}),onTerritory=jest.fn();
  const view=render(<GlobeMap mapId={mapId} territories={state.territories} players={players} selected={null} onTerritory={onTerritory}/>);
  act(()=>view.getByTestId('capture-map').props.onLayout({nativeEvent:{layout:{width:320,height:640}}}));
+ // On Equal Earth the date line curves inward. Zoom until the actual
+ // Kamchatka anchor is inside the rightmost half-target, not offshore.
+ for(let i=0;i<3;i++)fireEvent.press(view.getByRole('button',{name:'Zoom in'}));
+ const m=view.getByTestId('capture-map-camera').props.matrix;
+ const anchor=getCaptureMap(mapId).territories.find(t=>t.id==='kamchatka')!.center;
  const hitNode=view.getByTestId('territory-kamchatka'),hit=StyleSheet.flatten(hitNode.props.style),marker=StyleSheet.flatten(view.getByTestId('capture-marker-kamchatka').props.style);
  expect(hit.width).toBe(48);expect(hit.left+hit.width).toBeLessThanOrEqual(320);
  const dx=marker.transform.find((value:any)=>'translateX' in value).translateX,dy=marker.transform.find((value:any)=>'translateY' in value).translateY;
  expect(dx).toBeGreaterThan(0);
  const locationX=24+dx,locationY=24+dy;
+ expect(hit.left+locationX).toBeCloseTo(anchor.x*m[0]+m[4],6);
+ expect(hit.top+locationY).toBeCloseTo(anchor.y*m[3]+m[5],6);
  fireEvent.press(hitNode,{nativeEvent:{locationX,locationY}});expect(onTerritory).toHaveBeenLastCalledWith('kamchatka');
  fireEvent.press(hitNode,{nativeEvent:{pageX:hit.left+locationX,pageY:hit.top+locationY}});expect(onTerritory).toHaveBeenLastCalledWith('kamchatka');
  expect(onTerritory).toHaveBeenCalledTimes(2);

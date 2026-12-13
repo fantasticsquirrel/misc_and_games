@@ -64,6 +64,18 @@ test('two-human setup requires opaque handoffs and Reveal before private content
   expect(view.getByText('Place fleet · Player 2')).toBeTruthy();
 });
 
+test('starting another Classic match clears the previous zoom and its unconfirmed preview', () => {
+  const view = render(<BattleshipScreen store={createStore(driver())} data={emptyData()} />);
+  fireEvent(view.getByTestId('battleship-setup-root'), 'layout', { nativeEvent: { layout: { width: 616, height: 188 } } });
+  fireEvent.press(view.getByRole('button', { name: 'Zoom in' }));
+  fireEvent.press(view.getByTestId('battleship-cell-B2'));
+  fireEvent.press(view.getByRole('button', { name: 'New game' }));
+  fireEvent.press(view.getByRole('button', { name: 'Play locally' }));
+  fireEvent.press(view.getByRole('button', { name: 'Start new match' }));
+  expect(view.queryByRole('button', { name: 'Full board' })).toBeNull();
+  expect(view.getByText('Draft · A1 · horizontal')).toBeTruthy();
+});
+
 test('background immediately rearms privacy and cannot be dismissed without Reveal', () => {
   let background: ((state: string) => void) | undefined;
   jest.spyOn(AppState, 'addEventListener').mockImplementation((event, callback) => {
@@ -72,11 +84,17 @@ test('background immediately rearms privacy and cannot be dismissed without Reve
   });
   const store = createStore(driver());
   const view = render(<BattleshipScreen store={store} data={emptyData()} />);
+  fireEvent(view.getByTestId('battleship-setup-root'), 'layout', { nativeEvent: { layout: { width: 616, height: 188 } } });
+  fireEvent.press(view.getByRole('button', { name: 'Zoom in' }));
+  fireEvent.press(view.getByTestId('battleship-cell-B2'));
   act(() => background?.('background'));
   expect(view.getByTestId('battleship-privacy-cover')).toBeTruthy();
   expect(view.queryByTestId('battleship-board-setup')).toBeNull();
+  expect(view.queryByTestId('battleship-cell-B2')).toBeNull();
   fireEvent.press(view.getByRole('button', { name: 'Reveal Player 1' }));
   expect(view.getByTestId('battleship-board-setup')).toBeTruthy();
+  expect(view.getAllByTestId(/^battleship-cell-/)).toHaveLength(100);
+  expect(view.getByText('Draft · A1 · horizontal')).toBeTruthy();
 });
 
 test('restored computer work is held until explicit Resume computer', async () => {
@@ -111,6 +129,63 @@ test('restored computer work is held until explicit Resume computer', async () =
   await act(async () => { jest.advanceTimersByTime(100); });
   const resumed = battleshipSessionCodec.decode(store.getSnapshot().data.sessions.battleship?.state);
   expect(resumed?.state.players[1]!.fleet).not.toBeNull();
+});
+
+test('restoring decodes once at mount and Help never revalidates the private save', async () => {
+  const store = createStore(driver());
+  await act(async () => { await store.hydrate(); });
+  const original = render(<BattleshipScreen store={store} data={emptyData()} />);
+  fireEvent.press(original.getByRole('button', { name: 'Confirm carrier' }));
+  original.unmount();
+  const decode = jest.spyOn(battleshipSessionCodec, 'decode');
+  const view = render(<BattleshipScreen store={store} data={store.getSnapshot().data} />);
+  expect(decode).toHaveBeenCalledTimes(1);
+  fireEvent.press(view.getByRole('button', { name: 'Reveal Player 1' }));
+  expect(view.getByRole('radio', { name: 'carrier, length 5, saved' })).toBeTruthy();
+  decode.mockClear(); // Checkpointing on Reveal may validate the outgoing save.
+  fireEvent.press(view.getByRole('button', { name: 'How to play' }));
+  expect(view.getByRole('header', { name: 'How to play Battleship' })).toBeTruthy();
+  fireEvent.press(view.getByRole('button', { name: 'Close' }));
+  expect(decode).not.toHaveBeenCalled();
+});
+
+test('damaged saves stay guarded through Help and are replaced only on Start new match', async () => {
+  const damaged = { version: 1, state: { incomplete: true } };
+  const data = { ...emptyData(), sessions: { battleship: damaged } };
+  const store = createStore({ ...driver(), getItem: async () => JSON.stringify(data) });
+  await act(async () => { await store.hydrate(); });
+  const decode = jest.spyOn(battleshipSessionCodec, 'decode');
+  const view = render(<BattleshipScreen store={store} data={store.getSnapshot().data} />);
+  fireEvent.press(view.getByRole('button', { name: 'How to play' }));
+  fireEvent.press(view.getByRole('button', { name: 'Close' }));
+  expect(view.getByTestId('battleship-save-recovery')).toBeTruthy();
+  expect(decode).toHaveBeenCalledTimes(1);
+  fireEvent.press(view.getByRole('button', { name: 'Start a replacement match' }));
+  fireEvent.press(view.getByRole('button', { name: 'Play locally' }));
+  expect(store.getSnapshot().data.sessions.battleship).toEqual(damaged);
+  fireEvent.press(view.getByRole('button', { name: 'Start new match' }));
+  expect(view.getByTestId('battleship-board-setup')).toBeTruthy();
+  expect(battleshipSessionCodec.decode(store.getSnapshot().data.sessions.battleship?.state)?.state.phase).toBe('setup');
+});
+
+test('a refused discard keeps recovery active and cannot checkpoint a replacement', async () => {
+  const future = { version: 99, state: { privateFutureFleet: 'KEEP_ME' } };
+  const data = { ...emptyData(), sessions: { battleship: future } };
+  const store = createStore({ ...driver(), getItem: async () => JSON.stringify(data) });
+  await act(async () => { await store.hydrate(); });
+  const discardProtectedSession = jest.fn(() => false);
+  const save = jest.spyOn(store, 'saveSession');
+  const initial = store.getSnapshot().data;
+  const view = render(<BattleshipScreen store={{ ...store, discardProtectedSession }} data={initial} />);
+  fireEvent.press(view.getByRole('button', { name: 'Start a replacement match' }));
+  fireEvent.press(view.getByRole('button', { name: 'Play locally' }));
+  expect(discardProtectedSession).not.toHaveBeenCalled();
+  fireEvent.press(view.getByRole('button', { name: 'Start new match' }));
+  expect(discardProtectedSession).toHaveBeenCalledWith(battleshipSessionCodec, initial.sessions.battleship);
+  expect(view.queryByTestId('battleship-board-setup')).toBeNull();
+  view.unmount();
+  expect(save).not.toHaveBeenCalled();
+  expect(store.getSnapshot().data.sessions.battleship).toEqual(future);
 });
 
 test('future saves are preserved behind recovery guidance until explicit replacement', async () => {

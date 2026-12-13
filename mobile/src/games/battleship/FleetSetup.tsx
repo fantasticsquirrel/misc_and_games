@@ -9,13 +9,14 @@ import {
   type BattleshipPlacement,
   type BattleshipRules,
 } from '@little-game-hub/game-battleship';
-import { Button, Copy, colors } from '../../components/ui';
+import { Copy, colors, styles as uiStyles, type Button } from '../../components/ui';
 import { BattleshipBoard, battleshipCoordinate, type BattleshipBoardPress } from './BattleshipBoard';
 import { validateBattleshipDraft } from './session';
-import type { BattleshipLayoutSize } from './layout';
+import { magnifiedPlacement, PLACEMENT_TARGET, type BattleshipLayoutSize } from './layout';
 
 const random = { integer: (maximum: number) => Math.floor(Math.random() * maximum) };
 const DOUBLE_TAP_MS = 425;
+const BOARD_GAP = 8;
 
 type CandidateProblem = 'edge' | 'overlap' | null;
 
@@ -39,12 +40,29 @@ function samePlacement(left: BattleshipPlacement | undefined, right: BattleshipP
   return !!left && left.id === right.id && left.row === right.row && left.col === right.col && left.orientation === right.orientation;
 }
 
+// Short labels save horizontal room without reducing the 48dp touch target.
+function FleetAction({ label, displayLabel, secondary, disabled = false, onPress, roomy, arrow }: React.ComponentProps<typeof Button> & {
+  roomy?: boolean;
+  arrow?: string;
+}) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
+    disabled={disabled} onPress={onPress} style={({ pressed }) => [
+      uiStyles.button, styles.action, roomy && styles.roomy, secondary && uiStyles.secondary,
+      disabled ? styles.disabled : pressed && styles.pressed,
+    ]}>
+    <Copy maxFontSizeMultiplier={1.15} style={[uiStyles.buttonText, displayLabel && styles.shortLabel, arrow && styles.arrow, secondary && styles.secondaryText]}>
+      {arrow ?? displayLabel ?? label}
+    </Copy>
+  </Pressable>;
+}
+
 export function FleetSetup({
   playerNumber, rules, draft, size, disabled = false, onChange, onReady,
 }: {
   playerNumber: number;
   rules: BattleshipRules;
   draft: readonly BattleshipPlacement[];
+  /** Initial size until the play area and controls have been measured. */
   size: number;
   disabled?: boolean;
   onChange: (draft: readonly BattleshipPlacement[]) => void;
@@ -53,17 +71,24 @@ export function FleetSetup({
   const window = useWindowDimensions();
   const [measured, setMeasured] = useState<BattleshipLayoutSize | null>(null);
   const [contentMeasured, setContentMeasured] = useState<BattleshipLayoutSize | null>(null);
+  const [controlsHeight, setControlsHeight] = useState<number | null>(null);
+  const [zoomOrigin, setZoomOrigin] = useState<BattleshipCell | null>(null);
   const availableWidth = measured ? Math.max(0, measured.width) : window.width;
   const availableHeight = measured ? Math.max(0, measured.height) : window.height;
   const wide = availableWidth > availableHeight && (availableWidth >= 600 || availableWidth >= availableHeight * 2);
-  const compactLandscape = wide && availableHeight < 150;
+  const compactLandscape = wide && availableHeight < 220;
+  const inlineDraft = wide && availableHeight < 154;
   const contentWidth = contentMeasured ? Math.max(0, contentMeasured.width) : availableWidth;
   const contentHeight = contentMeasured ? Math.max(0, contentMeasured.height) : availableHeight;
-  const boardSize = Math.max(0, Math.min(
-    size,
-    wide ? contentHeight : contentWidth,
-    wide ? contentWidth * 0.42 : contentHeight * (contentWidth <= 340 ? 0.42 : 0.48),
-  ));
+  const shortLabels = wide || contentWidth < 520;
+  const controlsWidth = zoomOrigin ? 240 : Math.min(420, contentWidth * 0.75);
+  const boardRoom = {
+    width: wide ? Math.max(0, contentWidth - controlsWidth - BOARD_GAP) : contentWidth,
+    height: wide ? contentHeight : Math.max(0, contentHeight - (controlsHeight ?? 246) - BOARD_GAP),
+  };
+  const boardSize = Math.min(boardRoom.width, boardRoom.height, contentMeasured ? Infinity : size);
+  const offerZoom = boardSize < rules.boardSize * PLACEMENT_TARGET + 28;
+  const viewport = zoomOrigin ? magnifiedPlacement(rules.boardSize, boardRoom, zoomOrigin) : undefined;
   const firstMissing = rules.ships.find(ship => !draft.some(placement => placement.id === ship.id))?.id ?? rules.ships[0]!.id;
   const [selectedId, setSelectedId] = useState(firstMissing);
   const [candidate, setCandidate] = useState<BattleshipPlacement>(() => initialCandidate(firstMissing, draft));
@@ -137,6 +162,7 @@ export function FleetSetup({
       return;
     }
     onChange(checked);
+    setZoomOrigin(null);
     setMessage(`${selectedId} saved. Ready still locks the complete fleet separately.`);
     const missing = rules.ships.find(ship => !checked.some(placement => placement.id === ship.id));
     if (missing) {
@@ -159,19 +185,69 @@ export function FleetSetup({
     lastTap.current = null;
     setMessage(`${id} selected. Board taps preview; Confirm ship saves it.`);
   };
+  const moveView = (origin: BattleshipCell | null) => {
+    lastTap.current = null;
+    setZoomOrigin(origin);
+  };
+  const removeOrDiscard = () => {
+    if (disabled || !committed) return;
+    if (!candidateIsSaved) {
+      candidateRef.current = committed;
+      setCandidate(committed);
+      lastTap.current = null;
+      setMessage(`${selectedId} edits discarded. The saved placement is visible again.`);
+      return;
+    }
+    const without = draft.filter(placement => placement.id !== selectedId);
+    onChange(without);
+    const next = initialCandidate(selectedId, without, candidate.orientation);
+    candidateRef.current = next;
+    setCandidate(next);
+    lastTap.current = null;
+    setMessage(`${selectedId} removed from the saved fleet.`);
+  };
+  const randomize = () => {
+    if (disabled) return;
+    const generated = generateBattleshipFleet({ rules }, random, 16_000);
+    onChange(generated.ships);
+    const next = initialCandidate(selectedId, generated.ships, candidate.orientation);
+    candidateRef.current = next;
+    setCandidate(next);
+    lastTap.current = null;
+    setMessage('A complete legal fleet was saved. Review it, then choose Ready.');
+  };
+  const discard = committed && !candidateIsSaved;
+  const readout = <Copy numberOfLines={1} maxFontSizeMultiplier={1.15} style={[styles.readout, compactLandscape && styles.metaReadout]}>
+    Draft · {battleshipCoordinate(candidate)} · {candidate.orientation}{problem ? ` · ${problem}` : ''}
+  </Copy>;
+  const compactCount = !viewport && <Copy numberOfLines={1} maxFontSizeMultiplier={1.1} style={styles.count}>{draft.length}/{rules.ships.length} saved</Copy>;
 
   return <View testID="battleship-setup-root" style={styles.root} onLayout={measure}>
     <View style={[styles.headerBlock, compactLandscape && styles.headerBlockCompact]}>
-      <Copy accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.title, compactLandscape && styles.titleCompact]}>Place fleet · Player {playerNumber}</Copy>
-      <Copy accessibilityLiveRegion="polite" numberOfLines={wide ? 1 : 2} maxFontSizeMultiplier={1.2} style={[styles.message, compactLandscape && styles.messageCompact]}>{message}</Copy>
+      <Copy accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.title, compactLandscape && styles.titleCompact]}>
+        {viewport ? `Zoom · P${playerNumber} · ${selectedId}` : `Place fleet · Player ${playerNumber}`}
+      </Copy>
+      {inlineDraft ? <>{readout}{compactCount}</> : <Copy accessibilityLiveRegion="polite" numberOfLines={wide ? 1 : 2} maxFontSizeMultiplier={1.2} style={[styles.message, compactLandscape && styles.messageCompact]}>
+        {viewport ? 'Arrows move the view. Tap a cell to preview.' : message}
+      </Copy>}
     </View>
     <View testID="battleship-setup-content" style={[styles.content, wide && styles.contentWide]} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       setContentMeasured(previous => previous && Math.abs(previous.width - width) < 0.5 && Math.abs(previous.height - height) < 0.5 ? previous : { width, height });
     }}>
-      <BattleshipBoard rules={rules} mode="setup" fleet={previewFleet} selectedPlacement={candidate} onPress={preview} disabled={disabled} size={boardSize} />
-      <View testID="battleship-setup-controls" style={[styles.controls, wide && styles.controlsWide, compactLandscape && styles.controlsCompact]}>
-        <View accessibilityRole="radiogroup" accessibilityLabel="Ship to place" style={[styles.shipChoices, wide && styles.shipChoicesWide]}>
+      <BattleshipBoard rules={rules} mode="setup" fleet={previewFleet} selectedPlacement={candidate} onPress={preview} disabled={disabled} size={boardSize} viewport={viewport}
+        accessibilityLabel={viewport ? `Magnified fleet setup, ${battleshipCoordinate(viewport)} to ${battleshipCoordinate({ row: viewport.row + viewport.rows - 1, col: viewport.col + viewport.cols - 1 })}` : undefined} />
+      <View testID="battleship-setup-controls" style={[styles.controls, wide && styles.controlsWide, compactLandscape && styles.controlsCompact]} onLayout={event => {
+        if (wide) return;
+        const height = event.nativeEvent.layout.height;
+        setControlsHeight(previous => previous !== null && Math.abs(previous - height) < 0.5 ? previous : height);
+      }}>
+        {viewport ? <View style={styles.actionRow}>
+          <FleetAction secondary label="Pan left" arrow="←" disabled={viewport.col === 0} onPress={() => moveView({ row: viewport.row, col: viewport.col - viewport.cols })} />
+          <FleetAction secondary label="Pan up" arrow="↑" disabled={viewport.row === 0} onPress={() => moveView({ row: viewport.row - viewport.rows, col: viewport.col })} />
+          <FleetAction secondary label="Pan down" arrow="↓" disabled={viewport.row + viewport.rows === rules.boardSize} onPress={() => moveView({ row: viewport.row + viewport.rows, col: viewport.col })} />
+          <FleetAction secondary label="Pan right" arrow="→" disabled={viewport.col + viewport.cols === rules.boardSize} onPress={() => moveView({ row: viewport.row, col: viewport.col + viewport.cols })} />
+        </View> : <View accessibilityRole="radiogroup" accessibilityLabel="Ship to place" style={[styles.shipChoices, wide && styles.shipChoicesWide]}>
           {rules.ships.map(ship => {
             const placed = draft.some(placement => placement.id === ship.id);
             const selected = selectedId === ship.id;
@@ -179,56 +255,31 @@ export function FleetSetup({
               key={ship.id}
               accessibilityRole="radio"
               accessibilityLabel={`${ship.id}, length ${ship.length}${placed ? ', saved' : ', not saved'}`}
-              accessibilityState={{ checked: selected }}
+              accessibilityState={{ checked: selected, disabled }} disabled={disabled}
               onPress={() => selectShip(ship.id)}
               style={[styles.choice, wide && styles.choiceWide, compactLandscape && styles.choiceCompact, selected && styles.choiceSelected]}
-            ><Copy numberOfLines={2} maxFontSizeMultiplier={1.15} style={styles.choiceText}>{selected ? '✓ ' : ''}{ship.id} · {ship.length}{placed ? ' · saved' : ''}</Copy></Pressable>;
+            ><Copy numberOfLines={2} maxFontSizeMultiplier={1.15} style={styles.choiceText}>{ship.id}{shortLabels ? '\n' : ' · '}{selected ? '✓ ' : ''}{ship.length}{placed ? ' · saved' : ''}</Copy></Pressable>;
           })}
-        </View>
-        {compactLandscape ? <View style={styles.metaCompact}>
-          <Copy numberOfLines={1} maxFontSizeMultiplier={1.1} style={[styles.readout, styles.metaReadout]}>Draft · {battleshipCoordinate(candidate)} · {candidate.orientation}{problem ? ` · ${problem}` : ''}</Copy>
-          <Copy numberOfLines={1} maxFontSizeMultiplier={1.1} style={styles.count}>{draft.length}/{rules.ships.length} saved</Copy>
-        </View> : <Copy numberOfLines={1} maxFontSizeMultiplier={1.15} style={styles.readout}>Draft · {battleshipCoordinate(candidate)} · {candidate.orientation}{problem ? ` · ${problem}` : ''}</Copy>}
+        </View>}
+        {!inlineDraft && (compactLandscape ? <View style={styles.metaCompact}>{readout}{compactCount}</View> : readout)}
         <View style={[styles.actionRows, wide && styles.actionRowsWide]}>
-          <View style={[styles.actionRow, wide && styles.actionRowPrimaryWide]}>
-            <View style={styles.action}><Button label={`Rotate ${selectedId}`} displayLabel={wide ? 'Rotate' : undefined} compact={compactLandscape} secondary disabled={disabled} onPress={rotate} /></View>
-            <View style={styles.action}><Button label={`Confirm ${selectedId}`} displayLabel={wide ? 'Confirm' : undefined} compact={compactLandscape} disabled={disabled || problem !== null} onPress={confirm} /></View>
-            <View style={styles.action}><Button label={committed && !candidateIsSaved ? `Discard ${selectedId} edits` : `Remove ${selectedId}`} displayLabel={wide ? committed && !candidateIsSaved ? 'Discard edits' : 'Remove' : undefined} compact={compactLandscape} secondary disabled={disabled || !committed} onPress={() => {
-            if (disabled || !committed) return;
-            if (!candidateIsSaved) {
-              candidateRef.current = committed;
-              setCandidate(committed);
-              lastTap.current = null;
-              setMessage(`${selectedId} edits discarded. The saved placement is visible again.`);
-              return;
-            }
-            const without = draft.filter(placement => placement.id !== selectedId);
-            onChange(without);
-            const next = initialCandidate(selectedId, without, candidate.orientation);
-            candidateRef.current = next;
-            setCandidate(next);
-            lastTap.current = null;
-            setMessage(`${selectedId} removed from the saved fleet.`);
-            }} /></View>
+          <View style={[styles.actionRow, wide && styles.actionRowWide]}>
+            <FleetAction label={`Rotate ${selectedId}`} displayLabel={shortLabels ? 'Rotate' : undefined} secondary disabled={disabled} onPress={rotate} />
+            <FleetAction label={`Confirm ${selectedId}`} displayLabel={shortLabels ? 'Confirm' : undefined} disabled={disabled || problem !== null} onPress={confirm} />
+            {viewport ? <FleetAction label="Full board" displayLabel="Full board" secondary onPress={() => moveView(null)} /> :
+              <FleetAction label={discard ? `Discard ${selectedId} edits` : `Remove ${selectedId}`}
+                displayLabel={shortLabels ? discard ? 'Discard' : 'Remove' : undefined} secondary disabled={disabled || !committed} onPress={removeOrDiscard} />}
           </View>
-          <View style={[styles.actionRow, wide && styles.actionRowSecondaryWide]}>
-            <View style={styles.action}><Button label="Randomize fleet" displayLabel={wide ? 'Randomize' : undefined} compact={compactLandscape} secondary disabled={disabled} onPress={() => {
-            if (disabled) return;
-            const generated = generateBattleshipFleet({ rules }, random, 16_000);
-            onChange(generated.ships);
-            const next = initialCandidate(selectedId, generated.ships, candidate.orientation);
-            candidateRef.current = next;
-            setCandidate(next);
-            lastTap.current = null;
-            setMessage('A complete legal fleet was saved. Review it, then choose Ready.');
-            }} /></View>
-            <View style={styles.action}><Button label={`Ready Player ${playerNumber}`} displayLabel={wide ? 'Ready' : undefined} compact={compactLandscape} disabled={!complete || !candidateIsSaved || disabled} onPress={() => {
-            if (disabled || !complete || !samePlacement(draft.find(placement => placement.id === selectedId), candidateRef.current)) return;
-            onReady();
-            }} /></View>
-          </View>
+          {!viewport && <View style={[styles.actionRow, wide && styles.actionRowWide]}>
+            {offerZoom && <FleetAction label="Zoom in" displayLabel="Zoom in" secondary disabled={disabled} onPress={() => moveView({ row: candidate.row, col: candidate.col })} />}
+            <FleetAction label="Randomize fleet" displayLabel={shortLabels ? 'Randomize' : undefined} roomy={wide && offerZoom} secondary disabled={disabled} onPress={randomize} />
+            <FleetAction label={`Ready Player ${playerNumber}`} displayLabel={shortLabels ? 'Ready' : undefined} disabled={!complete || !candidateIsSaved || disabled} onPress={() => {
+              if (disabled || !complete || !samePlacement(committed, candidateRef.current)) return;
+              onReady();
+            }} />
+          </View>}
         </View>
-        {!compactLandscape && <Copy numberOfLines={1} maxFontSizeMultiplier={1.15} style={styles.count}>{draft.length} of {rules.ships.length} ships saved</Copy>}
+        {!compactLandscape && !viewport && <Copy numberOfLines={1} maxFontSizeMultiplier={1.15} style={styles.count}>{draft.length} of {rules.ships.length} ships saved</Copy>}
       </View>
     </View>
   </View>;
@@ -239,19 +290,19 @@ const styles = StyleSheet.create({
   headerBlock: { gap: 4 },
   headerBlockCompact: { flexDirection: 'row', alignItems: 'center' },
   title: { fontSize: 19, lineHeight: 23, fontWeight: '900' },
-  titleCompact: { flexShrink: 0 },
+  titleCompact: { flexShrink: 0, fontSize: 16, lineHeight: 20 },
   message: { fontSize: 14, lineHeight: 18, minHeight: 18 },
   messageCompact: { flex: 1, minWidth: 0, minHeight: 0 },
-  content: { flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'space-between', gap: 5 },
-  contentWide: { flexDirection: 'row', alignItems: 'flex-start' },
-  controls: { width: '100%', flexShrink: 1, gap: 4 },
+  content: { flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center', gap: BOARD_GAP },
+  contentWide: { flexDirection: 'row' },
+  controls: { width: '100%', flexShrink: 0, gap: 4 },
   controlsWide: { flex: 1, minWidth: 0 },
   controlsCompact: { gap: 2 },
   shipChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   shipChoicesWide: { flexWrap: 'nowrap' },
-  choice: { minHeight: 48, minWidth: 96, flexGrow: 1, flexBasis: '30%', justifyContent: 'center', paddingHorizontal: 6, borderRadius: 9, borderWidth: 2, borderColor: colors.line, backgroundColor: colors.white },
-  choiceWide: { minWidth: 0, flexBasis: 0 },
-  choiceCompact: { minHeight: 40, paddingHorizontal: 2 },
+  choice: { minHeight: PLACEMENT_TARGET, minWidth: PLACEMENT_TARGET, flexGrow: 1, flexBasis: '30%', justifyContent: 'center', paddingHorizontal: 6, borderRadius: 9, borderWidth: 2, borderColor: colors.line, backgroundColor: colors.white },
+  choiceWide: { flexBasis: 0 },
+  choiceCompact: { paddingHorizontal: 2 },
   choiceSelected: { borderColor: colors.teal, backgroundColor: colors.mint },
   choiceText: { fontSize: 13, lineHeight: 16, fontWeight: '800', textAlign: 'center' },
   readout: { fontSize: 14, lineHeight: 18, fontWeight: '900' },
@@ -260,8 +311,13 @@ const styles = StyleSheet.create({
   actionRows: { gap: 4 },
   actionRowsWide: { flexDirection: 'row' },
   actionRow: { flexDirection: 'row', gap: 4 },
-  actionRowPrimaryWide: { flex: 3 },
-  actionRowSecondaryWide: { flex: 2 },
-  action: { flex: 1, minWidth: 0 },
+  actionRowWide: { flex: 1 },
+  action: { flex: 1, minWidth: PLACEMENT_TARGET, minHeight: PLACEMENT_TARGET, paddingHorizontal: 2, paddingVertical: 2 },
+  roomy: { flex: 1.55 },
+  shortLabel: { fontSize: 13, lineHeight: 16 },
+  arrow: { fontSize: 22, lineHeight: 26 },
+  secondaryText: { color: colors.ink },
+  disabled: { opacity: 0.45 },
+  pressed: { opacity: 0.8 },
   count: { fontSize: 13, lineHeight: 16, fontWeight: '800' },
 });

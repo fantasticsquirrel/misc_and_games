@@ -22,6 +22,7 @@ import {
   currentCaptureActor,
   getCaptureMap,
   isCaptureTradeSet,
+  captureFriendlyReachability,
   captureTradeReward,
   resignCapturePlayer,
   type CaptureAction,
@@ -53,7 +54,7 @@ import {CaptureHistoryToolbar,CaptureHistoryPanel} from './CaptureHistoryPanel';
 import type {CaptureHistorySelector} from './historyMapGeometry';
 import { preserveCaptureReadingPanel,useCaptureTurnNotice } from './turnNotice';
 import { CaptureOverlayButton } from './CaptureOverlayButton';
-import { captureLandscapeStyles as landscapeStyles, useCaptureLandscape } from './landscape';
+import { captureActionPlacement, captureLandscapeStyles as landscapeStyles, useCaptureLandscape } from './landscape';
 import { CaptureCardChoice } from './CaptureCardChoice';
 import { CaptureDetails, CaptureHelp } from './CaptureHelp';
 import { CaptureInWindowDialog } from './CaptureInWindowDialog';
@@ -61,11 +62,11 @@ import {CaptureCustomRulesSetup,CaptureActiveCustomRules} from './CaptureCustomR
 import {CaptureTacticalChoice,CaptureTacticalHand} from './CaptureTacticalCards';
 import { CaptureDiceSelector } from './CaptureDice';
 import { captureBattleFeedback, type CaptureBattleFeedback } from './feedback';
-import { CAPTURE_SEAT_COLORS, CAPTURE_SEAT_COLOR_NAMES, captureActionGuidance } from './actionGuidance';
+import { CAPTURE_SEAT_COLORS, CAPTURE_SEAT_COLOR_NAMES, captureActionGuidance, captureSeatLabel } from './actionGuidance';
 import { captureGlobeSessionCodec, type CaptureSeatOption } from './session';
 
 type Dialog='map-style'|'forced-march'|'tactical'|'defend'|'rules'|'menu'|'actions'|'details'|'help'|'preferences'|'new'|'new-local'|'cards'|'resign'|'handoff'|'end-turn'|{type:'deploy';territoryId:string;amount:number}|{type:'attack';from:string;to:string;amount:number;tacticalCardIds?:number[]}|{type:'occupy';amount:number}|{type:'fortify';from:string;to:string;amount:number;moveCommander?:boolean}|null;
-type Session={state:CaptureState;seats:readonly CaptureSeatOption[];selected:string|null;inspected:string|null;dialog:Dialog;held:boolean;running:boolean;message:string;battle?:CaptureBattleFeedback|null;error?:string|null};
+type Session={historyId:string;activity:{revision:number;events:CaptureActivityEvent[]};state:CaptureState;seats:readonly CaptureSeatOption[];selected:string|null;inspected:string|null;dialog:Dialog;held:boolean;running:boolean;message:string;battle?:CaptureBattleFeedback|null;error?:string|null};
 const LEVEL_NAMES=['Novice','Cautious','Tactical','Strategic','Expert'] as const;
 const LEVEL_HELP=['Explores random legal moves.','Protects weak borders and attacks clear advantages.','Uses battle odds to press favorable attacks.','Targets regions and reinforces frontiers.','Compares top attacks with independent simulations.'] as const;
 const PHASE_NAMES={'capital-setup':'Choose capital','setup-claim':'Claim territories','setup-reinforce':'Starting troops','commander-setup':'Place commanders','commander-replace':'Replace commander',defend:'Defend',trade:'Cards',deploy:'Deploy',attack:'Attack',occupy:'Move troops',fortify:'Fortify',completed:'Complete'} as const;
@@ -105,30 +106,29 @@ function Setup({draft,onChange,onStart,onCancel,onBack}:{draft:SetupDraft;onChan
   </>;
 }
 
-function connectedTargets(state:CaptureState,actorId:string,from:string):string[]{const map=getCaptureMap(state.mapId),byId=new Map(map.territories.map(territory=>[territory.id,territory]));const seen=new Set([from]),queue=[from];
-  while(queue.length){const current=queue.shift()!;for(const next of byId.get(current)?.adjacent??[])if(!seen.has(next)&&state.territories[next]?.owner===actorId){seen.add(next);queue.push(next);}}return [...seen].filter(id=>id!==from&&state.territories[id]!.troops<CAPTURE_MAX_TROOPS);}
+const newHistoryId=()=>`local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+function nextActivity(previous:Session['activity'], events:readonly unknown[]):Session['activity'] {
+  const revision=previous.revision+1;
+  const publicEvents=events.filter(event=>event&&typeof event==='object'&&['battle.rolled','territory.occupied','troops.deployed','turn.started','fortified'].includes(String((event as {type?:unknown}).type)));
+  return {revision,events:[...previous.events,...publicEvents.map((event,ordinal)=>({revision,ordinal,event}))].slice(-512)};
+}
 
 export default function CaptureGlobeScreen({store,data,registerSession,multiplayer,onExit}:GameProps){
   const mapStylePreference=useCaptureMapStyle();
   const immersive=useCaptureLandscape(),narrowOverlays=useWindowDimensions().width<600;
   const fortifyWarning=useCaptureFortifyWarning();
-  const saved=readSavedGame(data.sessions,captureGlobeSessionCodec),[remote,setRemote]=useState(false);
+  const [remote,setRemote]=useState(false);
   const [networkIntent,setNetworkIntent]=useState<'host'|'join'>('join');
   const [screenSize,setScreenSize]=useState({width:0,height:0}),[mapControlsShown,setMapControlsShown]=useState(false);
-  const [session,setSession]=useState<Session>(()=>{const seats=saved?.seats??defaultSeats(),state=saved?.state??newState(seats,'earth-classic-v1'),turn=currentCaptureActor(state),computer=turn?seats[state.players.findIndex(player=>player.actorId===turn)]?.kind==='computer':false;
-    return{state,seats,selected:null,inspected:null,dialog:saved&&humanTurnNeedsHandoff(state,seats)?'handoff':null,held:!!saved&&(saved.held||computer),running:false,message:saved&&computer?'Computer turn restored. Tap Resume when ready.':'Select a territory when the phase allows.'};});
+  const [session,setSession]=useState<Session>(()=>{
+    const saved=readSavedGame(data.sessions,captureGlobeSessionCodec);
+    const seats=saved?.seats??defaultSeats(),state=saved?.state??newState(seats,'earth-classic-v1'),turn=currentCaptureActor(state),computer=turn?seats[state.players.findIndex(player=>player.actorId===turn)]?.kind==='computer':false;
+    return{historyId:saved?.historyId??newHistoryId(),activity:{revision:saved?.historyRevision??0,events:[]},state,seats,selected:null,inspected:null,dialog:saved&&humanTurnNeedsHandoff(state,seats)?'handoff':null,held:!!saved&&(saved.held||computer),running:false,message:saved&&computer?'Computer turn restored. Tap Resume when ready.':'Select a territory when the phase allows.'};});
   const [setupDraft,setSetupDraft]=useState<SetupDraft>(()=>({seats:session.seats,map:isCaptureNewGameMap(session.state.mapId)?session.state.mapId:'earth-classic-v1',commanders:false,classicSetup:false,tacticalDeck:false,capitalCities:false}));
   const [moveCommander,setMoveCommander]=useState(false);
   useEffect(()=>setMoveCommander(false),[session.selected,session.state.turnNumber,session.state.phase]);
   const [historyDetails,setHistoryDetails]=useState<CaptureHistorySelector|null>(null);
-  const historyIdentity=useRef(saved?.historyId??`local-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-  const [activityGeneration,setActivityGeneration]=useState(0),[activityStream,setActivityStream]=useState<{revision:number;events:CaptureActivityEvent[]}>({revision:saved?.historyRevision??0,events:[]});
-  const activitySequence=useRef(saved?.historyRevision??0);
-  const recordActivity=(events:readonly unknown[])=>{
-    const revision=++activitySequence.current;
-    const publicEvents=events.filter(event=>event&&typeof event==='object'&&['battle.rolled','territory.occupied','troops.deployed','turn.started','fortified'].includes(String((event as {type?:unknown}).type)));
-    setActivityStream(previous=>({revision,events:[...previous.events,...publicEvents.map((event,ordinal)=>({revision,ordinal,event}))].slice(-512)}));
-  };
+  const {historyId,activity:activityStream}=session;
   const current=useRef(session);current.current=session;const timer=useRef<ReturnType<typeof setTimeout>|null>(null),generation=useRef(0),mapControlsOpen=useRef(false);
   const cardsControl=useRef<View|null>(null),restoreCardsFocus=useRef(false),detailsControl=useRef<View|null>(null),restoreDialogFocus=useRef(false),mapControlsControl=useRef<View|null>(null),restoreMapFocus=useRef(false);
   const changeMapControls=(open:boolean,restoreFocus=false)=>{if(open&&current.current.dialog||!open&&restoreFocus&&!mapControlsOpen.current)return;if(!open&&restoreFocus&&Platform.OS==='android')restoreMapFocus.current=true;mapControlsOpen.current=open;setMapControlsShown(open);};
@@ -141,10 +141,20 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
       if(mapControlsOpen.current){changeMapControls(false,true);return true;}
       if(!value.dialog)return false;
       if(value.dialog!=='handoff'&&value.dialog!=='defend'){if(value.dialog==='cards')restoreCardsFocus.current=true;else restoreDialogFocus.current=true;update({...value,dialog:value.dialog==='new-local'?'new':null});}return true;},
-    getSnapshot:()=>{const value=current.current;return{state:value.state,seats:value.seats,held:value.held,historyId:historyIdentity.current,historyRevision:activitySequence.current};},
+    getSnapshot:()=>{const value=current.current;return{state:value.state,seats:value.seats,held:value.held,historyId:value.historyId,historyRevision:value.activity.revision};},
     suspend:()=>{restoreCardsFocus.current=false;restoreDialogFocus.current=false;restoreMapFocus.current=false;changeMapControls(false);clearWork();const value=current.current,turn=currentCaptureActor(value.state),index=turn?value.state.players.findIndex(player=>player.actorId===turn):-1;
       const computer=index>=0&&value.seats[index]?.kind==='computer',next:Session={...value,held:computer,running:false,selected:null,inspected:null,dialog:humanTurnNeedsHandoff(value.state,value.seats)?'handoff':null,message:computer?'Computer paused. Tap Resume when ready.':'Turn saved.'};current.current=next;setSession(next);}});
-  const update=(next:Session,explicitReveal=false)=>{if(current.current.dialog==='handoff'&&!explicitReveal)return;if(next.dialog)changeMapControls(false);current.current=next;setSession(next);checkpoint();};
+  const update=(next:Session,explicitReveal=false)=>{
+    const previous=current.current;
+    if(previous.dialog==='handoff'&&!explicitReveal)return;
+    if(next.dialog)changeMapControls(false);
+    current.current=next;
+    setSession(next);
+    // The engine replaces state on accepted actions. Selection, dialogs and
+    // amount drafts are transient; suspend/exit still checkpoint independently.
+    if(next.state!==previous.state||next.seats!==previous.seats||next.held!==previous.held
+      ||next.historyId!==previous.historyId||next.activity.revision!==previous.activity.revision)checkpoint();
+  };
   const closeDialog=()=>{if(current.current!==session||session.dialog==='defend')return;
     if(androidDialog(session.dialog)){if(session.dialog==='cards')restoreCardsFocus.current=true;else if(session.dialog!=='handoff')restoreDialogFocus.current=true;}
     update({...session,dialog:null},session.dialog==='handoff');};
@@ -166,10 +176,9 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
   useEffect(()=>()=>clearWork(),[]);
   const apply=(action:CaptureAction,message='Action accepted')=>{const value=current.current,actor=currentCaptureActor(value.state);if(value!==session||!actor||value.dialog==='handoff')return false;const result=applyCaptureAction(value.state,actor,action,commandContext(`offline_${value.state.turnNumber}_${value.state.rngDraws}`));
     if(!result.accepted){update({...value,error:result.rejection.code==='state-limit-reached'?'This move exceeds the game’s safe troop or turn limit. Try a smaller move or start a new game.':'That move is not available now. Check the phase and try again.'});return false;}const handoff=currentCaptureActor(result.state)!==actor&&humanTurnNeedsHandoff(result.state,value.seats);
-    recordActivity(result.events);
     const battle=result.events.map(event=>captureBattleFeedback(event,result.state.mapId)).find(Boolean)??value.battle;
     const repeatSource=captureRepeatAttackSource(value.state,result.state,action);
-    update({...value,state:result.state,selected:repeatSource,inspected:null,dialog:handoff?'handoff':null,message,battle,error:null});return true;};
+    update({...value,state:result.state,activity:nextActivity(value.activity,result.events),selected:repeatSource,inspected:null,dialog:handoff?'handoff':null,message,battle,error:null});return true;};
   const runComputers=()=>{clearWork();const owner=++generation.current;let totalActions=0,actionActor:string|null=null,actorActions=0;update({...current.current,held:false,running:true,dialog:preserveCaptureReadingPanel(current.current.dialog),selected:null,inspected:null,message:'Computer is choosing…'});
     const step=()=>{if(owner!==generation.current)return;const value=current.current,actor=currentCaptureActor(value.state);if(!actor){update({...value,held:false,running:false,message:'Match complete'});return;}
       const index=value.state.players.findIndex(player=>player.actorId===actor),seat=value.seats[index];if(seat?.kind!=='computer'){update({...value,held:false,running:false,dialog:humanTurnNeedsHandoff(value.state,value.seats)?'handoff':preserveCaptureReadingPanel(value.dialog),message:`Player ${index+1} · your turn`});return;}
@@ -177,8 +186,7 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
       if(actorActions>=CAPTURE_AI_BUDGETS[seat.level].maxTurnActions||totalActions>=256){update({...value,held:false,running:false,message:'Computer is choosing…'});return;}
       const decision=chooseCaptureAiAction(value.state,actor,seat.level);if(!decision){update({...value,held:true,running:false,message:'Computer paused. Tap Resume to try again.'});return;}
       const result=applyCaptureAction(value.state,actor,decision.action,commandContext(`offline_ai_${value.state.turnNumber}_${totalActions}`));if(!result.accepted){update({...value,held:true,running:false,message:'Computer paused. Tap Resume to try again.'});return;}
-      recordActivity(result.events);
-      totalActions+=1;actorActions+=1;update({...value,state:result.state,selected:captureRepeatAttackSource(value.state,result.state,decision.action),inspected:null,dialog:preserveCaptureReadingPanel(value.dialog),battle:result.events.map(event=>captureBattleFeedback(event,result.state.mapId)).find(Boolean)??value.battle,message:`${LEVEL_NAMES[seat.level-1]} computer is moving…`});timer.current=setTimeout(step,captureAiVisualDelay(result.events));
+      totalActions+=1;actorActions+=1;update({...value,state:result.state,activity:nextActivity(value.activity,result.events),selected:captureRepeatAttackSource(value.state,result.state,decision.action),inspected:null,dialog:preserveCaptureReadingPanel(value.dialog),battle:result.events.map(event=>captureBattleFeedback(event,result.state.mapId)).find(Boolean)??value.battle,message:`${LEVEL_NAMES[seat.level-1]} computer is moving…`});timer.current=setTimeout(step,captureAiVisualDelay(result.events));
     };timer.current=setTimeout(step,80);
   };
   const state=session.state,actor=currentCaptureActor(state),actorIndex=actor?state.players.findIndex(player=>player.actorId===actor):-1,seat=actorIndex>=0?session.seats[actorIndex]:undefined,computerTurn=seat?.kind==='computer';
@@ -187,7 +195,7 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
   const [defenseMinimized,setDefenseMinimized]=useState(false);
   const [defensePanel,setDefensePanel]=useState<{width:number;height:number;key:string}|null>(null);
   const defenseSequence=useRef(0);
-  const defenseCamera=useMemo(()=>state.pendingBattle?{key:`defense-${historyIdentity.current}-${++defenseSequence.current}`,territoryIds:[state.pendingBattle.from,state.pendingBattle.to],fitToVisibleArea:true}:undefined,[state.pendingBattle]);
+  const defenseCamera=useMemo(()=>state.pendingBattle?{key:`defense-${historyId}-${++defenseSequence.current}`,territoryIds:[state.pendingBattle.from,state.pendingBattle.to],fitToVisibleArea:true}:undefined,[state.pendingBattle]);
   useEffect(()=>{setDefenseCards([]);setDefenseMinimized(false);},[state.pendingBattle]);
   useEffect(()=>{if(session.error)setDefenseMinimized(false);},[session.error]);
   const defenseOpen=session.dialog==='defend';
@@ -197,7 +205,7 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
     const pending=state.phase==='occupy'?state.pendingOccupation:null;
     if(!pending){occupationPrompted.current=null;return;}
     if(remote||computerTurn||session.held||session.running||!actor||session.dialog==='handoff')return;
-    const key=`${historyIdentity.current}:${actor}:${state.turnNumber}:${pending.from}:${pending.to}`;
+    const key=`${historyId}:${actor}:${state.turnNumber}:${pending.from}:${pending.to}`;
     if(occupationPrompted.current===key)return;
     occupationPrompted.current=key;
     setHistoryDetails(null);
@@ -205,8 +213,8 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
   },[state,actor,computerTurn,session.held,session.running,session.dialog,remote]);
   const humanPlayers=session.seats.flatMap((seat,index)=>seat.kind==='human'?[{actorId:state.players[index]!.actorId,index}]:[]);
   const singleHuman=humanPlayers.length===1?humanPlayers[0]!:null;
-  const turnNotice=useCaptureTurnNotice({matchKey:`offline:${historyIdentity.current}`,viewerActorId:singleHuman?.actorId??null,turnActorId:actor,turnNumber:state.turnNumber,phase:state.phase,playing:state.phase!=='completed'},remote||!!session.dialog||!!historyDetails||mapControlsShown||session.running);
-  useCaptureTurnAlerts({matchKey:`offline:${historyIdentity.current}`,viewerActorId:singleHuman?.actorId??null,turnActorId:actor,turnNumber:state.turnNumber,phase:state.phase,playing:state.phase!=='completed'},turnNotice.visible&&!remote);
+  const turnNotice=useCaptureTurnNotice({matchKey:`offline:${historyId}`,viewerActorId:singleHuman?.actorId??null,turnActorId:actor,turnNumber:state.turnNumber,phase:state.phase,playing:state.phase!=='completed'},remote||!!session.dialog||!!historyDetails||mapControlsShown||session.running);
+  useCaptureTurnAlerts({matchKey:`offline:${historyId}`,viewerActorId:singleHuman?.actorId??null,turnActorId:actor,turnNumber:state.turnNumber,phase:state.phase,playing:state.phase!=='completed'},turnNotice.visible&&!remote);
   useEffect(()=>{if(computerTurn&&!session.held&&!session.running&&(!session.dialog||preserveCaptureReadingPanel(session.dialog))&&!remote)runComputers();},[state,session.held,session.running,session.dialog,remote]);
   useEffect(()=>{
     // Skip only an empty card decision, never an optional or compulsory trade.
@@ -220,9 +228,9 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
     if(result.accepted)update({...value,state:result.state,message:'Deployment phase',error:null});
   },[state,actor,computerTurn,session.held,session.running,session.dialog,remote]);
   const eligibleFollow=!!computerTurn&&state.phase!=='completed'&&!remote;
-  const activity=useCaptureActivity({identity:`offline:${activityGeneration}:${state.mapId}`,revision:activityStream.revision,events:activityStream.events,eligibleFollow,
+  const activity=useCaptureActivity({identity:`offline:${historyId}:${state.mapId}`,revision:activityStream.revision,events:activityStream.events,eligibleFollow,
     blocked:!!session.dialog||!!historyDetails||mapControlsShown||turnNotice.visible||remote,live:!session.held&&!remote});
-  const history=useCaptureHistory({identity:`offline:${historyIdentity.current}`,revision:activityStream.revision,events:activityStream.events,ownTurn:!computerTurn,ownTurnKey:`${actor}:${state.turnNumber}`});
+  const history=useCaptureHistory({identity:`offline:${historyId}`,revision:activityStream.revision,events:activityStream.events,ownTurn:!computerTurn,ownTurnKey:`${actor}:${state.turnNumber}`});
   const historyControls=<CaptureHistoryToolbar history={history} disabled={!!session.dialog||turnNotice.visible} onDetails={()=>setHistoryDetails({})}/>;
   const playerColor=CAPTURE_SEAT_COLORS[singleHuman?.index??actorIndex];
   const mapPlayers=useMemo(()=>state.players.map(player=>player.actorId),[state.players]);
@@ -238,9 +246,11 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
   const placementHint=legalActions.find(action=>action.type==='place-commander');
   const attackHint=legalActions.find(action=>action.type==='attack');
   const fortifyHint=legalActions.find(action=>action.type==='fortify');
+  const reachable=actor&&fortifyHint?captureFriendlyReachability(map.territories,state.territories,actor):null;
+  const fortifyTargets=(from:string)=>reachable?reachable(from).filter(id=>state.territories[id]!.troops<CAPTURE_MAX_TROOPS):[];
   const legalTargets:string[]=capitalHint?[...capitalHint.territoryIds]:setupHint?[...setupHint.territoryIds]:placementHint?[...placementHint.territoryIds]:session.selected&&actor?(state.phase==='attack'?
     [...(attackHint?.sources.find(source=>source.id===session.selected)?.targets??[])]:
-    state.phase==='fortify'&&fortifyHint?.territoryIds.includes(session.selected)&&selectedState?.owner===actor&&selectedState.troops>1?connectedTargets(state,actor,session.selected):[]):[];
+    state.phase==='fortify'&&fortifyHint?.territoryIds.includes(session.selected)&&selectedState?.owner===actor&&selectedState.troops>1?fortifyTargets(session.selected):[]):[];
   const territoryActions:('deploy'|'attack'|'fortify')[]=!remote&&!computerTurn&&!session.held&&!session.running&&!session.dialog&&!turnNotice.visible&&actor&&session.selected&&session.selected===inspected?
     legalActions.flatMap(action=>action.type==='deploy'&&action.territoryIds.includes(session.selected!)?['deploy' as const]:
       action.type==='attack'&&action.sources.some(source=>source.id===session.selected)?['attack' as const]:
@@ -274,12 +284,15 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
   const concealed=session.dialog==='handoff',guidance=computerTurn?session.message:captureActionGuidance(state,actor,session.selected,inspected,cards.length,legalTargets,sets.length>0);
   const inspectedCapital=selectedDefinition&&inspectedState?captureCapitalStatus(state.capitals,state.players.map(player=>player.actorId),selectedDefinition.id,inspectedState.owner):null;
   const selectedSeat=inspectedState?state.players.findIndex(player=>player.actorId===inspectedState.owner):-1,selectionSummary=selectedDefinition&&inspectedState
-    ?`${session.selected===inspected&&(state.phase==='attack'||state.phase==='fortify')?'FROM · ':''}${selectedDefinition.name} · ${inspectedState.owner===CAPTURE_UNCLAIMED_ACTOR?'unclaimed':selectedSeat<0?'neutral':`Player ${selectedSeat+1}`} · ${inspectedState.troops} troop${inspectedState.troops===1?'':'s'}${inspectedState.commander?' · Commander':''}${inspectedCapital?` · ${inspectedCapital.label}`:''}`:guidance,wide=screenSize.width>=720||(screenSize.width>=480&&screenSize.width>screenSize.height),compact=immersive||(wide&&screenSize.height<360);
+    ?`${session.selected===inspected&&(state.phase==='attack'||state.phase==='fortify')?'FROM · ':''}${selectedDefinition.name} · ${inspectedState.owner===CAPTURE_UNCLAIMED_ACTOR?'unclaimed':selectedSeat<0?'neutral':`Player ${selectedSeat+1}`} · ${inspectedState.troops} troop${inspectedState.troops===1?'':'s'}${inspectedState.commander?' · Commander':''}${inspectedCapital?` · ${inspectedCapital.label}`:''}`:guidance;
+  const beside=!immersive&&captureActionPlacement(screenSize,map)==='beside';
+  const compact=immersive||beside, wideHeader=screenSize.width>=600;
+  const hudStatus=narrowOverlays&&actor?captureSeatLabel(actorIndex):status;
   const initialSetup=state.phase==='capital-setup'||state.phase==='setup-claim'||state.phase==='setup-reinforce';
   const canResign=!initialSetup&&!computerTurn&&state.phase!=='completed'&&state.phase!=='occupy'&&state.phase!=='defend'&&!state.players[actorIndex]?.eliminated;
   const canControl=!remote&&!computerTurn&&!session.held&&!session.running&&!concealed&&!!actor;
   const canEndPhase=canControl&&legalActions.some(action=>action.type===(state.phase==='attack'?'end-attack':'end-turn'));
-  const unusedFortification=!!actor&&!!fortifyHint&&fortifyHint.territoryIds.some(id=>state.territories[id]?.owner===actor&&state.territories[id]!.troops>1&&connectedTargets(state,actor,id).length>0);
+  const unusedFortification=!!actor&&!!fortifyHint&&fortifyHint.territoryIds.some(id=>state.territories[id]?.owner===actor&&state.territories[id]!.troops>1&&fortifyTargets(id).length>0);
   const endPhase=()=>{if(current.current!==session||!canEndPhase)return;
     if(state.phase==='attack')apply({type:'end-attack'},'Fortification phase');
     else if(state.phase==='fortify'){if(unusedFortification&&fortifyWarning.enabled)update({...session,dialog:'end-turn'});else apply({type:'end-turn'},'Turn ended');}};
@@ -305,34 +318,41 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
       {session.dialog==='actions'&&state.phase==='attack'&&phaseButton}
       {!computerTurn&&state.phase==='occupy'&&state.pendingOccupation&&<Button label={`Choose occupation · ${state.pendingOccupation.minimum}–${state.pendingOccupation.maximum}`} onPress={()=>update({...session,dialog:{type:'occupy',amount:state.pendingOccupation!.minimum}})}/>}
       {session.dialog==='actions'&&state.phase==='fortify'&&phaseButton}
-      <Button label="Active custom rules" secondary onPress={()=>update({...session,dialog:'rules'})}/>
-      <Button label="Map style" secondary onPress={()=>update({...session,dialog:'map-style'})}/><Button label="Turn preferences" secondary disabled={session.running} onPress={()=>{if(current.current===session)update({...session,dialog:'preferences'});}}/>
   </>;
   const actionSheet=!!session.dialog&&(typeof session.dialog==='object'||['defend','forced-march','cards','end-turn','resign'].includes(session.dialog));
   const inWindowDialog=androidDialog(session.dialog),mapBlocked=!!session.dialog&&!defenseOpen,mapOverlay=Platform.OS==='android'&&mapControlsShown,SessionDialog=actionSheet?CaptureActionSheet:inWindowDialog?CaptureInWindowDialog:BoardGameDialog,cardsDisabled=!!computerTurn||session.running||!!session.dialog;
   if(remote&&multiplayer)return <LocalNetworkScreen initialIntent={networkIntent} onExit={onExit} client={multiplayer} gameId="capture-globe.conquest.v1" closeLabel="Back to play options" onClose={fromMatch=>{setRemote(false);const value=current.current;if(value.dialog!=='handoff')update({...value,dialog:fromMatch?null:'new'});}}/>;
   return <CapturePlayerTheme color={playerColor}><View testID="capture-globe-screen" onLayout={({nativeEvent:{layout}})=>setScreenSize({width:layout.width,height:layout.height})} style={[styles.screen,immersive&&landscapeStyles.screen]}>
     <View testID="capture-play-content" pointerEvents={mapBlocked||turnNotice.visible||!!historyDetails?'none':'auto'} accessibilityElementsHidden={mapBlocked||turnNotice.visible||!!historyDetails} importantForAccessibility={mapBlocked||turnNotice.visible||!!historyDetails?'no-hide-descendants':'auto'} style={{flex:1,minHeight:0,gap:immersive?0:8}}>
-    {!immersive&&<View testID="capture-header" pointerEvents={mapOverlay?'none':'auto'} accessibilityElementsHidden={mapOverlay} importantForAccessibility={mapOverlay?'no-hide-descendants':'auto'} style={[styles.header,wide&&styles.headerWide]}><View style={styles.heading}><Copy accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2} style={styles.title}>Capture the Globe</Copy><Copy accessibilityLiveRegion="polite" numberOfLines={2} style={styles.status}>{defenseOpen&&inspected?selectionSummary:status}</Copy></View>
-      <View style={[styles.toolbar,wide&&styles.toolbarWide]}><View style={styles.toolbarItem}>{Platform.OS==='android'?<Pressable ref={cardsControl} testID="capture-cards-trigger" accessibilityRole="button" accessibilityLabel="Cards" accessibilityState={{disabled:cardsDisabled}} disabled={cardsDisabled} onPress={()=>update({...session,dialog:'cards'})} style={({pressed})=>[uiStyles.button,uiStyles.secondary,playerColor&&{backgroundColor:capturePlayerDarkColor(playerColor),borderColor:playerColor},cardsDisabled&&{opacity:.45},pressed&&!cardsDisabled&&{opacity:.8}]}><Copy maxFontSizeMultiplier={1.3} style={[uiStyles.buttonText,{color:playerColor?'#ffffff':'#243b44'}]}>Cards</Copy></Pressable>:<Button label="Cards" secondary disabled={cardsDisabled} onPress={()=>update({...session,dialog:'cards'})}/>}</View><View style={styles.toolbarItem}><Button label="New" secondary disabled={session.running||!!session.dialog} onPress={openNewGame}/></View><View style={styles.toolbarItem}><Button label="Help" secondary disabled={session.running||!!session.dialog} onPress={()=>update({...session,dialog:'help'})}/></View></View></View>}
-    <View testID="capture-body" style={[styles.body,wide&&!immersive&&styles.bodyWide,immersive&&landscapeStyles.fill]}>
+    {!immersive&&<View testID="capture-header" pointerEvents={mapOverlay?'none':'auto'} accessibilityElementsHidden={mapOverlay} importantForAccessibility={mapOverlay?'no-hide-descendants':'auto'} style={[styles.header,wideHeader&&styles.headerWide]}><View style={styles.heading}><Copy accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2} style={styles.title}>Capture the Globe</Copy><Copy accessibilityLiveRegion="polite" numberOfLines={2} style={styles.status}>{defenseOpen&&inspected?selectionSummary:status}</Copy></View>
+      <View style={[styles.toolbar,wideHeader&&styles.toolbarWide]}><View style={styles.toolbarItem}>{Platform.OS==='android'?<Pressable ref={cardsControl} testID="capture-cards-trigger" accessibilityRole="button" accessibilityLabel="Cards" accessibilityState={{disabled:cardsDisabled}} disabled={cardsDisabled} onPress={()=>update({...session,dialog:'cards'})} style={({pressed})=>[uiStyles.button,uiStyles.secondary,playerColor&&{backgroundColor:capturePlayerDarkColor(playerColor),borderColor:playerColor},cardsDisabled&&{opacity:.45},pressed&&!cardsDisabled&&{opacity:.8}]}><Copy maxFontSizeMultiplier={1.3} style={[uiStyles.buttonText,{color:playerColor?'#ffffff':'#243b44'}]}>Cards</Copy></Pressable>:<Button label="Cards" secondary disabled={cardsDisabled} onPress={()=>update({...session,dialog:'cards'})}/>}</View><View style={styles.toolbarItem}><Button label="New" secondary disabled={session.running||!!session.dialog} onPress={openNewGame}/></View><View style={styles.toolbarItem}><Button label="Help" secondary disabled={session.running||!!session.dialog} onPress={()=>update({...session,dialog:'help'})}/></View>
+        <View style={styles.toolbarItem}><Button label="Menu" secondary disabled={session.running||!!session.dialog} onPress={()=>update({...session,dialog:'menu'})}/></View>
+      </View></View>}
+    <View testID="capture-body" style={[landscapeStyles.body,beside&&landscapeStyles.beside,immersive&&landscapeStyles.fill]}>
       <GlobeMap mapStyle={mapStylePreference.style} capitals={state.capitals} actionSourceTerritoryId={actionSource} troopPreviews={troopPreviews} history={defenseOpen?null:history.visible?history.aggregates:null} onHistoryDetails={setHistoryDetails} territoryActions={territoryActions} actionTerritoryId={session.selected} onTerritoryAction={territoryAction} cameraBlocked={!!session.dialog&&!defenseOpen||!!historyDetails||turnNotice.visible} cameraRightInset={defenseOpen&&!defenseMinimized&&defenseLandscape&&defensePanel?defensePanel.width+16:undefined} cameraBottomInset={defenseOpen?(!defenseMinimized&&!defenseLandscape&&defensePanel?defensePanel.height+16:0):activity.battle?(immersive?212:164):undefined} cameraRequest={defenseOpen?(defensePanel?.key===defenseCamera?.key||defenseMinimized?defenseCamera:undefined):activity.cameraRequest} onManualCameraChange={activity.cancelFollow} statusOverlay={!defenseOpen&&<CaptureBattleBanner onDismiss={activity.dismissBattle} battle={activity.battle} mapId={state.mapId} immersive={immersive} pendingOccupation={state.pendingOccupation} turnActorId={actor}/>} controlsDisabled={!!session.dialog||turnNotice.visible} immersive={immersive} mapId={state.mapId} territories={state.territories} players={mapPlayers} viewerActorId={actor} selected={defenseOpen?inspected:session.selected??inspected} legalTargets={defenseOpen&&state.pendingBattle?[state.pendingBattle.from,state.pendingBattle.to]:legalTargets}
         compact={compact} inWindowControls={Platform.OS==='android'} controlsOpen={Platform.OS==='android'?mapControlsShown:undefined} controlsTriggerRef={mapControlsControl} disabled={!!session.dialog&&!defenseOpen||!!historyDetails||session.running&&!history.visible||turnNotice.visible} onControlsOpenChange={changeMapControls} onTerritory={press} onResetSelection={()=>update({...current.current,selected:null,inspected:null,...(!defenseOpen?{error:null}:{})})}/>
-      {!immersive&&!defenseOpen&&<View testID="capture-action-panel" pointerEvents={mapOverlay||defenseOpen?'none':'auto'} accessibilityElementsHidden={mapOverlay||defenseOpen} importantForAccessibility={mapOverlay||defenseOpen?'no-hide-descendants':'auto'} style={[styles.panel,wide&&styles.panelWide,compact&&styles.panelCompact]}>
-        {!compact&&actor&&<View style={styles.identity}><View accessible={false} style={[styles.seatSwatch,{backgroundColor:CAPTURE_SEAT_COLORS[actorIndex]}]}/><Copy testID="capture-seat-identity" style={styles.identityText}>{`${computerTurn?'Computer turn':'Your turn'} · P${actorIndex+1} · ${CAPTURE_SEAT_COLOR_NAMES[actorIndex]}`}</Copy></View>}
+      {!immersive&&!defenseOpen&&<View testID="capture-action-panel" pointerEvents={mapOverlay||defenseOpen?'none':'auto'} accessibilityElementsHidden={mapOverlay||defenseOpen} importantForAccessibility={mapOverlay||defenseOpen?'no-hide-descendants':'auto'} style={[styles.panel,beside&&landscapeStyles.rail]}>
+        {!concealed&&!compact&&actor&&<View style={styles.identity}><View accessible={false} style={[styles.seatSwatch,{backgroundColor:CAPTURE_SEAT_COLORS[actorIndex]}]}/><Copy testID="capture-seat-identity" style={styles.identityText}>{`${computerTurn?'Computer turn':'Your turn'} · ${captureSeatLabel(actorIndex)}`}</Copy></View>}
         {!concealed&&<CaptureTurnStrip tradeRequired={cards.length>=5} phase={state.phase} reinforcements={state.reinforcements} reason={phaseReason}/>}
         <Pressable ref={detailsControl} accessibilityRole="button" accessibilityLabel="Match details" accessibilityHint="Read the selected territory, player overview, next action and last battle." disabled={!!session.dialog||session.running} onPress={()=>update({...session,dialog:'details'})} style={{minHeight:48,justifyContent:'center'}}>
           <Copy testID="selection-summary" accessibilityLiveRegion="polite" numberOfLines={compact?3:selectedDefinition?1:2} style={[styles.message,!!selectedDefinition&&styles.selectedMessage]}>{concealed?'Turn concealed. Reveal when ready.':compact?session.error??guidance:selectionSummary}</Copy>
           {!concealed&&!compact&&selectedDefinition&&<Copy testID="capture-next-action" accessibilityLiveRegion="polite" numberOfLines={2} style={styles.guidance}>{guidance}</Copy>}
           {!compact&&(session.error||session.battle||!selectedDefinition)&&<Copy testID="capture-action-feedback" accessibilityLabel={session.error??session.battle?.detail} accessibilityLiveRegion="polite" numberOfLines={session.error?3:1} style={styles.detailHint}>{session.error??session.battle?.summary??'Match details ›'}</Copy>}
         </Pressable>
-        <View style={styles.actions}>{!concealed&&session.dialog!=='actions'&&phaseButton}{historyControls}{eligibleFollow&&<CaptureFollowButton enabled={activity.followEnabled} status={activity.followStatus} onPress={activity.toggleFollow}/>}{!concealed&&(compact?<Button label="Turn actions" onPress={()=>update({...session,dialog:'actions'})}/>:actionControls)}</View>
+        {!concealed&&<View style={styles.actions}>
+          {session.dialog!=='actions'&&phaseButton}
+          {!compact&&actionControls}
+          <Button label="Turn actions" secondary={!compact} onPress={()=>update({...session,dialog:'actions'})}/>
+          {historyControls}
+          {eligibleFollow&&<CaptureFollowButton enabled={activity.followEnabled} status={activity.followStatus} onPress={activity.toggleFollow}/>}
+        </View>}
       </View>}
     </View>
     {immersive&&!mapControlsShown&&<>
-      <Pressable ref={detailsControl} testID="capture-landscape-hud" accessibilityRole="button" accessibilityLabel="Match details" disabled={!!session.dialog||session.running} onPress={()=>update({...session,dialog:'details'})} style={[landscapeStyles.hud,eligibleFollow&&{maxWidth:'60%'},narrowOverlays&&landscapeStyles.narrowHud,playerColor&&{backgroundColor:capturePlayerDarkColor(playerColor)+'d9',borderColor:playerColor}]}>
+      <Pressable ref={detailsControl} testID="capture-landscape-hud" accessibilityRole="button" accessibilityLabel="Match details" accessibilityHint={concealed?undefined:status} disabled={!!session.dialog||session.running} onPress={()=>update({...session,dialog:'details'})} style={[landscapeStyles.hud,eligibleFollow&&{maxWidth:'60%'},narrowOverlays&&landscapeStyles.narrowHud,playerColor&&{backgroundColor:capturePlayerDarkColor(playerColor)+'d9',borderColor:playerColor}]}>
         {!concealed&&<CaptureTurnStrip tradeRequired={cards.length>=5} phase={state.phase} reinforcements={state.reinforcements} compact/>}
-        <Copy accessibilityLiveRegion="polite" numberOfLines={1} style={landscapeStyles.status}>{status}</Copy>
+        {!concealed&&<Copy accessibilityLiveRegion="polite" numberOfLines={1} style={landscapeStyles.status}>{hudStatus}</Copy>}
+        {!concealed&&narrowOverlays&&computerTurn&&<Copy style={landscapeStyles.status}>{session.held?'Paused':'Computer'}</Copy>}
         {selectedDefinition&&<Copy testID="selection-summary" numberOfLines={1} style={landscapeStyles.status}>{selectionSummary} ›</Copy>}
       </Pressable>
       <View pointerEvents="box-none" style={[landscapeStyles.menu,{gap:6},narrowOverlays&&landscapeStyles.narrowMenu]}>{historyControls}<CaptureOverlayButton label="Menu" disabled={session.running||!!session.dialog} onPress={()=>update({...session,dialog:'menu'})}/>{eligibleFollow&&<CaptureFollowButton enabled={activity.followEnabled} status={activity.followStatus} onPress={activity.toggleFollow}/>}</View>
@@ -343,9 +363,19 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
     {session.dialog&&<SessionDialog {...(defenseOpen?{onMinimize:()=>setDefenseMinimized(true),minimized:defenseMinimized,onRestore:()=>setDefenseMinimized(false),onPanelLayout:(size:{width:number;height:number})=>setDefensePanel(current=>current?.key===defenseCamera?.key&&current?.width===size.width&&current.height===size.height?current:{...size,key:defenseCamera?.key??''})}:{})} closeIcon hideCloseButton={session.dialog==='defend'} key={defenseOpen?defenseCamera?.key:inWindowDialog?(typeof session.dialog==='string'?session.dialog:session.dialog.type):'public'} title={session.dialog==='map-style'?'Map style':session.dialog==='forced-march'?'Forced March':session.dialog==='defend'?'Defend this territory':session.dialog==='tactical'?'Tactical cards':session.dialog==='rules'?'Active custom rules':session.dialog==='end-turn'?'End without fortifying?':session.dialog==='menu'?'Match menu':session.dialog==='actions'?'Turn actions':session.dialog==='details'?'Match details':session.dialog==='help'?'How to play Capture the Globe':session.dialog==='preferences'?'Turn preferences':session.dialog==='new'?'New match':session.dialog==='new-local'?'Single device setup':session.dialog==='cards'?'Territory cards':session.dialog==='resign'?'Resign this player?':session.dialog==='handoff'?`Pass to Player ${actorIndex+1}`:session.dialog.type==='deploy'?'Deploy troops':session.dialog.type==='attack'?'Choose attack dice':session.dialog.type==='occupy'?'Choose occupation troops':'Choose fortification troops'}
       dismissible={session.dialog!=='handoff'&&session.dialog!=='defend'} closeLabel={session.dialog==='handoff'?`Reveal Player ${actorIndex+1} turn`:'Close'} onClose={closeDialog} onBack={backFromDialog}>
       {session.error&&session.dialog!=='handoff'&&<Copy accessibilityRole="alert" accessibilityLiveRegion="assertive">{session.error}</Copy>}
-      {session.dialog==='handoff'?<><Copy>Hand the device to Player {actorIndex+1}. Keep the screen covered until that player is ready to reveal their turn and private cards.</Copy><Copy>No hand is shown until the reveal control is pressed.</Copy></>
+      {session.dialog==='handoff'?<Copy>Hand the device to Player {actorIndex+1}. Keep the screen covered until that player is ready to reveal their turn and private cards.</Copy>
       :session.dialog==='forced-march'?<CaptureForcedMarch mapId={state.mapId} territories={state.territories} hint={marchHint} disabled={!canControl} onConfirm={action=>apply(action,'Forced March complete')}/>:session.dialog==='defend'?<><Copy>{state.pendingBattle?`${territoryName(state.pendingBattle.from)} (${state.territories[state.pendingBattle.from]?.troops}) → ${territoryName(state.pendingBattle.to)} (${state.territories[state.pendingBattle.to]?.troops})`:'Waiting for battle.'}</Copy><CaptureTacticalChoice cards={tacticalCards} allowedIds={defendHint?.cardIds??[]} selected={defenseCards} onChange={setDefenseCards}/><Button label={defenseCards.length?'Play cards and roll':'Continue'} disabled={!canControl||!defendHint} onPress={()=>apply({type:'defend',tacticalCardIds:defenseCards},'Battle resolved')}/></>:session.dialog==='tactical'?<CaptureTacticalHand cards={tacticalCards}/>:session.dialog==='rules'?<CaptureActiveCustomRules capitalCities={!!state.customRules?.capitalCities} tacticalDeckVersion={state.tacticalDeckVersion} commanders={!!state.customRules?.commanders} classicSetup={!!state.customRules?.classicSetup} tacticalDeck={!!state.customRules?.tacticalDeck}/>
-      :session.dialog==='menu'?<><Button label="Active custom rules" secondary onPress={()=>update({...session,dialog:'rules'})}/><Button label="Cards" secondary disabled={!!computerTurn||session.running} onPress={()=>update({...session,dialog:'cards'})}/><Button label="New" secondary onPress={openNewGame}/><Button label="Help" secondary onPress={()=>update({...session,dialog:'help'})}/><Button label="Map style" secondary onPress={()=>update({...session,dialog:'map-style'})}/><Button label="Turn preferences" secondary onPress={()=>{if(current.current===session)update({...session,dialog:'preferences'});}}/>{onExit&&<Button label="All games" secondary onPress={onExit}/>}</>
+      :session.dialog==='menu'?<>
+        {immersive&&<>
+          <Button label="Cards" secondary disabled={!!computerTurn||session.running} onPress={()=>update({...session,dialog:'cards'})}/>
+          <Button label="New" secondary onPress={openNewGame}/>
+          <Button label="Help" secondary onPress={()=>update({...session,dialog:'help'})}/>
+        </>}
+        <Button label="Map style" secondary onPress={()=>update({...session,dialog:'map-style'})}/>
+        <Button label="Turn preferences" secondary onPress={()=>{if(current.current===session)update({...session,dialog:'preferences'});}}/>
+        <Button label="Active custom rules" secondary onPress={()=>update({...session,dialog:'rules'})}/>
+        {immersive&&onExit&&<Button label="All games" secondary onPress={onExit}/>}
+      </>
       :session.dialog==='actions'?<><Copy style={styles.dialogLabel}>{`Player ${actorIndex+1} · ${CAPTURE_SEAT_COLOR_NAMES[actorIndex]} · ${PHASE_NAMES[state.phase]}`}</Copy><Copy>{guidance}</Copy>{selectedDefinition&&<Copy>{selectionSummary}</Copy>}{actionControls}</>
       :session.dialog==='details'?<><CaptureDetails mapId={state.mapId} territories={state.territories} players={state.players} selected={inspected} guidance={guidance} battle={session.battle?.detail}/>{initialSetup&&<Copy>Resignation is unavailable during starting setup. You can leave and resume this saved match later.</Copy>}{canResign&&<Button label="Resign" secondary onPress={()=>update({...session,dialog:'resign'})}/>}</>
       :session.dialog==='help'?<CaptureHelp/>
@@ -354,10 +384,10 @@ export default function CaptureGlobeScreen({store,data,registerSession,multiplay
         onSingleDevice={()=>{if(current.current===session)update({...session,dialog:'new-local'});}}
         onLocalNetwork={multiplayer?intent=>{if(current.current!==session)return;clearWork();update({...session,held:!!computerTurn,running:false,dialog:humanTurnNeedsHandoff(state,session.seats)?'handoff':'new'});setNetworkIntent(intent);setRemote(true);}:undefined}/>
       :session.dialog==='new-local'?<Setup draft={setupDraft} onChange={setSetupDraft} onCancel={closeDialog} onBack={()=>{if(current.current===session)update({...session,dialog:'new'});}}
-        onStart={(seats,mapId,commanders,classicSetup,tacticalDeck,capitalCities)=>{if(current.current!==session||session.dialog!=='new-local')return;clearWork();setHistoryDetails(null);historyIdentity.current=`local-${Date.now()}-${Math.random().toString(36).slice(2)}`;setActivityGeneration(value=>value+1);setActivityStream({revision:0,events:[]});activitySequence.current=0;const state=newState(seats,mapId,commanders,classicSetup,tacticalDeck,capitalCities);update({state,seats,selected:null,inspected:null,dialog:humanTurnNeedsHandoff(state,seats)?'handoff':null,held:false,running:false,message:'New match ready'});}}/>
+        onStart={(seats,mapId,commanders,classicSetup,tacticalDeck,capitalCities)=>{if(current.current!==session||session.dialog!=='new-local')return;clearWork();setHistoryDetails(null);const state=newState(seats,mapId,commanders,classicSetup,tacticalDeck,capitalCities);update({historyId:newHistoryId(),activity:{revision:0,events:[]},state,seats,selected:null,inspected:null,dialog:humanTurnNeedsHandoff(state,seats)?'handoff':null,held:false,running:false,message:'New match ready'});}}/>
       :session.dialog==='cards'?<CardDialog cards={cards} state={state} actorId={actor} required={cards.length>=5} bonusAvailable={state.cardBonusesThisTurn===0} onTrade={(ids,bonusTerritoryId)=>apply({type:'trade',cardIds:ids,bonusTerritoryId},'Cards traded. Reinforcements added.')} onClose={closeDialog}/>
       :session.dialog==='end-turn'?<><Copy>You can still move troops between connected territories you own. End this turn without fortifying?</Copy><View style={styles.row}><Copy>Don’t remind me about unused fortification</Copy><Switch accessible accessibilityLabel="Don’t remind me about unused fortification" value={!fortifyWarning.enabled} disabled={!fortifyWarning.ready} onValueChange={value=>fortifyWarning.setEnabled(!value)}/></View><Button label="Keep playing" secondary onPress={closeDialog}/><Button label="End without fortifying" disabled={!canEndPhase||state.phase!=='fortify'} onPress={()=>{if(current.current!==session||session.dialog!=='end-turn'||!canEndPhase||state.phase!=='fortify')return;apply({type:'end-turn'},'Turn ended');}}/></>
-      :session.dialog==='resign'?<><Copy>Your territories become neutral with their troops in place, your cards are discarded, and your player is eliminated. Leaving the screen never resigns.</Copy><Button label="Confirm resignation" onPress={()=>{const value=current.current;if(value!==session||!actor||!canResign)return;const result=resignCapturePlayer(value.state,actor,commandContext('offline_resign'));if(result.accepted){recordActivity(result.events);update({...value,state:result.state,dialog:humanTurnNeedsHandoff(result.state,value.seats)?'handoff':null,selected:null,held:false,message:'Player resigned'});}}}/><Button label="Keep playing" secondary onPress={closeDialog}/></>
+      :session.dialog==='resign'?<><Copy>Your territories become neutral with their troops in place, your cards are discarded, and your player is eliminated. Leaving the screen never resigns.</Copy><Button label="Confirm resignation" onPress={()=>{const value=current.current;if(value!==session||!actor||!canResign)return;const result=resignCapturePlayer(value.state,actor,commandContext('offline_resign'));if(result.accepted){update({...value,state:result.state,activity:nextActivity(value.activity,result.events),dialog:humanTurnNeedsHandoff(result.state,value.seats)?'handoff':null,selected:null,held:false,message:'Player resigned'});}}}/><Button label="Keep playing" secondary onPress={closeDialog}/></>
       :session.dialog.type==='deploy'?<AmountDialog mapPreview={<CaptureTroopMapPreview compact mapId={state.mapId} territories={state.territories} troopPreviews={troopPreviews}/>} label="troops" description={`Deploy to ${territoryName(session.dialog.territoryId)} · ${state.territories[session.dialog.territoryId]!.troops} troops now.`} preview={`${state.territories[session.dialog.territoryId]!.troops+session.dialog.amount} troops after deployment; ${state.reinforcements-session.dialog.amount} reinforcements left to place.`} min={1} max={Math.min(state.reinforcements,CAPTURE_MAX_TROOPS-state.territories[session.dialog.territoryId]!.troops)} value={session.dialog.amount} setValue={amount=>update({...session,dialog:{...session.dialog as Extract<Dialog,{type:'deploy'}>,amount}})}
         onConfirm={()=>{const value=current.current.dialog;if(value&&typeof value==='object'&&value.type==='deploy')apply({type:'deploy',territoryId:value.territoryId,troops:value.amount},'Reinforcements deployed')}}/>
       :session.dialog.type==='attack'?<AmountDialog mapPreview={state.customRules?.tacticalDeck?<CaptureTacticalChoice cards={tacticalCards} allowedIds={tacticalCards.filter(card=>card.type==='critical-hit'||card.type==='ambush'&&state.territories[(session.dialog as Extract<Dialog,{type:'attack'}>).from]!.troops<=CAPTURE_MAX_TROOPS-2).map(card=>card.id)} selected={session.dialog.tacticalCardIds??[]} onChange={tacticalCardIds=>update({...session,dialog:{...session.dialog as Extract<Dialog,{type:'attack'}>,tacticalCardIds}})}/>:undefined} label="dice" description={`${territoryName(session.dialog.from)} (${state.territories[session.dialog.from]!.troops} troops) → ${territoryName(session.dialog.to)} (${state.territories[session.dialog.to]!.troops} troops).`} preview={`${session.dialog.amount} attack dice · ${Math.min(2,state.territories[session.dialog.to]!.troops)} defense dice. Defender wins ties.`} min={1} max={Math.min(3,(attackHint?.sources.find(source=>source.id===(session.dialog as Extract<Dialog,{type:'attack'}>).from)?.maxDice??1)+(tacticalCards.some(card=>card.type==='ambush'&&(session.dialog as Extract<Dialog,{type:'attack'}>).tacticalCardIds?.includes(card.id))?2:0))} value={session.dialog.amount} setValue={amount=>update({...session,dialog:{...session.dialog as Extract<Dialog,{type:'attack'}>,amount}})}
@@ -400,4 +430,4 @@ function CardDialog({cards,state,actorId,required,bonusAvailable,onTrade,onClose
   {isCaptureTradeSet(chosen)&&!safeSet&&<Copy accessibilityLiveRegion="polite">This card set would exceed the safe troop or trade limit. Choose another set.</Copy>}
   <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}><View style={{flex:1,minWidth:170}}><Button label="Trade selected cards" disabled={!valid} onPress={()=>onTrade(selected,chosenBonus??null)}/></View><View style={{flex:1,minWidth:80}}><Button label="Done" secondary disabled={required} onPress={onClose}/></View></View></>}
 
-const styles=StyleSheet.create({screen:{flex:1,minHeight:0,gap:8,backgroundColor:'#e8dfc7'},header:{gap:5},headerWide:{flexDirection:'row',alignItems:'center',gap:12},heading:{flex:1,minWidth:0,alignItems:'flex-start',gap:0},title:{flexShrink:0,fontSize:21,lineHeight:26,fontWeight:'900',color:'#24302b'},status:{flex:1,fontSize:13,lineHeight:16,fontWeight:'800',color:'#44524d'},toolbar:{width:'100%',flexDirection:'row',gap:5},toolbarWide:{width:280},toolbarItem:{flex:1,minWidth:0},body:{flex:1,minHeight:0,gap:8},bodyWide:{flexDirection:'row'},panel:{gap:6,padding:7,borderRadius:10,borderWidth:2,borderColor:'#24302b',backgroundColor:'#ded5b9'},panelCompact:{width:240,maxWidth:'42%'},panelWide:{width:330,maxWidth:'36%',alignSelf:'stretch'},identity:{flexDirection:'row',alignItems:'center',gap:6},identityText:{fontSize:12,lineHeight:16,fontWeight:'800'},seatSwatch:{width:12,height:12,borderRadius:3,borderWidth:1,borderColor:'#24302b'},turnSteps:{flexDirection:'row',gap:5},turnStep:{fontSize:11,lineHeight:16,color:'#53605a'},activeStep:{fontWeight:'900',color:'#24302b',textDecorationLine:'underline'},guidance:{fontSize:13,lineHeight:18,color:'#44524d'},detailHint:{fontSize:12,lineHeight:16,color:'#44524d'},message:{fontSize:14,lineHeight:18,fontWeight:'800',letterSpacing:.15,color:'#44524d'},selectedMessage:{color:'#24302b'},actions:{flexDirection:'row',flexWrap:'wrap',gap:6},row:{flexDirection:'row',flexWrap:'wrap',gap:7},choice:{minHeight:48,padding:10,borderWidth:1,borderColor:'#6b766f',borderRadius:10,backgroundColor:'#f5f0e1',justifyContent:'center'},choiceSelected:{borderWidth:3,borderColor:'#67724c',backgroundColor:'#dde3ce'},amountInput:{minHeight:48,borderWidth:2,borderColor:'#24302b',borderRadius:10,paddingHorizontal:12,fontSize:20,fontWeight:'800',color:'#24302b',backgroundColor:'#fffaf0'},dialogLabel:{fontWeight:'900',fontSize:18,lineHeight:22},seatSetup:{gap:7,padding:10,borderRadius:12,borderWidth:1,borderColor:'#b69a57'},level:{minWidth:48,minHeight:48,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:'#6b766f',borderRadius:10,backgroundColor:'#f5f0e1'},levelSelected:{borderWidth:3,borderColor:'#67724c',backgroundColor:'#dde3ce'},levelText:{fontWeight:'900'}});
+const styles=StyleSheet.create({screen:{flex:1,minHeight:0,gap:8,backgroundColor:'#e8dfc7'},header:{gap:5},headerWide:{flexDirection:'row',alignItems:'center',gap:12},heading:{flex:1,minWidth:0,alignItems:'flex-start',gap:0},title:{flexShrink:0,fontSize:21,lineHeight:26,fontWeight:'900',color:'#24302b'},status:{flex:1,fontSize:13,lineHeight:16,fontWeight:'800',color:'#44524d'},toolbar:{width:'100%',flexDirection:'row',gap:5},toolbarWide:{width:340},toolbarItem:{flex:1,minWidth:48},panel:{gap:6,padding:7,borderRadius:10,borderWidth:2,borderColor:'#24302b',backgroundColor:'#ded5b9'},identity:{flexDirection:'row',alignItems:'center',gap:6},identityText:{fontSize:12,lineHeight:16,fontWeight:'800'},seatSwatch:{width:12,height:12,borderRadius:3,borderWidth:1,borderColor:'#24302b'},turnSteps:{flexDirection:'row',gap:5},turnStep:{fontSize:11,lineHeight:16,color:'#53605a'},activeStep:{fontWeight:'900',color:'#24302b',textDecorationLine:'underline'},guidance:{fontSize:13,lineHeight:18,color:'#44524d'},detailHint:{fontSize:12,lineHeight:16,color:'#44524d'},message:{fontSize:14,lineHeight:18,fontWeight:'800',letterSpacing:.15,color:'#44524d'},selectedMessage:{color:'#24302b'},actions:{flexDirection:'row',flexWrap:'wrap',gap:6},row:{flexDirection:'row',flexWrap:'wrap',gap:7},choice:{minHeight:48,padding:10,borderWidth:1,borderColor:'#6b766f',borderRadius:10,backgroundColor:'#f5f0e1',justifyContent:'center'},choiceSelected:{borderWidth:3,borderColor:'#67724c',backgroundColor:'#dde3ce'},amountInput:{minHeight:48,borderWidth:2,borderColor:'#24302b',borderRadius:10,paddingHorizontal:12,fontSize:20,fontWeight:'800',color:'#24302b',backgroundColor:'#fffaf0'},dialogLabel:{fontWeight:'900',fontSize:18,lineHeight:22},seatSetup:{gap:7,padding:10,borderRadius:12,borderWidth:1,borderColor:'#b69a57'},level:{minWidth:48,minHeight:48,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:'#6b766f',borderRadius:10,backgroundColor:'#f5f0e1'},levelSelected:{borderWidth:3,borderColor:'#67724c',backgroundColor:'#dde3ce'},levelText:{fontWeight:'900'}});

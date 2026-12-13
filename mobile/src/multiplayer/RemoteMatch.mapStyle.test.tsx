@@ -25,7 +25,7 @@ test.each(['actor','spectator'] as const)('LAN %s can choose and retain style ac
   const match=fixture(kind),stateBefore=JSON.stringify(match.state),view=render(screen(match));
   await act(async()=>{});
   const before=view.UNSAFE_getByType(GlobeMap).props;
-  fireEvent.press(view.getByRole('button',{name:'Map style'}));
+  fireEvent.press(view.getByRole('button',{name:'Menu'}));fireEvent.press(view.getByRole('button',{name:'Map style'}));
   expect(view.getByRole('header',{name:'Map style'})).toBeTruthy();
   expect(view.getAllByRole('radio')).toHaveLength(3);
   fireEvent.press(view.getByRole('radio',{name:'Coastal Atlas map style'}));
@@ -40,7 +40,7 @@ test.each(['actor','spectator'] as const)('LAN %s can choose and retain style ac
   expect(JSON.stringify(match.state)).toBe(stateBefore);
   fireEvent.press(view.getByRole('button',{name:'Close'}));
   expect(view.queryByRole('header',{name:'Map style'})).toBeNull();
-  fireEvent.press(view.getByRole('button',{name:'Map style'}));
+  fireEvent.press(view.getByRole('button',{name:'Menu'}));fireEvent.press(view.getByRole('button',{name:'Map style'}));
   expect(view.getByRole('radio',{name:'Night Command map style'}).props.accessibilityState.checked).toBe(true);
   expect(client.sendAction).not.toHaveBeenCalled();
   expect(client.sendLifecycle).not.toHaveBeenCalled();
