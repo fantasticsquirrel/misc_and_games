@@ -97,7 +97,7 @@ test('classic Earth renders its authored water paths and split Pacific wrap rath
     const key=[a,b].sort().join(':'),expected=map.routeGeometry![key]!.map(segment=>segment.map((point,index)=>`${index?'L':'M'}${point.x} ${point.y}`).join('')).join('');
     expect(view.getByTestId(`capture-route-${key}`).props.d).toBe(expected);
   }
-  expect(view.getByTestId('capture-route-alaska:kamchatka').props.d).toBe('M30 105L0 105M1000 105L967 108');
+  expect(view.getByTestId('capture-route-alaska:kamchatka').props.d).toBe('M165.37 135.74L155 134L0 134M1000 134L874 134L851.36 131.6');
 });
 
 

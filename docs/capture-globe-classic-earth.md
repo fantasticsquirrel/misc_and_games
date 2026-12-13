@@ -18,7 +18,7 @@ The former Earth option (`globe`, Atlas Front) had 48 invented territories, regi
 
 The new Earth option has the classic 42 names, regions and connections, including the Greenland routes, Alaska–Kamchatka wrap, Brazil–North Africa, East Africa–Middle East and Siam–Indonesia. Japan has only Kamchatka and Mongolia as neighbors; Australia is entered from Asia only through Siam–Indonesia.
 
-The map is an original schematic vector drawing in the game's existing colors and rendering style, not a copied board image, logo or decorative artwork. Europe and small islands are enlarged for play. Coast-to-coast dashed paths are explicitly authored to avoid misleading straight lines across unrelated territories. They do not create gameplay adjacency: the shared canonical edge list does. Geometry and labels support the existing pan, pinch, wheel, Fit, reset and selection controls.
+Classic uses the same public-domain Natural Earth 1:50m land data and Equal Earth projection as Atlas Front. It simplifies the projected coast once for mobile rendering, omits very small islands and partitions the result into the existing 42 playable territories. The interior borders are game boundaries, not country borders. The narrow Suez channel keeps the Egypt–Middle East crossing visible. Dashed paths connect coastal vertices across water, with separate Pacific legs for Alaska–Kamchatka. Only the canonical edge list determines adjacency.
 
 ## Compatibility and unchanged rules
 
@@ -30,11 +30,13 @@ LAN negotiates support for the new map before exposing it to a client. An old cl
 
 ## Reproduction
 
-`python3 authoring/classic-earth/generate.py` regenerates only the original Earth geometry. The canonical topology and water paths are in `packages/game-capture-globe/src/classic-earth-v1.ts`; engine, UI, server and AI use the shared map registry. The independent topology fixture and automated regressions live beside the shared game tests.
+Use the Atlas Front authoring environment with `packages/game-capture-globe/authoring/requirements.txt` installed. From the repository root, `python3 authoring/classic-earth/generate.py` rebuilds only Classic's geometry, badge anchors and coast-to-coast routes. Add `--check` to verify the generated module without writing. The source and its checksum are vendored alongside the Atlas Front generator. The map requires no network access at runtime.
+
+The canonical topology stays in `packages/game-capture-globe/src/classic-earth-v1.ts`; engine, UI, server and AI use the shared map registry. The independent topology fixture and automated regressions live beside the shared game tests.
 
 No combat rules from a different Risk edition were imported. Other maps, the unrelated installer work, APKs and published releases are outside this change.
 
-## Verification of this update
+## Historical verification of the initial Classic release
 
 - Full mobile/shared Jest suite: 90 suites, 1,570 tests passed. After the final route-render test addition, the three affected map/gesture suites passed all 18 tests.
 - All eight workspace TypeScript checks passed. Shared Capture, multiplayer-client and server builds passed.
