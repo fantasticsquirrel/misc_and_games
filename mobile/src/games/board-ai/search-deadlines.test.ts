@@ -1,4 +1,5 @@
-import { Chess } from 'chess.js';
+import { Search } from '../chess/search/search';
+import { Position, encode } from '../chess/search/position';
 import { searchChess } from '../chess/ai';
 import { analyzeChess, createChess, moveChess, type ChessMove } from '../chess/engine';
 import { searchCheckers } from '../checkers/ai';
@@ -51,20 +52,30 @@ test.each([2, 3, 4, 5] as AiLevel[])('Checkers level %s replies despite slow sch
 
 test('Chess deadline during an unfinished root iteration preserves the completed depth and unwinds', () => {
   const state = afterD3();
-  const expected = finish(searchChess(state, 2));
-  const original = Chess.prototype.move;
-  let calls = 0;
-  const moves = jest.spyOn(Chess.prototype, 'move').mockImplementation(function (this: Chess, ...args) {
-    if (++calls === 30) now = 10000;
-    return original.apply(this, args);
+  // Cut the second iteration off with its child still active. The first
+  // iteration for this position has 20 root moves and no captures.
+  const board = new Position(state.initialFen);
+  const rootBoard = new Position(state.initialFen);
+  rootBoard.push(encode(state.moves[0]!));
+  const legal = analyzeChess(state).legalMoves.map(encode);
+  const expected = finish(new Search(rootBoard, 5, Infinity).run(legal, 0, () => .25, 1));
+  expect(expected.depth).toBe(1);
+  const push = Position.prototype.push;
+  let roots = 0;
+  const moves = jest.spyOn(Position.prototype, 'push').mockImplementation(function (this: Position, move) {
+    const root = this.hash === rootBoard.hash && this.lock === rootBoard.lock;
+    const accepted = push.call(this, move);
+    if (root && accepted && ++roots === 21) now = 10000;
+    return accepted;
   });
   const result = finish(searchChess(state, 5));
   expect(result.depth).toBe(1);
+  expect(roots).toBe(21);
   expect(result.move).toEqual(expected.move);
-  expect(calls).toBe(30);
-  const privateBoard = moves.mock.contexts[0] as Chess;
-  expect(privateBoard.fen()).toBe(state.initialFen);
-  expect(privateBoard.history()).toEqual([]);
+  const scratch = moves.mock.contexts[0] as Position;
+  expect(scratch.hash).toBe(board.hash);
+  expect(scratch.board).toEqual(board.board);
+  expect(analyzeChess(state).legalMoves).toContainEqual(result.move);
 });
 
 test('Chess expiry during history replay still returns a legal root fallback', () => {

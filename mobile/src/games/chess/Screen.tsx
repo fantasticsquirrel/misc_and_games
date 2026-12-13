@@ -42,7 +42,7 @@ export default function ChessScreen({store,data,registerSession,multiplayer}:Gam
   const computerMode=session.options.opponent==='computer';
   const computerTurn=computerMode && analysis.status==='playing' && analysis.turn!==humanSide(session);
   const computer=useComputerTurn<ChessMove>({enabled:computerMode,active:computerTurn && !session.dialog && !session.held,jobKey:session.position,
-    create:()=>searchChess(session.position,session.options.level),
+    create:()=>searchChess(session.position,session.options.level,Math.random,analysis.legalMoves),
     onResult:move=>{
       const s=current.current;
       if(s.held || s.position!==session.position || s.dialog || s.options.opponent!=='computer' || analyzeChess(s.position).turn===humanSide(s)) return;
